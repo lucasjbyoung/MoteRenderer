@@ -9,6 +9,7 @@ Updated 2026-12-24. Milestones describe tested subsets. Use the [production back
 - [ ] M4 · Houdini Solaris and Maya integration. **Host renders gated**. An earlier Hydra delegate revision passed a local [arm64 compile and link check](docs/RESULTS.md#houdini-220508-build-check) against Houdini 22.0.508’s bundled USD. The local licence summary lists Apprentice for Houdini. [SideFX excludes third-party rendering](https://www.sidefx.com/faq/question/apprentice-restrictions/), so Solaris and husk tests still need an eligible licence. Maya and devkit unavailable. Separate ABI-pinned Solaris and Maya viewport packages after licensing checks. Validate real GPU output in each host. Gate husk and Maya batch independently.
 - [x] M4 · Local Blender 5.3.1 integration. Mote selected in an isolated session. Rendered viewport, [material and camera edits](docs/RESULTS.md#blender-viewport-presentation), final Combined, background .blend and cancellation checks. [Subset and reproduction](docs/INTERFACES.md). Distribution, host Escape test and additional versions outstanding.
 - [x] M4 · Local renderer CLI. Snapshot v1 and optional USD build, backend selection, validation, diagnostics, atomic publication, raw film and encoded outputs. Existing development controls retained.
+- [ ] M4 · [Standalone macOS app](#standalone-macos-app). Open a scene from Finder, preview it on Apple Silicon, adjust the shot, follow the render and save the result without a terminal or a DCC host. Prioritise **3D Studio (.3ds)** for interchange.
 - [x] M4 · Local MCP server. [Ten base tools plus optional MaterialX](docs/INTERFACES.md#mcp), shared CLI schema, all 14 public render settings, snapshot inspection, [paged export](docs/INTERFACES.md#saving-a-revision) and validated private revisions, progress, cancellation, errors and [byte-identical CLI output](docs/RESULTS.md#adaptive-sampling-and-statistics). Other MCP clients and packaging remain to verify.
 - [ ] Across milestones · Include each new renderer action, parameter, dependency, scope, default and reset in MCP, with behaviour and round-trip tests. Add durable presets, asset and graph editing, time samples, live host tools, batch and diagnostics as their native capabilities land.
 - [x] M5 · Perspective film shifts and multiple rectangle lights. Split-light quadrature, occlusion and one- and two-light host comparisons. Three-light [Atelier benchmark](docs/RESULTS.md#atelier). Thin lens and homogeneous grey scattering tested standalone.
@@ -40,6 +41,28 @@ Updated 2026-12-24. Milestones describe tested subsets. Use the [production back
 - [ ] M6 · Stable cross-edit IDs, filtered coverage, light groups, Cryptomatte, deep output, optional denoising, resumable batches, farm diagnostics and memory stress scenes. Evaluate spectral extension independently.
 - [x] [Source licensing](README.md#licensing) · Apache-2.0 for the core, GPL-3.0-or-later for five Blender API scripts.
 - [ ] Before release · Resolve naming conflicts, audit dependencies and patents, reproduce clean builds, document supported versions and signing.
+
+## Standalone macOS app
+
+The app can progress independently of the Houdini and Maya integrations. Build on the [existing renderer and control registry](docs/DESIGN.md#standalone-macos-app). All app features and new importers below are planned.
+
+### Open a scene and render
+
+- [ ] Start with a native Mac window that opens recent scenes, accepts Finder drops and offers a bundled example. Give the image most of the window. Use a quiet, colour-neutral canvas, a compact toolbar with a prominent Render or Cancel button, a collapsible scene outline and a contextual inspector. Support light and dark appearances, full screen, keyboard navigation and VoiceOver.
+- [ ] Open `.mote` snapshots and expose the existing OpenUSD loader for `.usd`, `.usda` and `.usdc` when available. Orbit, pan, dolly and frame a selection. Keep the free view separate from the render camera. Let artists adjust camera, lighting, materials, resolution, sampling and output settings with undo and reset.
+- [ ] Show the image refining in place. Distinguish loading, scene preparation, sampling and saving. Pair a progress bar with the actual backend, samples per pixel, elapsed time and an estimate of time remaining once reliable. Label adaptive progress against the sample budget. Allow cancellation and restart without losing the last complete image.
+- [ ] Inspect pixels at 100%, switch between beauty and auxiliary passes, and compare render history with an A/B wipe. Save a reusable scene snapshot, export PNG previews and linear OpenEXR when available, and reveal the output in Finder.
+
+### Bring in other scene formats
+
+- [ ] **3D Studio (`.3ds`) first.** Test a multi-object scene with local transforms, smoothing groups, UV seams, per-face materials and relative texture paths. Check imported scale, orientation and framing. List approximations and skipped elements, including unsupported camera, light or animation data.
+- [ ] Proposed next formats are Wavefront OBJ with MTL and glTF 2.0 (`.gltf` and `.glb`). Publish the tested geometry, material, camera and light coverage for each format. Review importer licences and provenance before adopting libraries.
+- [ ] Preview import warnings, let the artist correct units and up axis, relink missing assets and choose a camera. Offer a temporary camera and studio light for unlit models. Keep source files untouched. Expose the same import options and diagnostics through the CLI and MCP.
+
+### Acceptance checks
+
+- [ ] Open [Studio](fixtures/studio.mote) from Finder and match the [Metal CLI baseline](docs/RESULTS.md#standalone-app-progress-baseline). Cancel mid-render, edit the camera, restart and reopen the saved scene. Compare raw linear pixels with CLI and MCP runs using the same snapshot, backend, settings and seed. Check that old frames cannot replace the new shot.
+- [ ] Test each importer with original fixtures, a missing texture and a malformed file. Compare the imported scene and render with a native reference. Record import time, time to first visible pixels, edit and cancellation latency, peak memory and final render overhead versus the CLI. Review the UI on laptop and external displays.
 
 ## Product direction
 

@@ -4,6 +4,8 @@ Apple Silicon renderer for macOS. The CPU reference and Metal ray tracer share a
 
 The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift and RenderMan capabilities from Mote measurements.
 
+Today you can [render standalone from the CLI](#render-a-scene). The [planned macOS app](ROADMAP.md#standalone-macos-app) will add a native workspace for scene import, interactive previews and progressive rendering, with `.3ds` first among new import formats.
+
 ## Licensing
 
 Copyright 2026 Mote Renderer contributors. The original renderer core and supporting source, including the CPU and Metal backends, CLI, MCP server and OpenUSD/Hydra integration, are licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`).

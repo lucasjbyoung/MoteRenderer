@@ -942,3 +942,13 @@ The [offline Playground audit](PARITY.md#openpbr-shader-playground) retained 49 
 A second swatch run compared the palettes by UV cell, with a maximum absolute RGB difference of 2.46e−7 between CPU and Metal. `make -j5 test` passed with the layered SDK and on an isolated baseline checkout. Checked the sphere, room and palette PNGs and RGB half EXRs. `python3 bench/atelier.py --glaze` retained 0.05951 relative L2 at 512 spp and exact 720 × 450 replays. `python3 bench/patina.py` matched the independent 960 × 600, 512 spp render exactly.
 
 After the Metal change, `python3 tests/interfaces.py --minify --stress` passed 32 raw repeats per filter and 20 fresh [Hydra primvar runs](#metal-sampling-repeatability) passed. `make -j4 test-record`, `make -j4 test-viewer`, `make -j4 test-cli-usd`, `make -j4 test-blender` and `make -j4 test-blender-ui` retained the upstream USD and Blender controls. The added categories are verified in the MaterialX XML process, standalone renderer and MCP. Direct USD node translation and Blender node editing have separate coverage.
+
+### Standalone app progress baseline
+
+2026-12-24 · Existing CLI at `3ea2003`, Apple M5 Max, macOS 27.4, Xcode 27.3 and OpenEXR 3.5.5. For the [planned app](../ROADMAP.md#standalone-macos-app), ran the following twice with fresh output directories.
+
+```sh
+build/mote-render render fixtures/studio.mote --backend metal --width 640 --height 480 --spp 128 --seed 42 --format all --output build/studio-progress
+```
+
+Both runs reported 10 completed batches, ending at 13, 26, 39, 52, 65, 78, 91, 104, 117 and 128 samples per pixel. The final raw RGBA32F files matched byte for byte. The batch size depends on resolution. The CLI reports sampling progress before it finishes writing output. The app will need to distinguish those stages and measure time to first visible pixels separately.
