@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <constant name="dye" type="color3">
+    <input name="value" type="color3" value="0.62, 0.08, 0.14"/>
+  </constant>
+  <separate3 name="components" type="multioutput">
+    <input name="in" type="color3" nodename="dye"/>
+  </separate3>
+  <standard_surface name="satin" type="surfaceshader" version="1.0.1">
+    <input name="base_color" type="color3" nodename="dye"/>
+    <input name="sheen" type="float" nodename="components" output="outr"/>
+    <input name="sheen_color" type="color3" value="0.95, 0.72, 0.6"/>
+    <input name="sheen_roughness" type="float" value="0.45"/>
+    <input name="specular_roughness" type="float" value="0.38"/>
+    <input name="thin_film_thickness" type="float" value="360"/>
+  </standard_surface>
+  <surfacematerial name="finish" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="satin"/>
+  </surfacematerial>
+</materialx>

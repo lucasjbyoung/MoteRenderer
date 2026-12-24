@@ -1,0 +1,4 @@
+# macOS universal2 and pure Python. Only used by the local OpenUSD test viewer.
+PySide6-Essentials==6.10.2 --hash=sha256:1dee2cb9803ff135f881dadeb5c0edcef793d1ec4f8a9140a1348cecb71074e1
+shiboken6==6.10.2 --hash=sha256:3bd4e94e9a3c8c1fa8362fd752d399ef39265d5264e4e37bae61cdaa2a00c8c7
+PyOpenGL==3.1.10 --hash=sha256:794a943daced39300879e4e47bd94525280685f42dbb5a998d336cfff151d74f

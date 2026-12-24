@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<materialx version="1.39">
+  <texcoord name="uv" type="vector2"/>
+  <place2d name="layout" type="vector2">
+    <input name="texcoord" type="vector2" nodename="uv"/>
+    <input name="scale" type="vector2" value="0.125, 0.125"/>
+    <input name="rotate" type="float" value="45"/>
+    <input name="operationorder" type="integer" value="1"/>
+  </place2d>
+  <transformmatrix name="placement" type="vector2">
+    <input name="in" type="vector2" nodename="layout"/>
+    <input name="mat" type="matrix33" value="32, 0, 0, 0, 32, 0, 0.125, 0.25, 1"/>
+  </transformmatrix>
+  <image name="ink" type="color3">
+    <input name="file" type="filename" value="pattern" colorspace="lin_rec709"/>
+    <input name="texcoord" type="vector2" nodename="placement"/>
+  </image>
+  <open_pbr_surface name="screen" type="surfaceshader">
+    <input name="emission_color" type="color3" nodename="ink"/>
+    <input name="emission_luminance" type="float" value="1"/>
+  </open_pbr_surface>
+  <surfacematerial name="print" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="screen"/>
+  </surfacematerial>
+  <look name="printed">
+    <materialassign name="all" material="print" geom="/"/>
+  </look>
+</materialx>

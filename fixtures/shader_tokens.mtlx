@@ -1,0 +1,38 @@
+<materialx version="1.39" colorspace="lin_rec709">
+  <nodegraph name="bands">
+    <token name="finish" type="string" value="cream"/>
+    <image name="swatch" type="color3">
+      <input name="file" type="filename" value="[finish].exr" colorspace="lin_rec709"/>
+    </image>
+    <output name="out" type="color3" nodename="swatch"/>
+  </nodegraph>
+  <extract name="red" type="float">
+    <input name="in" type="color3" nodegraph="bands" output="out"/>
+    <input name="index" type="integer" value="0"/>
+  </extract>
+  <open_pbr_surface name="base" type="surfaceshader">
+    <input name="base_color" type="color3" nodegraph="bands" output="out"/>
+  </open_pbr_surface>
+  <displacement name="raise" type="displacementshader">
+    <input name="displacement" type="float" nodename="red"/>
+    <input name="scale" type="float" value="0.16"/>
+  </displacement>
+  <surfacematerial name="paint" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="base"/>
+    <input name="displacementshader" type="displacementshader" nodename="raise"/>
+  </surfacematerial>
+  <variantset name="pigment" node="open_pbr_surface">
+    <variant name="cool"><token name="finish" type="string" value="jade"/></variant>
+  </variantset>
+  <variantset name="profile" nodedef="ND_displacement_float">
+    <variant name="low"><token name="finish" type="string" value="slate"/></variant>
+    <variant name="high"><token name="finish" type="string" value="cream"/></variant>
+  </variantset>
+  <look name="neutral">
+    <materialassign name="any" material="paint" geom="/"/>
+  </look>
+  <look name="studio" inherit="neutral">
+    <variantassign name="colour" variantset="pigment" variant="cool"/>
+    <variantassign name="shape" variantset="profile" variant="low"/>
+  </look>
+</materialx>

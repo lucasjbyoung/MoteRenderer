@@ -1,0 +1,18 @@
+{
+  "Plugins": [{
+    "Name": "hdMote",
+    "Type": "library",
+    "Root": ".",
+    "LibraryPath": "hdMote.dylib",
+    "ResourcePath": "resources",
+    "Info": {
+      "Types": {
+        "HdMoteRendererPlugin": {
+          "bases": ["HdRendererPlugin"],
+          "displayName": "Mote",
+          "priority": 99
+        }
+      }
+    }
+  }]
+}

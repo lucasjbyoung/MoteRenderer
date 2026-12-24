@@ -1,0 +1,160 @@
+inline uint selectLight(Tables data,float u) {
+    uint lo=0,hi=data.distribution->count-1;
+    while (lo<hi) {
+        uint mid=(lo+hi)/2;
+        if (u<data.distribution->end[mid]) hi=mid;
+        else lo=mid+1;
+    }
+    return lo;
+}
+// Keep the physical vertex separate from the rounded origin used by traversal.
+// The margin is a scale estimate for FP32, not a certified hardware error bound.
+struct SurfacePoint { float3 p,n; float margin; };
+inline float3 magnitude3(float3 x) { return vec(fabs(x.x),fabs(x.y),fabs(x.z)); }
+inline SurfacePoint surfacePoint(Tables data,Contact hit) {
+    Instance a=data.objects[hit.object];
+    MeshRange m=data.meshes[a.mesh];
+    uint j=m.index+hit.primitive*3;
+    float3 b=data.positions[m.firstVertex+data.indices[j]];
+    float3 e=data.positions[m.firstVertex+data.indices[j+1]]-b;
+    float3 f=data.positions[m.firstVertex+data.indices[j+2]]-b;
+    float3 p=point(a,b+(hit.u*e+hit.v*f));
+    float3 u=linearPart(a,e),v=linearPart(a,f);
+    float3 n=normalize(cross(u,v));
+    if (dot(a.x,cross(a.y,a.z))<0) n=-n;
+    // Project componentwise transform/reconstruction scales onto the normal.
+    // Allow cross-axis roundoff in triangle traversal even for planar coordinates.
+    float3 scale=magnitude3(b)+magnitude3(e)+magnitude3(f);
+    float3 bound=magnitude3(a.p)+scale.x*magnitude3(a.x)+scale.y*magnitude3(a.y)+scale.z*magnitude3(a.z);
+    float3 span=magnitude3(u)+magnitude3(v);
+    float extent=fmax(span.x,fmax(span.y,span.z));
+    float margin=0x1p-23f*(4*dot(magnitude3(n),bound)+2*extent);
+    return {p,n,margin};
+}
+inline float3 spawn(float3 p,float3 n,float margin,float3 direction) {
+    return p+(dot(n,direction)<0?-margin:margin)*n;
+}
+// Rectangles are opaque on both faces and emit only on their front side.
+// The emitter selected for NEE is excluded from its own shadow segment.
+inline bool blockedByLight(Tables data,uint exclude,float3 p,float3 l,float nearT,float farT) {
+    if (data.distribution->count==1 && !exclude) return false;
+    for (uint i=0;i<data.distribution->count;++i) {
+        if (i==exclude) continue;
+        float t=emitterHit(data.lights[i],p,l);
+        if (t>nearT && t<farT) return true;
+    }
+    return false;
+}
+inline Contact closest(WORLD world,Tables data,float3 o,float3 d,uint mask,LOCAL float &t,LOCAL uint &emitter) {
+    t=1.e20f;
+    emitter=data.distribution->count;
+    for (uint i=0;i<data.distribution->count;++i) {
+        float candidate=emitterHit(data.lights[i],o,d);
+        if (candidate>0 && candidate<t) { t=candidate; emitter=i; }
+    }
+    return traceMesh(world,Query{o,d,0x1p-126f,t,mask,0});
+}
+// One pinhole sample at pixel center, top row first. Keep integer IDs
+// lossless even in scenes exceeding exact FP32 integer precision.
+struct GeometrySample {
+    float z,nx,ny,nz;
+    uint object,material,primitive,light;
+};
+static_assert(sizeof(GeometrySample)==32);
+#ifdef __METAL_VERSION__
+// On a pinhole miss, use nearby rays only to locate candidate triangles.
+// Test the original centre ray against their actual vertices. Accepting a
+// neighbour's hit directly would fill narrow gaps and expand silhouettes.
+inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float farT) {
+    uint k=fabs(r.d.y)>fabs(r.d.x)?1:0;
+    if (fabs(r.d.z)>fabs(r.d[k])) k=2;
+    uint i=(k+1)%3,j=(k+2)%3;
+    float inv=1.f/r.d[k];
+    float2 shear=float2(r.d[i],r.d[j])*inv;
+    Contact best={-1,0,0,~0u,~0u};
+    for (uint n=0;n<4;++n) {
+        float3 direction=r.d;
+        direction[n<2?i:j]+=(n&1)?0x1p-20f:-0x1p-20f;
+        Contact h=traceMesh(world,Query{r.o,direction,0x1p-126f,farT,CameraRayMask,0});
+        if (h.t<0) continue;
+        Instance a=data.objects[h.object];
+        MeshRange m=data.meshes[a.mesh];
+        float3 p[3];
+        for (uint v=0;v<3;++v) {
+            uint id=data.indices[m.index+3*h.primitive+v];
+            float3 x=point(a,data.positions[m.firstVertex+id])-r.o;
+            p[v]=float3(float2(x[i],x[j])-shear*x[k],x[k]);
+        }
+        float3 area=float3(p[1].x*p[2].y-p[1].y*p[2].x,p[2].x*p[0].y-p[2].y*p[0].x,
+                           p[0].x*p[1].y-p[0].y*p[1].x);
+        if (any(area<0.f) && any(area>0.f)) continue;
+        float sum=area.x+area.y+area.z;
+        if (sum==0.f) continue;
+        float3 b=area/sum;
+        float t=dot(b,float3(p[0].z,p[1].z,p[2].z))*inv;
+        if (t>=0x1p-126f && t<farT && (best.t<0 || t<best.t))
+            best=Contact{t,b.y,b.z,h.object,h.primitive};
+    }
+    return best;
+}
+#endif
+inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width,uint height,uint i) {
+    c.radius=0;
+    float x=2*(float(i%width)+.5f)/width-1;
+    float y=1-2*(float(i/width)+.5f)/height;
+    CameraRay ray0=primary(c,x,y,0,0);
+    float t;
+    uint emitter;
+    Contact hit=closest(world,data,ray0.o,ray0.d,CameraRayMask,t,emitter);
+#ifdef __METAL_VERSION__
+    if (hit.t<0) hit=retryGeometry(world,data,ray0,t);
+#endif
+    float axial=dot(ray0.d,c.forward);
+    if (hit.t>=0) {
+        auto n=surfacePoint(data,hit).n;
+        return {hit.t*axial,n.x,n.y,n.z,hit.object+1,data.objects[hit.object].material+1,hit.primitive+1,0};
+    }
+    if (emitter<data.distribution->count) {
+        AreaLight light=data.lights[emitter];
+        float3 n=normalize(cross(light.u,light.v));
+        return {t*axial,n.x,n.y,n.z,0,0,0,emitter+1};
+    }
+    return {};
+}
+// Air and a single glass interior. Reflection (including TIR) stays on
+// the incident side. Evaluate this independently for each light connection.
+inline float3 outgoingAbsorption(Material m,float3 incident,float eta,float3 n,float3 d) {
+    if (m.kind!=Dielectric || dot(n,d)>=0) return incident;
+    return eta>1?m.absorption:vec(0);
+}
+inline float3 beer(float3 sigma,float distance) {
+    float3 tau=-distance*sigma;
+    return vec(exp(tau.x),exp(tau.y),exp(tau.z));
+}
+// Azimuth zero looks down -Z. Positive rotation moves the central
+// meridian toward +X. Environment images start at the north pole (+Y).
+inline SkyCell skyLookup(Tables data,float3 d) {
+    uint width=data.distribution->skyWidth,height=data.distribution->skyHeight;
+    float phi=(d.x==0 && d.z==0)?0.f:atan2(d.x,-d.z);
+    float u=.5f+(phi-data.distribution->skyRotation)/(2*piM);
+    float v=atan2(sqrt(d.x*d.x+d.z*d.z),d.y)/piM;
+    uint x=uint((u-floor(u))*width),y=uint(v*height);
+    return data.sky[(y<height?y:height-1)*width+(x<width?x:0)];
+}
+inline SkyCell skySample(Tables data,float pick,float a,float b,LOCAL float3 &direction) {
+    uint width=data.distribution->skyWidth,lo=0,hi=width*data.distribution->skyHeight-1;
+    while (lo<hi) {
+        uint mid=(lo+hi)/2;
+        if (pick<data.sky[mid].end) hi=mid;
+        else lo=mid+1;
+    }
+    SkyCell cell=data.sky[lo];
+    float phi=(2*((lo%width)+a)/width-1)*piM+data.distribution->skyRotation;
+    float y=cell.low+b*(cell.high-cell.low);
+    float r=sqrt(fmax(0.f,(1-y)*(1+y)));
+    direction=vec(r*sin(phi),y,-r*cos(phi));
+    return cell;
+}
+#ifdef MOTE_PBR
+float3 layeredPath(WORLD,Tables,LOCAL const Settings &,uint,uint);
+#endif

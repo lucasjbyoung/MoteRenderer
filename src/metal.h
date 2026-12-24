@@ -1,0 +1,160 @@
+#pragma once
+#import <Metal/Metal.h>
+#import <Foundation/Foundation.h>
+#include "scene.h"
+#include <cstdio>
+#include <chrono>
+
+namespace mote {
+using AS=id<MTLAccelerationStructure>;
+using Buffer=id<MTLBuffer>;
+using Command=id<MTLCommandBuffer>;
+using Encoder=id<MTLComputeCommandEncoder>;
+using Pipeline=id<MTLComputePipelineState>;
+using Time=std::chrono::steady_clock;
+inline double ms(Time::time_point start) {
+    return std::chrono::duration<double,std::milli>(Time::now()-start).count();
+}
+inline double finish(Command cmd) {
+    check(cmd!=nil,"Command allocation");
+    [cmd commit];
+    [cmd waitUntilCompleted];
+    check(cmd.status==MTLCommandBufferStatusCompleted,cmd.error ? cmd.error.localizedDescription.UTF8String:"Metal command failed");
+    return 1000*(cmd.GPUEndTime-cmd.GPUStartTime);
+}
+struct Device {
+    id<MTLDevice> gpu;
+    id<MTLCommandQueue> queue;
+    id<MTLLibrary> library;
+    explicit Device(NSArray<NSString*> *files,NSString *base=@"src") {
+        gpu=MTLCreateSystemDefaultDevice();
+        check(gpu && gpu.supportsRaytracing,"Metal ray tracing unavailable, choose the CPU backend");
+        queue=[gpu newCommandQueue];
+        check(queue!=nil,"No command queue");
+        library=compile(files,base);
+        printf("Metal RT device=%s workingSet=%llu\n",gpu.name.UTF8String,(unsigned long long)gpu.recommendedMaxWorkingSetSize);
+    }
+    id<MTLLibrary> compile(NSArray<NSString*> *files,NSString *base,bool layered=false) const {
+        NSError *err=nil;
+        auto source=[NSMutableString string];
+        if (layered) [source appendString:@"#define MOTE_PBR 1\n"];
+        for (NSString *file in files) {
+            auto path=[base stringByAppendingPathComponent:file];
+            auto part=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&err];
+            check(part!=nil,err ? err.localizedDescription.UTF8String:"Missing shader");
+            [source appendFormat:@"%@\n",part];
+        }
+        auto options=[MTLCompileOptions new];
+        options.mathMode=MTLMathModeSafe;
+        auto compiled=[gpu newLibraryWithSource:source options:options error:&err];
+        if (!compiled) throw std::runtime_error(err.localizedDescription.UTF8String);
+        return compiled;
+    }
+    Pipeline pipeline(NSString *name,id<MTLLibrary> source=nil,int specialization=-1) const {
+        NSError *err=nil;
+        id<MTLFunction> fn;
+        if (specialization>=0) {
+            auto options=[MTLFunctionConstantValues new];
+            bool procedural=(specialization&1)!=0,aniso=(specialization&2)!=0;
+            [options setConstantValue:&procedural type:MTLDataTypeBool atIndex:0];
+            [options setConstantValue:&aniso type:MTLDataTypeBool atIndex:1];
+            bool glass=(specialization&4)!=0;
+            [options setConstantValue:&glass type:MTLDataTypeBool atIndex:2];
+            fn=[source newFunctionWithName:name constantValues:options error:&err];
+        } else fn=[(source ?: library) newFunctionWithName:name];
+        if (!fn) throw std::runtime_error(err?err.localizedDescription.UTF8String:"Missing compute kernel");
+        auto p=[gpu newComputePipelineStateWithFunction:fn error:&err];
+        if (!p) throw std::runtime_error(err.localizedDescription.UTF8String);
+        return p;
+    }
+    Buffer allocate(size_t bytes) const {
+        check(bytes && bytes<=gpu.maxBufferLength,"Invalid buffer length");
+        auto buf=[gpu newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        check(buf!=nil,"Shared buffer allocation");
+        return buf;
+    }
+    template<class T> Buffer upload(const std::vector<T> &v) const {
+        auto buf=allocate(v.size()*sizeof(T));
+        memcpy(buf.contents,v.data(),buf.length);
+        return buf;
+    }
+};
+inline void dispatch(Encoder enc,Pipeline pipe,size_t n) {
+    check(enc!=nil,"Compute encoder allocation");
+    [enc setComputePipelineState:pipe];
+    [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(pipe.threadExecutionWidth,1,1)];
+    [enc endEncoding];
+}
+struct Acceleration {
+    NSMutableArray<id<MTLAccelerationStructure>> *bottom;
+    AS top;
+    Buffer vertices,indices;
+    size_t scratchPeak=0, storage=0;
+    double gpuMs=0;
+    AS build(const Device& d, MTLAccelerationStructureDescriptor *desc) {
+        @autoreleasepool {
+            auto sizes=[d.gpu accelerationStructureSizesWithDescriptor:desc];
+            auto result=[d.gpu newAccelerationStructureWithSize:sizes.accelerationStructureSize];
+            auto scratch=[d.gpu newBufferWithLength:std::max<NSUInteger>(1,sizes.buildScratchBufferSize)
+                                           options:MTLResourceStorageModePrivate];
+            check(result && scratch,"AS allocation");
+            auto cmd=[d.queue commandBuffer];
+            auto encoder=[cmd accelerationStructureCommandEncoder];
+            check(encoder!=nil,"AS encoder allocation");
+            [encoder buildAccelerationStructure:result descriptor:desc scratchBuffer:scratch scratchBufferOffset:0];
+            [encoder endEncoding];
+            scratchPeak=std::max<size_t>(scratchPeak,scratch.allocatedSize);
+            storage+=result.allocatedSize;
+            gpuMs+=finish(cmd);
+            return result;
+        }
+    }
+    Acceleration(const Device &d,const Geometry& g) {
+        auto start=Time::now();
+        g.validate();
+        vertices=d.upload(g.vertices);
+        indices=d.upload(g.indices);
+        bottom=[NSMutableArray array];
+        for (auto m:g.meshes) {
+            auto tri=[MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+            tri.vertexBuffer=vertices;
+            tri.vertexBufferOffset=m.firstVertex*sizeof(float3);
+            tri.vertexStride=sizeof(float3);
+            tri.vertexFormat=MTLAttributeFormatFloat3;
+            tri.indexBuffer=indices;
+            tri.indexType=MTLIndexTypeUInt32;
+            tri.indexBufferOffset=m.index*sizeof(uint);
+            tri.triangleCount=m.triangles;
+            tri.opaque=YES;
+            auto mesh=[MTLPrimitiveAccelerationStructureDescriptor descriptor];
+            mesh.geometryDescriptors=@[tri];
+            [bottom addObject:build(d,mesh)];
+        }
+        std::vector<MTLAccelerationStructureInstanceDescriptor> instances;
+        for (auto a:g.instances) {
+            MTLAccelerationStructureInstanceDescriptor entry{};
+            float3 cols[]={a.x,a.y,a.z,a.p};
+            for (int j=0;j<4;++j) {
+                auto v=cols[j];
+                entry.transformationMatrix.columns[j]=MTLPackedFloat3(v.x,v.y,v.z);
+            }
+            entry.mask=a.mask;
+            entry.accelerationStructureIndex=a.mesh;
+            instances.push_back(entry);
+        }
+        auto scene=[MTLInstanceAccelerationStructureDescriptor descriptor];
+        scene.instancedAccelerationStructures=bottom;
+        scene.instanceDescriptorBuffer=d.upload(instances);
+        scene.instanceCount=instances.size();
+        top=build(d,scene);
+        printf("AS meshes=%zu instances=%zu build wall=%.3f ms commands=%.3f ms AS=%zu scratchMax=%zu input=%zu deviceNow=%zu bytes\n",
+               g.meshes.size(),instances.size(),ms(start),gpuMs,storage,scratchPeak,
+               size_t(vertices.allocatedSize+indices.allocatedSize+scene.instanceDescriptorBuffer.allocatedSize),
+               size_t(d.gpu.currentAllocatedSize));
+    }
+    void bind(Encoder enc,uint slot) const {
+        [enc setAccelerationStructure:top atBufferIndex:slot];
+        for (AS child in bottom) [enc useResource:child usage:MTLResourceUsageRead];
+    }
+};
+}

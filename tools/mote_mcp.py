@@ -1,0 +1,494 @@
+"""Local MCP stdio service. Only operator-selected, self-contained snapshots."""
+import argparse
+import base64
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+if __package__:
+    from . import scene_edits
+else:
+    import scene_edits
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "build/mote-render"
+USD_CLI = ROOT / "build/mote-render-usd"
+MX_PYTHON = ROOT / "build/pbr/env/bin/python"
+VERSION = "2025-11-25"
+CHUNK = 48 * 1024
+
+
+def integer(low, high):
+    return {"type": "integer", "minimum": low, "maximum": high}
+
+
+def choice(*values):
+    return {"type": "string", "enum": list(values)}
+
+
+def definitions(scenes, controls, textures, environments, layered, comparison):
+    job = integer(1, 32)
+    source = {"scene": choice(*scenes), "revision": dict(integer(0, scene_edits.MAX_REVISIONS), default=0,
+              description="Immutable session revision. Zero selects the operator's original.")}
+    path = {"type": "string", "description": "Snapshot pointer such as /camera/eye or /lights/0/emission."}
+    change = dict(type="object", required=["op", "path"], additionalProperties=False,
+                  properties={"op": choice("add", "replace", "remove"), "path": path,
+                              "value": {"description": "New JSON value for add or replace. Omit for remove."}})
+    if textures:
+        change["properties"]["texture"] = dict(choice(*textures),
+            description="Instead of value, insert a frozen image at /textures, /textures/- or /textures/N.")
+    if environments:
+        change["properties"]["environment"] = dict(choice(*environments),
+            description="Instead of value, insert a frozen linear HDR map at /environment.")
+    specs = {
+        "mote_info": ("List build capabilities, operator scenes, snapshot origins, texture and environment names, limits and session revisions. "
+                      "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
+        "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
+                          "and constraints. Native validation checks combinations and topology.",
+                          {"section": choice("all", "render", "snapshot", "performance", "comparison")}, []),
+        "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
+                         "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
+                         "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
+                         {**source, "path": path, "view": dict(choice("authored", "resolved", "snapshot"), default="authored"),
+                          "offset": integer(0, 2**31-1), "limit": integer(1, 1024)}, ["scene"]),
+        "mote_edit": ("Apply ordered edits to a private copy. add inserts an array item (/- appends) or new key. "
+                      "replace and remove require an existing field. dry_run validates only. "
+                      "Pass the returned revision explicitly to inspect, edit, validate or render.",
+                      {**source, "changes": dict(type="array", items=change, minItems=1, maxItems=256),
+                       "dry_run": {"type": "boolean", "default": False}}, ["scene", "changes"]),
+        "mote_validate": ("Check a scene and optional render settings. Returns settings, inactive controls, texture footprint_stats and CPU refinement_stats for detailed meshes. Set width and height to test screen-space refinement.",
+                          {**source, **controls}, ["scene"]),
+        "mote_render": ("Start a revision-pinned render. Poll mote_status with the job number. "
+                        "Specify width and height together.", {**source, **controls}, ["scene"]),
+        "mote_status": ("Read completed samples, state, available outputs, performance (wall stages, Metal command times and memory), texture footprint_stats and final refinement_stats including capped_edges, probe_points and timings.", {"job": job}, ["job"]),
+        "mote_compare": ("Compare completed jobs with matching film dimensions and raw or all output. "
+                         + comparison["metrics"], {"reference":job, "candidate":job, "region":comparison["region"]},
+                         ["reference","candidate"]),
+        "mote_cancel": ("Stop a running job and discard its unpublished results.", {"job": job}, ["job"]),
+        "mote_output": ("Fetch a completed PNG preview or a chunk of EXR or top-first RGBA32F as base64. "
+                        "Geometry adds geom (4 floats and 4 uint32 per pixel) and optional geometry.exr. "
+                        "Sampling adds stats (1 uint32 and 3 floats per pixel) and optional sampling.exr. "
+                        "Pass the returned next offset for more bytes.",
+                        {"job": job, "format": choice("png", "exr", "rgba", "geom", "geometry.exr", "stats", "sampling.exr"),
+                         "offset": integer(0, 2**31-1)}, ["job", "format"]),
+    }
+    if layered:
+        specs["mote_describe"][1]["section"]["enum"].append("openpbr")
+        if MX_PYTHON.is_file():
+            pair=dict(type="object",required=["node","index"],additionalProperties=False,
+                      properties={"node":{"type":"string"},"index":integer(0,2**31-1)})
+            mapping=dict(type="object",required=["instance","path"],additionalProperties=False,
+                         properties={"instance":integer(0,127),"path":{"type":"string","maxLength":512}})
+            variant=dict(type="object",required=["set","variant"],additionalProperties=False,
+                         properties={k:{"type":"string","maxLength":128} for k in ("set","variant")})
+            specs["mote_materialx"]=(
+                "List MaterialX nodes with library, optionally set category to read upstream ports and defaults. "
+                "Inspect self-contained MaterialX 1.39 XML or apply OpenPBR and optional displacement to a material index. Set mesh refinement with mote_edit. "
+                "Use looks to discover inheritance, groups, collections, visibility and variants. Inspect or apply a look or group default "
+                "to assign materials and camera, shadow or secondary visibility atomically. Bind exact returned image node keys, including resolved token labels, to snapshot texture indices. "
+                "Export returns canonical XML and symbolic bindings. Edit the imported graph via mote_edit.",
+                {**source,"action":choice("library","looks","inspect","apply","export"),"category":{"type":"string","maxLength":128},
+                 "look":dict(type="string",maxLength=128,description="Instead of index or terminal. Material export requires all used materials to be OpenPBR."),
+                 "visibility_only":dict(type="boolean",default=False,
+                    description="Look export only. Include all three visibility settings for every instance and omit materials."),
+                 "variants":dict(type="array",items=variant,minItems=0,maxItems=32,
+                    description="Look-wide variant selections. Per-assignment selections take precedence."),
+                 "assignment_order":dict(choice("reject","materialx"),default="reject",
+                    description="Within one look reject overlaps or use the deepest geometry path then last assignment."),
+                 "geometry":dict(type="array",items=mapping,minItems=0,maxItems=128,
+                    description="Override /instances/i{index} with an absolute MaterialX path for this look only."),
+                 "index":dict(integer(0,2**31-1),default=0,description="Material index to replace or export."),
+                 "xml":{"type":"string","maxLength":262144},"terminal":{"type":"string"},
+                 "bindings":dict(type="array",items=pair,minItems=0,maxItems=128),
+                 "standard_surface":dict(choice("reject","convert"),default="reject",
+                    description="Opt into the SDK's approximate Standard Surface to OpenPBR conversion."),
+                 "scalar_srgb":dict(choice("reject","red","raw"),default="reject",
+                    description="Ambiguous sRGB-labelled float image. Reject, decode red to linear, or bind as raw."),
+                 "dry_run":{"type":"boolean","default":False}},["scene","action"])
+    return {name: dict(name=name, description=description, inputSchema=dict(
+        type="object", properties=properties, required=required, additionalProperties=False))
+        for name, (description, properties, required) in specs.items()}
+
+
+def validate(schema, value, name="arguments"):
+    kind = schema.get("type")
+    if kind == "object":
+        if (not isinstance(value, dict) or value.keys() - schema["properties"].keys()
+                or set(schema["required"]) - value.keys()):
+            raise ValueError(f"Invalid fields for {name}")
+        for key, item in value.items():
+            validate(schema["properties"][key], item, key)
+    elif kind == "array":
+        if not isinstance(value, list) or not schema["minItems"] <= len(value) <= schema["maxItems"]:
+            raise ValueError(f"Invalid array for {name}")
+        for i, item in enumerate(value):
+            validate(schema["items"], item, f"{name}[{i}]")
+    elif kind == "integer":
+        if type(value) is not int or not schema["minimum"] <= value <= schema["maximum"]:
+            raise ValueError(f"Invalid integer for {name}")
+    elif kind == "boolean":
+        if type(value) is not bool:
+            raise ValueError(f"Expected boolean for {name}")
+    elif kind == "string":
+        if (not isinstance(value, str) or ("enum" in schema and value not in schema["enum"]) or
+                ("maxLength" in schema and len(value)>schema["maxLength"])):
+            raise ValueError(f"Invalid value for {name}")
+
+
+def cli(*args):
+    p = subprocess.run([CLI, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+    if p.returncode:
+        raise ValueError(p.stderr.strip()[-512:] or "CLI failed")
+    return p.stdout.strip()
+
+
+def content(value, error=False):
+    result = {"content": [{"type": "text", "text": json.dumps(value, allow_nan=False)}], "isError": error}
+    if not error and "data" not in value:
+        result["structuredContent"] = value
+    return result
+
+
+class Job:
+    def __init__(self, folder, scene, settings, flags):
+        self.folder = folder
+        self.log = folder / "render.log"
+        self.out = folder / "out"
+        self.data = dict(settings, state="running", completed=0)
+        folder.mkdir()
+        with self.log.open("w") as log:
+            self.child = subprocess.Popen([CLI, "render", scene, "--output", self.out, *flags],
+                                          stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+
+    def status(self):
+        if self.data["state"] == "running":
+            code = self.child.poll()
+            lines = self.log.read_text(errors="replace").splitlines()
+            for line in reversed(lines):
+                parts = line.split()
+                if len(parts) == 3 and parts[0] == "progress" and parts[1].isdigit():
+                    self.data["completed"] = int(parts[1])
+                    break
+            if code == 0:
+                self.data.update(json.loads((self.out / "result.json").read_text()))
+                self.data.update(state="complete", outputs=sorted(f.name[len("frame."):] for f in self.out.glob("frame.*")))
+            elif code is not None:
+                self.data.update(state="failed", error=lines[-1][-512:] if lines else f"Exit {code}")
+        return self.data
+
+    def cancel(self):
+        if self.status()["state"] == "running":
+            self.child.terminate()
+            try:
+                self.child.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.child.kill()
+                self.child.wait()
+            # A child may have finished between poll and terminate. Its directory
+            # is private to this job and cannot be served after cancellation.
+            self.data.update(state="cancelled")
+            shutil.rmtree(self.folder)
+        return self.data
+
+    def output(self, fmt, offset=0):
+        if self.status()["state"] != "complete" or fmt not in self.data["outputs"]:
+            raise ValueError("No completed output in that format")
+        path = self.out / ("frame." + fmt)
+        size = path.stat().st_size
+        if offset >= size or (fmt == "png" and offset):
+            raise ValueError("Invalid output offset")
+        with path.open("rb") as stream:
+            stream.seek(offset)
+            data = stream.read(-1 if fmt == "png" else CHUNK)
+            end = stream.tell()
+        encoded = base64.b64encode(data).decode("ascii")
+        if fmt == "png":
+            return {"content": [dict(type="image", mimeType="image/png", data=encoded)]}
+        return content(dict(offset=offset, size=size, next=end if end < size else None, data=encoded))
+
+
+class Server:
+    def __init__(self, folder, sources, max_pixels=1048576, textures=(), environments=()):
+        self.folder = folder
+        self.scenes = {}
+        self.validated_sources = set()
+        self.origins = {}
+        for source in sources:
+            name = source.stem
+            if not source.is_file() or name in self.scenes:
+                raise ValueError("Specify existing scene files with unique names")
+            # Freeze the catalog at launch. Neither paths nor commands come from MCP.
+            snapshot = folder / f"scene-{len(self.scenes)}.mote"
+            if source.suffix in (".usd", ".usda", ".usdc"):
+                if not USD_CLI.is_file():
+                    raise ValueError("USD scenes require make build/mote-render-usd")
+                with snapshot.open("xb") as output:
+                    converted = subprocess.run([USD_CLI, "snapshot", source], stdin=subprocess.DEVNULL,
+                                               stdout=output, stderr=subprocess.PIPE, text=True, timeout=60)
+                if converted.returncode:
+                    raise ValueError(converted.stderr.strip()[-512:] or "USD conversion failed")
+                if snapshot.stat().st_size > scene_edits.MAX_SCENE:
+                    raise ValueError("Converted snapshot exceeds 8 MiB")
+                cli("validate", snapshot)
+                self.origins[name] = "usd_snapshot"
+            else:
+                if source.suffix != ".mote" or source.stat().st_size > scene_edits.MAX_SCENE:
+                    raise ValueError("Expected .mote up to 8 MiB or an operator-selected USD stage")
+                shutil.copyfile(source, snapshot)
+                self.origins[name] = "mote"
+            self.scenes[name] = snapshot
+        self.textures = {}
+        for role, filename in textures:
+            source = Path(filename)
+            label = source.stem
+            if label in self.textures:
+                raise ValueError("Texture labels must be unique")
+            encoded = cli("texture", source, "--space", role)
+            if len(encoded) > scene_edits.MAX_SCENE:
+                raise ValueError("Converted texture exceeds session snapshot limit")
+            self.textures[label] = encoded
+        self.environments = {}
+        for source in environments:
+            label = source.stem
+            if label in self.environments:
+                raise ValueError("Environment labels must be unique")
+            encoded = cli("environment", source)
+            if len(encoded) > scene_edits.MAX_SCENE:
+                raise ValueError("Converted environment exceeds session snapshot limit")
+            self.environments[label] = encoded
+        self.schema = json.loads(cli("schema"))
+        if self.schema["version"] != 1 or not 1 <= max_pixels <= self.schema["max_pixels"]:
+            raise ValueError("Unsupported control version or pixel limit")
+        self.limits = dict(max_pixels=max_pixels, scene_bytes=scene_edits.MAX_SCENE, jobs=32,
+                           revisions=scene_edits.MAX_REVISIONS, concurrent_jobs=1,
+                           refinement=self.schema["refinement_limits"])
+        # Preserve the original MCP default (all files) and expose the effective value.
+        self.controls = self.schema["render"]
+        self.controls["format"]["default"] = "all"
+        self.revisions = {}
+        self.tools = definitions(self.scenes, self.controls, self.textures, self.environments, "openpbr" in self.schema, self.schema["comparison"])
+        self.jobs = {}
+        self.state = "new"
+
+    def call(self, name, args):
+        validate(self.tools[name]["inputSchema"], args)
+        if name == "mote_info":
+            return content(dict(build=cli("info"), scenes=list(self.scenes), origins=self.origins, textures=list(self.textures),
+                                environments=list(self.environments), limits=self.limits,
+                                revisions=list(self.revisions.values()), schema_version=self.schema["version"]))
+        if name == "mote_describe":
+            section = args.get("section", "all")
+            result = {"version": self.schema["version"], "limits": self.limits}
+            for key in ("render","snapshot","performance","comparison","openpbr"):
+                if key in self.schema and section in (key, "all"):
+                    result[key] = self.schema[key]
+            return content(result)
+        if "scene" in args:
+            label, rev = args["scene"], args.get("revision", 0)
+            scene = self.scenes[label]
+            if rev:
+                if self.revisions.get(rev, {}).get("scene") != label:
+                    raise ValueError("Unknown revision for this scene")
+                scene = self.folder / f"revision-{rev}.mote"
+            if name == "mote_inspect":
+                # Edits have already passed native validation. The frozen source
+                # is immutable for the whole session, including across pages.
+                if not rev and label not in self.validated_sources:
+                    cli("validate", scene)
+                    self.validated_sources.add(label)
+                pointer = args.get("path", "")
+                view = args.get("view", "authored")
+                if view == "snapshot":
+                    offset=args.get("offset",0)
+                    size=scene.stat().st_size
+                    if "path" in args or "limit" in args or offset>=size:
+                        raise ValueError("Snapshot takes only a scene, revision and byte offset within the file")
+                    with scene.open("rb") as stream:
+                        stream.seek(offset)
+                        block=stream.read(CHUNK)
+                    end=offset+len(block)
+                    return content(dict(scene=label,revision=rev,view=view,offset=offset,size=size,
+                                        next=end if end<size else None,base64=base64.b64encode(block).decode("ascii")))
+                doc = json.loads(scene.read_bytes())
+                if view == "resolved":
+                    scene_edits.resolve(doc, self.schema["snapshot"])
+                page = scene_edits.inspect(doc, pointer,
+                                           args.get("offset", 0), args.get("limit", 64))
+                return content(dict(scene=label, revision=rev, path=pointer, view=view, **page))
+            if name=="mote_materialx":
+                action=args["action"]
+                if (action=="library" and set(args)-{"scene","revision","action","category"}) or (
+                        action=="looks" and set(args)-{"scene","revision","action","xml"}) or (
+                        action!="library" and "category" in args) or (action=="export" and set(args)-{"scene","revision","action","index","look","geometry","visibility_only"}) or (
+                        action in ("looks","inspect","apply") and "xml" not in args) or (
+                        action!="apply" and "dry_run" in args):
+                    raise ValueError("Provide XML for looks, inspect or apply. Only apply supports dry_run.")
+                cli("validate",scene)
+                doc={} if action=="library" else json.loads(scene.read_bytes())
+                response=subprocess.run([MX_PYTHON,ROOT/"tools/materialx_io.py","rpc"],
+                    input=json.dumps(dict(request=args,snapshot=doc),allow_nan=False),timeout=20,
+                    text=True,capture_output=True)
+                if response.returncode:
+                    raise ValueError(response.stderr.strip()[-768:] or "MaterialX import failed")
+                result=json.loads(response.stdout)
+                if action!="apply":
+                    return content(result)
+                changes=result["changes"] if "look" in args else [
+                    dict(op="replace",path=f"/materials/{args.get('index',0)}",value=result["material"])]
+                return self.call("mote_edit",dict(scene=label,revision=rev,changes=changes,dry_run=args.get("dry_run",False)))
+            if name == "mote_edit":
+                dry = args.get("dry_run", False)
+                new = len(self.revisions)+1
+                if not dry and new > self.limits["revisions"]:
+                    raise ValueError("Session revision limit reached")
+                imported = 0
+                for change in args["changes"]:
+                    sky = "environment" in change
+                    if not sky and "texture" not in change:
+                        continue
+                    parts = scene_edits.tokens(change["path"])
+                    if "value" in change or change["op"] == "remove" or (sky and "texture" in change):
+                        raise ValueError("Choose one named asset or value to insert")
+                    if sky:
+                        if parts != ["environment"]:
+                            raise ValueError("Insert an environment at /environment")
+                        payload = self.environments[change["environment"]]
+                    else:
+                        if len(parts) not in (1,2) or parts[0] != "textures":
+                            raise ValueError("Insert a texture in the texture table")
+                        payload = self.textures[change["texture"]]
+                    imported += len(payload)
+                    if imported > scene_edits.MAX_SCENE:
+                        raise ValueError("Image batch exceeds snapshot limit")
+                    image = json.loads(payload)
+                    change["value"] = [image] if not sky and len(parts)==1 else image
+                report = scene_edits.edit(scene, self.folder / f"revision-{new}.mote", args["changes"], cli, dry)
+                record = dict(scene=label, parent=rev, revision=None if dry else new, edits=len(args["changes"]))
+                if not dry:
+                    self.revisions[new] = record
+                return content(dict(record, valid=True, dry_run=dry, report=report))
+            settings = {key: args.get(key, spec.get("default")) for key, spec in self.controls.items()}
+            if ("width" in args) != ("height" in args):
+                raise ValueError("Specify width and height together")
+            doc = json.loads(scene.read_bytes()) if "width" not in args or name == "mote_validate" else None
+            if "width" not in args:
+                if not isinstance(doc, dict) or not {"width", "height"} <= doc.keys():
+                    raise ValueError("Invalid snapshot dimensions")
+                for axis in ("width", "height"):
+                    if isinstance(doc[axis], float) and doc[axis].is_integer():
+                        doc[axis] = int(doc[axis])
+                    validate(self.controls[axis], doc[axis], axis)
+                    settings[axis] = doc[axis]
+            flags = [part for key, value in settings.items()
+                     for part in ("--"+key.replace("_", "-"), str(value))]
+            report = cli("validate", scene, *flags)
+            if settings["width"] * settings["height"] > self.limits["max_pixels"]:
+                raise ValueError("Film exceeds the session pixel limit")
+            settings.update(scene=label, revision=rev)
+            if name == "mote_validate":
+                validation=dict(valid=True,report=report,settings=settings,inactive=scene_edits.inactive(doc,settings))
+                lines=[]
+                for line in report.splitlines():
+                    key,_,values=line.partition(" ")
+                    if key in ("refinement_stats","footprint_stats"):
+                        validation[key]=json.loads(values)
+                    else:
+                        lines.append(line)
+                validation["report"]="\n".join(lines)
+                return content(validation)
+            if len(self.jobs) == self.limits["jobs"]:
+                raise ValueError("Session full. Start a new session.")
+            if any(j.status()["state"] == "running" for j in self.jobs.values()):
+                raise ValueError("One active job per session")
+            n = len(self.jobs)+1
+            settings["job"] = n
+            self.jobs[n] = Job(self.folder / str(n), scene, settings, flags)
+            return content(self.jobs[n].data)
+        if name=="mote_compare":
+            outputs=[]
+            for key in ("reference","candidate"):
+                selected=self.jobs.get(args[key])
+                if not selected or selected.status()["state"]!="complete" or "rgba" not in selected.data["outputs"]:
+                    raise ValueError(f"Expected a completed {key} job with raw or all output")
+                outputs.append(selected.out)
+            flags=["--region",*map(str,args["region"])] if "region" in args else []
+            return content(json.loads(cli("compare",*outputs,*flags)))
+        job = self.jobs.get(args["job"])
+        if not job:
+            raise ValueError("Unknown job")
+        if name == "mote_cancel":
+            return content(job.cancel())
+        if name == "mote_output":
+            return job.output(args["format"], args.get("offset", 0))
+        return content(job.status())
+
+    def handle(self, request):
+        if not isinstance(request, dict) or request.get("jsonrpc") != "2.0" or not isinstance(request.get("method"), str):
+            return failure(None, -32600, "Invalid request")
+        method = request["method"]
+        if "id" not in request:
+            if method == "notifications/initialized" and self.state == "initializing":
+                self.state = "ready"
+            return None
+        ident, params = request["id"], request.get("params", {})
+        if type(ident) not in (str, int):
+            return failure(None, -32600, "Invalid id")
+        if not isinstance(params, dict):
+            return failure(ident, -32602, "Invalid params")
+        if method == "ping":
+            result = {}
+        elif method == "initialize" and self.state == "new":
+            if (not isinstance(params.get("protocolVersion"), str) or
+                    not isinstance(params.get("clientInfo"), dict) or not isinstance(params.get("capabilities"), dict)):
+                return failure(ident, -32602, "Invalid initialize")
+            self.state = "initializing"
+            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.3.0"))
+        elif self.state != "ready":
+            return failure(ident, -32600, "Initialize the session first")
+        elif method == "tools/list":
+            result = dict(tools=list(self.tools.values()))
+        elif method == "tools/call":
+            name = params.get("name")
+            if not isinstance(name, str) or name not in self.tools:
+                return failure(ident, -32602, "Unknown tool")
+            try:
+                result = self.call(name, params.get("arguments", {}))
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                result = content({"error": str(error)}, error=True)
+        else:
+            return failure(ident, -32601, "Method not found")
+        return dict(jsonrpc="2.0", id=ident, result=result)
+
+    def serve(self):
+        try:
+            for line in sys.stdin.buffer:
+                try:
+                    response = self.handle(json.loads(line.decode("utf-8")))
+                except (UnicodeError, ValueError, RecursionError):
+                    response = failure(None, -32700, "Parse error")
+                if response:
+                    print(json.dumps(response, allow_nan=False, separators=(",", ":")), flush=True)
+        finally:
+            for job in self.jobs.values():
+                job.cancel()
+
+
+def failure(ident, code, message):
+    return dict(jsonrpc="2.0", id=ident, error=dict(code=code, message=message))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scene", type=Path, action="append",
+                        help="Freeze a .mote file or trusted USD stage (including resolved assets) by filename stem")
+    parser.add_argument("--texture", action="append", nargs=2, metavar=("SPACE","IMAGE"), default=[],
+                        help="Freeze a PNG (srgb, linear or raw) or EXR (hdr) for mote_edit")
+    parser.add_argument("--environment", action="append", type=Path, metavar="EXR", default=[],
+                        help="Freeze a linear RGB lat-long OpenEXR map for mote_edit")
+    parser.add_argument("--max-pixels", type=int, default=1048576, help="Session film cap, up to native CLI maximum")
+    opts = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="mote-mcp-") as folder:
+        Server(Path(folder), opts.scene or [ROOT / "fixtures/studio.mote"], opts.max_pixels, opts.texture, opts.environment).serve()

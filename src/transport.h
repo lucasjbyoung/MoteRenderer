@@ -1,0 +1,192 @@
+// All directions point away from the interface. n faces the incident side.
+// eta = transmitted IOR / incident IOR. Values include the outgoing cosine.
+enum Surface : uint { Diffuse, Conductor, Dielectric, OpenPBR };
+struct Material {
+    float3 color;
+    float alpha,ior;
+    uint kind,pad;
+    float3 absorption={}; // RGB inverse metres inside a closed dielectric
+};
+struct Evaluation { float3 value; float pdf; };
+struct Scatter { float3 direction,weight; float pdf,etaScale; };
+struct AreaLight { float3 center,u,v,emission; }; // orthogonal half edges, front = u cross v
+// Exact 24-bit selection intervals shared by traversal and explicit sampling.
+struct SkyCell { float3 value; float end,pdf,high,low; };
+struct LightDistribution {
+    uint count;
+    float end[64],probability[64];
+    uint skyWidth,skyHeight,sampleSky;
+    float skyRotation;
+    uint splitVisibility;
+};
+static_assert(sizeof(LightDistribution)==536 && sizeof(SkyCell)==32);
+struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; }; // right/up span half the image
+struct Medium { float extinction,albedo,g,pad; };
+// A zero ceiling leaves the default fixed-budget pipeline untouched.
+// With a nonzero ceiling and zero noise, measure all samples without adaptation.
+struct SamplingPolicy { uint ceiling,minimum,pilot,noise; };
+// Small jobs get no measured benefit from an extra Metal dispatch.
+// Keep the host and shader decision identical, including the pilot bypass.
+inline bool compactPolicy(SamplingPolicy p,uint w,uint h) {
+    return p.noise && p.ceiling>p.minimum && w*h>=512u*512u;
+}
+struct Moment { uint count,target; float mean,m2; };
+static_assert(sizeof(SamplingPolicy)==16 && sizeof(Moment)==16);
+struct Settings {
+    Camera camera;
+    uint width,height,seed,depth,roulette,first,count,independent;
+    Medium medium;
+};
+static_assert(sizeof(Material)==48 && sizeof(Camera)==80 && sizeof(Settings)==128 && sizeof(AreaLight)==64);
+
+// Uniform pupil, constant exposure. Focus is measured along the optical axis.
+struct CameraRay { float3 o,d; };
+inline CameraRay primary(Camera c,float x,float y,float u,float v) {
+    float3 center=c.forward+(x+c.shiftX)*c.right+(y+c.shiftY)*c.up;
+    if (c.radius==0) return {c.eye,normalize(center)};
+    float phi=2*piM*v;
+    float3 shift=c.radius*sqrt(u)*(cos(phi)*normalize(c.right)+sin(phi)*normalize(c.up));
+    return {c.eye+shift,normalize(c.focus*center-shift)};
+}
+
+inline uint scramble(uint x) {
+    x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; return x^(x>>16);
+}
+inline float dimension(uint key,uint k) {
+    return float(scramble(key+k*0x9e3779b9u)>>8)*0x1p-24f;
+}
+// First five columns of the base-two Sobol net. Each dimension has
+// an independent prefix scramble. Lower 19 bits jitter inside the cell.
+inline float stratified(uint blockKey,uint sampleId,uint dim,uint jitterKey) {
+    uint cell=0;
+    if (dim==453) {
+        // Third coordinate for the first light choice. Polynomial x²+x+1,
+        // initial numerators 1,3. v[j] = v[j-1] XOR v[j-2] XOR (v[j-2]>>2).
+        cell=(sampleId&1?16u:0u)^(sampleId&2?24u:0u)^(sampleId&4?12u:0u)^
+             (sampleId&8?18u:0u)^(sampleId&16?29u:0u);
+    } else {
+        uint column=16;
+        for (uint b=0;b<5;++b) {
+            if (sampleId & (1u<<b)) cell^=column;
+            column=(dim&1u)?column^(column>>1):column>>1;
+        }
+    }
+    uint salt=scramble(blockKey+dim*0x9e3779b9u);
+    uint prefix=1;
+    for (int b=4;b>=0;--b) {
+        uint flip=(salt>>prefix)&1u;
+        prefix=prefix*2+(((cell>>b)&1u)^flip);
+    }
+    uint bits=((prefix&31u)<<19)|(scramble(jitterKey+dim*0x9e3779b9u)>>13);
+    return float(bits)*0x1p-24f;
+}
+inline float powerWeight(float a,float b) {
+    if (a<=0) return 0;
+    float r=b/a;
+    return 1/(1+r*r);
+}
+inline float fresnel(float c,float eta) {
+    float t2=eta*eta-(1-c*c);
+    if (t2<=0) return 1;
+    float t=sqrt(t2);
+    float rs=(c-t)/(c+t),rp=(eta*eta*c-t)/(eta*eta*c+t);
+    return 0.5f*(rs*rs+rp*rp);
+}
+inline float3 tangentFor(float3 n) {
+    return normalize(cross(n,fabs(n.y)<0.9f?vec(0,1,0):vec(1,0,0)));
+}
+inline float3 azimuth(float3 n,float phase) {
+    float3 t=tangentFor(n);
+    return t*cos(phase)+cross(n,t)*sin(phase);
+}
+// Homogeneous grey extinction. Propagation directions, positive g is forward.
+inline float phaseHG(float c,float g) {
+    float den=1+g*g-2*g*fmin(1.f,fmax(-1.f,c));
+    return (1-g*g)/(4*piM*den*sqrt(den));
+}
+inline float phaseCosine(float u,float g) {
+    // Expanded inverse CDF removes the removable singularity at g = 0.
+    float z=2*u-1,h=1+g*z;
+    float num=2*z+g*(3+z*z+g*(2*z+g*(z*z-1)));
+    return fmin(1.f,fmax(-1.f,num/(2*h*h)));
+}
+inline Scatter phaseSample(float3 d,float g,float u,float v) {
+    float c=phaseCosine(u,g);
+    float3 l=c*d+sqrt(fmax(0.f,1-c*c))*azimuth(d,2*piM*v);
+    return {normalize(l),vec(1),phaseHG(c,g),1};
+}
+// Sample the spherical cap reflected by the stretched hemisphere.
+inline float3 visibleNormal(float3 n,float3 v,float alpha,float x,float y) {
+    float3 stretched=normalize(alpha*v+(1-alpha)*dot(n,v)*n);
+    float z=1-x*(1+dot(n,stretched));
+    float3 sum=stretched+z*n+sqrt(fmax(0.f,1-z*z))*azimuth(n,2*piM*y);
+    return normalize(alpha*sum+(1-alpha)*dot(n,sum)*n);
+}
+inline Evaluation evaluate(Material m,float3 n,float3 v,float3 l,float eta) {
+    float nv=dot(n,v),nl=dot(n,l);
+    Evaluation zero={vec(0),0};
+    if (nv<=0 || nl==0) return zero;
+    if (m.kind==Diffuse) {
+        float p=fmax(0.f,nl)/piM;
+        return {m.color*p,p};
+    }
+    bool transmit=nl<0;
+    if (m.alpha==0 || (transmit && m.kind!=Dielectric)) return zero;
+    float3 h=normalize(v+(transmit?eta:1.f)*l);
+    float nh=dot(n,h);
+    if (nh<0) { h=-h; nh=-nh; }
+    float vh=dot(v,h),lh=dot(l,h);
+    if (vh<=0 || (transmit?lh>=0:lh<=0)) return zero;
+    float a2=m.alpha*m.alpha;
+    float denom=fmax(0.f,1-nh*nh)+a2*nh*nh;
+    float normalPdf=a2*smith(nv,a2)*vh/(piM*denom*denom*nv);
+    float exitMask=smith(fabs(nl),a2);
+    if (m.kind==Conductor) {
+        float u=fmax(0.f,1-vh),p=normalPdf/(4*vh);
+        float3 F=m.color+(1-m.color)*(u*u*u*u*u);
+        return {F*(exitMask*p),p};
+    }
+    float F=fresnel(vh,eta);
+    if (!transmit) {
+        float p=normalPdf*F/(4*vh);
+        return {vec(exitMask*p),p};
+    }
+    float den=vh+eta*lh;
+    if (F>=1 || den==0) return zero;
+    float p=normalPdf*(1-F)*eta*eta*(-lh)/(den*den);
+    return {vec(exitMask*p/(eta*eta)),p};
+}
+inline Scatter scatter(Material m,float3 n,float3 v,float eta,float x,float y,float branch) {
+    Scatter reject={vec(0),vec(0),0,1};
+    if (dot(n,v)<=0) return reject;
+    if (m.kind==Diffuse) {
+        float3 l=sqrt(1-x)*n+sqrt(x)*azimuth(n,2*piM*y);
+        return {l,m.color,fmax(0.f,dot(n,l))/piM,1};
+    }
+    float3 h=m.alpha==0?n:visibleNormal(n,v,m.alpha,x,y);
+    float c=dot(v,h);
+    if (c<=0) return reject;
+    bool through=m.kind==Dielectric && branch>=fresnel(c,eta);
+    float3 l=through?(-v+(c-sqrt(fmax(0.f,eta*eta-1+c*c)))*h)/eta:2*c*h-v;
+    l=normalize(l);
+    if (through?dot(n,l)>=0:dot(n,l)<=0) return reject;
+    float scale=through?eta*eta:1.f;
+    if (m.alpha==0) return {l,vec(1/scale),0,scale}; // ideal glass, discrete mass
+    Evaluation e=evaluate(m,n,v,l,eta);
+    if (e.pdf<=0) return reject;
+    return {l,e.value/e.pdf,e.pdf,scale};
+}
+inline float areaPdf(AreaLight light,float3 delta) {
+    float3 area=4*cross(light.u,light.v);
+    float dist2=dot(delta,delta),proj=-dot(area,delta);
+    return proj>0?dist2*sqrt(dist2)/proj:0.f;
+}
+inline float emitterHit(AreaLight light,float3 o,float3 d) {
+    float3 n=cross(light.u,light.v);
+    float den=dot(n,d);
+    if (den==0) return -1;
+    float t=dot(n,light.center-o)/den;
+    float3 p=o+t*d-light.center;
+    if (fabs(dot(light.u,p))>dot(light.u,light.u) || fabs(dot(light.v,p))>dot(light.v,light.v)) return -1;
+    return t;
+}

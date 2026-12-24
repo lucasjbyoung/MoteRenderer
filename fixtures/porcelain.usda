@@ -1,0 +1,13 @@
+#usda 1.0
+(
+    defaultPrim = "Studio"
+    metersPerUnit = 1
+    upAxis = "Y"
+    subLayers = [@studio.usda@]
+)
+over "Studio"
+{
+    over "Clay" (
+        prepend references = @porcelain.mtlx@</MaterialX/Materials/bowl>
+    ) {}
+}

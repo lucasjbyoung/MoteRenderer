@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <open_pbr_surface name="brass" type="surfaceshader">
+    <input name="base_color" type="color3" value="0.95, 0.57, 0.2"/>
+    <input name="base_metalness" type="float" value="1"/>
+    <input name="specular_roughness" type="float" value="0.29"/>
+  </open_pbr_surface>
+  <open_pbr_surface name="slate" type="surfaceshader">
+    <input name="base_color" type="color3" value="0.035, 0.085, 0.18"/>
+    <input name="base_diffuse_roughness" type="float" value="0.55"/>
+    <input name="coat_weight" type="float" value="0.4"/>
+    <input name="coat_roughness" type="float" value="0.18"/>
+  </open_pbr_surface>
+  <surfacematerial name="polished" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="brass"/>
+  </surfacematerial>
+  <surfacematerial name="blue" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="slate"/>
+  </surfacematerial>
+  <collection name="stand" includegeom="/" excludegeom="/instances/i1"/>
+  <look name="gallery">
+    <materialassign name="plinth" material="blue" collection="stand"/>
+    <materialassign name="ornament" material="polished" geom="/instances/i1"/>
+  </look>
+  <look name="night">
+    <materialassign name="monochrome" material="blue" geom="/"/>
+  </look>
+  <look name="detail">
+    <materialassign name="ornament" material="polished" geom="/World/Sculpture"/>
+  </look>
+</materialx>

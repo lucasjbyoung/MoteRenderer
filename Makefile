@@ -1,0 +1,257 @@
+CXX = clang++
+FLAGS = -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -fobjc-arc
+LIBS = -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO
+HAVE_EXR := $(shell pkg-config --exists OpenEXR 2>/dev/null && echo yes)
+ifeq ($(HAVE_EXR),yes)
+EXR_FLAGS = -DMOTE_EXR $(shell pkg-config --cflags OpenEXR)
+EXR_LIBS = $(shell pkg-config --libs OpenEXR)
+FLAGS += $(EXR_FLAGS)
+LIBS += $(EXR_LIBS)
+endif
+
+build/mote: src/output.h src/main.mm src/trace.h src/render.metal Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) src/main.mm -o $@ $(LIBS)
+
+.PHONY: test
+test: build/mote build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh test-interfaces
+	python3 tests/material_graph.py
+	python3 bench/visibility.py
+	./build/analytic
+	./build/transport
+	./build/surface-test
+	./build/environment-test
+	./build/traversal
+	./build/boundaries
+	./build/mote --check
+	./build/mesh --check
+
+build/analytic: tests/analytic.cpp src/trace.h Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@
+
+build/traversal: tests/traversal.mm src/environment.h src/attributes.h src/surface_types.h src/metal.h src/scene.h src/geometry.h src/geometry.metal src/trace.h src/transport.h Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@ -framework Metal -framework Foundation
+
+# No downloads during ordinary builds. Run python3 tools/setup_pbr.py once.
+PBR_ROOT = build/pbr
+ifneq ($(wildcard $(PBR_ROOT)/adobe/openpbr.h),)
+PBR_FLAGS = -DMOTE_PBR -isystem $(PBR_ROOT) -isystem $(PBR_ROOT)/adobe -isystem $(PBR_ROOT)/glm-1.0.1
+PBR_SRC = src/pbr.cpp
+.PHONY: test-pbr-energy
+test: test-pbr-energy
+test-pbr-energy: build/pbr-energy
+	./build/pbr-energy
+build/pbr-energy: tests/pbr_energy.cpp $(PBR_ROOT)/noise.h src/pbr.cpp src/pbr_fields.h src/pbr_fields.def src/patterns.h src/renderer.h src/integrate.h src/program.h Makefile
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -ffp-contract=off $(PBR_FLAGS) $< -o $@
+PBR_USD = build/pbr-bridge.o build/pbr-model.o
+PBR_SHADER = build/pbr/pbr.metal
+PBR_DEPS = $(PBR_SRC) src/graph_reader.h src/pbr_controls.h src/pbr_fields.def src/pbr_fields.h src/patterns.h $(PBR_ROOT)/pbr.metal
+$(PBR_ROOT)/noise.h: tools/noise_header.py $(PBR_ROOT)/env/bin/python
+	$(PBR_ROOT)/env/bin/python tools/noise_header.py > $@.tmp
+	mv $@.tmp $@
+$(PBR_ROOT)/pbr.metal: src/pbr.cpp $(PBR_ROOT)/noise.h src/patterns.h src/pbr_fields.def src/pbr_fields.h src/integrate.h $(PBR_ROOT)/adobe/openpbr.h Makefile
+	echo '#undef vec' > $@.tmp
+	$(CXX) -E -P -CC -D__METAL_VERSION__=310 -DOPENPBR_LANGUAGE_TARGET_MSL=1 -I$(PBR_ROOT) -I$(PBR_ROOT)/adobe $< >> $@.tmp
+	echo '#define vec float3' >> $@.tmp
+	mv $@.tmp $@
+endif
+
+
+SHADING = src/integrate.h src/moments.h src/program.h src/surface_types.h src/tables.h src/shading.h
+CORE = $(SHADING) src/refine.h src/material_network.h src/environment.h src/sky_input.h src/image.h src/attributes.h src/renderer.h src/scene.h src/geometry.h src/trace.h src/transport.h src/path.h
+METAL = src/renderer.mm src/metal.h src/path.metal
+
+build/mesh: src/mesh.mm src/output.h src/fixture.h $(CORE) $(METAL) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) src/mesh.mm src/renderer.mm -o $@ $(LIBS)
+
+build/environment-test: tests/environment.cpp $(CORE) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@
+
+build/surface-test: tests/surface.cpp $(CORE) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@
+
+build/transport: tests/transport.cpp src/fixture.h $(CORE) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@
+
+build/boundaries: tests/boundaries.mm src/fixture.h $(CORE) $(METAL) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< src/renderer.mm -o $@ -framework Metal -framework Foundation
+
+build/pbr-energy: $(CORE) $(PBR_DEPS)
+
+build/pbr-model.o: $(PBR_DEPS) $(CORE) Makefile
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -ffp-contract=off $(PBR_FLAGS) -c src/pbr.cpp -o $@
+
+build/pbr-bridge.o: $(PBR_DEPS) $(CORE) src/snapshot.mm src/controls.h Makefile
+	$(CXX) $(FLAGS) $(PBR_FLAGS) -c src/snapshot.mm -o $@
+
+# Optional standalone upstream OpenUSD build. Never set this to a DCC SDK.
+USD_ROOT ?= $(CURDIR)/build/sdk/local
+TBB_ROOT ?= /opt/homebrew/opt/tbb
+USD_FLAGS = $(if $(PBR_SRC),-DMOTE_PBR) -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -DNDEBUG -isystem $(USD_ROOT)/include -isystem $(TBB_ROOT)/include -include $(TBB_ROOT)/include/tbb/version.h
+USD_LIBS = -L$(USD_ROOT)/lib -Wl,-rpath,$(USD_ROOT)/lib -L$(TBB_ROOT)/lib -ltbb -lusd_hd -lusd_hf -lusd_usdGeom -lusd_usd -lusd_sdf -lusd_plug -lusd_vt -lusd_gf -lusd_tf -lusd_arch -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO
+
+build/usd-%.o: usd/%.cpp usd/translate.h usd/openpbr.h $(CORE) $(PBR_DEPS) Makefile
+	mkdir -p build
+	$(CXX) $(USD_FLAGS) $(if $(filter usd/translate.cpp,$<),$(EXR_FLAGS)) -c $< -o $@
+
+build/usd-renderer.o: $(PBR_DEPS) $(CORE) $(METAL) Makefile
+	mkdir -p build
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -fobjc-arc $(PBR_FLAGS) -c src/renderer.mm -o $@
+
+build/hdMote/hdMote.dylib: build/usd-delegate.o build/usd-translate.o build/usd-renderer.o $(PBR_USD) usd/plugInfo.json
+	mkdir -p build/hdMote/resources
+	cp usd/plugInfo.json build/hdMote/
+	cp src/trace.h src/geometry.h src/transport.h $(SHADING) src/path.h src/path.metal $(PBR_SHADER) build/hdMote/resources/
+	$(CXX) -dynamiclib $(filter %.o,$^) -o $@ $(USD_LIBS) $(EXR_LIBS) -framework Foundation
+
+build/mote-usd: build/usd-cli.o build/usd-translate.o build/usd-renderer.o $(PBR_USD) usd/output.mm src/output.h
+	$(CXX) $(FLAGS) $(filter %.o,$^) usd/output.mm -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS)
+
+ifneq ($(wildcard build/pbr/local/usdMtlx.dylib),)
+MX_RUN = PXR_PLUGINPATH_NAME="$(CURDIR)/build/pbr/local"
+endif
+ifneq ($(wildcard build/pbr/view/usdMtlx.dylib),)
+MX_VIEW = :$(CURDIR)/build/pbr/view
+endif
+.PHONY: test-usd
+test-usd: build/mote-usd build/hdMote/hdMote.dylib
+ifneq ($(PBR_SRC),)
+ifneq ($(MX_RUN),)
+	$(MX_RUN) $(USD_ROOT)/bin/usdchecker fixtures/enamel.usda
+	$(MX_RUN) $(USD_ROOT)/bin/usdchecker fixtures/relief.usda
+	$(MX_RUN) $(USD_ROOT)/bin/usdchecker fixtures/porcelain.usda
+endif
+	PXR_PLUGINPATH_NAME=$(CURDIR)/build/hdMote ./build/mote-usd --check-enamel
+	PXR_PLUGINPATH_NAME=$(CURDIR)/build/hdMote ./build/mote-usd --check-relief
+endif
+	$(USD_ROOT)/bin/usdchecker fixtures/studio.usda
+	$(USD_ROOT)/bin/usdchecker fixtures/two-lights.usda
+	$(USD_ROOT)/bin/usdchecker fixtures/lens.usda
+	$(USD_ROOT)/bin/usdchecker fixtures/primvars.usda
+	$(USD_ROOT)/bin/usdchecker fixtures/dome.usda
+	PXR_PLUGINPATH_NAME=$(CURDIR)/build/hdMote ./build/mote-usd --check-primvars
+	PXR_PLUGINPATH_NAME=$(CURDIR)/build/hdMote ./build/mote-usd --check-lens
+	PXR_PLUGINPATH_NAME=$(CURDIR)/build/hdMote ./build/mote-usd --check-pair
+	PXR_PLUGINPATH_NAME=$(CURDIR)/build/hdMote ./build/mote-usd --check
+
+build/score: bench/score.cpp build/usd-translate.o build/usd-renderer.o $(PBR_USD) usd/output.mm src/output.h
+	$(CXX) $(USD_FLAGS) $(FLAGS) bench/score.cpp $(filter %.o,$^) usd/output.mm -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS)
+
+# Distinct ABI for upstream Python-enabled usdview, isolated from the headless plugin.
+VIEW_ROOT = $(CURDIR)/build/sdk/view
+VIEW_ENV = $(CURDIR)/build/sdk/viewenv
+VIEW_PYTHON = $(VIEW_ENV)/bin/python
+VIEW_FLAGS = $(subst $(USD_ROOT),$(VIEW_ROOT),$(USD_FLAGS)) -isystem $(shell $(VIEW_PYTHON) -c 'import sysconfig;print(sysconfig.get_path("include"))')
+build/view-%.o: usd/%.cpp usd/translate.h usd/openpbr.h $(CORE) $(PBR_DEPS) Makefile
+	mkdir -p build
+	$(CXX) $(VIEW_FLAGS) $(if $(filter usd/translate.cpp,$<),$(EXR_FLAGS)) -c $< -o $@
+
+build/viewPlugin/hdMote.dylib: build/view-delegate.o build/view-translate.o build/usd-renderer.o $(PBR_USD) usd/plugInfo.json
+	mkdir -p build/viewPlugin/resources
+	cp usd/plugInfo.json build/viewPlugin/
+	cp src/trace.h src/geometry.h src/transport.h $(SHADING) src/path.h src/path.metal $(PBR_SHADER) build/viewPlugin/resources/
+	$(CXX) -dynamiclib $(filter %.o,$^) -o $@ $(subst $(USD_ROOT),$(VIEW_ROOT),$(USD_LIBS)) $(EXR_LIBS) -lusd_python -lusd_boost $(shell $(VIEW_PYTHON) -c 'import sysconfig,os; print(os.path.join(sysconfig.get_config_var("LIBDIR"),sysconfig.get_config_var("LDLIBRARY")))')
+
+VIEW_RUN = HOME="$(CURDIR)/build/viewHome" DYLD_LIBRARY_PATH="$(VIEW_ROOT)/lib" \
+	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(VIEW_ROOT)/lib/python" \
+	PXR_PLUGINPATH_NAME="$(CURDIR)/build/viewPlugin$(MX_VIEW)" $(VIEW_PYTHON)
+.PHONY: test-viewer test-record
+test-viewer: build/viewPlugin/hdMote.dylib
+	mkdir -p build/viewHome
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/testusdview --renderer Mote --camera /Studio/Camera \
+		--testScript usd/viewer-test.py fixtures/studio.usda
+
+ifneq ($(PBR_SRC),)
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/testusdview --renderer Mote --camera /Studio/Camera \
+		--testScript usd/viewer-test.py fixtures/enamel.usda
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/testusdview --renderer Mote --camera /Studio/Camera \
+		--testScript usd/viewer-test.py fixtures/relief.usda
+endif
+
+build/record-test: tests/record.cpp Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@ $(shell pkg-config --libs OpenEXR)
+
+ifeq ($(HAVE_EXR),yes)
+test-record: test-usd build/viewPlugin/hdMote.dylib build/record-test build/mote-render-usd
+	mkdir -p build/viewHome
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/usdrecord --renderer Mote --camera /Studio/Camera \
+		--imageWidth 160 --colorCorrectionMode disabled --disableCameraLight \
+		fixtures/studio.usda build/usdrecord.exr
+	./build/record-test
+ifneq ($(PBR_SRC),)
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/usdrecord --renderer Mote --camera /Studio/Camera \
+		--imageWidth 160 --colorCorrectionMode disabled --disableCameraLight \
+		fixtures/enamel.usda build/usdrecord-enamel.exr
+	./build/record-test build/usd-enamel.exr build/usdrecord-enamel.exr
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/usdrecord --renderer Mote --camera /Studio/Camera \
+		--imageWidth 160 --colorCorrectionMode disabled --disableCameraLight \
+		fixtures/relief.usda build/usdrecord-relief.exr
+	./build/record-test build/usd-relief.exr build/usdrecord-relief.exr
+ifneq ($(MX_VIEW),)
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/usdrecord --renderer Mote --camera /Studio/Camera \
+		--imageWidth 160 --colorCorrectionMode disabled --disableCameraLight \
+		fixtures/porcelain.usda build/usdrecord-porcelain.exr
+	./build/record-test build/usd-enamel.exr build/usdrecord-porcelain.exr
+endif
+endif
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/usdrecord --renderer Mote --camera /Studio/Camera \
+		--imageWidth 160 --colorCorrectionMode disabled --disableCameraLight \
+		fixtures/lens.usda build/usdrecord-lens.exr
+	./build/record-test build/usd-lens.exr build/usdrecord-lens.exr
+	@set -e; folder=$$(mktemp -d build/print-XXXXXX); \
+	python3 fixtures/print_tile.py $$folder/assets; \
+	$(USD_ROOT)/bin/usdchecker $$folder/assets/print.usda; \
+	./build/mote-render-usd render $$folder/assets/print.usda --output $$folder/direct; \
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/usdrecord --renderer Mote --camera /Studio/Camera \
+	    --imageWidth 160 --colorCorrectionMode disabled --disableCameraLight \
+	    $$folder/assets/print.usda $$folder/record.exr; \
+	./build/record-test $$folder/direct/frame.exr $$folder/record.exr; \
+	python3 tests/dome.py $$folder/assets $$folder/direct/frame.exr; \
+	$(USD_ROOT)/bin/usdchecker $$folder/assets/hdr.usda; \
+	./build/mote-render-usd render $$folder/assets/hdr.usda --output $$folder/dome; \
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/usdrecord --renderer Mote --camera /Studio/Camera \
+	    --imageWidth 160 --colorCorrectionMode disabled --disableCameraLight \
+	    $$folder/assets/hdr.usda $$folder/dome.exr; \
+	./build/record-test $$folder/dome/frame.exr $$folder/dome.exr
+else
+test-record:
+	@echo "test-record requires OpenEXR and pkg-config" >&2
+	@exit 1
+endif
+
+CLI_SRC = src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
+build/mote-render: $(CLI_SRC) $(PBR_DEPS)
+	mkdir -p build
+	$(CXX) $(FLAGS) $(PBR_FLAGS) src/cli.mm src/snapshot.mm src/renderer.mm $(PBR_SRC) -o $@ $(LIBS)
+
+build/mote-render-usd: $(CLI_SRC) $(if $(PBR_SRC),build/pbr-model.o) build/usd-standalone.o build/usd-translate.o build/usd-renderer.o
+	$(CXX) $(FLAGS) $(PBR_FLAGS) -DMOTE_USD src/cli.mm src/snapshot.mm $(filter %.o,$^) -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS)
+
+BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
+.PHONY: test-blender test-blender-ui
+ifeq ($(HAVE_EXR),yes)
+build/pass-test: tests/passes.cpp Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@ $(shell pkg-config --libs OpenEXR)
+test-blender: build/pass-test
+endif
+test-blender: build/mote-render
+	BLENDER="$(BLENDER)" MOTE_VERIFY_EXR="$(HAVE_EXR)" python3 tests/run_blender.py
+
+test-blender-ui: build/mote-render
+	BLENDER="$(BLENDER)" python3 tests/run_blender.py --gui
+
+.PHONY: test-interfaces test-cli-usd
+test-interfaces: build/mote-render
+	python3 tests/interfaces.py
+
+test-cli-usd: build/mote-render build/mote-render-usd
+	$(MX_RUN) python3 tests/interfaces.py --usd

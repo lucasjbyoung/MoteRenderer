@@ -1,0 +1,323 @@
+"""Run only via the isolated factory-startup targets in the Makefile."""
+from pathlib import Path
+import json
+import math
+import os
+import sys
+import time
+
+import bpy
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = Path(os.environ["MOTE_BLENDER_OUT"])
+MODE = os.environ["MOTE_TEST"]
+sys.path.insert(0, str(ROOT / "blender"))
+import mote_engine
+
+assert bpy.app.version == (5, 3, 1) and bpy.app.build_hash == b'6dba84d904e6'
+assert bpy.app.factory_startup
+scene = bpy.context.scene
+settings = scene.render
+
+
+def add(name, data, location):
+    obj = bpy.data.objects.new(name, data)
+    scene.collection.objects.link(obj)
+    obj.location = location
+    return obj
+
+
+def make_scene():
+    for obj in list(scene.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    scene.world = None
+    data = json.loads((ROOT / "fixtures/studio.mote").read_text())
+    for i, (name, pos, scale) in enumerate([("Floor", (0, 0, 0), (1, 1, 1)),
+                                           ("Clay", (-.3, .3, .01), (1, .8, 1.2))]):
+        geo, color = data['meshes'][i], data['materials'][i]['color']
+        mesh = bpy.data.meshes.new(name)
+        ix = geo['indices']
+        mesh.from_pydata([(x, -z, y) for x, y, z in geo['vertices']], [],
+                         [ix[k:k+3] for k in range(0, len(ix), 3)])
+        mesh.update()
+        obj = add(name, mesh, pos)
+        obj.scale = scale
+        mat = bpy.data.materials.new(name)
+        mat.node_tree.nodes["Principled BSDF"].inputs['Base Color'].default_value = [*color, 1]
+        mesh.materials.append(mat)
+    light = bpy.data.lights.new("Key", 'AREA')
+    light.shape, light.size, light.size_y = 'RECTANGLE', 2, 1.5
+    light.color, light.energy, light.normalize = (1, .95, .9), 36 * math.pi, True
+    add("Key", light, (-.6, -1, 3.5))
+    camera = bpy.data.cameras.new("Camera")
+    camera.sensor_fit, camera.sensor_width, camera.lens = 'HORIZONTAL', 56, 50
+    scene.camera = add("Camera", camera, (0, -5, 1.4))
+    scene.camera.rotation_euler = (math.pi / 2, 0, 0)
+    settings.engine = 'MOTE'
+    settings.resolution_x, settings.resolution_y, settings.resolution_percentage = 160, 120, 100
+    settings.image_settings.file_format = 'OPEN_EXR'
+    settings.image_settings.color_mode, settings.image_settings.color_depth = 'RGBA', '32'
+    settings.use_compositing = False
+    bpy.context.view_layer.update()
+
+
+def compare(name):
+    img = bpy.data.images.load(str(OUT / (name + ".exr")), check_existing=False)
+    assert tuple(img.size) == (160, 120)
+    pixels = np.array(img.pixels[:], dtype=np.float32).reshape(120, 160, 4)[::-1]
+    target = name+"-reference" if name in ("porcelain","uncoated","relief","tessellated","shadow_only","pair","fabric","dome","world","adaptive") else "reference"
+    raw = np.fromfile(OUT / target / "frame.rgba", np.float32).reshape(pixels.shape)
+    err = np.linalg.norm(pixels[:, :, :3]-raw[:, :, :3]) / np.linalg.norm(raw[:, :, :3])
+    print(f"Mote {name} EXR vs CLI linear RGB relative L2 {err:.9g}", flush=True)
+    assert (pixels[:, :, 3] == 1).all() and err < .01
+    if name == "batch0001":
+        final = bpy.data.images.load(str(OUT / "final.exr"), check_existing=False)
+        assert np.array_equal(img.pixels[:], final.pixels[:])
+        print("Mote batch and final exact PASS", flush=True)
+    bpy.data.images.remove(img)
+
+
+def render_final(name="final"):
+    settings.filepath = str(OUT / (name + ".exr"))
+    start = time.monotonic()
+    assert bpy.ops.render.render(write_still=True) == {'FINISHED'}
+    print(f"Mote {name} wall {(time.monotonic()-start)*1000:.3f} ms", flush=True)
+    compare(name)
+
+
+def gui():
+    import gpu
+    from mathutils import Vector
+    import traceback
+
+    area = next(a for a in bpy.context.screen.areas if a.type == 'VIEW_3D')
+    space = area.spaces.active
+    space.overlay.show_overlays = False
+    space.show_gizmo = False
+    view = space.region_3d
+    view.view_perspective = 'PERSP'
+    view.view_rotation = scene.camera.matrix_world.to_quaternion()
+    view.view_distance = 5
+    view.view_location = Vector((0, 0, 1.4))
+    space.lens = 32
+    space.shading.type = 'RENDERED'
+    start = time.monotonic()
+    phase = 0
+    last = 3 if mote_engine.PBR_FIELDS else 2
+    awaiting = None
+
+    def tick():
+        nonlocal phase, awaiting
+        try:
+            assert time.monotonic() - start < 30, ("viewport timeout", phase, frames[-4:])
+            if not frames:
+                return .08
+            r, g, b = frames[-1][:3]
+            if (phase == 0 and r > g > b and r > .05 or
+                phase == 1 and g > r and g > b and g > .05 or
+                phase == 2 and last == 3 and b > g and b > r and b > .05 or
+                phase == last and max(r, g, b) < .005):
+                if awaiting is None:
+                    awaiting = time.monotonic()
+                    return .25
+                print(f"Mote viewport edit {phase} center {frames[-1]} at {time.monotonic()-start:.3f} s", flush=True)
+                with bpy.context.temp_override(area=area):
+                    bpy.ops.screen.screenshot_area(filepath=str(OUT / f"viewport{phase}.png"))
+                grab = bpy.data.images.load(str(OUT / f"viewport{phase}.png"), check_existing=False)
+                w, h = grab.size
+                k = (w*(h//2)+w//2)*4
+                center = tuple(grab.pixels[k:k+3])
+                print("Viewport screenshot RGB", center, flush=True)
+                # The OS display profile and area header affect the screenshot.
+                # Check the visible edit separately from the linear EXR comparison.
+                bpy.data.images.remove(grab)
+                visible = (np.argmax(center) == phase and max(center) > .5) if phase < last else max(center) < .005
+                if not visible:
+                    assert time.monotonic() - awaiting < 2.5, ("Window did not present", phase, center)
+                    return .12
+                awaiting = None
+                frames.clear()
+                if phase == 0:
+                    mat = bpy.data.materials["Clay"]
+                    mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (.03, .65, .1, 1)
+                elif phase == 1 and last == 3:
+                    surface = bpy.data.materials["Clay"].mote_openpbr
+                    surface.base_color = (.03,.09,.84)
+                    surface.specular_roughness = .55
+                    surface.coat_weight = .3
+                    surface.enabled = True
+                elif phase == last-1:
+                    view.view_location = Vector((20, 0, 1.4))
+                    area.tag_redraw()
+                else:
+                    print("Mote viewport edit PASS", flush=True)
+                    bpy.ops.wm.quit_blender()
+                    return None
+                phase += 1
+            return .08
+        except Exception:
+            traceback.print_exc()
+            bpy.ops.wm.quit_blender()
+            return None
+
+    bpy.app.timers.register(tick, first_interval=.2)
+
+
+if MODE == "gui":
+    bpy.context.preferences.view.show_splash = False
+    import gpu
+    frames = []
+    draw = mote_engine.MoteEngine.view_draw
+
+    def inspect_draw(self, context, depsgraph):
+        draw(self, context, depsgraph)
+        if self.texture:
+            x, y, w, h = gpu.state.viewport_get()
+            fb = gpu.state.active_framebuffer_get()
+            pixel = fb.read_color(x + w//2, y + h//2, 1, 1, 4, 0, 'FLOAT')
+            frames.append(tuple(pixel[0][0]))
+
+    mote_engine.MoteEngine.view_draw = inspect_draw
+
+if MODE == "world":
+    mote_engine.register()
+    make_scene()
+    bpy.data.objects.remove(bpy.data.objects["Key"],do_unlink=True)
+    scene.world = bpy.data.worlds.new("Studio")
+    tree = scene.world.node_tree
+    node = tree.nodes["Background"]
+    node.inputs["Strength"].default_value = 1.5
+    node.inputs["Color"].default_value = (.4,.55,.8,1)
+    bpy.context.view_layer.update()
+    render_final("world")
+    image = bpy.data.images.new("Dome",width=4,height=2,float_buffer=True)
+    values = [(1,.1,0),(.25,.125,.375),(1,.8,.5),(.25,.5,.125),
+              (.125,.25,.5),(6,3,1),(.5,.25,.125),(.5,.25,.75)]
+    image.pixels[:] = [c for rgb in values for c in (*rgb,1)]
+    image.update()
+    tex = tree.nodes.new("ShaderNodeTexEnvironment")
+    tex.image = image
+    tex.interpolation = 'Closest'
+    tree.links.new(tex.outputs["Color"],node.inputs["Color"])
+    bpy.context.view_layer.update()
+    render_final("dome")
+    # An independent camera miss checks Blender's own image orientation,
+    # with bright colours in distinct longitude and latitude quadrants.
+    settings.engine = 'CYCLES'
+    scene.cycles.device = 'CPU'
+    scene.cycles.samples = 1
+    scene.cycles.use_denoising = False
+    settings.filepath = str(OUT / "sky-probe.exr")
+    assert bpy.ops.render.render(write_still=True) == {'FINISHED'}
+    probe = bpy.data.images.load(settings.filepath,check_existing=False)
+    pixels = np.array(probe.pixels[:], dtype=np.float32).reshape(120,160,4)[::-1]
+    raw = np.fromfile(OUT / "dome-reference/frame.rgba",np.float32).reshape(pixels.shape)
+    for x in (30,130):
+        print("World orientation probe", x, pixels[8,x], raw[8,x], flush=True)
+        assert np.allclose(pixels[8,x],raw[8,x],atol=.0001)
+    print("World direction probes PASS",flush=True)
+    mote_engine.unregister()
+elif MODE == "porcelain":
+    mote_engine.register()
+    make_scene()
+    m = bpy.data.materials["Clay"].mote_openpbr
+    assert len(mote_engine.PBR_FIELDS)==41 and m.specular_ior==1.5
+    m.enabled = True
+    graph = bpy.data.texts.new("OpenPBR")
+    graph.write(json.dumps(json.loads((OUT/"porcelain.mote").read_text())["materials"][1]))
+    m.graph = graph
+    render_final("porcelain")
+    m.coat_weight = 0.
+    render_final("uncoated")
+    mesh = bpy.data.objects["Clay"].data.mote_refinement
+    assert mesh.levels==0 and mesh.scheme=="linear" and mesh.seams=="reject" and mesh.normals=="auto"
+    mesh.levels, mesh.scheme = 3, "loop"
+    graph.clear()
+    graph.write(json.dumps(json.loads((OUT/"relief.mote").read_text())["materials"][1]))
+    bpy.context.view_layer.update()
+    render_final("relief")
+    assert mesh.strategy=="uniform" and mesh.min_levels==mesh.target_edge_pixels==mesh.target_displacement_error==0
+    mesh.scheme,mesh.strategy,mesh.min_levels="linear","adaptive",1
+    mesh.target_edge_pixels,mesh.target_displacement_error=22.,.01
+    bpy.context.view_layer.update()
+    render_final("tessellated")
+    m.geometry_normal = (0,-1,0)
+    assert mote_engine.openpbr_surface(m,[])["inputs"]["geometry_normal"]==[0,0,1]
+    mote_engine.unregister()
+elif MODE == "fabric":
+    sys.path.insert(0,str(ROOT/"tests"))
+    from mapped_blender import setup
+    mote_engine.register()
+    make_scene()
+    setup(bpy)
+    snapshot = mote_engine.snapshot(bpy.context.evaluated_depsgraph_get())
+    assert snapshot["materials"][0]["maps"]["uv_set"] == "Fabric"
+    assert len(snapshot["textures"]) == 3
+    render_final("fabric")
+    mote_engine.unregister()
+elif MODE == "verify":
+    compare("batch0001")
+else:
+    mote_engine.register()
+    make_scene()
+    render_final()
+    if MODE == "gui":
+        gui()
+    else:
+        bpy.ops.wm.save_as_mainfile(filepath=str(OUT / "studio.blend"), copy=True)
+        settings.image_settings.media_type = 'MULTI_LAYER_IMAGE'
+        settings.image_settings.color_depth = '32'
+        settings.image_settings.exr_codec = 'ZIP'
+        settings.filepath = str(OUT / "passes.exr")
+        scene.mote_geometry_passes = scene.mote_sampling_passes = True
+        assert bpy.ops.render.render(write_still=True) == {'FINISHED'}
+        scene.mote_geometry_passes = scene.mote_sampling_passes = False
+        settings.image_settings.media_type = 'IMAGE'
+        settings.image_settings.file_format = 'OPEN_EXR'
+        scene.mote_noise_permille, scene.mote_pilot_spp, scene.mote_min_spp = 55, 12, 7
+        render_final("adaptive")
+        scene.mote_noise_permille = 0
+        rays=bpy.data.objects["Clay"].mote_visibility
+        assert rays.camera and rays.shadow and rays.secondary
+        rays.camera=rays.secondary=False
+        bpy.context.view_layer.update()
+        render_final("shadow_only")
+        rays.camera=rays.secondary=True
+        lamp = bpy.data.lights.new("Rim", 'AREA')
+        lamp.shape, lamp.size, lamp.size_y = 'RECTANGLE', 1, 2
+        lamp.color, lamp.energy, lamp.normalize = (.15, .5, 1), 18 * math.pi, True
+        rim = add("Rim", lamp, (3.2, .5, 1.6))
+        rim.rotation_euler = (math.pi/2, 0, math.pi/2)
+        bpy.context.view_layer.update()
+        render_final("pair")
+        # Supersede a finished but unpublished frame. Cancel the next in flight.
+        graph = bpy.context.evaluated_depsgraph_get()
+        data = mote_engine.snapshot(graph)
+        assert len(data["lights"]) == 2
+        camera = scene.camera
+        camera.data.shift_x = .125
+        camera.data.dof.use_dof = True
+        camera.data.dof.aperture_fstop = 2
+        camera.data.dof.focus_distance = 5
+        bpy.context.view_layer.update()
+        projection = camera.calc_matrix_camera(graph, x=160, y=120)
+        frame = mote_engine.camera_frame(camera.matrix_world, projection, 1, camera.data)
+        assert abs(frame['shift'][0]-.25) < 1e-6
+        assert frame['radius'] == .0125 and frame['focus'] == 5
+        worker = mote_engine.Worker()
+        try:
+            worker.submit(data, 160, 120, frame, 8, 42)
+            while not worker.ready():
+                time.sleep(.005)
+            assert worker.finish(discard=True) is None and not worker.output.exists()
+            worker.submit(data, 160, 120, frame, 65536, 42)
+            while 'progress 32 65536' not in worker.log.read_text():
+                assert not worker.ready()
+                time.sleep(.005)
+            child = worker.child
+        finally:
+            worker.close()
+        assert child.poll() is not None and not worker.dir.exists()
+        print("Worker cancellation PASS", flush=True)
+        mote_engine.unregister()

@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <open_pbr_surface name="base" type="surfaceshader">
+    <input name="base_color" type="color3" value="0.21, 0.23, 0.25"/>
+    <input name="specular_roughness" type="float" value="0.2"/>
+    <input name="coat_weight" type="float" value="0.33"/>
+  </open_pbr_surface>
+  <open_pbr_surface name="enamel" type="surfaceshader" inherit="base">
+    <input name="specular_roughness" type="float" value="0.45"/>
+  </open_pbr_surface>
+  <displacement name="raise" type="displacementshader">
+    <input name="displacement" type="float" value="0"/>
+  </displacement>
+  <surfacematerial name="paint" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="enamel"/>
+    <input name="displacementshader" type="displacementshader" nodename="raise"/>
+  </surfacematerial>
+  <variantset name="colour" node="open_pbr_surface">
+    <variant name="ochre">
+      <input name="base_color" type="color3" value="0.82, 0.34, 0.04"/>
+    </variant>
+    <variant name="teal">
+      <input name="base_color" type="color3" value="0.02, 0.32, 0.35"/>
+    </variant>
+  </variantset>
+  <variantset name="profile" nodedef="ND_displacement_float">
+    <variant name="raised">
+      <input name="displacement" type="float" value="0.085"/>
+    </variant>
+  </variantset>
+  <collection name="stage" includegeom="/instances"/>
+  <collection name="deck" includecollection="stage" excludegeom="/instances/i1"/>
+  <look name="gallery">
+    <variantassign name="palette" variantset="colour" variant="ochre"/>
+    <materialassign name="floor" collection="deck" material="paint"/>
+    <materialassign name="prop" geom="/instances/i1" material="paint"/>
+  </look>
+  <look name="edition" inherit="gallery">
+    <materialassign name="accent" geom="/instances/i1" material="paint">
+      <variantassign name="glaze" variantset="colour" variant="teal"/>
+      <variantassign name="relief" variantset="profile" variant="raised"/>
+    </materialassign>
+  </look>
+  <lookgroup name="colours" looks="gallery, edition" default="edition"/>
+  <lookgroup name="exhibition" looks="colours" default="gallery"/>
+</materialx>

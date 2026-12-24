@@ -1,0 +1,803 @@
+"""Session-local Blender adapter. No host library is loaded by mote-render."""
+import json
+import math
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import weakref
+
+import bpy
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = ROOT / "build/mote-render"
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def world(v):
+    # Blender right-handed Z up -> Mote right-handed Y up.
+    return [v.x, v.z, -v.y]
+
+
+def camera_frame(matrix, projection, scale, camera=None):
+    require(abs(projection[3][3]) < 1e-6 and min(projection[0][0], projection[1][1]) > 0,
+            "Mote requires perspective projection")
+    x, y, z = (v.normalized() for v in matrix.to_3x3().col)
+    frame = dict(eye=world(matrix.translation * scale), forward=world(-z),
+                 right=world(x / projection[0][0]), up=world(y / projection[1][1]),
+                 shift=[projection[0][2], projection[1][2]])
+    if camera and camera.dof.use_dof:
+        dof = camera.dof
+        require(dof.aperture_blades == 0 and dof.aperture_ratio == 1 and not dof.focus_subtarget,
+                "Only round apertures and object or distance focus are supported")
+        focus = dof.focus_distance
+        if dof.focus_object:
+            focus = (matrix.translation - dof.focus_object.matrix_world.translation).dot(z)
+        frame.update(radius=camera.lens * .001 / (2 * dof.aperture_fstop), focus=focus * scale)
+    return frame
+
+
+def image_maps(node, active_uv, textures, resources):
+    maps = {}
+    for socket in node.inputs:
+        if not socket.is_linked:
+            continue
+        key = {"Color":"color", "Base Color":"color", "Roughness":"roughness", "Normal":"normal"}.get(socket.name)
+        require(key, f"Unsupported link to {socket.name}")
+        link = socket.links[0]
+        tangent_uv = ""
+        if key == "normal":
+            bump = link.from_node
+            require(bump.type == 'NORMAL_MAP' and bump.space == 'TANGENT' and not bump.mute and
+                    not bump.inputs['Strength'].is_linked and bump.inputs['Color'].is_linked,
+                    "Expected tangent Normal Map with constant strength")
+            maps["strength"] = bump.inputs['Strength'].default_value
+            tangent_uv = bump.uv_map or active_uv
+            link = bump.inputs['Color'].links[0]
+        tex = link.from_node
+        require(tex.type == 'TEX_IMAGE' and not tex.mute and tex.projection == 'FLAT' and
+                link.from_socket.name == 'Color' and tex.image and tex.image.source in {'FILE','GENERATED'},
+                "Expected a single flat Image Texture")
+        require(tex.interpolation in {'Closest','Linear'} and tex.extension in {'REPEAT','EXTEND'},
+                "Use closest or linear and repeat or extend")
+        uv = active_uv
+        vector = tex.inputs['Vector']
+        if vector.is_linked:
+            coord = vector.links[0].from_node
+            require(coord.type == 'UVMAP' and not coord.mute and not coord.from_instancer, "Expected UV Map coordinates")
+            uv = coord.uv_map or active_uv
+        require(uv and maps.get("uv_set",uv)==uv and (not tangent_uv or tangent_uv==uv),
+                "All material images and tangents require one common UV map")
+        maps["uv_set"] = uv
+        image = tex.image
+        data = image.colorspace_settings.is_data
+        require(key == "color" or data, "Normal and roughness images must be Non-Color")
+        token = (image.as_pointer(), tex.extension, tex.interpolation)
+        if token not in resources:
+            w,h = image.size
+            require(w and h and w*h <= 1024*1024 and image.channels == 4,
+                    "Use RGBA textures up to one megapixel for the JSON bridge")
+            values = np.empty(w*h*4, dtype=np.float32)
+            image.pixels.foreach_get(values)
+            rgba = values.reshape(-1,4)
+            require(np.all(rgba[:,3]==1) and np.isfinite(rgba).all() and rgba.min()>=0 and rgba.max()<=1,
+                    "Expected opaque image values in [0,1]")
+            grey = np.array_equal(rgba[:,0],rgba[:,1]) and np.array_equal(rgba[:,0],rgba[:,2])
+            resources[token] = (len(textures), grey)
+            textures.append(dict(width=w, height=h, space="raw" if data else "linear",
+                wrap="repeat" if tex.extension=='REPEAT' else "clamp",
+                filter="nearest" if tex.interpolation=='Closest' else "trilinear",
+                tiles=[dict(number=1001,pixels=rgba[:,:3].tolist())]))
+        maps[key], grey = resources[token]
+        require(key != "roughness" or grey, "Use a greyscale roughness map")
+    return maps
+
+
+def surface(material, scale, active_uv, textures, resources):
+    if not material:
+        return dict(kind="diffuse", color=[.8] * 3)
+    options = getattr(material, "mote_openpbr", None)
+    if options and options.enabled:
+        return openpbr_surface(options, textures)
+    tree = material.node_tree
+    if not tree:
+        return dict(kind="diffuse", color=list(material.diffuse_color[:3]))
+    output = next((n for n in tree.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output), None)
+    require(output and output.inputs['Surface'].is_linked and
+            not any(i.is_linked for i in output.inputs if i.name not in {'Surface', 'Volume'}),
+            f"{material.name} requires a single surface")
+    node = output.inputs['Surface'].links[0].from_node
+    require(node.type in {'BSDF_DIFFUSE', 'BSDF_GLASS', 'BSDF_PRINCIPLED'} and
+            not node.mute, f"{material.name} requires Diffuse, Glass or basic Principled")
+    maps = image_maps(node, active_uv, textures, resources)
+    def mapped(desc):
+        if maps:
+            desc["maps"] = maps
+            if "color" in maps:
+                desc["color"] = [1,1,1]
+        return desc
+    def value(name):
+        return node.inputs[name].default_value
+    volume = output.inputs['Volume']
+    absorption = None
+    if volume.is_linked:
+        medium = volume.links[0].from_node
+        require(node.type == 'BSDF_GLASS' and medium.type == 'VOLUME_ABSORPTION' and
+                not medium.mute and not any(i.is_linked for i in medium.inputs),
+                "Only constant Volume Absorption on closed glass is supported")
+        density = medium.inputs['Density'].default_value / scale
+        absorption = [(1-c)*density for c in medium.inputs['Color'].default_value[:3]]
+    rough = value('Roughness')
+    if node.type == 'BSDF_GLASS':
+        glass = dict(kind="dielectric", color=list(value('Color')[:3]), ior=value('IOR'),
+                     alpha=max(.02, rough**2) if rough else 0)
+        if absorption is not None:
+            glass["absorption"] = absorption
+        return mapped(glass)
+    if node.type == 'BSDF_DIFFUSE':
+        require(rough == 0, "Diffuse requires zero roughness")
+        return mapped(dict(kind="diffuse", color=list(value('Color')[:3])))
+    require(value('Metallic') in (0, 1) and value('Alpha') == 1 and
+            not any(value(n) for n in ('Transmission Weight', 'Subsurface Weight',
+                                       'Emission Strength', 'Coat Weight', 'Sheen Weight')),
+            "Principled supports only opaque matte or fully metallic surfaces")
+    color = list(value('Base Color')[:3])
+    if value('Metallic'):
+        return mapped(dict(kind="conductor", color=color, alpha=max(.02, rough**2)))
+    return mapped(dict(kind="diffuse", color=color))
+
+
+def emitter(lamp, matrix, scale):
+    require(lamp.type == 'AREA' and lamp.shape in {'SQUARE', 'RECTANGLE'} and
+            not lamp.use_temperature and lamp.spread >= math.pi - 1e-5,
+            "Use a plain square or rectangular area light with full spread")
+    tint = [1, 1, 1]
+    if lamp.node_tree:
+        output = next((n for n in lamp.node_tree.nodes if n.type == 'OUTPUT_LIGHT' and n.is_active_output), None)
+        require(output and output.inputs['Surface'].is_linked, "Expected light emission")
+        shader = output.inputs['Surface'].links[0].from_node
+        require(shader.type == 'EMISSION' and not any(i.is_linked for i in shader.inputs),
+                "Only constant light emission is supported")
+        tint = [c * shader.inputs['Strength'].default_value for c in shader.inputs['Color'].default_value[:3]]
+    u, v, z = matrix.to_3x3().col
+    u = u * (.5 * lamp.size * scale)
+    v = v * (-.5 * (lamp.size if lamp.shape == 'SQUARE' else lamp.size_y) * scale)
+    if u.cross(v).dot(z) > 0:
+        v.negate()
+    area = 4 * u.cross(v).length
+    require(area > 0, "Invalid emitter area")
+    radiance = lamp.energy * 2**lamp.exposure / (math.pi * (area if lamp.normalize else 1))
+    return dict(center=world(matrix.translation * scale), u=world(u), v=world(v),
+                emission=[c * t * radiance for c, t in zip(lamp.color, tint)])
+
+
+def environment(world_data):
+    if not world_data:
+        return None
+    tree = world_data.node_tree
+    if not tree:
+        return dict(width=1, height=1, pixels=[list(world_data.color)])
+    target = next((n for n in tree.nodes if n.type == 'OUTPUT_WORLD' and n.is_active_output), None)
+    require(target and not target.inputs["Volume"].is_linked, "Use one active World Output without a volume")
+    surface_link = target.inputs["Surface"].links
+    if not surface_link:
+        return None
+    background = surface_link[0].from_node
+    require(background.type == 'BACKGROUND' and not background.mute and not background.inputs["Strength"].is_linked,
+            "Use a Background with constant strength")
+    strength = background.inputs["Strength"].default_value
+    color = background.inputs["Color"]
+    if not color.is_linked:
+        return dict(width=1, height=1, pixels=[list(color.default_value[:3])], intensity=strength)
+    link = color.links[0]
+    node = link.from_node
+    require(node.type == 'TEX_ENVIRONMENT' and not node.mute and node.projection == 'EQUIRECTANGULAR'
+            and link.from_socket.name == 'Color' and not node.inputs["Vector"].is_linked
+            and node.image and node.image.source in {'FILE','GENERATED'} and node.interpolation == 'Closest',
+            "Use a Closest equirectangular Environment Texture without vector mapping")
+    image = node.image
+    w,h = image.size
+    require(0 < w <= 4096 and 0 < h <= 2048 and w*h <= 1048576 and image.channels == 4,
+            "Use an RGBA environment up to one megapixel")
+    values = np.empty(w*h*4, dtype=np.float32)
+    image.pixels.foreach_get(values)
+    rgba = values.reshape(h,w,4)
+    require(np.all(rgba[:,:,3] == 1) and np.isfinite(rgba).all() and rgba.min() >= 0,
+            "Expected finite nonnegative opaque environment")
+    # Blender's image centre looks along +X. First row here faces +Z in Blender.
+    return dict(width=w, height=h, pixels=rgba[::-1,:,:3].reshape(-1,3).tolist(), intensity=strength, rotation=90)
+
+
+def snapshot(graph):
+    scene = graph.scene_eval
+    scale = scene.unit_settings.scale_length
+    meshes, materials, instances = [], [], []
+    seen, slots = {}, {}
+    textures, resources = [], {}
+    lights = []
+    for item in graph.object_instances:
+        if not item.show_self:
+            continue
+        ob, matrix = item.object, item.matrix_world
+        if ob.type in {'EMPTY', 'CAMERA', 'ARMATURE', 'LATTICE'}:
+            continue
+        if ob.type == 'LIGHT':
+            lights.append(emitter(ob.data, matrix, scale))
+            continue
+        require(ob.type == 'MESH', f"Unsupported object {ob.name} ({ob.type})")
+        mesh = ob.data
+        key = mesh.as_pointer()
+        if key not in seen:
+            mesh.calc_loop_triangles()
+            groups = {}
+            for tri in mesh.loop_triangles:
+                groups.setdefault(tri.material_index, []).append(tri)
+            seen[key] = {}
+            vertices = [list(v.co) for v in mesh.vertices]
+            for slot, triangles in groups.items():
+                seen[key][slot] = len(meshes)
+                indices = [v for tri in triangles for v in tri.vertices]
+                entry = dict(vertices=vertices, indices=indices)
+                options = mesh.mote_refinement
+                if any(options.is_property_set(name) for name in REFINEMENT_FIELDS):
+                    entry["refinement"] = {name:getattr(options,name) for name in REFINEMENT_FIELDS
+                                           if options.strategy=="adaptive" or name not in ADAPTIVE_FIELDS}
+                loops = [i for tri in triangles for i in tri.loops]
+                used = {index:k for k,index in enumerate(dict.fromkeys(loops))}
+                refs = [used[i] for i in loops]
+                if mesh.uv_layers:
+                    entry["uv_sets"] = [dict(name=layer.name, values=[list(layer.uv[i].vector) for i in used],
+                                             indices=refs) for layer in mesh.uv_layers]
+                if mesh.has_custom_normals or any(tri.use_smooth for tri in triangles):
+                    entry["normals"] = dict(values=[list(mesh.corner_normals[i].vector) for i in used], indices=refs)
+                meshes.append(entry)
+        # Keep mesh vertices local. Convert each evaluated instance basis exactly once.
+        columns = [world(v * scale) for v in matrix.to_3x3().col] + [world(matrix.translation * scale)]
+        for slot, mesh_id in seen[key].items():
+            mat = ob.material_slots[slot].material if slot < len(ob.material_slots) else None
+            active_uv = next((layer.name for layer in mesh.uv_layers if layer.active_render), None)
+            binding = (mat,active_uv)
+            if binding not in slots:
+                slots[binding] = len(materials)
+                materials.append(surface(mat, scale, active_uv, textures, resources))
+            instance=dict(mesh=mesh_id, material=slots[binding], transform=columns)
+            visibility=ob.mote_visibility
+            if any(visibility.is_property_set(name) for name in VISIBILITY_FIELDS):
+                instance["visibility"]={name:getattr(visibility,name) for name in VISIBILITY_FIELDS}
+            instances.append(instance)
+    sky = environment(scene.world)
+    emission = any(m["kind"]=="open_pbr_surface" and m.get("inputs",{}).get("emission_luminance")
+                   for m in materials)
+    require(len(lights) <= 64 and (lights or sky or emission) and instances,
+            "Mote needs mesh faces and rectangles, a World or a mesh emitter")
+    data = dict(version=1, meshes=meshes, materials=materials, instances=instances)
+    if lights:
+        data["lights"] = lights
+    if sky:
+        data["environment"] = sky
+    if textures:
+        data["textures"] = textures
+    return data
+
+
+class Worker:
+    """One outstanding request per private directory. No bpy calls on background threads."""
+    busy = False
+    log_offset = 0
+
+    def __init__(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="mote-blender-")
+        self.dir = Path(self.temp.name)
+        self.output = self.dir / "out"
+        self.log = self.dir / "worker.log"
+        with self.log.open("wb") as log:
+            self.child = subprocess.Popen([CLI, "--preview-session"], cwd=self.dir,
+                                          stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+
+    def submit(self, data, w, h, camera, samples, seed, geometry=False,
+               statistics=False, noise=0, minimum=4, pilot=16):
+        require(not self.busy, "Previous frame still active")
+        self.shape = (h, w, 4)
+        self.start = time.monotonic()
+        with (self.dir / "scene.mote").open("w") as stream:
+            json.dump(dict(data, camera=camera, width=w, height=h), stream, allow_nan=False)
+        self.aovs = "all" if geometry and statistics else "geometry" if geometry else "sampling" if statistics else "none"
+        self.child.stdin.write(f"{samples} {seed} {self.aovs} {noise} {minimum} {pilot}\n".encode("ascii"))
+        self.child.stdin.flush()
+        self.busy = True
+
+    def __del__(self):
+        if getattr(self, "child", None):
+            self.close()
+
+    def ready(self):
+        return self.output.exists() or self.child.poll() is not None
+
+    def finish(self, discard=False):
+        with self.log.open("rb") as stream:
+            stream.seek(self.log_offset)
+            log = stream.read().decode(errors="replace")
+            self.log_offset = stream.tell()
+        print(log, end="", flush=True)
+        if not self.output.exists():
+            raise RuntimeError(log.strip().splitlines()[-1] if log else "Metal worker stopped")
+        if not discard:
+            pixels = np.fromfile(self.output / "frame.rgba", dtype="<f4").reshape(self.shape)
+            self.passes = []
+            if self.aovs in ("geometry","all"):
+                layout = np.dtype([("z", "<f4"), ("normal", "<f4", 3), ("ids", "<u4", 4)])
+                values = np.fromfile(self.output / "frame.geom", dtype=layout).reshape(self.shape[:2])[::-1]
+                require(values["ids"].max() <= 2**24, "Geometry ID exceeds Blender float precision")
+                # Mote X,Y,Z -> Blender X,-Z,Y. Axial depth stays in metres.
+                normals = values["normal"][..., [0,2,1]].copy()
+                normals[..., 1] *= -1
+                self.passes = [values["z"], normals] + [values["ids"][..., i] for i in range(4)]
+            if self.aovs in ("sampling","all"):
+                layout = np.dtype([("count","<u4"), ("mean","<f4"), ("variance","<f4"), ("error","<f4")])
+                values = np.fromfile(self.output / "frame.stats", dtype=layout).reshape(self.shape[:2])[::-1]
+                self.passes.extend(values[key] for key in layout.names)
+        shutil.rmtree(self.output)
+        self.busy = False
+        if discard:
+            print("Mote discarded superseded viewport frame", flush=True)
+            return
+        print(f"Mote Blender worker {(time.monotonic()-self.start)*1000:.3f} ms", flush=True)
+        return pixels[::-1].copy()  # Combined and GPU textures are bottom first.
+
+    def close(self):
+        try:
+            self.child.stdin.close()
+        except BrokenPipeError:
+            pass
+        if self.busy and self.child.poll() is None:
+            self.child.terminate()
+        try:
+            self.child.wait(timeout=.2)
+        except subprocess.TimeoutExpired:
+            self.child.kill()
+            self.child.wait()
+        self.child = None
+        self.temp.cleanup()
+
+
+def wake_viewport(area, worker):
+    # Blender may coalesce tag_redraw inside view_draw. Wake the area from
+    # the main event loop even when the mouse is idle. Hold no engine alive.
+    ref = weakref.ref(worker)
+    submitted = worker.start
+    redraws = 0
+    def poll():
+        nonlocal redraws
+        current = ref()
+        if not current or not current.child or current.start != submitted:
+            return None
+        if current.busy and not current.ready():
+            return .01
+        try:
+            area.tag_redraw()
+        except ReferenceError:
+            return None
+        # Request presentation across the buffered window draws. Never leave
+        # an idle timer running and never resubmit a render for a redraw.
+        redraws += 1
+        return .05 if redraws < 6 else None
+    bpy.app.timers.register(poll, first_interval=.01)
+
+
+GEOMETRY_PASSES = (("Mote Depth", "Z"), ("Mote Normal", "XYZ"), ("Mote Instance", "X"),
+                   ("Mote Material", "X"), ("Mote Primitive", "X"), ("Mote Light", "X"))
+
+
+SAMPLING_PASSES = (("Mote Samples", "X"), ("Mote Luminance", "X"), ("Mote Variance", "X"), ("Mote Std Error", "X"))
+
+
+def pass_names(scene):
+    return ((GEOMETRY_PASSES if scene.mote_geometry_passes else ()) +
+            (SAMPLING_PASSES if scene.mote_sampling_passes else ()))
+
+
+class MoteEngine(bpy.types.RenderEngine):
+    bl_idname = "MOTE"
+    bl_label = "Mote"
+    bl_use_preview = False
+    worker = None
+    texture = None
+    geometry = None
+    signature = None
+
+    def update_render_passes(self, scene, renderlayer):
+        self.register_pass(scene, renderlayer, "Combined", 4, "RGBA", "COLOR")
+        for name, channels in pass_names(scene):
+            self.register_pass(scene, renderlayer, name, len(channels), channels,
+                                   "VECTOR" if len(channels) == 3 else "VALUE")
+
+    def render(self, depsgraph):
+        scene = depsgraph.scene_eval
+        settings = scene.render
+        w, h = self.resolution_x, self.resolution_y
+        job = None
+        try:
+            require(not settings.use_border and not settings.use_multiview and
+                    not settings.film_transparent and not settings.use_motion_blur,
+                    "Use a single opaque full frame without motion blur")
+            obj = self.camera_override or scene.camera
+            require(obj and obj.data.type == 'PERSP', "Select a perspective camera")
+            projection = obj.calc_matrix_camera(depsgraph, x=w, y=h,
+                                                scale_x=settings.pixel_aspect_x,
+                                                scale_y=settings.pixel_aspect_y)
+            camera = camera_frame(obj.matrix_world, projection, scene.unit_settings.scale_length, obj.data)
+            self.update_stats("Mote", "Rendering on Metal")
+            job = Worker()
+            auxiliary = pass_names(scene)
+            require(not scene.mote_noise_permille or scene.mote_min_spp <= scene.mote_samples,
+                    "Minimum samples must not exceed final samples")
+            job.submit(snapshot(depsgraph), w, h, camera, scene.mote_samples, scene.mote_seed,
+                       scene.mote_geometry_passes, scene.mote_sampling_passes,
+                       scene.mote_noise_permille, scene.mote_min_spp, scene.mote_pilot_spp)
+            while not job.ready():
+                if self.test_break():
+                    return
+                time.sleep(.005)
+            rgba = job.finish()
+            if self.test_break():
+                return
+            layer = depsgraph.view_layer_eval.name
+            for name, channels in auxiliary:
+                self.add_pass(name, len(channels), channels, layer=layer)
+            result = self.begin_result(0, 0, w, h, layer=layer)
+            try:
+                passes = result.layers[0].passes
+                passes['Combined'].rect = rgba.reshape(-1, 4)
+                if auxiliary:
+                    for (name, channels), data in zip(auxiliary, job.passes, strict=True):
+                        values = np.ascontiguousarray(data, dtype=np.float32)
+                        passes[name].rect = values.reshape(-1, len(channels))
+                    if scene.mote_geometry_passes:
+                        print(f"Mote Blender geometry passes {w}x{h}", flush=True)
+                    if scene.mote_sampling_passes:
+                        print(f"Mote Blender sampling passes {w}x{h}", flush=True)
+            except Exception:
+                self.end_result(result, cancel=True)
+                raise
+            self.end_result(result)
+            self.update_progress(1)
+            print(f"Mote Blender published Combined {w}x{h} {scene.mote_samples} spp", flush=True)
+        except Exception as error:
+            self.error_set(str(error))
+            self.report({'ERROR'}, str(error))
+            raise
+        finally:
+            if job:
+                job.close()
+
+    def view_update(self, context, depsgraph):
+        try:
+            data = snapshot(depsgraph)
+            # Loading an unrelated image can also trigger a host update.
+            # Camera and sample changes are handled by the draw signature.
+            if data != self.geometry:
+                self.geometry = data
+                self.signature = self.texture = None
+        except Exception as error:
+            self.geometry = self.signature = self.texture = None
+            self.viewport_error(error)
+
+    def viewport_error(self, error):
+        if self.worker:
+            self.worker.close()
+            self.worker = None
+        self.update_stats("Mote", str(error))
+        print("Mote viewport:", error, flush=True)
+
+    def view_draw(self, context, depsgraph):
+        import gpu
+        from gpu_extras.presets import draw_texture_2d
+        if self.geometry is None:
+            return
+        region, view, scene = context.region, context.region_data, context.scene
+        w, h = region.width, region.height
+        ratio = min(1, 640 / max(w, h))
+        size = max(1, round(w * ratio)), max(1, round(h * ratio))
+        signature = (size, tuple(map(tuple, view.view_matrix)), tuple(map(tuple, view.window_matrix)),
+                     scene.mote_preview_samples, scene.mote_seed)
+        try:
+            if self.worker and self.worker.busy and not self.worker.ready():
+                return
+            if self.signature != signature:
+                # Drop obsolete completions. Collapse rapid edits to the newest view.
+                if self.worker and self.worker.busy:
+                    self.worker.finish(discard=True)
+                self.signature, self.texture = signature, None
+                camera = camera_frame(view.view_matrix.inverted(), view.window_matrix,
+                                      scene.unit_settings.scale_length)
+                if not self.worker:
+                    self.worker = Worker()
+                self.worker.submit(self.geometry, *size, camera, *signature[-2:])
+                self.update_stats("Mote", "Rendering on Metal")
+                wake_viewport(context.area, self.worker)
+                return
+            if self.worker and self.worker.busy:
+                pixels = self.worker.finish()
+                # The viewport applies display conversion. Combined stays scene-linear.
+                rgb = pixels[:, :, :3]
+                rgb /= 1 + rgb
+                buf = gpu.types.Buffer('FLOAT', pixels.size, pixels.ravel())
+                self.texture = gpu.types.GPUTexture(size, format='RGBA32F', data=buf)
+                self.update_stats("Mote", f"{size[0]} x {size[1]}, {scene.mote_preview_samples} spp")
+                print(f"Mote Blender viewport {size} Metal", flush=True)
+            if self.texture:
+                draw_texture_2d(self.texture, (0, 0), w, h)
+        except Exception as error:
+            self.viewport_error(error)
+
+
+PBR_FIELDS = {}
+
+
+def openpbr_surface(options, textures):
+    # The optional text block is data. It can carry a complete material and
+    # self-contained local textures exported from a Mote scene or MCP revision.
+    desc = dict(kind="open_pbr_surface")
+    if options.graph:
+        desc = json.loads(options.graph.as_string())
+        require(isinstance(desc, dict) and desc.get("kind") == "open_pbr_surface",
+                "Select a Mote OpenPBR material JSON text block")
+        local = desc.pop("textures", [])
+        require(isinstance(local, list), "Expected a local texture array")
+        for node in desc.get("nodes", {}).values():
+            if node["op"] == "image":
+                i = node["inputs"]["texture"]
+                require(type(i) is int and 0 <= i < len(local), "Missing local graph texture")
+                node["inputs"]["texture"] += len(textures)
+        textures.extend(local)
+    values = desc.setdefault("inputs", {})
+    for name, spec in PBR_FIELDS.items():
+        # Authored overrides can replace a constant. Leave individual graph
+        # connections intact. World axes in the JSON already use Mote Y up.
+        if name in values and (isinstance(values[name], dict) or not options.is_property_set(name)):
+            continue
+        if not options.is_property_set(name):
+            continue
+        value = getattr(options, name)
+        if spec["type"] == "vector3":
+            value = [value[0], value[2], -value[1]]
+        elif spec["type"] == "color3":
+            value = list(value)
+        if name in values or value != spec.get("default"):
+            values[name] = value
+    return desc
+
+
+def refresh_material(options, context):
+    options.id_data.update_tag()
+
+
+class MoteSurface(bpy.types.PropertyGroup):
+    enabled: bpy.props.BoolProperty(name="Use OpenPBR", update=refresh_material, description="Override the Blender surface for Mote")
+    graph: bpy.props.PointerProperty(type=bpy.types.Text, name="Material JSON", update=refresh_material,
+        description="Optional Mote OpenPBR graph. Connected inputs take precedence")
+
+
+class MOTE_PT_surface(bpy.types.Panel):
+    bl_label = "Mote OpenPBR"
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = "material"
+
+    @classmethod
+    def poll(cls, context):
+        return context.engine == 'MOTE' and context.material is not None
+
+    def draw(self, context):
+        settings = context.material.mote_openpbr
+        self.layout.prop(settings, "enabled")
+        if not settings.enabled:
+            return
+        self.layout.prop(settings, "graph")
+        linked, inputs = set(), {}
+        if settings.graph:
+            try:
+                inputs = json.loads(settings.graph.as_string()).get("inputs", {})
+                linked = {key for key, value in inputs.items() if isinstance(value, dict)}
+            except (AttributeError, TypeError, KeyError, ValueError):
+                self.layout.label(text="Check material JSON", icon='ERROR')
+        last = None
+        for name, spec in sorted(PBR_FIELDS.items(), key=lambda item: item[1]["socket"]):
+            section = name.split("_")[0]
+            if section != last:
+                box = self.layout.box()
+                box.label(text="Thin Film" if section == "thin" else section.title())
+                last = section
+            if name in linked:
+                box.label(text=name.replace("_", " ").title(), icon='LINKED')
+            elif settings.graph and name in inputs and not settings.is_property_set(name):
+                box.label(text=f"{name} = {inputs[name]}")
+                box.prop(settings, name, text="Override")
+            else:
+                box.prop(settings, name)
+                if spec["type"] == "vector3" and not settings.is_property_set(name):
+                    box.label(text="Using mesh frame")
+
+
+VISIBILITY_FIELDS = {}
+
+
+class MoteVisibility(bpy.types.PropertyGroup):
+    __annotations__ = {}
+
+
+class MOTE_PT_visibility(bpy.types.Panel):
+    bl_label = "Mote Ray Visibility"
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = "object"
+
+    @classmethod
+    def poll(cls, context):
+        return context.engine == 'MOTE' and context.object is not None and context.object.type == 'MESH'
+
+    def draw(self, context):
+        for name in VISIBILITY_FIELDS:
+            self.layout.prop(context.object.mote_visibility,name)
+
+
+def register_visibility(schema):
+    instance=schema["snapshot"]["properties"]["instances"]["items"]
+    VISIBILITY_FIELDS.update(instance["properties"]["visibility"]["properties"])
+    for name,spec in VISIBILITY_FIELDS.items():
+        MoteVisibility.__annotations__[name]=bpy.props.BoolProperty(
+            name=name.title(),default=spec["default"],description=spec["description"],update=refresh_material)
+    bpy.utils.register_class(MoteVisibility)
+    bpy.types.Object.mote_visibility=bpy.props.PointerProperty(type=MoteVisibility)
+    bpy.utils.register_class(MOTE_PT_visibility)
+
+
+REFINEMENT_FIELDS = {}
+ADAPTIVE_FIELDS = {"min_levels","target_edge_pixels","target_displacement_error"}
+
+
+class MoteRefinement(bpy.types.PropertyGroup):
+    __annotations__ = {}
+
+
+class MOTE_PT_refinement(bpy.types.Panel):
+    bl_label = "Mote Subdivision and Displacement"
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = "data"
+
+    @classmethod
+    def poll(cls, context):
+        return context.engine == 'MOTE' and context.mesh is not None
+
+    def draw(self, context):
+        settings = context.mesh.mote_refinement
+        for name in REFINEMENT_FIELDS:
+            row = self.layout.row()
+            if name == "boundary":
+                row.enabled = settings.scheme == "loop" and settings.levels > 0
+            if name in ADAPTIVE_FIELDS:
+                row.enabled = settings.strategy == "adaptive"
+            row.prop(settings, name)
+
+
+def register_refinement(schema):
+    mesh = schema["snapshot"]["properties"]["meshes"]["items"]
+    REFINEMENT_FIELDS.update(mesh["properties"]["refinement"]["properties"])
+    for name, spec in REFINEMENT_FIELDS.items():
+        args = dict(name=name.replace("_", " ").title(), description=spec["description"],
+                    default=spec["default"], update=refresh_material)
+        if "enum" in spec:
+            prop = bpy.props.EnumProperty(items=[(s,s.title(),"") for s in spec["enum"]], **args)
+        else:
+            factory = bpy.props.IntProperty if spec["type"] == "integer" else bpy.props.FloatProperty
+            prop = factory(min=spec["minimum"], max=spec["maximum"], **args)
+        MoteRefinement.__annotations__[name] = prop
+    bpy.utils.register_class(MoteRefinement)
+    bpy.types.Mesh.mote_refinement = bpy.props.PointerProperty(type=MoteRefinement)
+    bpy.utils.register_class(MOTE_PT_refinement)
+
+
+def register_surface():
+    schema = json.loads(subprocess.check_output([CLI, "schema"], timeout=10))
+    register_refinement(schema)
+    register_visibility(schema)
+    PBR_FIELDS.update(schema.get("openpbr", {}).get("sockets", {}))
+    if not PBR_FIELDS:
+        return
+    for name, spec in PBR_FIELDS.items():
+        args = dict(name=name.replace("_", " ").title(), description=spec["description"], update=refresh_material)
+        kind = spec["type"]
+        if kind == "vector3":
+            prop = bpy.props.FloatVectorProperty(subtype="DIRECTION", size=3,
+                default=(0,0,1) if "normal" in name else (1,0,0), **args)
+        elif kind == "color3":
+            prop = bpy.props.FloatVectorProperty(subtype="COLOR", size=3, min=0, max=1,
+                                                  default=spec["default"], **args)
+        elif kind == "boolean":
+            prop = bpy.props.BoolProperty(default=spec["default"], **args)
+        else:
+            prop = bpy.props.FloatProperty(default=spec["default"], min=spec["minimum"],
+                                            max=spec["maximum"], precision=4, **args)
+        MoteSurface.__annotations__[name] = prop
+    bpy.utils.register_class(MoteSurface)
+    bpy.types.Material.mote_openpbr = bpy.props.PointerProperty(type=MoteSurface)
+    bpy.utils.register_class(MOTE_PT_surface)
+
+
+class MOTE_PT_sampling(bpy.types.Panel):
+    bl_label = "Mote Metal"
+    bl_space_type = 'PROPERTIES'
+    bl_region_type = 'WINDOW'
+    bl_context = "render"
+
+    @classmethod
+    def poll(cls, context):
+        return context.engine == 'MOTE'
+
+    def draw(self, context):
+        for name in ("mote_samples", "mote_preview_samples", "mote_seed"):
+            self.layout.prop(context.scene, name)
+        self.layout.prop(context.scene, "mote_noise_permille")
+        if context.scene.mote_noise_permille:
+            self.layout.prop(context.scene, "mote_min_spp")
+            self.layout.prop(context.scene, "mote_pilot_spp")
+        self.layout.prop(context.scene, "mote_geometry_passes")
+        self.layout.prop(context.scene, "mote_sampling_passes")
+        self.layout.label(text="Area lights and World background")
+
+
+def refresh_passes(scene, context):
+    for layer in scene.view_layers:
+        layer.update_render_passes()
+
+
+def register():
+    bpy.types.Scene.mote_geometry_passes = bpy.props.BoolProperty(
+        name="Geometry Passes", description="Depth, world normals and IDs for multilayer EXR",
+        default=False, update=refresh_passes)
+    bpy.types.Scene.mote_sampling_passes = bpy.props.BoolProperty(
+        name="Sampling Passes", description="Samples, luminance, variance and estimated standard error",
+        default=False, update=refresh_passes)
+    bpy.types.Scene.mote_noise_permille = bpy.props.IntProperty(
+        name="Final Noise Target (‰)", description="Zero for fixed samples. Estimate from a separate pilot",
+        default=0, min=0, max=1000)
+    bpy.types.Scene.mote_min_spp = bpy.props.IntProperty(name="Minimum Samples", default=4, min=1, max=65536)
+    bpy.types.Scene.mote_pilot_spp = bpy.props.IntProperty(name="Pilot Samples", default=16, min=4, max=256)
+    bpy.types.Scene.mote_samples = bpy.props.IntProperty(name="Samples", default=32, min=1, max=65536)
+    bpy.types.Scene.mote_preview_samples = bpy.props.IntProperty(name="Viewport Samples", default=4, min=1, max=128)
+    bpy.types.Scene.mote_seed = bpy.props.IntProperty(name="Seed", default=42, min=0)
+    bpy.utils.register_class(MoteEngine)
+    bpy.utils.register_class(MOTE_PT_sampling)
+    register_surface()
+
+
+def unregister():
+    bpy.utils.unregister_class(MOTE_PT_visibility)
+    del bpy.types.Object.mote_visibility
+    bpy.utils.unregister_class(MoteVisibility)
+    VISIBILITY_FIELDS.clear()
+    bpy.utils.unregister_class(MOTE_PT_refinement)
+    del bpy.types.Mesh.mote_refinement
+    bpy.utils.unregister_class(MoteRefinement)
+    REFINEMENT_FIELDS.clear()
+    if PBR_FIELDS:
+        bpy.utils.unregister_class(MOTE_PT_surface)
+        del bpy.types.Material.mote_openpbr
+        bpy.utils.unregister_class(MoteSurface)
+        PBR_FIELDS.clear()
+    bpy.utils.unregister_class(MOTE_PT_sampling)
+    bpy.utils.unregister_class(MoteEngine)
+    del bpy.types.Scene.mote_noise_permille, bpy.types.Scene.mote_min_spp, bpy.types.Scene.mote_pilot_spp
+    del bpy.types.Scene.mote_geometry_passes, bpy.types.Scene.mote_sampling_passes
+    del bpy.types.Scene.mote_seed, bpy.types.Scene.mote_preview_samples, bpy.types.Scene.mote_samples
+
+
+if __name__ == "__main__":
+    register()

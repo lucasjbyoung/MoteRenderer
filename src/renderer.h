@@ -1,0 +1,283 @@
+#pragma once
+#include "refine.h"
+#include <atomic>
+#include <memory>
+#include <mutex>
+
+namespace mote {
+using Pixels=std::vector<float3>;
+struct Triangle { float3 a,b,c; uint object,primitive,mask; };
+struct CpuWorld {
+    std::vector<Triangle> tris;
+    // Depth first, stackless. An internal node's escape skips both children.
+    // Leaves index the original array so equal float distances retain draw order.
+    struct Node {
+        float3 low,high;
+        uint begin,count,escape;
+        bool visible(const Query &q) const {
+            double near=std::nextafter(q.nearT,-INFINITY),far=std::nextafter(q.farT,INFINITY);
+            for (uint i=0;i<3;++i) {
+                if (q.d[i]==0) {
+                    if (q.o[i]<low[i] || q.o[i]>high[i]) return false;
+                    continue;
+                }
+                double a=(double(low[i])-q.o[i])/q.d[i],b=(double(high[i])-q.o[i])/q.d[i];
+                near=std::max(near,std::min(a,b));
+                far=std::min(far,std::max(a,b));
+                if (near>far) return false;
+            }
+            return true;
+        }
+    };
+    std::vector<Node> tree;
+    std::vector<uint> order;
+    void build(uint begin,uint end) {
+        uint id=uint(tree.size());
+        Node node{vec(INFINITY),vec(-INFINITY),begin,end-begin,0};
+        for (uint i=begin;i<end;++i) {
+            const auto &t=tris[order[i]];
+            node.low=simd_min(node.low,simd_min(t.a,simd_min(t.b,t.c)));
+            node.high=simd_max(node.high,simd_max(t.a,simd_max(t.b,t.c)));
+        }
+        tree.push_back(node);
+        if (end-begin>8) {
+            float3 size=node.high-node.low;
+            uint axis=size.y>size.x?1:0;
+            if (size.z>size[axis]) axis=2;
+            auto centroid=[&](uint i) {
+                const auto &t=tris[i];
+                return double(t.a[axis])+t.b[axis]+t.c[axis];
+            };
+            uint mid=begin+(end-begin)/2;
+            std::nth_element(order.begin()+begin,order.begin()+mid,order.begin()+end,[&](uint a,uint b){
+                double x=centroid(a),y=centroid(b);
+                return x==y?a<b:x<y;
+            });
+            tree[id].count=0;
+            build(begin,mid);
+            build(mid,end);
+        }
+        tree[id].escape=uint(tree.size());
+    }
+    explicit CpuWorld(const Geometry &g,bool accelerate=true) {
+        for (uint i=0;i<g.instances.size();i++) {
+            auto a=g.instances[i];
+            auto m=g.meshes[a.mesh];
+            for (uint j=0;j<m.triangles;j++) {
+                auto at=[&](uint k){ return point(a,g.vertices[m.firstVertex+g.indices[m.index+j*3+k]]); };
+                tris.push_back({at(0),at(1),at(2),i,j,a.mask});
+            }
+        }
+        if (accelerate && tris.size()>32) {
+            check(tris.size()<=UINT_MAX,"Too many CPU triangles");
+            order.resize(tris.size());
+            std::iota(order.begin(),order.end(),0);
+            build(0,uint(order.size()));
+        }
+    }
+};
+inline Contact traceMesh(const CpuWorld &world,Query q) {
+    Contact hit{-1,0,0,~0u,~0u};
+    // Project onto the two axes transverse to the dominant ray component.
+    // Shared vertices follow the same arithmetic in either triangle. Reversing
+    // an edge negates its signed area exactly with contraction disabled.
+    uint k=fabs(q.d.y)>fabs(q.d.x)?1:0;
+    if (fabs(q.d.z)>fabs(q.d[k])) k=2;
+    if (q.d[k]==0) return hit;
+    uint i=(k+1)%3,j=(k+2)%3;
+    double inv=1.0/q.d[k],sx=q.d[i]*inv,sy=q.d[j]*inv;
+    auto project=[&](float3 p) {
+        double z=double(p[k])-q.o[k];
+        return double3{double(p[i])-q.o[i]-sx*z,double(p[j])-q.o[j]-sy*z,z};
+    };
+    auto area=[](double3 a,double3 b) { return a.x*b.y-b.x*a.y; };
+    uint winner=~0u;
+    auto test=[&](uint index) {
+        const auto &tr=world.tris[index];
+        if (!(q.mask&tr.mask)) return;
+        auto a=project(tr.a),b=project(tr.b),c=project(tr.c);
+        double w=area(b,c),u=area(c,a),v=area(a,b);
+        if ((w<0 || u<0 || v<0) && (w>0 || u>0 || v>0)) return;
+        double sum=w+u+v;
+        if (sum==0) return;
+        double scale=1.0/sum;
+        float t=float((w*a.z+u*b.z+v*c.z)*scale*inv);
+        if (t>=q.nearT && (t<q.farT || (t==q.farT && winner!=~0u && index<winner))) {
+            winner=index;
+            q.farT=t;
+            hit={t,float(u*scale),float(v*scale),tr.object,tr.primitive};
+        }
+    };
+    if (world.tree.empty()) {
+        for (uint i=0;i<world.tris.size();++i) test(i);
+    } else for (uint i=0;i<world.tree.size();) {
+        const auto &node=world.tree[i];
+        if (!node.visible(q)) { i=node.escape; continue; }
+        for (uint j=0;j<node.count;++j) test(world.order[node.begin+j]);
+        ++i;
+    }
+    return hit;
+}
+#include "tables.h"
+using std::floor;
+using std::log2;
+using std::atan2;
+using std::ceil;
+#include "shading.h"
+#include "path.h"
+#include "integrate.h"
+#include "moments.h"
+using GeometryFilm=std::vector<GeometrySample>;
+using MomentFilm=std::vector<Moment>;
+struct Stats { uint count; float mean,variance,error; };
+static_assert(sizeof(Stats)==16);
+inline Stats statistics(Moment s) {
+    check(s.count && s.count<=s.target && std::isfinite(s.mean) && std::isfinite(s.m2),"Invalid sample statistics");
+    float variance=s.count>1?std::max(s.m2,0.f)/float(s.count-1):0.f;
+    return {s.count,s.mean,variance,std::sqrt(variance/s.count)};
+}
+
+// Snapshot v1 masks were a global on/off gate. Preserve every legacy
+// nonzero value and keep the raw traversal API's eight bits independent.
+inline Snapshot renderVisibility(Snapshot s) {
+    for (auto &a:s.geometry.instances) {
+        check(a.mask<=255,"Invalid instance mask");
+        if (a.mask) a.mask=AllRayMask&~a.hidden;
+    }
+    return s;
+}
+
+// Aggregate completed GPU commands on the submitting thread. Command
+// timestamps are part of render wall time, not an additional time cost.
+struct GpuProfile {
+    double accelerationMs=0,displacementMs=0,beautyMs=0,geometryMs=0;
+    size_t accelerationBytes=0,scratchBytes=0,textureBytes=0;
+    uint beautyCommands=0,geometryCommands=0,displacementCommands=0;
+    bool reused=false;
+    int specialization=-1;
+};
+
+// A renderer owns one immutable snapshot and has one submitting thread.
+// Cancellation can come from any thread. Completed work publishes atomically.
+class Renderer {
+    std::mutex publication;
+    std::atomic<bool> stopped{false};
+protected:
+    const Snapshot scene;
+    LightDistribution distribution{};
+    SurfaceBuffers attributes;
+    std::vector<SkyCell> sky;
+    GpuProfile gpuProfile{};
+    uint spp=0;
+    virtual bool run(Settings config)=0;
+    virtual void geometryPass(GeometryFilm &out)=0;
+    virtual void publish()=0;
+    virtual const float3 *front() const=0;
+    virtual const Moment *moments() const=0;
+    bool cancelled() const { return stopped.load(); }
+public:
+    const size_t size;
+    explicit Renderer(Snapshot s):scene(renderVisibility(std::move(s))),size(size_t(scene.settings.width)*scene.settings.height) {
+        scene.validate();
+        distribution=lightDistribution(scene);
+        sky=scene.environment.prepare(distribution);
+        scene.surfaces.prepare(scene.geometry,scene.materials,&attributes);
+    }
+    virtual ~Renderer()=default;
+    // Like readGeometry, call on the submitting thread only.
+    GpuProfile gpuStats() const { return gpuProfile; }
+    RefinementStats refinementStats() const { return scene.detail; }
+    void cancel() {
+        std::lock_guard<std::mutex> lock(publication);
+        stopped=true;
+    }
+    bool pass(uint count) {
+        if (cancelled()) return false;
+        auto config=scene.settings;
+        config.first=spp;
+        config.count=count;
+        check(count>0 && count<=UINT_MAX-spp,"Invalid sample range");
+        check(!scene.policy.ceiling || spp+count<=scene.policy.ceiling,"Pass exceeds sampling ceiling");
+        if (!run(config)) return false;
+        std::lock_guard<std::mutex> lock(publication);
+        if (cancelled()) return false;
+        publish();
+        spp+=count;
+        return true;
+    }
+    // Optional independent pass, called by the submitting thread only.
+    GeometryFilm readGeometry() {
+        check(!cancelled(),"Cancelled geometry pass");
+        GeometryFilm out(size);
+        geometryPass(out);
+        check(!cancelled(),"Cancelled geometry pass");
+        return out;
+    }
+    MomentFilm readMoments() {
+        std::lock_guard<std::mutex> lock(publication);
+        check(spp && scene.policy.ceiling,"No completed sample statistics");
+        return MomentFilm(moments(),moments()+size);
+    }
+    Pixels read() {
+        std::lock_guard<std::mutex> lock(publication);
+        check(spp>0,"No complete samples");
+        Pixels pixels(size);
+        auto p=front();
+        auto stats=scene.policy.ceiling?moments():nullptr;
+        for (size_t i=0;i<size;i++) pixels[i]=p[i]/float(stats?stats[i].count:spp);
+        return pixels;
+    }
+};
+class CpuRenderer final:public Renderer {
+    CpuWorld world;
+    Pixels previous,next;
+    MomentFilm current,updated;
+    Tables tables() const {
+        const auto &g=scene.geometry;
+        return {g.vertices.data(),g.indices.data(),g.meshes.data(),g.instances.data(),scene.materials.data(),
+                scene.lights.data(),attributes.slots.data(),attributes.corners.data(),
+                scene.surfaces.atlas.images.data(),scene.surfaces.atlas.offsets.data(),
+                scene.surfaces.atlas.pixels.data(),sky.data(),
+#ifdef MOTE_PBR
+                scene.surfaces.program.empty()?nullptr:scene.surfaces.program.data(),
+#endif
+                &distribution};
+    }
+    void geometryPass(GeometryFilm &out) override {
+        auto data=tables();
+        const auto &s=scene.settings;
+        for (uint i=0;i<size && !cancelled();++i) out[i]=geometrySample(world,data,s.camera,s.width,s.height,i);
+    }
+    bool run(Settings s) override {
+        auto data=tables();
+        for (uint i=0;i<size;++i) {
+            if (cancelled()) return false;
+            auto sum=previous[i];
+            if (scene.policy.ceiling) {
+                auto record=current[i];
+                measuredPath(world,data,s,scene.policy,i,record,sum);
+                updated[i]=record;
+            } else for (uint j=0;j<s.count;++j) sum+=path<true>(world,data,s,i,s.first+j);
+            next[i]=sum;
+        }
+        return true;
+    }
+    const float3 *front() const override { return previous.data(); }
+    const Moment *moments() const override { return current.data(); }
+    void publish() override { previous.swap(next); current.swap(updated); }
+public:
+    explicit CpuRenderer(Snapshot s):Renderer(prepareCPU(std::move(s))),world(scene.geometry),previous(size),next(size),
+        current(scene.policy.ceiling?size:0),updated(current.size()) {}
+};
+// One submitter per cache. New snapshots may outlive their cache or one another.
+class MetalCache {
+    friend class MetalRenderer;
+    struct Impl;
+    std::shared_ptr<Impl> impl;
+public:
+    explicit MetalCache(const char *dir);
+    std::unique_ptr<Renderer> create(Snapshot s);
+};
+bool supportsMetalRT();
+std::unique_ptr<Renderer> metalRenderer(Snapshot s,const char *sourceDir);
+}

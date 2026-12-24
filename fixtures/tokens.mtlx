@@ -1,0 +1,37 @@
+<materialx version="1.39" colorspace="lin_rec709">
+  <nodegraph name="bands">
+    <token name="finish" type="string" value="cream"/>
+    <image name="swatch" type="color3">
+      <input name="file" type="filename" value="[finish]-&lt;part&gt;.exr" colorspace="lin_rec709"/>
+    </image>
+    <output name="out" type="color3" nodename="swatch"/>
+  </nodegraph>
+  <open_pbr_surface name="base" type="surfaceshader">
+    <input name="base_color" type="color3" nodegraph="bands" output="out"/>
+  </open_pbr_surface>
+  <surfacematerial name="paint" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="base"/>
+  </surfacematerial>
+  <variantset name="palette">
+    <variant name="warm">
+      <token name="finish" type="string" value="rust"/>
+    </variant>
+    <variant name="cool">
+      <token name="finish" type="string" value="jade"/>
+    </variant>
+  </variantset>
+  <tokendefault name="part" type="integer" value="1"/>
+  <collection name="prop" includegeom="/instances" excludegeom="/instances/i0"/>
+  <geominfo name="body" collection="prop">
+    <token name="part" type="integer" value="2"/>
+  </geominfo>
+  <look name="neutral">
+    <materialassign name="any" material="paint" geom="/"/>
+  </look>
+  <look name="studio" inherit="neutral">
+    <variantassign name="palette_a" variantset="palette" variant="warm"/>
+    <materialassign name="accent" collection="prop" material="paint">
+      <variantassign name="palette_b" variantset="palette" variant="cool"/>
+    </materialassign>
+  </look>
+</materialx>

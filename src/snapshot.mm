@@ -1,0 +1,421 @@
+// Mote v1 interchange. Decode to plain scene data before constructing a device.
+#import <Foundation/Foundation.h>
+#include "scene.h"
+#include "controls.h"
+#include <filesystem>
+
+namespace mote {
+namespace {
+NSArray *array(id value,NSUInteger count=0) {
+    check([value isKindOfClass:[NSArray class]] && (!count || [value count]==count),"Invalid array or vector length");
+    return value;
+}
+NSDictionary *object(id value,NSString *section) {
+    check([value isKindOfClass:[NSDictionary class]],"Expected JSON object");
+    NSDictionary *spec=controls()[@"snapshot"];
+    for (NSString *key in [section componentsSeparatedByString:@"."]) {
+        spec=spec[@"properties"][key];
+        if (spec[@"items"]) spec=spec[@"items"];
+    }
+    check(spec[@"properties"]!=nil,"Missing snapshot schema");
+    for (NSString *key in value) {
+        if (!spec[@"properties"][key]) throw std::runtime_error(std::string("Unknown field ")+key.UTF8String);
+    }
+    for (NSString *key in spec[@"required"]) {
+        if (!value[key]) throw std::runtime_error(std::string("Missing field ")+key.UTF8String);
+    }
+    return value;
+}
+double scalar(id value) {
+    check([value isKindOfClass:[NSNumber class]] &&
+          CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID(),"Expected number");
+    double n=[value doubleValue];
+    check(std::isfinite(n) && std::abs(n)<=FLT_MAX,"Number outside float range");
+    return n;
+}
+uint indexValue(id value) {
+    double n=scalar(value);
+    check(n>=0 && n<=UINT_MAX && n==std::floor(n),"Expected unsigned integer");
+    return uint(n);
+}
+float3 vector3(id value) {
+    NSArray *a=array(value,3);
+    return vec(scalar(a[0]),scalar(a[1]),scalar(a[2]));
+}
+std::string attributeName(id value) {
+    check([value isKindOfClass:[NSString class]] && [value length]>0,"Expected UV name");
+    std::string text=[value UTF8String];
+    check(text.size()==[value lengthOfBytesUsingEncoding:NSUTF8StringEncoding] && text.size()<=128,"Invalid UV name");
+    return text;
+}
+Primvar readPrimvar(NSDictionary *d,bool normal) {
+    Primvar p;
+    for (id x in array(d[@"values"])) {
+        if (normal) p.values.push_back(vector3(x));
+        else {
+            auto xy=array(x,2);
+            p.values.push_back(vec(scalar(xy[0]),scalar(xy[1]),0));
+        }
+    }
+    check(!p.values.empty(),"Missing attribute values");
+    for (id v in array(d[@"indices"])) p.indices.push_back(indexValue(v));
+    return p;
+}
+#ifdef MOTE_PBR
+#include "graph_reader.h"
+#endif
+void readTextures(Snapshot &s,id textures) {
+    if (!textures) return;
+    check(array(textures).count>0,"Empty texture list");
+    NSDictionary *spec=controls()[@"snapshot"][@"properties"][@"textures"][@"items"][@"properties"];
+    for (id item in textures) {
+        auto d=object(item,@"textures");
+        auto choice=[&](NSString *key) {
+            NSArray *values=spec[key][@"enum"];
+            NSUInteger pos=[values indexOfObject:(d[key] ?: spec[key][@"default"])];
+            check(pos!=NSNotFound,"Unknown texture option");
+            return uint(pos);
+        };
+        TextureInfo tex{};
+        tex.width=indexValue(d[@"width"]); tex.height=indexValue(d[@"height"]);
+        constexpr uint filters[]={Trilinear,Bilinear,Nearest,Anisotropic2,Anisotropic4,Anisotropic8,Anisotropic16};
+        tex.role=choice(@"space"); tex.filter=filters[choice(@"filter")]; tex.address=choice(@"wrap");
+        tex.bias=scalar(d[@"bias"] ?: @0);
+        if (d[@"missing"]) tex.missing=vector3(d[@"missing"]);
+        std::vector<Tile> tiles;
+        for (id input in array(d[@"tiles"])) {
+            auto tile=object(input,@"textures.tiles");
+            Tile t{indexValue(tile[@"number"]),{}};
+            for (id p in array(tile[@"pixels"])) t.pixels.push_back(vector3(p));
+            tiles.push_back(std::move(t));
+        }
+        s.surfaces.atlas.add(tex,std::move(tiles));
+    }
+}
+}
+#ifdef MOTE_PBR
+static NSDictionary *networkRecord(const SurfaceNetwork &network) {
+    auto encode=[](const PortMap &values) {
+        NSMutableDictionary *ports=[NSMutableDictionary dictionary];
+        for (const auto &[name,v]:values) {
+            NSString *key=[NSString stringWithUTF8String:name.c_str()];
+            if (auto x=std::get_if<float3>(&v)) ports[key]=@[@(double(x->x)),@(double(x->y)),@(double(x->z))];
+            else if (auto x=std::get_if<std::array<float,2>>(&v)) ports[key]=@[@(double((*x)[0])),@(double((*x)[1]))];
+            else if (auto x=std::get_if<std::string>(&v)) ports[key]=@{@"node":[NSString stringWithUTF8String:x->c_str()]};
+            else if (auto x=std::get_if<float>(&v)) ports[key]=@(double(*x));
+            else if (auto x=std::get_if<int>(&v)) ports[key]=@(*x);
+            else ports[key]=@(std::get<bool>(v));
+        }
+        return ports;
+    };
+    NSMutableDictionary *nodes=[NSMutableDictionary dictionary];
+    for (const auto &[key,n]:network.nodes)
+        nodes[[NSString stringWithUTF8String:key.c_str()]]=@{@"op":[NSString stringWithUTF8String:n.op.c_str()],
+                @"type":[NSString stringWithUTF8String:n.type.c_str()],@"inputs":encode(n.inputs)};
+    NSMutableDictionary *d=[@{@"kind":@"open_pbr_surface",@"inputs":encode(network.inputs),@"nodes":nodes} mutableCopy];
+    if (!network.displacementType.empty()) {
+        auto offset=encode(network.displacement);
+        offset[@"type"]=[NSString stringWithUTF8String:network.displacementType.c_str()];
+        d[@"displacement"]=offset;
+    }
+    if (!network.uv.empty()) d[@"uv_set"]=[NSString stringWithUTF8String:network.uv.c_str()];
+    return d;
+}
+Material compileSurface(Snapshot &scene,const SurfaceNetwork &network) { @autoreleasepool {
+    auto result=GraphReader(scene,networkRecord(network)).compile();
+    scene.surfaces.networks.emplace(uint(scene.materials.size()),network);
+    return result;
+}}
+#endif
+Snapshot loadSnapshot(const char *path) { @autoreleasepool {
+    namespace fs=std::filesystem;
+    check(fs::is_regular_file(path) && fs::file_size(path)<=128ull*1024*1024,"Expected scene file up to 128 MiB");
+    NSData *bytes=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path]];
+    check(bytes!=nil,"Cannot read scene");
+    NSError *error=nil;
+    id root=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:&error];
+    check(root!=nil,error ? error.localizedDescription.UTF8String:"Bad JSON");
+    auto d=object(root,nil);
+    check(indexValue(d[@"version"])==1,"Unsupported snapshot version");
+    Snapshot s;
+    auto &r=s.settings;
+    r.width=indexValue(d[@"width"]);
+    r.height=indexValue(d[@"height"]);
+    check(r.width && r.height &&
+          r.width<=[controls()[@"snapshot"][@"properties"][@"width"][@"maximum"] unsignedIntValue] &&
+          r.height<=[controls()[@"snapshot"][@"properties"][@"height"][@"maximum"] unsignedIntValue],
+          "Invalid snapshot dimensions");
+    auto c=object(d[@"camera"],@"camera");
+    NSArray *offset=array(c[@"shift"] ?: @[@0,@0],2);
+    r.camera={vector3(c[@"eye"]),vector3(c[@"forward"]),vector3(c[@"right"]),vector3(c[@"up"]),
+              float(scalar(c[@"radius"] ?: @0)),float(scalar(c[@"focus"] ?: @0)),
+              float(scalar(offset[0])),float(scalar(offset[1]))};
+    if (d[@"environment"]) {
+        auto e=object(d[@"environment"],@"environment");
+        auto &env=s.environment;
+        env.width=indexValue(e[@"width"]); env.height=indexValue(e[@"height"]);
+        env.intensity=scalar(e[@"intensity"] ?: @1);
+        env.rotation=scalar(e[@"rotation"] ?: @0);
+        NSArray *modes=controls()[@"snapshot"][@"properties"][@"environment"][@"properties"][@"sampling"][@"enum"];
+        auto mode=[modes indexOfObject:e[@"sampling"] ?: modes.firstObject];
+        check(mode!=NSNotFound,"Invalid environment sampling mode");
+        env.mode=uint(mode);
+        for (id p in array(e[@"pixels"])) env.pixels.push_back(vector3(p));
+        check(!env.pixels.empty(),"Empty environment");
+    }
+    check(!d[@"light"] || !d[@"lights"],"Specify only one of light or lights");
+    NSArray *lights=d[@"light"] ? @[d[@"light"]] : array(d[@"lights"] ?: @[]);
+    check(!d[@"lights"] || lights.count,"Empty rectangle list");
+    for (id item in lights) {
+        auto l=object(item,@"light");
+        s.lights.push_back({vector3(l[@"center"]),vector3(l[@"u"]),vector3(l[@"v"]),vector3(l[@"emission"])});
+    }
+    if (d[@"medium"]) {
+        auto m=object(d[@"medium"],@"medium");
+        r.medium={float(scalar(m[@"extinction"])),float(scalar(m[@"albedo"])),float(scalar(m[@"g"])),0};
+    }
+    readTextures(s,d[@"textures"]);
+    for (id item in array(d[@"materials"])) {
+        auto m=object(item,@"materials");
+        NSArray *kinds=controls()[@"snapshot"][@"properties"][@"materials"][@"items"][@"properties"][@"kind"][@"enum"];
+        NSUInteger kind=[kinds indexOfObject:m[@"kind"]];
+        check(kind!=NSNotFound,"Unknown material kind");
+#ifdef MOTE_PBR
+        if (kind==OpenPBR) {
+            check(m.count==1u+!!m[@"inputs"]+!!m[@"nodes"]+!!m[@"uv_set"]+!!m[@"displacement"],"Unexpected OpenPBR parameter");
+            s.materials.push_back(GraphReader(s,m).compile());
+            continue;
+        }
+        check(!m[@"inputs"] && !m[@"nodes"] && !m[@"uv_set"] && !m[@"displacement"],"Graph fields require open_pbr_surface");
+#endif
+        check((kind!=Diffuse || !m[@"alpha"]) && (kind==Dielectric || (!m[@"ior"] && !m[@"absorption"])),"Unexpected material parameter");
+        if (m[@"maps"]) {
+            auto maps=object(m[@"maps"],@"materials.maps");
+            auto ref=[&](NSString *name) {
+                if (!maps[name]) return 0u;
+                uint index=indexValue(maps[name]);
+                check(index<s.surfaces.atlas.images.size(),"Unknown texture index");
+                return index+1;
+            };
+            auto &binding=s.surfaces.mappings[uint(s.materials.size())];
+            if (maps[@"uv_set"]) binding.uv=attributeName(maps[@"uv_set"]);
+            binding.slot.colorMap=ref(@"color");
+            binding.slot.roughnessMap=ref(@"roughness");
+            binding.slot.normalMap=ref(@"normal");
+            auto selection=[&](NSString *name){
+                NSArray *choices=controls()[@"snapshot"][@"properties"][@"materials"][@"items"][@"properties"]
+                                         [@"maps"][@"properties"][name][@"enum"];
+                auto selected=[choices indexOfObject:maps[name]];
+                check(selected!=NSNotFound,"Unknown channel selector");
+                return selected;
+            };
+            if (maps[@"normal_y"]) {
+                check(binding.slot.normalMap,"Normal convention requires normal map");
+                if (selection(@"normal_y")==1) binding.slot.flags|=FlipGreen;
+            }
+            if (maps[@"roughness_channel"]) {
+                check(binding.slot.roughnessMap,"Channel requires roughness map");
+                constexpr uint flags[]={0,RoughGreen,RoughBlue};
+                binding.slot.flags|=flags[selection(@"roughness_channel")];
+            }
+            if (maps[@"strength"]) {
+                check(binding.slot.normalMap,"Normal strength requires normal map");
+                binding.slot.strength=scalar(maps[@"strength"]);
+            }
+        }
+        s.materials.push_back({vector3(m[@"color"]),float(scalar(m[@"alpha"] ?: @0)),
+                               float(scalar(m[@"ior"] ?: @1)),uint(kind),0,
+                               m[@"absorption"]?vector3(m[@"absorption"]):vec(0)});
+    }
+    for (id item in array(d[@"meshes"])) {
+        auto mesh=object(item,@"meshes");
+        std::vector<float3> v;
+        std::vector<uint> ix;
+        for (id x in array(mesh[@"vertices"])) v.push_back(vector3(x));
+        for (id x in array(mesh[@"indices"])) ix.push_back(indexValue(x));
+        uint meshID=s.geometry.add(v,ix);
+        if (mesh[@"refinement"]) {
+            auto fields=object(mesh[@"refinement"],@"meshes.refinement");
+            NSDictionary *spec=controls()[@"snapshot"][@"properties"][@"meshes"][@"items"][@"properties"][@"refinement"][@"properties"];
+            auto option=[&](NSString *name) {
+                auto index=[spec[name][@"enum"] indexOfObject:fields[name] ?: spec[name][@"default"]];
+                check(index!=NSNotFound,"Invalid refinement option");
+                return uint(index);
+            };
+            auto &r=s.refinements[meshID];
+            r.levels=indexValue(fields[@"levels"] ?: @0);
+            r.loop=option(@"scheme");
+            r.pin=option(@"boundary");
+            r.average=option(@"seams");
+            r.normals=Refinement::Normals(option(@"normals"));
+            r.adaptive=option(@"strategy");
+            r.minimum=indexValue(fields[@"min_levels"] ?: @0);
+            auto distance=[&](NSString *key) {
+                double v=scalar(fields[key] ?: @0);
+                check(v>=0 && v<=[spec[key][@"maximum"] doubleValue] && (!v || float(v)>0),
+                      "Invalid refinement distance");
+                return float(v);
+            };
+            r.bound=distance(@"max_displacement");
+            r.target=distance(@"target_edge_length");
+            r.pixels=distance(@"target_edge_pixels");
+            r.error=distance(@"target_displacement_error");
+            r.validate();
+        }
+        if (mesh[@"normals"]) s.surfaces.meshes[meshID].normals=readPrimvar(object(mesh[@"normals"],@"meshes.normals"),true);
+        if (mesh[@"uv_sets"]) {
+            auto sets=array(mesh[@"uv_sets"]);
+            check(sets.count>0,"Empty UV set list");
+            auto &uv=s.surfaces.meshes[meshID].uv;
+            for (id entry in sets) {
+                auto set=object(entry,@"meshes.uv_sets");
+                auto name=attributeName(set[@"name"]);
+                check(uv.emplace(name,readPrimvar(set,false)).second,"Duplicate UV name");
+            }
+        }
+    }
+    size_t faces=0;
+    for (id item in array(d[@"instances"])) {
+        auto a=object(item,@"instances");
+        Instance tr=identity(indexValue(a[@"mesh"]),indexValue(a[@"material"]));
+        if (a[@"mask"]) tr.mask=indexValue(a[@"mask"]);
+        if (a[@"visibility"]) {
+            auto visibility=object(a[@"visibility"],@"instances.visibility");
+            auto hidden=[&](NSString *key) {
+                id value=visibility[key] ?: @YES;
+                check(CFGetTypeID((__bridge CFTypeRef)value)==CFBooleanGetTypeID(),"Expected boolean visibility");
+                return ![value boolValue];
+            };
+            if (hidden(@"camera")) tr.hidden|=CameraRayMask;
+            if (hidden(@"shadow")) tr.hidden|=ShadowRayMask;
+            if (hidden(@"secondary")) tr.hidden|=SecondaryRayMask;
+        }
+        if (a[@"transform"]) {
+            auto t=array(a[@"transform"],4);
+            tr.x=vector3(t[0]); tr.y=vector3(t[1]); tr.z=vector3(t[2]); tr.p=vector3(t[3]);
+        }
+        check(tr.mesh<s.geometry.meshes.size(),"Unknown mesh");
+        faces+=s.geometry.meshes[tr.mesh].triangles;
+        check(faces<=Refinement::instanceLimit,"Too many instanced triangles");
+        s.geometry.instances.push_back(tr);
+    }
+    return s;
+}}
+
+#ifdef MOTE_USD
+// Publish the evaluated USD subset as plain data. No host, asset or file
+// references survive conversion. Keep the FP32 round trip exact in JSON.
+void writeSnapshot(const Snapshot &s) { @autoreleasepool {
+    auto xyz=[](float3 v) { return @[@(double(v.x)),@(double(v.y)),@(double(v.z))]; };
+    auto &r=s.settings;
+    auto &c=r.camera;
+    NSDictionary *camera=@{@"eye":xyz(c.eye),@"forward":xyz(c.forward),
+        @"right":xyz(c.right),@"up":xyz(c.up),@"radius":@(double(c.radius)),@"focus":@(double(c.focus)),
+        @"shift":@[@(double(c.shiftX)),@(double(c.shiftY))]};
+    auto lights=[NSMutableArray array],materials=[NSMutableArray array];
+    auto meshes=[NSMutableArray array],instances=[NSMutableArray array];
+    for (auto &l:s.lights)
+        [lights addObject:@{@"center":xyz(l.center),@"u":xyz(l.u),@"v":xyz(l.v),@"emission":xyz(l.emission)}];
+    for (auto &m:s.materials) {
+#ifdef MOTE_PBR
+        if (m.kind==OpenPBR) {
+            [materials addObject:networkRecord(s.surfaces.networks.at(uint(materials.count)))];
+            continue;
+        }
+#endif
+        check(m.kind==Diffuse || m.kind==Conductor,"Cannot export this USD material");
+        NSMutableDictionary *item=[@{@"kind":m.kind==Diffuse?@"diffuse":@"conductor",
+                                      @"color":xyz(m.color)} mutableCopy];
+        if (m.kind==Conductor) item[@"alpha"]=@(double(m.alpha));
+        auto maps=s.surfaces.mappings.find(uint(materials.count));
+        if (maps!=s.surfaces.mappings.end()) {
+            auto &b=maps->second;
+            NSMutableDictionary *inputs=[@{@"uv_set":[NSString stringWithUTF8String:b.uv.c_str()]} mutableCopy];
+            if (b.slot.colorMap) inputs[@"color"]=@(b.slot.colorMap-1);
+            if (b.slot.roughnessMap) inputs[@"roughness"]=@(b.slot.roughnessMap-1);
+            if (b.slot.flags&RoughGreen) inputs[@"roughness_channel"]=@"green";
+            if (b.slot.flags&RoughBlue) inputs[@"roughness_channel"]=@"blue";
+            if (b.slot.flags&FlipGreen) inputs[@"normal_y"]=@"negative";
+            if (b.slot.normalMap) {
+                inputs[@"normal"]=@(b.slot.normalMap-1);
+                inputs[@"strength"]=@(double(b.slot.strength));
+            }
+            item[@"maps"]=inputs;
+        }
+        [materials addObject:item];
+    }
+    check(r.medium.extinction==0,"Cannot export USD volumes");
+    for (auto &m:s.geometry.meshes) {
+        auto vertices=[NSMutableArray array],indices=[NSMutableArray array];
+        for (uint i=0;i<m.count;++i) [vertices addObject:xyz(s.geometry.vertices[m.firstVertex+i])];
+        for (uint i=0;i<3*m.triangles;++i) [indices addObject:@(s.geometry.indices[m.index+i])];
+        NSMutableDictionary *row=[@{@"vertices":vertices,@"indices":indices} mutableCopy];
+        auto entry=s.surfaces.meshes.find(uint(meshes.count));
+        if (entry!=s.surfaces.meshes.end()) {
+            const auto &attr=entry->second;
+            auto encode=[&](const Primvar &p,NSString *name) {
+                auto values=[NSMutableArray array],refs=[NSMutableArray array];
+                for (auto v:p.values) [values addObject:name?@[@(double(v.x)),@(double(v.y))]:xyz(v)];
+                for (auto i:p.indices) [refs addObject:@(i)];
+                NSMutableDictionary *record=[@{@"values":values,@"indices":refs} mutableCopy];
+                if (name) record[@"name"]=name;
+                return record;
+            };
+            if (!attr.normals.values.empty()) row[@"normals"]=encode(attr.normals,nil);
+            if (!attr.uv.empty()) {
+                auto sets=[NSMutableArray array];
+                for (const auto &[name,uv]:attr.uv)
+                    [sets addObject:encode(uv,[NSString stringWithUTF8String:name.c_str()])];
+                row[@"uv_sets"]=sets;
+            }
+        }
+        auto refinement=s.refinements.find(uint(meshes.count));
+        if (refinement!=s.refinements.end()) {
+            auto r=refinement->second;
+            row[@"refinement"]=@{@"levels":@(r.levels),@"scheme":r.loop?@"loop":@"linear",
+                @"boundary":r.pin?@"pin":@"smooth",@"seams":r.average?@"average":@"reject",
+                @"normals":@[@"auto",@"smooth",@"flat",@"preserve"][r.normals],@"max_displacement":@(r.bound),
+                @"target_edge_length":@(r.target),@"strategy":r.adaptive?@"adaptive":@"uniform",
+                @"min_levels":@(r.minimum),@"target_edge_pixels":@(r.pixels),@"target_displacement_error":@(r.error)};
+        }
+        [meshes addObject:row];
+    }
+    for (auto &a:s.geometry.instances) {
+        NSMutableDictionary *row=[@{@"mesh":@(a.mesh),@"material":@(a.material),@"mask":@(a.mask),
+                    @"transform":@[xyz(a.x),xyz(a.y),xyz(a.z),xyz(a.p)]} mutableCopy];
+        if (a.hidden) row[@"visibility"]=@{@"camera":@(!(a.hidden&CameraRayMask)),
+            @"shadow":@(!(a.hidden&ShadowRayMask)),@"secondary":@(!(a.hidden&SecondaryRayMask))};
+        [instances addObject:row];
+    }
+    NSMutableDictionary *root=[@{@"version":@1,@"width":@(r.width),@"height":@(r.height),@"camera":camera,
+                         @"lights":lights,@"materials":materials,@"meshes":meshes,@"instances":instances} mutableCopy];
+    if (!lights.count) [root removeObjectForKey:@"lights"];
+    const auto &env=s.environment;
+    if (env.width) {
+        auto pixels=[NSMutableArray arrayWithCapacity:env.pixels.size()];
+        for (auto p:env.pixels) [pixels addObject:xyz(p)];
+        root[@"environment"]=@{@"width":@(env.width),@"height":@(env.height),@"pixels":pixels,
+                                @"intensity":@(env.intensity),@"rotation":@(env.rotation)};
+    }
+    auto &atlas=s.surfaces.atlas;
+    if (!atlas.images.empty()) {
+        auto images=[NSMutableArray array];
+        size_t count=0;
+        for (auto &tex:atlas.images) {
+            count+=size_t(tex.width)*tex.height;
+            check(count<=1048576 && tex.address!=Udim,"USD snapshot export supports up to one megapixel of single-tile textures");
+            auto pixels=[NSMutableArray array];
+            uint base=atlas.offsets[tex.start];
+            for (uint i=0;i<tex.width*tex.height;++i) [pixels addObject:xyz(atlas.pixels[base+i])];
+            [images addObject:@{@"width":@(tex.width),@"height":@(tex.height),
+                @"wrap":tex.address==Edge?@"clamp":@"repeat",@"space":tex.role==Raw?@"raw":tex.role==HDR?@"hdr":@"linear",
+                @"tiles":@[@{@"number":@1001,@"pixels":pixels}]}];
+        }
+        root[@"textures"]=images;
+    }
+    NSData *data=[NSJSONSerialization dataWithJSONObject:root options:NSJSONWritingSortedKeys error:nullptr];
+    check(data!=nil && data.length<=128ull*1024*1024,"Snapshot encoding failed or above 128 MiB");
+    check(fwrite(data.bytes,1,data.length,stdout)==data.length,"Snapshot output failed");
+}}
+#endif
+}

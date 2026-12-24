@@ -1,0 +1,42 @@
+#usda 1.0
+(
+    defaultPrim = "Studio"
+    metersPerUnit = 1
+    upAxis = "Y"
+    subLayers = [@enamel.usda@]
+)
+over "Studio"
+{
+    over "Clay"
+    {
+        token outputs:mtlx:displacement.connect = </Studio/Clay/Relief.outputs:out>
+        def Shader "Height"
+        {
+            uniform token info:id = "ND_constant_float"
+            float inputs:value = 0.125
+            float outputs:out
+        }
+        def Shader "Relief"
+        {
+            uniform token info:id = "ND_displacement_float"
+            float inputs:displacement.connect = </Studio/Clay/Height.outputs:out>
+            float inputs:scale = 0.75
+            token outputs:out
+        }
+    }
+    over "Stand"
+    {
+        over "Pyramid"
+        {
+            uniform token subdivisionScheme = "loop"
+            bool primvars:mote:visible_camera = true (interpolation = "constant")
+            bool primvars:mote:visible_secondary = true (interpolation = "constant")
+            bool primvars:mote:visible_shadow = true (interpolation = "constant")
+            token primvars:mote:strategy = "uniform" (interpolation = "constant")
+            float primvars:mote:target_edge_pixels = 0 (interpolation = "constant")
+            int primvars:mote:levels = 3 (
+                interpolation = "constant"
+            )
+        }
+    }
+}

@@ -1,0 +1,810 @@
+# M0 local run · 2026-12-23 GMT
+
+Standalone test on arm64 Apple M5 Max, hw.memsize 137438953472 bytes (128 GiB), macOS 27.4 (26D5036g), Xcode 27.3 (27C47), Apple Clang 21.0.0. Metal reported unified memory, supportsRaytracing true and recommended working set 115448725504 bytes. This is advisory. No acceleration structures or hardware intersector used.
+
+`make test` built Objective-C++ and compiled Metal at runtime, dispatched probe and full render, read the shared frame after command completion and exited successfully. OpenEXR headers emitted three unused-parameter warnings. One measured repeat at 320 × 200, 64 spp, seed 42 (4,096,000 primary paths) gave
+
+| Measurement | Value |
+|---|---|
+| Single-thread CPU loop | 131.201 ms |
+| Metal setup, probes, dispatch and readback | 48.082 ms |
+| Render command GPU timestamp difference | 3.463 ms |
+| CPU / GPU mean channel value | 0.14726730 / 0.14726737 |
+| RGB L2 difference divided by CPU L2 | 0.00005036 (limit 0.01) |
+
+Timings exclude encoding. Other render commands ranged down to 0.769 ms. Cache state, scheduling and warmup uncontrolled. No general speedup inference.
+
+- GPU hit distance, miss and Smith normal-incidence probe passed. Both frames finite, nonnegative, expected background and clay/gold channel ordering, mean within 0.0005 of 0.1472673. Mean baseline measured from the initial CPU run.
+- Two `./build/mote --cpu` runs gave identical PNG SHA-1 dd2c396d7d5e96b2e13f76eb582c456f9b389580. `./build/mote --metal` and the default check gave 3f45b501f573d95b58e82951ec850fb346bb1416. Local reproducibility observations only.
+- Visually checked build/mote.png, with fine sampling noise in shadows. sips reported sRGB IEC61966-2.1. exrheader on build/mote.exr reported RGB half, PIZ and windows (0,0)–(319,199). No independent EXR pixel round-trip test.
+- CPU and Metal compile shared math, so agreement detects execution and data-layout differences but can miss common physics mistakes. No independent high-precision oracle, host, competitive benchmark or production validation.
+
+A separate clang++ build without MOTE_EXR or Homebrew link flags passed ./build/mote-png --check with relative L2 0.00005036 and wrote PNG only. Existing EXR files persist across PNG-only runs.
+
+## M1 · 2026-12-23
+
+Same system as M0. Before editing, `make -B test` gave CPU 124.468 ms, GPU command 1.318 ms, Metal incl setup 41.684 ms and relative L2 0.00005036. After changes `make -j3 test`, `./build/traversal`, `./build/mote --cpu` and `./build/mote --metal` passed. The PNG retained the red and gold spheres. All 64,000 EXR pixels matched native binary16 rounding from linear floats using an independent channel reader. Decoded peak 3.48438, maximum Metal quantization error 0.000975132. No M0 threshold changes. CPU tests cover sphere roots, axial GGX, Lambert normalization, Smith vs tangent form and integrated square solid angle (0.805432154 sr).
+
+An observed repeat during SDK compilation gave the following. No performance comparison across workloads implied.
+
+| Probe | Result |
+|---|---|
+| Two indexed meshes, three instances | AS build wall 13.770 ms, summed command timestamps 0.801 ms. Reported AS allocations 2,368 B, largest serial scratch 256 B, input buffers 340 B, device snapshot 2,097,152 B |
+| Direct triangle traversal | 3 hits / 5 rays, max combined distance and barycentric error 4.22e-8, command 0.033 ms |
+| Top-level instance traversal | 9 hits / 13 rays, max error 4.77e-7, command 0.038 ms. Whole probe including startup 81.870 ms |
+| M0 render | CPU 156.738 ms, Metal incl setup 65.270 ms, command 1.404 ms. Shared film allocation 1,032,192 B, device snapshot 1,490,944 B, relative L2 unchanged |
+
+The independent world-space double plane / Gram solver checks closest IDs and (t,u,v) within 1e-5 for metre-scale, non-edge rays. Includes overlapping geometry, masks, both sides, near/far clipping, rotation, shear, unequal scales and an oblique ray. Allocation sizes and device snapshots come from Metal, not process peak residency. No test of triangle edge ownership, motion or compaction.
+
+## M2 and independent lens and medium tests · 2026-12-23
+
+Same M5 Max and toolchain. From the root, ran `make test`, both `--cpu` and `--metal` on each of build/mote and build/mesh, and `./build/mesh --preview`, `--lens` and `--fog`. Also built the mesh executable directly without the EXR macro or Homebrew libraries, ran its --check and observed an explicit EXR skip. OpenEXR 3.5.5 headers still emit three unused-parameter warnings per including translation unit.
+
+The room uses 2 meshes (quad and box), 7 instances, 34 instanced triangles, 5 materials, walls 4 m apart, a 3 m ceiling and a 1.44 × 1.10 m downward emitter of RGB 10. Camera at (0,1.5,5), vertical half-span 0.42 at unit distance. Gold alpha 0.18, glass alpha 0.08 and IOR 1.5. Seed 42, ten scattering events, roulette from event three. See src/fixture.h for all columns and placements.
+
+| Fixture, 32 spp | CPU ms | Metal ms | CPU / Metal mean | Relative linear RGB L2 |
+|---|---:|---:|---|---:|
+| Pinhole 160 × 120 | 602.658 | 25.865 | 0.33303767 / 0.33303194 | 0.00030337 |
+| Lens 80 × 60, pupil radius 0.16 m, focus 4 m | 156.132 | 19.242 | 0.33315794 / 0.33315354 | 0.00021395 |
+| Fog 80 × 60, extinction 0.18/m, albedo 0.88, g 0.35, opaque second box | 192.060 | 20.750 | 0.21034826 / 0.21034574 | 0.00014080 |
+
+Wall times cover integration and readback after setup, split 1 + 31. Pinhole time to first completed sample including setup was 20.683 ms CPU and 64.845 ms Metal. First AS wall 10.118 ms, AS 4,160 B, largest scratch 256 B, input 808 B, double film 622,592 B. GPU command timestamps 0.749 + 12.573 ms, single 32-sample repeat 5.257 ms. Polling, compilation caches and system load vary. Both backends gave identical RGB across sample partitions within each backend. A cancelled renderer retained the last complete film. A second thread also cancelled a test renderer before publication. Already submitted GPU work can run to completion.
+
+Early glass tests failed at L2 0.03117302 with coincident floor and box bases. Depth sweeps isolated the discrepancy at the base after refraction. Both bases now clear the floor by 1 mm. Error fell to 0.00039898 before stratification. Coincident hits remain ambiguous. The 0.01 linear error bound was never relaxed. Room mean 0.33303767 ± 0.0005 is an additional fixed-seed CPU drift check, not an analytic ground truth.
+
+| Independent test | Result |
+|---|---|
+| Unit furnace, normal view, alpha 0.36, 262,144 quadrature and sampled directions | Integral / sampled energy 1 / 1 Lambert, 0.8245266 / 0.8246486 conductor, 0.9831782 / 0.9826706 dielectric with radiance eta removed. PDF mass / accepted frequency 0.8852690 / 0.8854065 and 0.9871019 / 0.9865265 for GGX. Rejected samples count as zero |
+| Uniform square over a 0.75 Lambert receiver | 1024² midpoint integration 0.17959239. Eight seeds × 16,384 samples mean 0.17959559. RMS error fell from 0.0016397 at 128 spp to 0.0001508. With roulette from event one, mean 0.17961546, RMS 0.0015732 to 0.0001516 |
+| Other transport | Fresnel 0.04, total internal reflection, Snell direction, reciprocal slab eta factors, grazing reflection reciprocity, dyadic coverage and invalid input tests passed. 4,096 lens rays met within 2 μm on the focus plane, sampled mean squared pupil radius matched R²/2 |
+| Medium | HG normalization, sampled and integrated mean cosine passed for g = −0.85, 0, 0.00001, 0.65, 0.9. Pure absorption over 2 m at 0.5/m gave 0.36743927 vs exp(−1) = 0.36787944 at 262,144 samples. Bound 0.005 is about 5.3 binomial standard deviations |
+
+Visually inspected the pinhole, lens and fog PNGs. At 640 × 480, 256 spp the three integration + readback times were 352.205, 360.657 and 261.191 ms. First completed samples including setup took 56.578, 59.108 and 59.665 ms. EXR peak 10, 10 and 5.33984 respectively. Every RGB channel passed round-trip. Bright ceiling and refracted paths remain visibly noisy. These runs use no denoising.
+
+```sh
+clang++ -std=c++17 -O1 -ffp-contract=off -fsanitize=address,undefined -fno-omit-frame-pointer tests/transport.cpp -o build/transport-sanitized
+./build/transport-sanitized
+clang++ -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -fobjc-arc src/mesh.mm src/renderer.mm -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO -o build/mesh-png
+./build/mesh-png --check
+```
+
+The standalone CPU transport tests passed with ASan and UBSan. This does not cover the driver, Metal kernels or plugin binaries.
+
+## M3 · independent upstream OpenUSD 26.05
+
+[Build, versions and limits](USD.md). Apple USD tools 0.25.11 and the separate 26.05 usdchecker accepted fixtures/studio.usda. The two-triangle floor and six-triangle clay pyramid use a nested transform, constant displayColor, a bound UsdPreviewSurface and an unnormalized 2 × 1.5 m rectangle. Width 160, height 120, 32 spp, seed 42, aperture 56 × 42 and focal length 50 in USD camera units.
+
+- Ran `./build/mote-usd --cpu fixtures/studio.usda` and `--metal`, `make test-usd`, `make test-record` and `make test-viewer`. Serial repeat via test-record gave stage + translation 7.576 ms, CPU 44.365 ms, Metal with setup 62.912 ms, relative linear L2 0.00051056.
+- The dynamically loaded headless HdRenderDelegate rendered through its own render pass, four 8-sample Metal submissions and a mapped float RGBA AOV. First execution including plugin load 26.353 ms, raw RGB L2 vs standalone Metal exactly zero. `cmp build/usd.exr build/hydra.exr` passed. Stop prevented convergence and publication. Restart, edits, invalid topology rejection and teardown passed. Camera translation, material and parent transform edits took 3.111, 2.565 and 3.452 ms. Their relative changes were 0.653726, 0.719589 and 0.564451. Each matched a fresh Metal render exactly. Only the parent transform required an AS rebuild.
+- The separate Python-enabled testusdview process loaded HdMoteRendererPlugin. At 597 × 540 it displayed the studio on Metal. Center RGBA changed from (221,110,54,255) to (64,194,120,255) after editing clay, then (0,0,0,255) after moving the camera. Inspected build/usdview.png, build/usdview-edit.png and build/usdview-camera.png. HUD text overlaps at this test window size. These are presentation checks. In a separate process usdrecord wrote a linear 160 × 120 float RGBA EXR, camera light and display correction disabled. Relative RGB L2 against CLI half EXR 0.00052483. This includes camera matrix and precision differences. Neither path exercises Solaris, husk, Maya or Maya batch.
+- Local logs are ignored build/test.log, build/record-final.log and build/viewport-final.log. The latter two include actual submitted work and frame publication. Do not commit build artifacts.
+
+## M3 comparison and sampler decision
+
+One serial repeat after compilation on the same M5 Max. Scripts reproduce the studio in world space, box-filtered 160 × 120, 32 spp, seed 42, untextured diffuse surfaces, no environment, denoising or adaptive sampling. Compared linear floats with a 4,096 spp Mote reference at seed 2026, mean 0.08627348. No external reference is assumed exact. The reference shares Mote's model and potential bias.
+
+| Path | 1 spp ms | Two 32 spp repeats ms | Mean | Relative L2 | Process max RSS bytes |
+|---|---:|---:|---:|---:|---:|
+| Mote Metal | 80.848 | 9.882 / 10.533 | 0.08628147 | 0.0299451 | 80,936,960 |
+| Blender 5.3.1 Cycles Metal | 905.740 | 47.913 / 47.860 | 0.08627189 | 0.0164903 | 669,794,304 |
+| Mitsuba 3.9.1 metal_ad_rgb | 29.129 | 4.144 / 3.798 | 0.08622726 | 0.0471562 | 101,892,096 |
+
+Timings above include writes. Mote also encodes PNG and reopens EXR. Mote render/read times 73.959, 6.303 and 6.484 ms. Mitsuba evaluation/sync 24.894, 1.418 and 1.949 ms. Processes constructed scenes before the timer, Mote includes device creation on the first pass. Cycles debug logs identify M5 Max Metal for all three renders. Dr.Jit reported Metal allocations. RSS from /usr/bin/time -l covers different process lifetimes including the Mote reference. It is not a GPU memory comparison. Prior runs populated caches. Different sampling patterns, path policies, emitter implementations and executable overheads preclude general speed claims. Cycles had the lowest error, Mitsuba had the shortest warm time here. Mote independent jitter scored 0.0485820 against the same film. The new default reduced relative error by about 38%. Measure time to matched error over multiple seeds, resolution and scene complexity before drawing production conclusions.
+
+```sh
+mkdir -p build/compare/blender
+python3 -m venv build/compare/env
+build/compare/env/bin/python -m pip install --disable-pip-version-check --no-cache-dir --require-hashes --only-binary=:all: -r bench/requirements.txt
+BLENDER_USER_RESOURCES="$PWD/build/compare/blender" PYTHONDONTWRITEBYTECODE=1 /usr/bin/time -l /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --offline-mode --debug-cycles --python-exit-code 1 --python bench/cycles.py
+PYTHONDONTWRITEBYTECODE=1 /usr/bin/time -l build/compare/env/bin/python bench/mitsuba_test.py
+make build/score
+/usr/bin/time -l ./build/score
+```
+
+See [dependency boundaries](DEPENDENCIES.md). Stock processes only, outputs and environment under build/compare. Logs from this repeat are the three `*-final.log` files there. No competitive Redshift or RenderMan runs.
+
+## Handover verification
+
+Reran both `bash usd/build-sdk.sh headless` and `bash usd/build-sdk.sh viewer` against the existing local build trees. SHA-256 checks passed for both archives in both runs. This was an incremental reproduction, not an independent clean-room build. Then `make test`, `make test-record`, `make test-viewer` and `git diff --check` passed. See ignored build/verify.log. The headless load repeat took 189.516 ms after relinking versus 26.353 ms in the serial benchmark. The error measurements and viewport center checks stayed unchanged. Keep cache state explicit when reporting startup times.
+
+## M4 local interfaces and M5 lighting · 2026-12-23
+
+Same M5 Max, macOS, Xcode and OpenEXR as M2. Python 3.13.12 for local tools. Blender 5.3.1 arm64 build 6dba84d904e6 with Python 3.13.13 and NumPy 2.3.4. OpenUSD 26.05 with the two [isolated ABIs](USD.md). [Reproduction and feature limits](INTERFACES.md). No external registration or host installation.
+
+```sh
+make test
+./build/mote --cpu
+./build/mote --metal
+./build/mesh --cpu
+./build/mesh --metal
+./build/mesh --preview
+./build/mesh --lens
+./build/mesh --fog
+make test-cli-usd
+make test-record
+make test-viewer
+make test-blender
+make test-blender-ui
+python3 blender/atelier.py --test-ui
+git diff --check
+```
+
+All passed after the viewport fixes below. Logs under ignored build/final. The single-light studio keeps the M3 parameters. The second rectangle at (3.2,1.6,−0.5) is 1 × 2 m, faces −X and emits (1.35,4.5,9). Each comparison uses 160 × 120, 32 spp, seed 42. RGB relative L2 is measured before display, acceptance below 0.01. Single run wall times include different kinds of setup. They are diagnostic only.
+
+| Check | One light | Two lights |
+|---|---:|---:|
+| Native CLI CPU / Metal linear L2 | 0.00054764 | 0.00023918 |
+| CPU total including outputs, ms | 80.220 | 75.763 |
+| Metal total including outputs, ms | 89.147 | 88.733 |
+| Native snapshot / optional USD CLI Metal L2 | 0.00055710 | 0.00026980 |
+| OpenUSD fixture CPU / Metal L2 | 0.00051056 | 0.00018174 |
+| Hydra delegate / matching standalone USD Metal L2 | 0 | 0 |
+| Blender EXR / native CLI Metal L2 | 0.00058092 | 0.00021945 |
+| Blender render operator including file save, ms | 116.500 | 114.269 |
+
+- Native CLI repeated Metal film matched exactly. Failures checked for malformed JSON, invalid parameters, dimensions, indices and existing destinations. Interrupt after observed Metal progress left neither staging nor a completed directory. otool on build/mote-render showed no host or USD libraries.
+- The stdio client in tests/interfaces.py negotiated 2025-11-25, listed and called all six tools. Submit through observed completion took 120.988 ms Metal and 103.435 ms CPU, including validation and 5 ms poll interval, excluding retrieval. Native render portions 81.740 and 61.780 ms. All retrieved PNG, EXR and raw bytes matched direct CLI for both. Observed 64 of 65,536 samples before cancellation in one run. Busy rejection, failed validation, no output after cancellation, cancel-after-complete and EOF with a live child passed. Interoperability with external clients remains untested.
+- The headless dynamic delegate matched the standalone film exactly for both stages and after live edits. Reducing rim intensity from 9 to 3 took 4.109 ms and changed linear RGB by 0.630392 relative L2. The recorder comparison stayed 0.00052483. The actual upstream viewer produced the same three center colors as M3.
+- Final Blender and separate background -f 1 reopened .blend output matched exactly as float RGBA. Verified the shifted lens and aperture conversion, rejected a superseded preview and stopped an actual 65,536 spp worker after it reported the first 32 samples. This directly exercises worker teardown. Manual Escape in the host remains untested.
+- In the GUI at 640 × 480 and 4 spp, the Metal worker took 99.290 ms to first completion, 16.374 ms on material edit and 15.273 ms on camera move. Worker times include polling and transfer to the adapter, exclude screenshot timing. Both edits reused acceleration structures. Before reuse, one separate-process run at the same resolution gave about 94 ms for the initial frame and 99 ms for a camera edit in a separate repeat. Cache state varies. No fixed latency guarantee.
+- Initial viewport inspection found an extra sRGB transform and a stale window when the event loop was idle. Use linear Reinhard in the texture, then let Blender perform display conversion. The adapter now wakes the area on a bounded timer after completion. Window capture can lag behind framebuffer readback by several frames. The GUI test checks the actual center pixel in the framebuffer and waits up to 2.5 s for the screenshot to show the same color change. The display test checks orange dominance, green dominance and a black background because screen and film coordinates and display transforms differ. Linear thresholds stayed fixed. Ignoring unchanged dependency-graph snapshots prevented image loads from resubmitting unchanged work. The final four launches each drew exactly three distinct Metal frames with the expected edits. See build/final/blender-gui-6.log through blender-gui-9.log.
+- The shifted camera and light table left M0, room, lens and fog linear errors at 0.00005036, 0.00030337, 0.00021395 and 0.00014080. The split emitter at 262,144 samples measured RGB (0.08982235,0.17963183,0.08981225) vs quadrature (0.08979620,0.17959239,0.08979620). Red and blue each see half of the square. Existing green tolerance 0.0006. Half-channel tolerance 0.001 allows for random side selection. Nearest emitter, opaque back and dark blocker checks passed.
+- The 640 × 480, 256 spp room repeat took 899.401 ms integration and readback, lens 758.932 ms and fog 695.665 ms, materially slower than the earlier M2 observations. A diagnostic with the same binary, a separate working directory for each kernel, and only the Metal table count fixed at 1 compared dynamic / fixed / fixed / dynamic / dynamic / fixed. Dynamic 770.242, 727.434, 660.994 ms. Fixed 747.880, 779.668, 811.447 ms. EXRs were identical. No evidence to keep that specialization. The earlier speed remains unreproduced in this run. Investigate with controlled power state, GPU profiling and a matched prior binary before assigning a cause. Inspected preview, lens and fog images and verified all EXR pixels.
+
+## Atelier
+
+The [original generator](../fixtures/atelier.py) creates a cyclorama, a fluted clay vessel, brass and stone pedestals, a clear cut-glass bowl and three orbs. Five meshes, 31,052 unique triangles and 83,384 instanced triangles across ten transforms. Three rectangle emitters with different colors, thin lens radius 0.025 m, axial focus 8 m. Fixed depth ten, roulette from three. No denoising, adaptive sampling or textures.
+
+```sh
+make build/mote-render
+python3 fixtures/atelier.py > build/atelier.mote
+./build/mote-render render build/atelier.mote --output build/atelier --spp 4096 --width 1920 --height 1200
+python3 bench/atelier.py
+python3 blender/atelier.py --test-ui
+```
+
+Use a fresh output directory. The 1920 × 1200 Metal result at seed 42 traced 9,437,184,000 camera samples. 18.789 s from scene load through render/read, 19.000 s including output and EXR verification. Summed rounded command timestamps 17.650 s. Scene decode and validation 13.972 ms, AS wall 15.461 ms, AS allocations 2,942,080 B, scratch maximum 1,114,112 B, film 73,728,000 B. Inspected the PNG and EXR header. All 2,304,000 RGB half pixels matched native half rounding. Peak 10.5547, max quantization error 0.0039053. Files build/atelier/frame.png and frame.exr, log build/atelier.log.
+
+Separate 320 × 200 runs compared raw RGB with an 8192 spp Metal reference at seed 2026, mean 0.11740155. Reference wall 2256.330 ms, summed GPU 2083.953 ms. The table reports medians across seeds 42, 7919 and 15838, and root mean squared relative error across those seeds. Each process starts fresh. Timings include launch and raw file output. Same-integrator reference with residual noise, no independent production baseline.
+
+| spp | CLI wall ms | Summed GPU ms | RMS relative L2 |
+|---:|---:|---:|---:|
+| 32 | 105.210 | 9.737 | 0.3078124 |
+| 128 | 129.308 | 31.419 | 0.1556538 |
+| 512 | 227.222 | 131.044 | 0.0792538 |
+
+At 960 × 600, 512 spp, seed 42, the generated Blender scene was saved, reopened in another process and rendered to a 32-bit RGBA linear EXR. Blender mean 0.11739017 vs native 0.11738402, relative linear RGB L2 0.00148086. Blender reported 1.99 s on the final test, worker 1510.586 ms. The extra camera-view test displayed the scene on Metal at 640 × 480, 96 spp and verified the terracotta area from a window screenshot. The verified local demo and launcher are in build/atelier-dqtqk6b7, log build/final/atelier.log. Preview noise, facet edges, color mapping, finite depth and glass caustic variance remain visible limitations.
+
+## Houdini 22.0.508 build check
+
+2026-12-23, same M5 Max, Apple Clang 21.0.0 (clang-2100.5.3.3), arm64 C++17. The existing usd/delegate.cpp and usd/translate.cpp passed syntax checks and compiled against the installed Houdini build's OpenUSD 26.05 headers. Linked both objects plus the host-free renderer as hdMote.dylib with undefined symbols treated as errors. file reported Mach-O arm64. otool -L showed @rpath/libpxr_hd.dylib, libtbb.12.15.dylib and Python 3.13, with no reference to the independently built USD SDKs. Expanded compiler and linker commands are in ignored build/houdini-22.0.508-check.lgSGna/build.log. No new host configuration, discovery, loading, rendering, or host timing. The local probe omits plugin resources and registration.
+
+The independent `make test` passed in the same checkout. Room linear L2 0.00030337 at 160 × 120, 32 spp, seed 42. Inspected the room preview and EXR header. All 19,200 RGB half pixels passed readback. See standalone.log beside the build log. These results do not establish Solaris or husk compatibility.
+
+## Mesh boundaries and glass
+
+2026-12-23 on the same arm64 M5 Max, macOS 27.4, Xcode 27.3, Clang 21, OpenEXR 3.5.5, Blender 5.3.1 build 6dba84d904e6 and upstream OpenUSD 26.05. The earlier SideFX link check predates these changes. No new SideFX build, host load or render. Commands from the checkout root, with unique ignored output directories for CLI renders.
+
+```sh
+make test
+./build/boundaries
+./build/mesh --cpu
+./build/mesh --metal
+./build/mesh --preview
+./build/mesh --lens
+./build/mesh --fog
+make test-cli-usd
+make test-record
+make test-viewer
+make test-blender
+make test-blender-ui
+python3 blender/atelier.py --test-ui
+python3 blender/atelier.py --tinted --test-ui
+python3 fixtures/atelier.py --tinted > build/jade.mote
+./build/mote-render render build/jade.mote --output build/jade --spp 4096 --width 1920 --height 1200
+python3 bench/atelier.py
+python3 bench/lights.py
+git diff --check
+```
+
+The original 20 µm interval failed five of six [new visibility controls](../tests/boundaries.mm) on both backends. A 32 × 32 film, seed 42, nearly axial camera, no roulette and 64 spp test surface visibility. The normal-incidence glass tests use 128 spp, a mirrored cube instance and up to ten interfaces. The planar reference is the projected solid angle of a square with half-width one at height two times 0.75/π. The slab target sums the transmitted Fresnel series through eight internal reflections, with Beer attenuation on each traverse.
+
+| Control | Analytic | Earlier Metal | Current CPU | Current Metal |
+|---|---:|---:|---:|---:|
+| Surface 4 µm from eye | 0.17959235 | 0 | 0.17955309 | 0.17955309 |
+| Emitter 4 µm from eye | 1 | 0 | 1 | 1 |
+| Blocker 6 µm above plate | 0 | 0.07604661 | 0 | 0 |
+| Oblique mirrored plate at origin | 0.17959235 | 0.17955307 | 0.17954864 | 0.17955309 |
+| Same translated by 4096 m per axis | 0.17959235 | 0 | 0.17954366 | 0.17954364 |
+| Clear 8 µm slab, IOR 1.5 | 0.92307692 | 0.42616044 | 0.92194360 | 0.92194360 |
+| 8 µm at 125000/m | 0.33911112 | — | 0.33864706 | 0.33864705 |
+| 25 cm at 4/m | 0.33911112 | — | 0.33864706 | 0.33864706 |
+| 25 cm at 2/m | 0.55930787 | — | 0.55856339 | 0.55856339 |
+| 50 cm at 4/m | 0.12472865 | — | 0.12455549 | 0.12455550 |
+| Interior emitter after one transmission | 0.15696189 | — | 0.15677570 | 0.15677570 |
+
+Rough glass alpha 0.16, interior lamp at 0.25 m, half-width 0.01 m. Red/blue 0.36772305 on both, within bounds from the shortest and longest Beer paths. CLI rejected open and flipped absorbing boundaries. Tests check RGB before display conversion. The 0.003 clear slab tolerance spans about four standard errors of the Bernoulli transmission estimate at 131,072 samples. No existing thresholds changed. Scale tests cover specific configurations and do not guarantee watertight traversal.
+
+- M0 / room / lens / fog CPU vs Metal relative linear RGB L2 of 0.00005036 / 0.00002000 / 0.00000033 / 0.00000040. Room mean CPU 0.33304050 and Metal 0.33304028. Separate 32 spp integration and readback 626.492 ms CPU and 28.277 ms Metal. At 640 × 480 and 256 spp the Metal preview, lens and fog took 345.641, 362.276 and 285.443 ms respectively. Fresh pre-change preview 359.551 ms. Timing varies greatly across sessions. Inspected PNG previews and EXR headers. All RGB half readbacks passed.
+- Studio, two-light and absorbing pyramid CLI CPU/Metal relative L2 8.76e−8, 3.89e−8 and 8.76e−8. The zero-absorption blue channel remained identical to clear glass. Blender final and two-light EXR vs CLI 1.39e−7 and 5.56e−8. Reopening the saved scene in background matched final exactly. UI edits, cache reuse, cancellation and stdio MCP comparisons passed.
+- Tinted Atelier uses bowl coefficients (9,1.25,3.5)/m. Original clear scene remains the default. At 960 × 600, 512 spp, Blender final vs native Metal L2 0.00088653 tinted and 0.00110546 clear. Tinted Blender worker 674.079 ms, host 1.12 s. Verified a separate 96 spp viewport for both variants. Local launchers under build/atelier-lmwamvzd (tinted) and build/atelier-szr3l4yb (clear). Final 1920 × 1200 tinted Metal, seed 42 and 4096 spp, 17.440 s through readback and 17.640 s including output, summed GPU 16.417 s. Verified 2,304,000 linear RGB half pixels, peak 9.67969, maximum rounding error 0.00389194. Image in build/origin-audit/jade-power. Visible noise in caustics and polygon faceting remain.
+
+### Light selection
+
+The 320 × 200 clear Atelier procedure above uses one 8192 spp reference per configuration, seed 2026. RMS relative L2 over seeds 42, 7919 and 15838, then median GPU command total at 512 spp. Different finite references retain noise. No timing guarantee.
+
+| Configuration | 32 spp | 128 spp | 512 spp | 512 spp GPU ms |
+|---|---:|---:|---:|---:|
+| Original interval, uniform | 0.3078124 | 0.1556538 | 0.0792538 | 120.099 |
+| Revised origins and glass, uniform | 0.3077707 | 0.1556360 | 0.0792477 | 117.507 |
+| Power mixture only | 0.2989701 | 0.1512718 | 0.0770290 | 120.505 |
+| Power mixture plus first choice stratification | 0.2867034 | 0.1450283 | 0.0735167 | 122.844 |
+
+[64-light stress test](../bench/lights.py) uses 8 × 8 equal tiles, one at 1000 times the other radiances, the same square/receiver geometry, 64 × 48 near-axis film. Independent 1024² midpoint quadrature 3.83008280. Both CLI modes stratify the first UV and selection triple. At 512 spp uniform and power means 3.82980454 and 3.82975439. Same three seeds. RMS relative L2 at 32 / 128 / 512 spp was 0.8950340 / 0.4473326 / 0.2246364 uniform and 0.0220498 / 0.0110454 / 0.0054560 power. Median 512 spp command totals 19.498 and 19.323 ms respectively. This deliberately unequal case favours power sampling. No claim for occluded or distant emitters. CPU vs Metal at seed 42, 32 spp, 9e−8 and 5e−8. The two-light split test still matches quadrature. See build/origin-audit logs.
+
+### USD camera
+
+The [composed lens fixture](../fixtures/lens.usda) authors a 150 mm lens, f/1.5 and 3 m focus with shifts (+0.25, −0.125) in half-gates. At 160 × 120, 32 spp, seed 42, native snapshot vs USD CLI Metal 7.33e−8, USD CPU vs Metal 9e−8 and standalone USD Metal vs Hydra 0. The session edits to focus (3 → 2 m), fStop (1.5 → 0) and horizontal offset (0.21 → 0) took 7.154, 4.521 and 3.325 ms. Each matched a fresh Metal film. Focusing at 5 m put most geometry near focus and switching to pinhole produced only 0.0082 relative change. The 2 m edit exercises a clear focus change and preserves the existing >0.01 edit gate. Zero active focus, negative f-stop and negative aperture rejected. Recorder pass camera logged radius 0.05 m and both expected shifts. Half CLI vs float usdrecord relative L2 0.00020060 lens and 0.00020110 pinhole. The translated viewer camera showed black at center. A shifted gate restored the green subject with RGB (64,194,120). GUI uses conformed viewport framing. Inspected the display capture and matched linear EXRs separately.
+
+## Geometry passes
+
+2026-12-23, same toolchain and devices as the boundary tests. Ran all the commands in [Mesh boundaries and glass](#mesh-boundaries-and-glass) for the applicable CLI, Blender, upstream USD and CPU/Metal checks, then measured the optional passes separately. Logs in build/origin-audit/verified.
+
+```sh
+make test
+make test-cli-usd
+make test-record
+make test-viewer
+make test-blender
+make test-blender-ui
+python3 blender/atelier.py --tinted --test-ui
+python3 bench/geometry.py
+./build/mote-render render build/jade.mote --spp 4096 --width 1920 --height 1200 --aovs geometry --format all --output build/jade-passes
+exrheader build/jade-passes/frame.geometry.exr
+```
+
+- Five-ray [fixture](../tests/interfaces.py) checks miss, mirrored glass, occlusion by a rectangle, a tilted triangle and a rectangle back face. Both backends gave exact integer IDs and met 1e−5 absolute depth and normal tolerance. Switching off the lens and changing seed and samples preserved the geometry bytes. Color was unchanged when passes were requested. CPU and Metal MCP retrieval matched direct CLI for all five files including the separate geometry EXR. Submit through observed completion took 97.879 ms CPU and 97.846 ms Metal in the 160 × 120, 32 spp run. No-EXR build checked separately with the same Clang options, excluding MOTE_EXR and pkg-config. Raw Metal geometry matched the OpenEXR-enabled build and images-only geometry failed without publishing.
+- The [Blender multipart test](../tests/passes.cpp) reads the actual saved 32-bit ZIP EXR from an isolated studio render. Blender 5.3 uses MULTI_LAYER_IMAGE for media_type. Combined RGBA matched the separate beauty exactly. Maximum absolute depth difference vs native 0.000003338 m, normals after axis conversion and all four ID channels exact. 19,200 pixels checked. Depth tolerance 0.0001 m allows small projection differences between the two independently constructed cameras. File build/blender/run-a04u5mz4/passes.exr. The final jade Blender launcher is in build/atelier-9sh3k5wk. The upstream Hydra color test remains separate from CLI geometry output.
+- [Geometry benchmark](../bench/geometry.py) at 640 × 400 and 128 spp, three runs of six paired Metal starts, alternating order. All 18 raw beauty pairs were identical and all geometry records within each run matched across seeds. Median wall ms without / with passes in each run were 305.203 / 353.597, 200.975 / 222.260 and 199.304 / 224.887. Geometry command medians 0.086, 0.053 and 0.054 ms. Full costs include Metal setup, readback, extra files and verification. In the first run beauty commands alone varied from 156.335 to 187.490 ms between groups. These are uncontrolled local timings.
+- Repeated the exact 1920 × 1200, 4096 spp Metal request for tinted Atelier (seed 42, geometry enabled, all formats). Total 49.138 s and 19.589 s, summed beauty commands 47.668 s and 18.065 s, geometry commands 0.519 ms and 0.389 ms. Both used a 73,728,000-byte geometry buffer. All five output files compared byte-for-byte equal using cmp. The half beauty EXR also matched the earlier render without geometry. Inspected the PNG and typed EXR header. The writer read back all 2,304,000 pixels and eight geometry channels exactly. Outputs in build/origin-audit/verified/jade and repeat. The slower period also affected preview, lens and fog (910.301 / 1151.905 / 1055.287 ms). The cause is unconfirmed. Do not ascribe the full variation to the auxiliary kernel.
+
+## Control coverage
+
+2026-12-23, Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21, Python 3.13.12, OpenEXR 3.5.5, upstream OpenUSD 26.05 and Blender 5.3.1 (6dba84d904e6). Logs and the example PNG under build/control-audit. No new dependency or numerical threshold change.
+
+```sh
+make test-interfaces
+./build/mote-render schema
+make test
+make test-cli-usd
+make test-record
+make test-viewer
+make test-blender
+make test-blender-ui
+exrheader build/room.exr
+python3 bench/atelier.py --compare-samplers
+git diff --check
+```
+
+- The [stdio client](../tests/interfaces.py) called all nine tools. Both validation and rendering describe the same **11 public render controls** as the native registry, with the documented MCP format default. The service chooses output storage. Checked field inventory, inspection pages, omitted versus resolved values, inactive reasons, wrong-scene references, rejected and dry-run transactions, parent retention, revision pinning, cancellation after progress, stale result rejection and EOF. A 64 × 48 edited scene with rotated camera, new light, reindexed floor, material replacements, reordered bindings and instance mask reproduced the independently authored CLI raw bytes. Separate revisions cover multiple lights, fog and glass. Field round trips do not prove the physical accuracy of every setting.
+- Edited studio at 80 × 60, 16 spp, seed 97, uniform light sampling, depth 5, roulette 2, independent jitter, two lights, fog, thin lens and geometry passes. MCP raw beauty and geometry were byte-identical to direct CLI **on each corresponding backend**. A hidden instance disappeared from both ID passes. In separate Metal renders changing only depth, roulette, sampler, light selection, seed or spp changed beauty bytes. Returning to the starting settings reproduced them exactly.
+- Unedited 160 × 120 studio, 32 spp, seed 42, geometry, all formats. Exact CLI vs MCP PNG, half EXR, geometry EXR and both raw files. Submit to observed completion with 5 ms polling and no retrieval took 98.521 ms Metal (native 65.603 ms) and 85.534 ms CPU (51.936 ms). Before the change 98.609 and 80.488 ms respectively. Individual local timings include process launch and validation, insufficient to distinguish overhead. CPU/Metal relative linear L2 was 8.76e−8 for studio, 3.89e−8 for two lights, 8.76e−8 for absorbing glass.
+- Ran the [documented edit and render example](INTERFACES.md#editing-a-snapshot) over stdio. Revision 1 rendered on Metal at 640 × 480, 128 spp, depth 16 and roulette 4. All five outputs listed. Inspected its PNG and the root sphere and room previews. Verified the room half EXR header and writer readback (19,200 pixels). With an operator limit of 2,097,152 pixels the 2048 × 1024 request validated. The standard limit rejects that request.
+- Upstream USD CLI vs native linear L2 for studio / pair / lens 9.38e−8 / 4.02e−8 / 7.33e−8. Headless Hydra, usdrecord and usdview passed including actual Metal commands. CLI half vs recorder float for lens 0.00020060. Blender final and reopened batch matched exactly, 1.39e−7 vs CLI. Two-light Blender vs CLI 7.34e−5 in both reruns, matching the earlier geometry-pass run in build/blender/run-a04u5mz4. Multipart normals and IDs, cancellation and viewport edits passed. No live MCP host control, commercial comparison, Solaris or Maya run.
+
+### Sampler comparison
+
+Clear Atelier, 320 × 200, 83,384 instanced triangles, three rectangles, power selection, depth 10 and roulette 3. Shared 8192 spp stratified Metal reference with seed 2026, mean 0.11738270. Alternate mode order at each of three seeds (42, 7919 and 15838) per sample count. RMS relative linear RGB L2 against that common noisy reference. Median wall times include process startup and raw file output. GPU times are sums of command times per frame.
+
+| spp | Sampler | RMS relative L2 | Median wall ms | Median GPU ms | GPU range ms |
+|---:|---|---:|---:|---:|---:|
+| 32 | stratified | 0.2867034 | 107.473 | 8.299 | 7.632–15.872 |
+| 32 | independent | 0.3043003 | 108.158 | 8.308 | 7.434–8.980 |
+| 128 | stratified | 0.1450283 | 134.707 | 33.459 | 29.409–38.324 |
+| 128 | independent | 0.1529757 | 134.899 | 32.393 | 29.282–34.618 |
+| 512 | stratified | 0.0735167 | 225.376 | 126.070 | 117.803–128.188 |
+| 512 | independent | 0.0780970 | 218.613 | 119.024 | 118.639–124.485 |
+
+Stratification reduced measured error by 5.86% at 512 spp with a 5.92% higher median GPU time. GPU ranges overlap. Retain the stratified default for now. This compares two Mote modes at equal sample count on one static image. The reference shares the integrator, so this cannot establish unbiased transport, equal-time superiority, temporal stability or parity with other renderers.
+
+## External scene preparation
+
+2026-12-23, same machine and toolchain as [control coverage](#control-coverage). Ran `make test`, `make test-cli-usd`, `make test-record`, `make test-viewer` and `git diff --check`. All passed. Logs in build/control-audit/verified-test*.log. The new conversion is isolated to the standalone USD CLI. Existing live Hydra and host assumptions remain unchanged.
+
+- [OpenPBR Shader Playground](PARITY.md#openpbr-shader-playground). Reviewed the pinned tree and licence. Retrieved the licence, two USDA metadata layers and 54 original MaterialX text documents into ignored build/control-audit/openpbr-50afea1202. Verified all 57 Git blob identities against the pinned tree. No geometry, textures, rendered images or third-party code downloaded. Run `python3 bench/openpbr.py build/control-audit/openpbr-50afea1202`. Repeated output was identical. Temporary copies missing one material or the licence failed as expected. Literal angle brackets around UDIM required in-memory XML escaping in 26 documents. The originals remain unchanged.
+- The inventory counts all authored nodes including potentially unused inputs. Found 54 OpenPBR surface nodes, 31 distinct surface input names, 125 linked inputs and 140 literal inputs. Of 116 image nodes, 86 file inputs use UDIM. Filename colour roles were Raw (80), raw (1) and srgb_tx (35). There were 39 st geomprop reads, 33 normalmap nodes and one heighttonormal. The report is in build/control-audit/inventory.json. These counts describe the documents, independent of which bindings the scene uses. No MaterialX graph or third-party stage was rendered.
+- The [new original stage](../fixtures/lens-zup-cm.usda) composes Studio in centimetres, Z up, with a 150 mm lens, f/1.5, 3 m focus and the same film shifts as [the metre control](../fixtures/lens.usda). Seed 42, 32 spp, raw and geometry passes. Zero and negative scale rejected. Omitting the unit metadata matched the explicit centimetre image exactly. A single 160 × 120 run including setup, readback and raw output took 79.056 / 77.043 ms CPU and 109.405 / 91.083 ms Metal for metre / centimetre respectively. No throughput inference.
+- The original gate puts pixel-centre row 77 at vertical slope −0.175. At 8 m that exactly reaches the floor edge 1.4 m below the camera. Tiny changes in floating-point projection can change hit to miss there. The new test explicitly permits only floor-vs-miss along that row at 8 m within 1e−5 m. A second film requires every ID to match. Depth and normal components on matched hits use the existing 1e−5 absolute geometry tolerance. No prior test was loosened.
+
+| Backend and size | Relative linear RGB L2 | Max matched depth or normal difference | Floor-edge ID differences |
+|---|---:|---:|---:|
+| CPU 160 × 120 | 9.42e−8 | 1.43e−6 | 67 |
+| Metal 160 × 120 | 1.06e−7 | 2.38e−6 | 53 |
+| CPU 144 × 108 | 9.37e−8 | 1.43e−6 | 0 |
+| Metal 144 × 108 | 1.06e−7 | 2.38e−6 | 0 |
+
+### Frozen USD over MCP
+
+Same machine and toolchain. Five separate `./build/mote-render-usd snapshot fixtures/lens-zup-cm.usda` processes produced identical 1,025-byte JSON. Median launch through stdout capture was 211.135 ms, range 206.952–226.410 ms with Python monotonic timing. Includes USD startup and composition. The server converts once per operator-selected stage at launch.
+
+The optional `make test-cli-usd` client started with two temporary USD stages, checked conductor conversion, inspected focus and pupil, removed its private source copy and rendered the original frozen centimetre fixture. Both CPU and Metal raw beauty and geometry matched their respective direct USD CLI bytes (160 × 120, 32 spp, seed 42). A client-supplied file path was rejected. An edit switched off the only light. The new revision returned black RGB and unit alpha, with revision 0 unmodified. No application scene changes or USD write-back. Repeated `make test`, `make test-cli-usd`, `make test-record`, `make test-viewer`, `make test-blender`, `make test-blender-ui` and `git diff --check`. All passed. Logs in build/control-audit/complete-test*.log.
+
+## Surface attributes and filtering
+
+2026-12-23, same M5 Max, Xcode 27.3, OpenEXR 3.5.5, upstream OpenUSD 26.05 and Blender 5.3.1 as [control coverage](#control-coverage). Logs under build/surface. All six Make targets passed. No threshold changes or new external dependencies.
+
+```sh
+make test
+make test-cli-usd
+make test-record
+make test-viewer
+make test-blender
+make test-blender-ui
+python3 bench/atelier.py
+python3 bench/textures.py
+python3 fixtures/inlay.py > build/surface/inlay.mote
+./build/mote-render render build/surface/inlay.mote --width 1920 --height 1200 --spp 4096 --aovs geometry --output build/surface/inlay-4096
+exrheader build/surface/inlay-4096/frame.exr
+```
+
+- [Analytic controls](../tests/surface.cpp) cover mirrored instances and UVs, inverse transpose, singular gradients, tangent handedness, raw, sRGB, wrap, tile seams, missing tiles, odd mip sizes and level blending. A 256 × 256 hemispherical quadrature with a 45° shading normal and near-grazing view integrated unit diffuse reflectance to 0.61731645. Significant loss is a limitation of the conservative correction. Opposite geometric hemispheres gave no leakage. Continuous diffuse reciprocity checked numerically.
+- [Weave](../fixtures/weave.py), 8 × 8 colour and normal images in the interface test, 128 × 64, 32 spp, seed 42. CPU vs Metal relative linear L2 2.79829e−6. Each backend matched MCP bytes exactly. Edited UV set, normal strength, colour conversion, mip bias, filtering and normals all changed pixels. Unselected UV edits preserved them. Rejected invalid bindings, tiles, data roles and indices. The mip control test caught a reversed filter enum during development. After correction the minified checker matched a constant half-intensity map byte for byte on both backends, differing from point sampling.
+- [USD primvars](../fixtures/primvars.usda) passed usdchecker. Reversed left-handed corner order preserved two sets and the indexed seam. The exported snapshot reproduced the original USD film. Headless Hydra raw L2 zero vs fresh Metal. Normal edit changed relative L2 by 0.121921 in 3.092 ms, with the updated frame matching a fresh render. [Blender test](../tests/mapped_blender.py) includes two UV layers, smooth normals, a tangent normal node and three independent generated images. Final saved EXR vs hand-authored raw Metal reference 2.39407e−7 at 160 × 120 and 32 spp. This verifies the node subset only.
+- Untextured clear Atelier at 320 × 200 and 512 spp, identical RMS L2 0.0735167 in three configurations. Median GPU times over the same three seeds were 124.641 ms before changes, 132.335 ms with one combined kernel and 129.785 ms with separate plain and mapped kernels. Run ranges overlap for the baseline and specialized kernels. No speedup claim.
+- [Filter benchmark](../bench/textures.py), 192 × 96, 64 × 64 checker repeated 13 × 7, fixed plain diffuse surface. Shared 2048 spp point-sampled reference, seed 2026, mean 0.1397378. Rotated method order across seeds 42, 7919 and 15838. Two runs yielded identical errors. The first overlapped the end of a large render. Times below are from the separate second run. Short command times varied greatly. The reference retains finite noise and the filtering changes the reconstruction. No general quality claim.
+
+| Filter | RMS linear relative L2 at 8 spp | At 64 spp | Median GPU ms at 64 | Median wall ms at 64 |
+|---|---:|---:|---:|---:|
+| Nearest | 0.3143413 | 0.1104184 | 4.708 | 86.093 |
+| Bilinear | 0.1102107 | 0.0415505 | 6.681 | 92.182 |
+| Trilinear | 0.0329612 | 0.0225614 | 7.676 | 90.161 |
+
+- [Decorated Atelier](../fixtures/inlay.py) uses two original 256 × 256 sRGB UDIM tiles, the absorbing bowl and smooth spheres. 88,584 mapped corners and 174,762 mip texels. 960 × 600 at 512 spp with geometry took 1.090 s. 1920 × 1200 at 4096 spp, seed 42, took 25.937 s through readback, 26.328 s total with file output. Beauty half EXR maximum 9.625 and maximum quantization error 0.00390053. Geometry EXR 2,304,000 pixels, four float and four unsigned channels verified. Inspected the PNG and EXR header. Thin patterned bands show texture resolution limits, with residual noise near the cut glass and visible faceting in the authored vase and bowl.
+
+## PNG input and Preview Surface graph
+
+Same machine and toolchain, 2026-12-23. Run `make test`, `make test-cli-usd` and `make test-record`. The [original four-colour fixture](../fixtures/print_tile.py) creates three 2 × 2 images and a connected material over the indexed primvar scene. The tests check row orientation and linear sRGB decode against independent Python values, raw normal and roughness, missing asset, alpha rejection, unknown UV, invalid role, unsupported scale, dangling links and invalid channels. OpenUSD 26.05 exposes the colour space on the file parameter. A link to an undeclared output initially disappeared during imaging translation. Standalone stage preflight now rejects missing shader targets before imaging. Live scene indices cannot recover an omitted link.
+
+160 × 120, 32 spp, seed 42. Preview Surface CPU vs Metal linear L2 1.18618e−7. USD and frozen inline bytes matched within each backend. Total USD vs inline ms in one run were CPU 95.179 vs 79.867, Metal 86.691 vs 77.337. File launch and conversion timings fluctuate. The MCP client removed temporary PNGs after initialization, rendered the frozen stage, changed the image from the operator catalogue and restored the exact original film. A separate usdrecord render logged three images, 15 mip texels and actual Metal commands. CLI half vs recorder float relative L2 0.00020839. See build/surface/png-test2.log and png-record.log.
+
+## Hydra geometry and sampling
+
+OpenUSD 26.05 on the same Mac, 2026-12-23. Run `make test-record` (includes `test-usd`) and `make test-viewer`. Each authored headless scene at 160 × 120 compared every component of every mapped output to direct Metal after undoing the row flip. First execute used geometry only. Repeated on warm geometry, with beauty and after edits. Moved a rectangle into the camera frustum to check nonzero light IDs. All six outputs agreed exactly. The stopped pass left all seven unconverged. Tested unsupported picking descriptors, mapped buffer reallocation and multisampling refusal.
+
+| Scene | Geometry including delegate load ms | Warm geometry ms | Warm beauty and geometry ms at 32 spp | Changed settings ms at 13 spp |
+|---|---:|---:|---:|---:|
+| Primvars | 28.868 | 0.517 | 2.708 | 3.223 |
+| Lens | 27.495 | 0.705 | 2.747 | 1.965 |
+| Two lights | 25.633 | 0.601 | 2.759 | 2.171 |
+| Studio | 26.219 | 0.634 | 3.445 | 2.565 |
+
+First three columns from build/surface/outputs2.log. Last from settings2.log with six new delegate settings, seed 4294967295, two scattering events, roulette at one, independent samples and uniform light selection. One observation each. Timings exclude the independent comparison. Splitting 13 samples into 8 + 5 reproduced a fresh 13-sample film exactly. Every invalid setting left the version unchanged. Reset reproduced the 32 spp seed 42 reference exactly. Viewer logged Metal work for colour. These tests do not exercise AOV export in a DCC or concurrent setting edits.
+
+## Environment lighting
+
+2026-12-23, same M5 Max and SDKs. Run `make test`, `python3 bench/environment.py`, `make test-cli-usd`, `make test-record` and `make test-blender`. [CDF controls](../tests/environment.cpp) cover polar cells, black and extreme luminance, rotated inverse lookup, mass normalization and rectangle occlusion. For 8 × 8 at 4096 spp, uniform radiance (2, 1, 0.5), diffuse (0.75, 0.5, 0.25), depth one, seed 42, mean MIS RGB was (1.49998832, 0.49999613, 0.12499903). BSDF-only matched the exact product (1.5, 0.5, 0.125). Splitting at seven samples was exact.
+
+[Analytic benchmark](../bench/environment.py), 128 × 96 horizontal diffuse plane, 64 × 32 sky with six bright cells, rotation 37°, depth one. Independently integrating cosine over the upper cells gives (0.90478285, 0.45497132, 0.18367060). Seed 42 at 32 spp gave CPU/Metal relative L2 2.37630e−8. RMS relative linear L2 and median times across seeds 42, 7919 and 15838, rotated order, from build/surface/skybench.log.
+
+| Proposal | 8 spp | 64 spp | 64 spp GPU ms | 64 spp wall ms |
+|---|---:|---:|---:|---:|
+| Scattering only | 3.2408954 | 1.1474535 | 1.883 | 79.919 |
+| Solid angle | 2.9448896 | 1.0396723 | 3.014 | 86.811 |
+| Luminance × solid angle | 0.2436584 | 0.0858913 | 3.008 | 83.320 |
+
+The luminance proposal reduced error substantially here. The additional shadow query costs time. Small images are dominated by startup. No general speed or noise claim. Piecewise constant cells limit fidelity.
+
+Studio, 160 × 120, 32 spp, seed 42. Four-column sky CPU/Metal L2 6.22512e−9. MCP matched each backend, four edited settings and exact replay. Read every exported half RGB component back into a map and tested named EXR insertion after deleting the temporary input. Constant USD dome matched native, EXR dome CPU/Metal L2 8.96576e−8 and baked Metal bytes identical. usdrecord with a separately generated EXR map versus CLI half L2 0.00021260. Blender 5.3.1 saved EXRs for constant and Closest environment worlds matched hand-authored raw Metal references exactly, 132.179 and 113.649 ms host wall. Two camera misses also matched an independent one-sample Cycles CPU render, (0.1875, 0.375, 0.75) and (9, 4.5, 1.5). These check orientation only. Logs under build/surface/{sky-suite,domecli,dome,world}.log.
+
+## Adaptive sampling and statistics
+
+2026-12-23 on the same Apple M5 Max, macOS 27.4, Xcode 27.3, OpenEXR 3.5.5. All six targets passed. Logs in ignored build/surface/final. No regression tolerances were relaxed.
+
+```sh
+make -j4 test
+make -j4 test-cli-usd
+make -j4 test-record
+make -j4 test-viewer
+make -j4 test-blender
+make -j4 test-blender-ui
+python3 bench/adaptive.py
+git diff --check
+```
+
+- [Interface tests](../tests/interfaces.py) at 160 × 120, cap 32, minimum 4, 16 pilots and target 80‰. Every adaptive pixel equalled the corresponding 4, 8, 16 or 32 spp fixed prefix byte for byte on its own backend. CPU vs Metal relative linear RGB L2 1.04602e−7. Verified monotonic allocation under a tighter target, changed pilot count and minimum, variance against the first two samples, exact replay and zero pilot cost at equal bounds. At 513 × 513 with cap 33, pilot 4, minimum 16 and target 100‰, all 263,169 pixels matched the appropriate 16, 32 or 33 spp reference including the partial SIMD group. The 14 public settings round-tripped through MCP with identical CLI film, raw statistics and geometry. The MCP client also retrieved the sampling EXR byte for byte.
+- [Core tests](../tests/boundaries.mm) on the 16 × 12 room compared 3 + 14 + 24 samples to one pass, including exact moment state, maximum enforcement and cancelled submission. Independent build without OpenEXR used `clang++ -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -fobjc-arc src/cli.mm src/snapshot.mm src/renderer.mm -o build/mote-minimal -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO` with output under a fresh build subdirectory. CPU Studio with `--format all --aovs all --spp 32 --noise-permille 80` wrote preview and raw passes, 162,188 beauty and 307,200 pilot paths, 54.943 ms total. EXR import and images-only auxiliary output failed explicitly.
+- [Hydra](USD.md#hydra-settings-and-outputs) on four headless scenes, 160 × 120, 32 spp cap, minimum 7, 12 pilots and 55‰. Exact agreement with direct Metal on beauty and all ten extra outputs including sample count, luminance, variance and standard error. Four sampling outputs alone took 3.130–3.752 ms, all eleven outputs 3.548–4.470 ms including the extra direct beauty read and comparison in the test. Reset recovered the original film. Nine render settings tested. Colour delivery retested separately in usdview and usdrecord.
+- Blender 5.3.1 Studio, same adaptive parameters, saved EXR vs native relative linear L2 0.000202866, 113.597 ms wall. Small camera differences can move an allocation between budgets. For fixed 32 spp, adding auxiliary passes preserved Blender Combined exactly. Independent multipart reader found zero sample-count error and maximum absolute errors of 1.78814e−7, 7.82311e−8 and 5.96046e−8 for the other three statistics. Viewport edits and background batch passed.
+
+[Benchmark](../bench/adaptive.py) against independent 8192 spp seed 2026 references. Studio 320 × 240, clear Atelier 320 × 200, stratified camera and first light, depth ten. Rotate order across seeds 42, 7919 and 15838. Adaptive cap 256, minimum 16 and 16 pilots per pixel. Beauty means exclude pilots. Median GPU command sum and process wall include pilot time. RMS relative linear L2 includes finite reference noise. Small film results use the dense path.
+
+| Scene | Mode | Mean beauty spp | RMS L2 | GPU ms | Wall ms |
+|---|---|---:|---:|---:|---:|
+| Studio | Fixed 64 | 64 | 0.0196092 | 3.859 | 96.263 |
+| Studio | Fixed 256 | 256 | 0.0099237 | 16.032 | 111.126 |
+| Studio | 40‰ | 33.300 | 0.0232375 | 16.738 | 114.180 |
+| Studio | 100‰ | 17.493 | 0.0358573 | 15.945 | 113.240 |
+| Atelier | Fixed 64 | 64 | 0.2031774 | 15.641 | 113.222 |
+| Atelier | Fixed 256 | 256 | 0.1035892 | 61.566 | 161.985 |
+| Atelier | 40‰ | 242.064 | 0.1047866 | 71.179 | 175.810 |
+| Atelier | 100‰ | 136.134 | 0.1270837 | 65.175 | 175.666 |
+
+**Keep fixed sampling as the default.** The pilot reduced beauty paths yet failed to outperform fixed sampling at comparable error here. Divergence, the measured kernel and repeated dispatch costs need isolation. The minimum floor is important for under-sampled bright paths.
+
+An implementation comparison used two local builds of the same revision with GPU compaction forced off or on. Studio 256 cap, minimum and pilot 16, 40‰, seed 42, raw plus sampling. Alternated order with one warm-up and four measured runs per build. All output statistics and beauty bytes identical. At 320 × 240, median command sum was 16.22 ms dense vs 16.38 ms compacted. At 960 × 720 it was 63.46 vs 55.83 ms, ranges 52.17–69.32 vs 55.68–57.28 ms. Ranges overlap. The current cutover of 262,144 pixels is provisional. The queue costs four bytes per pixel plus a counter. Raw observations in build/surface/ab.log.
+
+A full [Inlay](../fixtures/inlay.py) repeat at 1920 × 1200, seed 42 and fixed 4096 spp, `--aovs all`, retained the original beauty half EXR, geometry EXR and PNG byte for byte. 9,437,184,000 retained paths. Statistics and geometry typed EXRs passed full readback. Elapsed 40.647 s to readback and 41.354 s including file output in this run. The earlier geometry-only run took 26.328 s total. The runs used different revisions and machine load. Isolate variance collection and transfer costs before inferring overhead. Local output in build/surface/final/inlay/.
+
+## Material graph inspection and channel controls
+
+Same machine, 2026-12-23. `python3 bench/openpbr.py build/control-audit/openpbr-50afea1202` verified the [licensed source set](DEPENDENCIES.md#external-test-scenes-and-commercial-comparisons), then inspected flat named links in 54 documents. One timed run took 117 ms including launch. 571 connections, zero unreachable nodes, maximum eight edges to a terminal. All 33 normalmap chains extracted three channels, inverted the middle one and recombined them. 32 use an image, one uses a height conversion. This describes authored graph structure only.
+
+- OJfoam.mtlx connects a color3 output to a float geometry_opacity input.
+- bottle.mtlx declares specular_roughness twice. ceramicMug.mtlx declares base_color twice.
+- Both declarations contribute to the inventory. No automatic repair or precedence rule. These diagnostics use declared types, without loading external [MaterialX definitions](https://materialx.org/Specification.html), evaluating shaders or validating the full stage. [Original in-memory examples](../tests/material_graph.py) cover a nonmatching swizzle, duplicate, type disagreement, cycle, missing reference and unreachable node.
+
+`make test` checks both green conventions on a mirrored tangent frame, RGB roughness selection, native validation and MCP edit, effect and reset. `make test-cli-usd` compares an original stage with negative Y and blue roughness against independently repacked pixels with positive Y and red roughness. Studio 160 × 120, 32 spp, seed 42. CPU relative linear L2 9.90144e−8, Metal 7.35136e−8. One CLI run including import and output took 105.230 ms CPU and 92.988 ms Metal. No material from the optional inventory was rendered. Logs in build/surface/channels.log and graphs.json.
+
+After adding both selectors and their schema dependencies, reran the six [test targets](#adaptive-sampling-and-statistics) and git diff --check successfully. Latest logs in build/surface/verified. The normal and roughness controls are part of the material schema. They do not increase the count of 14 render options. Recreated the original Inlay fixture, rendered 960 × 600 at 512 spp, seed 42 with `--aovs all` in 2.166 s including output during the integration suite. Beauty PNG and EXR and the geometry EXR were byte-identical to the earlier 512 spp render. Inspected the preview and EXR metadata. Only the optional graph inventory reads the licensed external text set.
+
+## OpenPBR and MaterialX
+
+2026-12-24, arm64 Apple M5 Max with 128 GiB, macOS 27.4, Xcode 27.3, Apple Clang 21, OpenEXR 3.5.5, Python 3.13.12, upstream OpenUSD 26.05 and Blender 5.3.1. [Source pins](DEPENDENCIES.md#optional-openpbr-and-materialx-development-tools) and [local build](MATERIALS.md) apply. Logs and output under ignored build/pbr. No Houdini or Maya work. All frame differences below use raw linear RGB unless explicitly marked as viewport samples. Original thresholds unchanged.
+
+```sh
+make -j5 test
+make -j5 test-cli-usd
+make -j5 test-record
+make test-viewer
+make test-blender
+make test-blender-ui
+build/pbr/env/bin/python bench/materialx.py build/control-audit/openpbr-50afea1202 --render
+python3 bench/atelier.py --glaze
+```
+
+All six Make targets passed. The root suite includes [stdio cases](../tests/pbr_cases.py), [chart](../tests/pattern_chart.py), [XML round trips](../tests/materialx_roundtrip.py) and [energy checks](../tests/pbr_energy.cpp) when the material SDKs are present. Original room, lens and fog relative L2 were 0.00002000, 0.00000033 and 0.00000040. Inspected room PNG and EXR. An independent minimal build of src/cli.mm, snapshot.mm and renderer.mm without OpenEXR, USD or the model reported all three flags zero and rendered Studio on Metal in 76.481 ms. It rejected the layered fixture.
+
+In a clean local copy of the 125 source and documentation files, ran the root test without the optional SDKs. Then ran `python3.13 tools/setup_pbr.py`, rebuilt the CLI and used the [satin conversion command](MATERIALS.md#standard-surface). The 160 × 120 Metal render at seed 42 and 32 spp executed 75 instructions, 24.418 ms GPU, 676.066 ms total, half EXR peak 1.56055 and max quantization error 0.000480771. This checks the fresh bootstrap on this Mac with its existing development tools.
+
+### Transport checks
+
+- For each of 41 inputs, exercise its active layer over MCP, compare omitted literal defaults with the registry, reject a malformed edit, read a changed value, require different raw pixels and reset to the exact original film. The four axes have geometry-derived defaults. CPU and Metal on the same input matched the corresponding CLI films byte for byte.
+- Studio, 40 × 30, 64 spp, seed 42, one rectangle and a two-colour environment. Relative L2 of CPU versus Metal was 1.10038e−7 on the mixed base, 7.77829e−8 with coat, 7.67160e−7 for fuzz, film and emission, 1.45422e−5 for coloured transmission, scattering and dispersion and 3.93278e−7 for subsurface scattering. These checks measure implementation agreement.
+- The 32 × 16 emitter returned exactly [4,2,1]. With quarter coverage over 262,144 trials, red averaged 0.99702454 against 1 within the five-standard-error allowance of 0.018. Fully cut out gave black. A uniform white sky with specular weight zero returned [0.75,0.5,0.25] within 1e−5. CPU/Metal L2 was 1.46157e−8.
+- Hemisphere midpoint quadrature at 256 × 512 and 512 × 1,024 directions integrates the public cosine-weighted evaluator independently of the sampled proposal. Compare against 262,144 deterministic samples per case. At view cosines 0.85 and 0.30, roughness 0.6 and base [0.82,0.57,0.21], the eight base, anisotropic metal, coated metal and fuzz cases had maximum channel integral 0.8611701, maximum refinement difference 0.00000387 and maximum proposal difference 0.00047289. Require refinement below 0.002, integral at most 1.001 and agreement within six estimated standard errors plus the observed refinement and 0.0001 for numerical error. This bounded check omits delta lobes, transmission and artistic energy overrides.
+- RGB free flight, one metre, extinction [0,0.5,3] and albedo [0.6,0.7,0.8]. Integrated survival and scattering over 32,768 distance strata per selected channel. Max absolute error 0.000004005 against Beer and albedo × (1 − Beer). Allow one straddling stratum per channel. More complex overlapping media remain out of scope.
+
+### Interchange and hosts
+
+- 73 emissive strips at 8 spp exercised every native pattern. Maximum absolute channel error 1.85828e−7 on both backends against independently specified values. XML export and reimport preserved the raw chart. The SDK and native validator also accepted 66 expanded signatures across 41 stock graph categories on synthetic defaults. This second check measures compilation only. A separate sRGB UDIM and HDR emission case exercised source roles, missing and mismatched bindings, XML round trip and exact CPU and Metal replay via MCP.
+- [Satin](../fixtures/satin.mtlx) uses the opt-in SDK Standard Surface translation, a named output and sheen. Studio, 160 × 120, 32 spp, seed 42 gave CPU/Metal L2 5.15560456e−6. Export and reimport reproduced the film. MCP edits changed it and reset exactly. Rejected a missing output and non-default specular rotation. The conversion is approximate. No independent Standard Surface reference was used.
+- [Offline audit](../bench/materialx.py) of the 54 pinned Playground documents retained the original hashes. Escape literal UDIM tokens in memory only. With one synthetic pixel per slot, 49 translated and validated by default, containing 102 image references. Either explicit scalar policy brought this to 51 and 107. Fifteen were image-free. meetMAT and shadow require a choice for sRGB-tagged data. bottle and ceramicMug contain duplicate input names. OJfoam connects colour to scalar opacity. No automatic repairs. The three passes measured roughly 46 ms each inside translation of successful inputs, excluding library setup, native processes and failures. No full-stage, original texture or image quality claim.
+- With --render, all 15 image-free materials were independently imported on Studio at 40 × 30, 64 spp, seed 42, a rectangle and a two-colour sky. Median CPU render time 26.115 ms, median GPU sample commands 37.649 ms. These small renders measure different stages of execution and are unsuitable as a speed comparison. Median CPU/Metal relative L2 1.16236e−7, worst 7.55762e−7. Independent MCP imports reproduced all 15 Metal RGBA32F files exactly. External materials and output stayed private. No original textures or stage were used.
+- Both authored and external XML stages passed usdchecker with local usdMtlx. Enamel at 160 × 120, 32 spp, seed 42 gave CPU/Metal L2 5.1e−7. Live Hydra edits of mix and coat weight took 10.360 and 14.205 ms, changed the film by 0.634565 and 0.257401 and matched fresh renders. The recorder in the second ABI gave relative L2 0.00019837 for each against the half reference. Both stages froze and replayed identically through MCP. UVMap PNG and EXR stages matched their frozen snapshots on each backend. The 597 × 540 usdview display centre changed from (87,115,152) to (255,177,122) and back on reset.
+- Isolated factory Blender rendered the connected graph with and without coat. Linear EXR versus CLI relative L2 was 1.93725e−7 and 1.70852e−7. Wall times were 128.912 and 132.869 ms in one repeat. The UI test observed four 640 × 480 Metal frames, including the switch from green Principled to blue OpenPBR and a subsequent camera move to black. The OpenPBR preview centre was (0.04144,0.08209,0.42847) after preview mapping. Original multilayer and batch controls passed.
+
+### Glaze benchmark
+
+[Fixture](../fixtures/glaze.py) uses three emitter rectangles, five meshes, 31,052 unique and 83,384 instanced triangles, ten placements, two image tiles and seven materials. 320 × 200 stratified runs compare linear films at seeds 42, 7919 and 15838 against a separate 8,192 spp seed 2026 reference. Reference mean 0.08298245, wall 22.778 s, GPU commands 22.492 s. The reference also contains sampling noise. Wall covers each standalone process. GPU times sum sample commands only.
+
+| Samples per pixel | Median wall ms | Median GPU ms | GPU range ms | RMS relative L2 |
+|---|---|---|---|---|
+| 32 | 281.088 | 78.975 | 78.810–79.464 | 0.2327212 |
+| 128 | 498.397 | 311.213 | 290.754–322.229 | 0.1173118 |
+| 512 | 1544.529 | 1346.000 | 1313.198–1395.933 | 0.0595088 |
+
+An earlier unmeasured mapped Metal kernel intermittently produced black horizontal groups on this workload. One 720 × 450, 32 spp repeat differed in 3,280 red samples in 103 groups with L2 0.0359647. A threadgroup limit alone failed to fix the problem. Root cause remains unknown. The current layered path uses the measured kernel and validates every pixel's sample count before publication. Four 720 × 450, 64 spp seed 42 processes including one with explicit sampling statistics produced byte-identical raw films in 830.658–965.970 ms total. Retain that test before changing kernel specialization.
+
+The [larger study command](MATERIALS.md#local-build-and-commands) at 1440 × 900 and 1,024 spp completed 1,327,104,000 primary samples, 47.491 s through render and 47.879 s total, with build work elsewhere on the same machine. Film and statistics each allocated 41,484,288 bytes. Inspected the PNG, raw count report and RGB half EXR header. Peak was 10.1406, max half quantization 0.00386906. Geometry and sampling channel checks passed. Visible grain remains in glass, caustics and indirect highlights, and the curved background has visible facets. This is an original Mote fixture. No Redshift or RenderMan comparison was performed.
+
+### Filtering and procedural textures
+
+2026-12-24 on the same Mac. Run `python3 bench/filtering.py` and `python3 bench/patina.py` with the optional build. The affine test in `make test` rotates UVs by 45 degrees, scales by 256 and requires the same 0.5 mean as an integrated two-by-two checker. MCP changes the scale, checks the effect and restores both backends exactly. The independent C++ checks integrate stripes across a rank-one horizontal or vertical footprint. Existing nearest, trilinear, odd-size and seam controls remain active.
+
+The [bands fixture](../fixtures/bands.py) has a primary footprint 16 texels long and half a texel wide. Compare to bilinear samples of a version with the high-frequency red channel replaced by its exact average. At 512 × 256, 16 spp and seed 42, three alternating runs per method gave these results. Timings vary with other work. The monotone assertion applies to error only.
+
+| Filter | Absolute linear RGB RMS | Median sample commands ms |
+|---|---|---|
+| trilinear | 0.28372591 | 30.815 |
+| anisotropic2 | 0.27050503 | 39.199 |
+| anisotropic4 | 0.12740449 | 41.321 |
+| anisotropic8 | 0.05432913 | 33.921 |
+| anisotropic16 | 6.11801e−8 | 37.550 |
+
+This chart intentionally aligns the footprint with the pattern. It establishes no universal quality ordering. The 32 × 16 version at 8 spp reached RMS 2.97e−8 CPU and 2.37e−8 Metal at 16 taps. Each setting was discovered, edited, read back, rendered, checked against CLI bytes and reset through MCP. An unregistered tap count was rejected.
+
+Anisotropic code also exposed a repeatability failure in the **old unmeasured mapped kernel** with a 4 × 2 HDR sky and no surface textures. Seven of sixteen unmeasured runs differed materially from the CPU in a local diagnostic, sometimes losing part of a 32-pixel group's red contribution. All sixteen tracked runs agreed. Removed the unmeasured mapped kernel. On retest, 32 fresh Metal processes split between no outputs, geometry, sampling and both gave relative L2 6.2e−9 versus CPU. The root suite enforces eight exact raw repeats across the four AOV choices. No tolerance relaxation. Tracking protects sample completion, but cannot detect arbitrary channel corruption. The underlying compiler or hardware cause is undetermined.
+
+The [procedural patina graph](../fixtures/patina.mtlx) gave CPU/Metal L2 5.07363e−7 on a 32 × 16 plane at 32 spp. The six scalar controls were varied and individually reset via MCP. The larger 960 × 600 test at 512 spp and seed 42 used both procedural and anisotropic specialization flags, two UDIM tiles and 48 instructions. The job completed in 12.823 s from MCP submission to completion. The separate CLI process took 22.099 s during other test work. The 9,216,000 RGBA32F bytes matched exactly. Inspected the PNG. Linear half EXR peak 10.3906 and max quantization error 0.00387478. Visible caustic noise remains. These two times include different background loads and are unsuitable for estimating protocol overhead.
+
+### Look assignment, colour and saved revisions
+
+On 2026-12-24, same M5 Max, Xcode, SDKs and settings as the [OpenPBR checks](#openpbr-and-materialx). Repeated all six Make targets after extending the shader. Repeated `make -j5 test` and `make test-cli-usd` after adding byte export. The root suite includes [all of the MCP cases](../tests/pbr_cases.py). No threshold changes.
+
+- With [finishes](../fixtures/finishes.mtlx), Studio 160 × 120, 32 spp, seed 42 gave CPU/Metal L2 2.81089e−7. Inspected the blue stand and brass pyramid in the PNG. The three looks produced different images. Sharing a material, overriding a geometry path, preserving unmatched instances and undo passed. Overlap, invalid material, inheritance and unresolved assignments failed with no revision. The exported look reproduced the original film exactly on both backends.
+- [Placement](../fixtures/placement.mtlx) on a 32 × 16 plane at 4 spp gave the exact checker mean of 0.5 after rotation, a uniform switch and a matrix transform. Decreasing the scale changed the result. Export and rebind restored the raw film. An unlit tiled image with emission 2 returned 1 in each channel at high minification. View-dependent unlit emission with unified 3D and 2D noise on Studio gave CPU/Metal L2 1.57192e−7 and 8.56944e−8.
+- Tested [explicit colour conversion](MATERIALS.md#colour-and-placement) on a 32 × 16 emitting plane, 4 spp, patches [0.58,0.37,0.74] and [0.04,0.041,0.06]. The [double precision reference](../tests/colour.py) derives intensities from xy primaries and D65 and solves for linear sRGB components. See [W3C CSS Color 4](https://www.w3.org/TR/css-color-4/#predefined) for chromaticities and transfer functions. Maximum absolute channel errors across both backends were 4.843e−8 for encoded Display P3, 1.722e−8 for linear Display P3, 3.182e−8 for linear Rec. 2020 and 3.020e−8 for encoded sRGB. The 2e−6 bound allows for float32 arithmetic including the nonlinear transfer. The ten other transforms passed SDK expansion, native validation and export only.
+- Repeated a clean local build of all 129 files with no optional material dependencies. The base test passed. Linked the pinned SDK directories into that copy's ignored build tree, then ran `make -j5 build/mote-render test-pbr-energy` from a missing generated noise header. The energy test now explicitly depends on header generation. The gallery command in [the material guide](MATERIALS.md#looks-and-collections) followed by `build/mote-render render build/gallery.mote --backend metal --format all --output build/check` took 19.155 ms on the GPU, 910.758 ms total. Inspected the half RGB PIZ EXR header and round-trip result, peak 10.8516, max quantization error 0.00370502.
+- Repeated `python3 bench/atelier.py --glaze` after the two new native operations. The three errors agreed with the prior table to reported precision. Median GPU commands were 108.593, 423.212 and 1,968.527 ms during concurrent builds and tests. Four independent larger-frame repeats again matched. A separate interleaved check at 320 × 200, 256 spp, seed 42 in order ABBAABBA gave median 997.980 ms for the 71-pattern build and 921.390 ms for 73. All eight raw films were byte-identical. These timings vary with load and do not establish a general speed change.
+- `python3 bench/patina.py` with the 73-pattern build transferred the full 5,127,487-byte [private revision](INTERFACES.md#saving-a-revision) via MCP in 0.068 s before rendering. The decoded scene matched the separately authored CLI data, including both image tiles. At 960 × 600, 512 spp, seed 42, MCP completion took 15.800 s and the separate CLI process 12.897 s. After the session closed, `build/mote-render render FOLDER/frozen.mote --format raw --width 960 --height 600 --spp 512 --seed 42 --output FOLDER/snapshot-replay` took 29.362 s. Use the printed folder for FOLDER. All three 9,216,000-byte RGBA32F films matched exactly. The longer time in a separate process underscores the variability of local timings. Inspected the new preview and linear EXR. Caustic grain and visible background facets remain.
+
+### OpenPBR boundaries and shared edges
+
+2026-12-24 on the same Mac. The CPU reference changed after the previous measurements. An offset emitter, oblique camera and microscopic receiver footprint showed fewer CPU hits along the diagonal of a triangulated square. With the seam at the centre the old CPU mean was 0.076026579. Translating the square by 0.125 m without changing coverage gave 0.076043896. Removing both transparent sheets left those results unchanged. A [direct regression](../tests/boundaries.mm) with independent jitter reproduced 61 missing or incorrectly ranged rays out of 262,144 in the old executable.
+
+Use the geometric projection described in [PBRT, triangle meshes](https://pbr-book.org/4ed/Shapes/Triangle_Meshes). The CPU now uses double projected edge functions on the actual endpoints. No code imported, no Metal traversal change. The new CPU means were 0.07604389614 and 0.07604389590. This does not prescribe primitive ownership on an exact boundary or resolve coincident geometry. The old and new CPU CLI executables ran in order ABBAABBA during tests, constant seed 42. Over four renders each, the median render cost increased from 72.039 to 89.596 ms on Studio at 160 × 120, 32 spp and from 493.684 to 526.440 ms on the 25 cm slab below. Keep the corrected reference while evaluating future acceleration separately.
+
+Run `make test` for [the analytic checks](../tests/pbr_cases.py). For a separate run use a fresh directory.
+
+```sh
+python3 fixtures/absorption.py > build/absorption.mote
+build/mote-render render build/absorption.mote --backend metal --spp 256 --seed 42 --depth 10 --roulette 65 --format raw --output build/absorption
+```
+
+The slab has an emitter behind two smooth interfaces of IOR 1.5, normal incidence to within a 1e−5 camera half-span, a 32 × 32 film and 256 spp. For thickness d in metres let a = exp(−k d), with k = 4, 2, 0 per metre in RGB. With ten events and no roulette the permitted forward paths have zero through four pairs of internal reflections. Expected radiance is 0.96² a times the sum of (0.04 a)^(2j) for j from zero through four. Each test checks the analytic mean within five pixel-derived standard errors plus 2e−5 for numerical error. The standard error must stay below 0.00065. The blue channel has binomial standard error about 0.00052 for 262,144 primary samples. This bounds excessive noise separately from average energy. No treatment of nested interfaces, non-normal viewing or dispersion in this test.
+
+| Thickness | Analytic RGB | CPU mean RGB | Metal mean RGB | CPU/Metal relative L2 |
+|---|---|---|---|---|
+| 0.25 m | 0.33911112, 0.55930787, 0.92307692 | 0.33886119, 0.55891366, 0.92250842 | 0.33885167, 0.55890030, 0.92250842 | 0.00017570 |
+| 0.50 m | 0.12472865, 0.33911112, 0.92307692 | 0.12463479, 0.33886117, 0.92250837 | 0.12463234, 0.33885573, 0.92250838 | 0.00011583 |
+
+MCP changed the slab thickness. Each film matched the independent CLI on that backend. A porous solid with a nontrivial interior, malformed mesh and combined global fog were rejected.
+
+For the shadow test, use a 0.75 Lambert receiver in the z = 0 plane and a square emitter of radiance 5 at (1,0,1), side 0.5. At one bounce the unoccluded value at the origin is the area integral of 3.75 / (π (1 + x² + y²)²). The 256² and 512² midpoint estimates differ by less than 1e−7. Camera, emitter sampling and BSDF continuation keep the standard independent dimensions. Put two sheets between receiver and light and outside the camera rays. Their expected effect is the product of their uncovered fractions. Same 32 × 32, 256 spp, seed 42. Require zero behind opaque sheets, exact equality to removed geometry behind two transparent sheets and otherwise agreement within five measured standard errors plus 2e−6 for the finite footprint and quadrature. Cap the standard error at 0.00012, above the estimated 0.00008 at partial coverage.
+
+| Opacity per sheet | Expected | CPU mean | Metal mean |
+|---|---|---|---|
+| 0 | 0.076043245 | 0.076043896 | 0.076043899 |
+| 0.25 | 0.042774325 | 0.042840070 | 0.042840072 |
+| 1 | 0 | 0 | 0 |
+
+On this CPU reference, the [external material test](#interchange-and-hosts) again gave 15 exact Metal CLI/MCP replays. Median CPU/Metal L2 1.05979e−7 and maximum 7.47761e−7, median CPU render 30.021 ms and GPU commands 46.108 ms during other tests. No external textures used.
+
+The direct diagonal test now reports **0 misses in 262,144 rays**. The root suite passed on both the layered build and a clean 130-file copy with no model or USD SDK. Room, lens and fog CPU/Metal relative L2 were 0.00000104, 0.00000030 and 0.00000040. Also ran `build/mesh --cpu` and `build/mesh --metal`. Room means 0.33304029 and 0.33304028. Rechecked the noisy 160 × 120 PNG and PIZ RGB half EXR, all 19,200 pixels round-tripped, maximum quantization error 0.00389194.
+
+The CPU-only CLI path also completed four instrumented renders with no address or undefined-behaviour sanitizer reports. This build leaves out EXR, USD and host integration. Studio rejected the patina graph because its meshes have no UV set. Used Weave with st for the patterned surface. The chart comes from the XML round-trip test. Run the commands in fresh output directories.
+
+```sh
+clang++ -std=c++17 -O1 -ffp-contract=off -fobjc-arc -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -DMOTE_PBR -isystem build/pbr -isystem build/pbr/adobe -isystem build/pbr/glm-1.0.1 src/cli.mm src/snapshot.mm src/renderer.mm src/pbr.cpp -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO -o build/checked-cli
+python3 fixtures/absorption.py >build/slab.mote
+python3 fixtures/weave.py >build/woven.mote
+build/pbr/env/bin/python tools/materialx_io.py apply fixtures/patina.mtlx --scene build/woven.mote --index 0 >build/patina-uv.mote
+build/pbr/env/bin/python tools/materialx_io.py apply fixtures/finishes.mtlx --look gallery --scene fixtures/studio.mote >build/gallery.mote
+(cd build && pbr/env/bin/python ../tests/materialx_roundtrip.py)
+for name in slab patina-uv chart gallery; do
+  build/checked-cli render "build/$name.mote" --backend cpu --spp 8 --seed 42 --format raw --output "build/checked-$name"
+done
+```
+
+After the CPU fix all six integration commands at the top of the [material results](#openpbr-and-materialx) passed again. Enamel and the equivalent external XML each retained CLI half versus usdrecord float relative L2 0.00019837. usdview published Metal colour at 597 × 540. Isolated Blender passed batch/final equality, multilayer readback, worker cancellation and the viewport edit with logged OpenPBR instructions. No Houdini, Maya, Redshift or RenderMan runs. The check logs are local under build/pbr/verified/edge-*.log.
+
+## Displacement and subdivision
+
+2026-12-24, Apple M5 Max, 128 GiB, macOS 27.4, Xcode 27.3, Apple Clang 21.0.0, arm64 C++17 with contraction off, Python 3.13.12, OpenEXR 3.5.5, OpenUSD 26.05, MaterialX 1.39.6, Blender 5.3.1 build 6dba84d904e6. Kept [the pinned optional build](DEPENDENCIES.md#optional-openpbr-and-materialx-development-tools). No additional packages, host installations or third-party scene assets. Implementation references are linked from [the mesh design](DESIGN.md#mesh-refinement) and [material controls](MATERIALS.md#displacement-and-subdivision).
+
+Run from the repository root with the existing optional SDKs. The isolated baseline repeat copied just tracked and nonignored source into an empty directory under build, without generated SDKs, then ran `make -j5 test` there.
+
+```sh
+make -j5 test
+python3 tests/interfaces.py --detail
+make -j5 test-cli-usd
+make -j5 test-record
+make test-viewer
+make test-blender
+make test-blender-ui
+python3 bench/detail.py --large
+python3 bench/looks.py
+python3 bench/lights.py
+python3 bench/geometry.py
+python3 bench/atelier.py --glaze
+python3 bench/patina.py
+build/pbr/env/bin/python bench/materialx.py build/control-audit/openpbr-50afea1202 --render
+git diff --check
+```
+
+### Geometry and material checks
+
+- Both root configurations passed. The optional suite also exercised the SDK chart and compound graph cases. In the layered build the original room, thin-lens and fog CPU/Metal relative linear RGB L2 values were 0.00000104, 0.00000030 and 0.00000040. The first isolated baseline run found a test inventory error which treated a mesh-only record as an OpenPBR fixture. Separating the records and rerunning from a fresh source copy fixed the test. Existing numerical tolerances are unchanged.
+- [Boundary checks](../tests/boundaries.mm) retained all 262,144 shared-diagonal hits. All 8,192 additional rays matched the original linear traversal exactly for distance, barycentrics, object and triangle, including duplicate instances, masks, parallel components and finite intervals. On a 160 × 120, 4 spp studio with three Loop steps, 386 triangles and a 0.1 m scalar offset, one CPU run took 161.074 ms before acceleration and 45.820 ms after. Raw RGBA was identical. This single comparison is indicative only.
+- The quad produced nine shared vertices and eight faces after one split, retaining distinct UV midpoint values on the shared diagonal. Tests check tetrahedron weights, pinned and smooth boundaries, transformed edge targets, a shared prototype, invalid winding, disconnected fans, oversize requests and conflicting seam rejection or averaging.
+- [CLI and MCP tests](../tests/refinement.py) moved a mirrored plane with nonuniform scale. A 0.25 m height brought axial depth from 3 to 2.75 m. A signed tangent vector scaled by 0.5 moved its projected centre to (−0.23, 0.155) and depth to 3.125 m. All 35 × 25 rays matched analytical coverage and depths within 2 µm on both backends. A shared raw texture node driving scale and base weight gave the expected depth. A separate 8 × 8 fixture raised one instance into the entire direct light cone. Every red sample of the 32 spp averaged film fell to zero, with the camera geometry buffer unchanged.
+- Metal replay initially differed only in the centre geometry pixel at an exact six-way vertex tie. Depth 2.920000076 m and beauty matched, but primitive 278 or 43 and its face normal could win. The unique-hit replay camera now uses shift (0.000723, 0.002261). A separate centred-camera check requires the correct hit and depth on CPU and repeated Metal renders while allowing either incident primitive. Shared-edge coverage remains tested independently. With the final cosine fixture, MCP and CLI were byte-identical on each backend including geometry, and CPU/Metal beauty relative linear L2 was 9.48142e−8. Replacing and restoring scale or exporting and reapplying XML replayed the original frame.
+
+### Relief benchmark
+
+[bench/detail.py](../bench/detail.py) binds [relief.mtlx](../fixtures/relief.mtlx) to a 2.96 m panel over a diffuse receiver, with three rectangles and a constant environment. The cosine has angular frequency 57 per unit UV radius and signed amplitude 0.08 m. The 480 × 320, 512 spp, seed 42 Metal frame matched a separate CLI invocation byte for byte after MCP import and frozen snapshot retrieval. Submission through completion took 2.615 s in one run. Inspected the PNG, RGB half EXR and geometry channel layout. The initial lighting sketch put the back of a rectangle between the camera and the panel. Its ID and depth identified the occluder. The final fixture puts that light above the camera sightline. A second edge of a rectangle occluded 290 pixels in a 960 × 640 trial. The final fixture moves the right light to x = 3.18 m. Both sizes now require full coverage by the panel and floor with zero emitter IDs.
+
+144 × 96, 32 spp, seed 42. Three fresh processes per backend and level. Times are medians in milliseconds. Metal total is the native render interval before file output. Prep includes topology, frames, offset evaluation and any first-use compilation. GPU offset is a subset of prep. AS is wall time constructing acceleration structures. Path is integration command time. All comparisons use raw linear RGB. Metal repeats were byte-identical.
+
+| Splits | Total triangles | Metal total | Prep | GPU offset | AS | Path | CPU total | CPU/Metal L2 | Metal L2 vs 7 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 514 | 125.64 | 15.66 | 0.016 | 5.01 | 14.36 | 739.69 | 0.00002547 | 0.9190 |
+| 5 | 2,050 | 148.16 | 13.61 | 0.023 | 5.10 | 21.68 | 925.91 | 0.00007454 | 0.9710 |
+| 6 | 8,194 | 106.09 | 12.96 | 0.093 | 5.09 | 17.43 | 951.16 | 0.00001987 | 0.4953 |
+| 7 | 32,770 | 110.73 | 18.13 | 0.060 | 5.67 | 19.21 | 1,173.35 | 0.00039236 | 0.0000 |
+
+Small CPU/Metal differences show agreement on the same polygons. They say little about convergence to the intended surface. Specular reflections, shadowing and under-resolved rings make image error nonmonotonic. The last column uses a finite comparison mesh. Against a second finite reference at nine effective steps, the level-seven and level-eight artistic frames had relative L2 0.24843 and 0.10354. The finer comparison uses the same seed, camera, lights and samples. Startup and scheduling vary enough that these totals cannot rank adjacent levels reliably.
+
+An independent 97 × 97 pinhole probe instead solves the continuous surface equation with 48 bisections for each ray. Camera at (0,0,5), half-span 0.26, unrotated plane. At radial ray slope s, solve z + 0.08 cos(57 s z / 2.96) = 5 on [4.92, 5.08]. The absolute derivative of the cosine term is bounded by 0.08 × 57 × √2 × 0.26 / 2.96, below one. The test checks a linear-interpolation error bound derived from the maximum UV Hessian norm divided by the minimum axial slope. A 10 µm allowance covers float roundoff. Above seven effective steps the benchmark pre-splits the starting grid, retaining the same domain, diagonal and seven-step runtime cap.
+
+| Effective splits | Panel triangles | RMS axial error in mm | Maximum in mm |
+|---:|---:|---:|---:|
+| 4 | 512 | 46.5961 | 140.2658 |
+| 5 | 2,048 | 16.0155 | 60.5051 |
+| 6 | 8,192 | 4.3541 | 15.9254 |
+| 7 | 32,768 | 1.0971 | 4.0460 |
+| 8 | 131,072 | 0.2809 | 1.0502 |
+| 9 | 524,288 | 0.0695 | 0.2491 |
+
+The final `--large` run used 960 × 640, 512 spp, seed 42, 524,288 displaced panel triangles plus the receiver. Metal evaluated 1,572,864 corners in 0.429 ms. Total preparation was 111.298 ms, AS build wall time 15.253 ms and native render time including setup 10.198 s. The geometry pass classified 137,471 panel pixels and 476,929 receiver pixels with zero directly visible lights or misses. The repeat without geometry outputs matched all 614,400 RGBA32F pixels byte for byte. Inspected the final PNG, half RGB EXR and separate four-float, four-uint geometry EXR.
+
+The roughly fourfold reduction at fine levels is consistent with piecewise-linear interpolation. The deepest case used 1,572,864 Metal corner evaluations on a 4 × 4 starting grid of cells. Face-adaptive refinement, residual bump, limit shading normals, time-varying deformation and independent production-renderer comparisons remain open.
+
+### Host and interchange evidence
+
+- [USD relief](../fixtures/relief.usda) passed usdchecker. The standalone 160 × 120, 32 spp run used 1,152 displacement corners, 386 total triangles and a peak of 0.09375 m. CPU took 270.908 ms, Metal including setup 102.507 ms, relative linear L2 0.00000065. Hydra scale and refinement edits changed the frame by 0.147147 and 0.173813 and exactly matched freshly translated Metal. The half versus usdrecord float EXR relative L2 was 0.00020153. The frozen USD MCP revision replayed the standalone CLI bytes. A separate vector stage moved the floor up 0.25 m. CPU and Metal axial depth at (78,105) agreed with the camera equation within 4 µm. Bad UVs, excessive levels and authored Loop creases failed validation.
+- The first usdview check sampled the black background because smoothing lowered the tip below the centre pixel. The current check measures width through the body at 64% of image height. Scale 0.75 → 1.75 → 0.75 gave 123 → 156 → 123 pixels on the 597 × 540 viewport. The original enamel and camera checks remain separate.
+- Isolated Blender used its Mesh Data panel values and JSON material to render the same control shape with coat off. Metal evaluated 1,152 corners. Saved EXR versus the independent CLI gave relative linear RGB L2 0.000001001, final wall time 155.896 ms. The factory UI test also passed the existing material edit sequence. It does not exercise every new panel widget.
+- [Editions](../fixtures/editions.mtlx) checks inherited shader inputs, look inheritance, nested collections and group defaults, variant selection and replacement, conflicting assignment policies and a displacement override on one of two instances. Inspect and apply agreed over XML CLI and MCP. Exported resolved looks replayed the native CPU and Metal frames independently. Negative cases include cyclic inheritance, unknown variants, invalid values and unmatched paths.
+- The offline, pinned [OpenPBR Playground audit](PARITY.md#openpbr-shader-playground) retained 49/54 native validations by default and 51/54 under each explicit scalar image policy. Synthetic single-pixel slots test typing only. At 40 × 30, 64 spp, seed 42 all 15 image-free materials matched MCP exactly. Maximum CPU/Metal relative L2 was 7.48e−7. No new third-party imagery or host integration is implied.
+
+### Look benchmark
+
+[bench/looks.py](../bench/looks.py) ran three trials in rotating order on a local stdio session. Median milliseconds include service validation and the XML translation subprocess for inspection and application. Render time starts at submission and ends at observed completion, excluding output retrieval. All three finishes differed. Each 160 × 120, 32 spp, seed 42 Metal beauty replayed byte for byte on repeats and after flattened XML export and import.
+
+| Selection | Inspect | Apply | Render |
+|---|---:|---:|---:|
+| Inherited shader, gallery look | 124.447 | 122.832 | 168.659 |
+| Group default with inherited assignments and raised teal prop | 116.141 | 122.429 | 150.302 |
+| Group default with explicit teal palette | 121.357 | 134.089 | 156.700 |
+
+### Companion benchmarks
+
+Same machine, separate regression workloads. Timing is descriptive and subject to concurrent work and GPU scheduling.
+
+- `bench/lights.py` used 64 rectangles and a 1000:1 intensity range. At 64 × 48, 512 spp the independent quadrature mean was 3.83008280. Power sampling returned 3.82975439 with RMS relative L2 0.0054560. Uniform returned 3.82980454 and 0.2246364. CPU/Metal L2 at the parity check was 0.00000005 and 0.00000009 respectively.
+- `bench/geometry.py` found six byte-identical pairs of beauty frames with optional geometric outputs enabled and disabled. Depth, normals and IDs were invariant across seeds. Median extra geometry dispatch was 0.079 ms.
+- The three-light layered study in `bench/atelier.py --glaze` used 31,052 stored and 83,384 instanced triangles. Against a 320 × 200, 8,192 spp reference, three-seed stratified RMS relative L2 was 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp. Four 720 × 450, 64 spp Metal runs, including one with sampling outputs, produced identical linear beauty bytes.
+- `bench/patina.py` transferred 5,127,487 bytes in 0.090 s. The 960 × 600, 512 spp Metal frame took 26.953 s through MCP. Independent CLI render time was 24.280 s. RGBA32F matched exactly.
+
+### Adaptive tessellation
+
+2026-12-24, M5 Max arm64, macOS 27.4, Xcode 27.3, Apple Clang 21, Python 3.13.12, OpenEXR 3.5.5. Local release flags with contraction disabled. Run `python3 bench/tessellation.py` after the layered build. The [script](../bench/tessellation.py) applies the original MaterialX relief graph through the CLI. It keeps raw floats, geometry and logs in a new ignored build directory. The [reference](../fixtures/relief.py) is the same continuous height equation as in the [uniform sweep](#relief-benchmark). Seed 42, 97 × 97 pinhole centre depths, 1 spp beauty, median of three per row. Use four effective uniform passes before the adaptive tests. A 4 × 4 starting grid gives two extra effective levels within the existing seven-pass cap. Triangles here exclude the floor. Times are milliseconds. Preparation includes tessellation, probe evaluation, final displacement and any first-use kernel setup. AS construction and tracing follow it.
+
+| Effective cap | Error target mm | Triangles | Capped edges | RMS mm | Maximum mm | Tessellate | Final displacement | Total prep | Metal render | CPU render |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 6 | uniform | 8,192 | — | 4.35409 | 15.92543 | 0.29 | 11.60 | 11.96 | 82.83 | 29.62 |
+| 7 | uniform | 32,768 | — | 1.09712 | 4.04600 | 1.13 | 14.66 | 15.99 | 84.80 | 47.99 |
+| 7 | 8 | 9,032 | 0 | 3.09040 | 11.57397 | 5.78 | 11.44 | 17.43 | 88.24 | 42.62 |
+| 7 | 2 | 22,820 | 4,556 | 1.21717 | 4.09571 | 9.91 | 12.82 | 22.87 | 94.92 | 55.54 |
+| 7 | 1 | 26,352 | 13,306 | 1.13011 | 4.09523 | 10.89 | 13.47 | 24.54 | 94.98 | 58.95 |
+| 9 | 3 | 25,808 | 0 | 1.11649 | 4.37900 | 23.60 | 13.39 | 36.85 | 109.17 | 71.14 |
+| 9 | 2 | 35,944 | 0 | 0.76482 | 2.72195 | 21.17 | 14.62 | 36.02 | 115.47 | 70.87 |
+| 9 | 1 | 65,084 | 0 | 0.41828 | 1.33356 | 47.54 | 16.95 | 65.45 | 139.13 | 113.18 |
+
+No holes across all 9,409 rays in each case. CPU/Metal maximum depth differences below 10 µm. Beauty repeated exactly. The symmetric probe exposed varying incident face IDs and geometric normals at shared edges, up to 37 ID changes across two comparisons per row. Require coverage, instance, material, light and depth there. The [root test](../tests/refinement.py) retains the failing axis and diagonal cases with 8 and 2 mm requests. Its measured regression limits of RMS below the requested residual and maximum below 2.1 times that value apply only to those two scenes. Those limits do not follow mathematically from the samples. Existing uniform Taylor bounds and transport tolerances are unchanged.
+
+An earlier 2 mm experiment without longest-edge propagation used 18,624 triangles with a 13.96 mm peak. The additional splits lowered the peak to 4.10 mm. Before the traversal adjustment up to three exact centre-row Metal hits vanished. A separate oblique diagonal miss at the 8 mm setting motivated the candidate recheck. Both backends preserved a 2⁻²¹ m opening at 1 m. [Boundary tests](../tests/boundaries.mm) cover all eight split masks, orientation, area, chart seams, instancing, camera and film, the eye plane, budget and cap. `python3 bench/geometry.py` measured 0.057 ms median geometry command at 640 × 400, six seeds, 128 spp, invariant geometry and identical paired beauty. This includes the entire pass.
+
+**Oblique check.** Same three lights and displaced panel as the uniform study. 144 × 96 at 32 spp, 10 bounces, roulette from 3, linear RGB L2 relative to the matching 524,290-triangle Metal frame. The camera distance was multiplied by 1, 1.25, 1.5, 2 and 1 again. Counts here include the two floor triangles.
+
+| Strategy | Near triangles | Near L2 | Near setup ms | Near AS ms | Near GPU trace ms | Near render ms | Far triangles | Far L2 |
+|---|---|---|---|---|---|---|---|---|
+| Uniform 7 | 32,770 | 0.24843 | 15.45 | 5.35 | 16.12 | 98.47 | 32,770 | 0.22220 |
+| 2 pixels, minimum 3 | 4,343 | 0.67896 | 11.36 | 4.34 | 13.48 | 90.04 | 1,176 | 0.83095 |
+| 2 pixels and 2 mm, minimum 4 | 23,374 | 0.24647 | 22.88 | 5.17 | 17.48 | 102.34 | 22,916 | 0.21098 |
+
+The combined setting used 28.7% fewer triangles near the camera with similar error, at higher setup cost. Pixel-only geometry lost substantial relief. Single frames include sampling noise. No speed or quality advantage inferred from small L2 differences. CPU/Metal L2 stayed below 0.01. Returning to the starting camera reproduced both beauty and geometry bytes for all four modes. This does not establish temporal smoothness. At 480 × 320, 512 spp the combined preview used 32,512 triangles, 9,380 capped edges, 26.18 ms prep and 1,318.28 ms GPU tracing. Exact replay. Inspected PNG and RGB half EXR. `python3 bench/detail.py --large` retained exact 960 × 640, 512 spp dense replay with and without the geometry pass.
+
+`make test` passed in the layered and standalone trees. `make test-cli-usd`, `make test-record` and `make test-viewer` exercised upstream OpenUSD 26.05. After the camera and scale edit, changing 22 to 120 pixels reduced the headless scene from 76 triangles to 8. Both updates matched freshly translated Metal beauty and geometry. The 597 × 540 viewer silhouette measured 123, 156, 123, 196 and 123 pixels for Loop, raised, reset, adaptive linear and restored Loop. Multiple controls changed together in the viewer. Isolated Blender 5.3.1 `make test-blender` produced 120 triangles, 18 transition faces and 1,638 probes at 160 × 120 and 32 spp. Adaptive EXR vs CLI linear relative L2 was 2.73 × 10⁻⁷. The separate existing viewport sequence passed `make test-blender-ui`.
+
+### Ray visibility and filename tokens
+
+2026-12-24, same arm64 M5 Max, Xcode 27.3, macOS 27.4, MaterialX 1.39.6. `make test` includes [the visibility benchmark](../bench/visibility.py) and CLI/MCP checks. The [scene](../fixtures/visibility.py) has a Lambert receiver of reflectance 0.75 seen through a pinhole half-span of 10⁻⁵. Put a black sheet with half-width 64 m at 0.5 m above the receiver, behind the eye. The unit square half-width and height of the lamp are both 1 m. At the receiver centre use the projected solid angle result 0.75 × 4k atan(k) / π with k = 1/√2. For a unit sky the open reference is 0.75. The residual sky outside a fully blocking sheet is bounded by the projected fraction beyond the inscribed disk, approximately 0.25 / (4096 + 0.25). Samples use 32 × 32, depth 1, 256 spp, seed 42.
+
+| Source | Shadow | Expected | CPU red | Metal red |
+|---|---|---|---|---|
+| Square | On | 0 | 0 | 0 |
+| Square | Off | 0.41559482 | 0.41539850 | 0.41539849 |
+| Sky | On | ≤ 0.00004578 | 0.00003855 | 0.00003855 |
+| Sky | Off | 0.75 | 0.74961152 | 0.74961152 |
+
+Each row held with secondary visibility both on and off, for a black diffuse or OpenPBR blocker. The square with shadows on requires exact black. Other comparisons use a 0.001 absolute Monte Carlo allowance and CPU/Metal difference below 0.0001. Example warm OpenPBR sky times with shadows off were 89.94 ms on Metal and 131.55 ms on CPU with secondary visibility on, 85.93 and 41.84 ms with it off. These include native setup. A first shader compilation took over three seconds. The test measures direct connections. It does not model per-light or per-lobe exclusions.
+
+`python3 tests/interfaces.py --visibility` verifies all three flags, the old mask, object IDs, changed indirect shading, invalid edits, restoration, collection inheritance, untyped precedence, visibility-only XML and combined look replay on both backends. With OpenUSD 26.05 `make test-record` measured headless camera hide and restore at 16.85 and 15.75 ms, shadow off and on at 23.35 and 23.34 ms. Each matched a fresh render, with exact restoration. `make test-cli-usd` compared camera-excluded stages with frozen snapshots. `make test-viewer` retained the adaptive relief edits. Blender 5.3.1 built-in factory launcher tests passed. The shadow-only 160 × 120, 32 spp final EXR differed from standalone Metal by 0.000202 relative linear RGB L2. The UI smoke test covers the existing camera and material edits. No claim of live MCP host control.
+
+`python3 tests/interfaces.py --tokens` runs the [token regression](../tests/token_looks.py). On the 160 × 120 studio, a single graph resolved to two explicitly bound texture labels. MCP application took 117.50 ms in one root run. At 16 spp, CPU vs Metal relative linear RGB L2 was 3.1513 × 10⁻⁷. Each matched the native CLI and its own flattened export replay byte for byte. An unbound key, missing token, bad scope, conflicting type and duplicate binding all failed before committing a revision. These are original one-pixel swatches. Texture path resolution, asset permissions and external scene fidelity are separate questions.
+
+### Shader-specific filename variants
+
+2026-12-24, same arm64 M5 Max, MaterialX 1.39.6. Run `python3 tests/interfaces.py --tokens`. The [shared source graph](../fixtures/shader_tokens.mtlx) uses the original token scene at 160 × 120, 16 spp. On both backends, changing the tint preserved the entire binary geometry buffer and changed linear beauty. Changing the displacement swatch with the tint held fixed changed geometry and beauty. Resolved XML replay reproduced both buffers byte for byte per backend. One warm MCP application took 178.97 ms. CLI and MCP snapshots matched. Tests also cover a category list, a NodeDef restriction, both filters together, overlapping sets, mismatched types, missing bindings and a restored shared graph.
+
+This measures shader-specific substitution, binding and displacement of an original mesh with solid colour tiles. External asset loading, token expansion inside arbitrary third-party NodeDefs and fidelity to another renderer have separate requirements.
+
+### Nonlinear UV filtering
+
+2026-12-24, same machine, Clang 21, layered CPU and Metal builds. Run `python3 tests/interfaces.py --footprints` and `python3 bench/footprints.py`. The [chart](../tests/footprints.py) is a 2 × 2 metre square at unit camera distance with a full-frame UV set and a two-texel raw ramp. A 19 × 13 pinhole render at one sample per pixel emits the primary UV in red and green. An independent double-precision expression uses those coordinates and the known pixel spacing to predict trilinear blue or the height slope. This isolates footprint math from jitter and intersection differences.
+
+| Mapping | Extra instructions | CPU max absolute | Metal max absolute |
+|---|---:|---:|---:|
+| Quadratic with sine and cosine | 15 | 6.61e-7 | 7.08e-7 |
+| Polar | 23 | 2.34e-6 | 3.13e-6 |
+| Mix and quotient | 14 | 1.90e-6 | 1.82e-6 |
+| Cubic and square root | 11 | 3.50e-7 | 9.77e-7 |
+| Varying rotation | 21 | 9.24e-7 | 1.23e-6 |
+| Inverse trigonometric and tangent | 21 | 8.71e-7 | 1.39e-6 |
+| Log, remap and contrast | 13 | 4.03e-6 | 4.03e-6 |
+| Normalize, cross and dot | 22 | 3.71e-6 | 3.02e-6 |
+| Fractional quadratic height | 4 | 1.12e-7 | 1.01e-7 |
+
+Every row includes a fractional mip blend. The fixed absolute tolerance is 0.00005. The first curve implementation emitted 50 instructions. Removing zero tangents and identity products left the same measured errors. The MCP regression rejects an invalid filter, observes a change to linear sampling, checks simultaneous mesh and texture reports, restores trilinear and replays the MaterialX export exactly. A separate floor node reports a fallback with zero extra instructions.
+
+The [larger comparison](../bench/footprints.py) scales the curved coordinates and both film axes by 32 to 608 × 416. One warm-up then five alternating repetitions per method, 1 spp. Adding floor(u), zero inside this panel, selects the fallback at unchanged phase. Each method repeated exactly.
+
+| Footprint | Blue RMS | Max absolute | Metal command median |
+|---|---:|---:|---:|
+| Mesh | 0.16833501 | 0.4424669 | 4.904 ms |
+| Local derivatives | 0.0000090112 | 0.00005290 | 6.269 ms |
+
+The larger chart allows 0.0001 maximum absolute and 0.00001 RMS for float phase rounding after 32× scaling. This tests agreement with an analytic trilinear lookup. It does not establish agreement with supersampling, conformance for all graph signatures or quality on later ray bounces.
+
+### Flat glass texture filtering
+
+2026-12-24, same M5 Max and layered build. Run `make test`, `python3 tests/interfaces.py --minify`, `python3 tests/interfaces.py --footprints` and `python3 bench/footprints.py`. The base build includes the [tilted interface](../tests/surface.cpp) and [checker](../tests/interfaces.py) controls. A 1024 × 768 camera with pupil radius 0.15 and focus 3.5 compared both origin and direction derivatives for a fixed pupil sample against symmetric one-pixel differences. Both axes passed the existing 2e-6 vector tolerance for reflection and refraction at IOR 1.55. Grazing incidence reset the state. At 32 × 16, 8 spp, depth 3, the 256-repeat checker behind two flat glass faces exactly matched a constant 0.5 texture on each native backend. Nearest sampling gave a different image.
+
+For the layered test the camera at Z=1 sees the emitting UV chart through air and two parallel faces at Z=0.8 and 0.2, IOR 1.5. The independent [reference](../tests/footprints.py) inverts the radial mapping of a ray in 0.4 m of air plus 0.6 m of glass. A second fixture reflects the chart using the virtual camera behind a flat interface. Both are stochastic Fresnel tests with 19 × 13 primary samples, 1 spp, seed 42 and depth 2. Black paths that failed to reach the chart are excluded. Compare only samples with a nonzero predicted mip level.
+
+| Case | Filtered samples | CPU max absolute | Metal max absolute |
+|---|---:|---:|---:|
+| Parallel slab | 224 | 5.74e-6 | 5.74e-6 |
+| Reflection | 15 | 6.51e-7 | 8.13e-7 |
+
+MCP selected linear then restored trilinear on the slab. The first edit changed beauty and the second reproduced the CLI raw output exactly. The Metal log and performance report select the glass pipeline only for the eligible chart. [Propagation limits](DESIGN.md#specular-ray-differentials) include smooth normals, rough and OpenPBR scattering, grazing paths, and neglect of the numerical spawn offset.
+
+The 304 × 208 chart, 1 spp and 16× frequency, yielded 57,378 nonblack samples. One warm-up and five alternating runs for each filter. Bilinear at level zero gave blue RMS 0.077375 against the analytic trilinear prediction. Propagating derivatives gave 0.00002704, maximum 0.00006195. The scaled control uses independent gates of 0.00003 RMS and 0.0002 peak to cover float phase, coordinate inversion and origin offset at two interfaces. The smaller chart retains 0.00005 absolute. These measurements isolate reconstruction on the visible paths, without a claim about convergence of the Fresnel estimator.
+
+### Renderer timings and image comparison
+
+2026-12-24 on the same machine. Use `python3 tests/interfaces.py --performance` for the [direct and preview timing controls](../tests/performance.py). Run the full `make test` for MCP comparisons and edits. A 32 × 24 Studio view at 65 spp and seed 42 submitted three beauty commands and one geometry pass. Summed native timestamps agreed with printed commands within each line's 0.0005 ms rounding interval. In one persistent session setup took 11.693, 0.124 and 1.570 ms for initial geometry, exact reuse and a vertex change. Reuse retained the same image and reported zero acceleration build and scratch. These tiny draws demonstrate cache behaviour. Timings include system variability.
+
+For a [tessellation run](../bench/tessellation.py) use the generated directories with `build/mote-render compare move-0-dense move-0-combined`, passing the actual paths. The table uses one warm-up and seven measured CLI invocations per pair, including process startup. Structured metrics repeated exactly. The reference is the left input. The middle row uses `--region 36 24 72 48`.
+
+| Comparison | Different pixels | Linear RGB RMSE | Relative L2 | Median wall ms |
+|---|---:|---:|---:|---:|
+| 144 × 96 dense vs combined | 5,271 / 13,824 | 0.04494425 | 0.24646726 | 16.70 |
+| Central 72 × 48 | 3,154 / 3,456 | 0.08757899 | 0.25877956 | 17.90 |
+| 480 × 320 preview vs repeat | 0 / 153,600 | 0 | 0 | 22.01 |
+
+Both detail comparisons found a peak absolute error of 1.58973 in red at film position (86,34). The full-frame L2 agrees with the independent Python calculation. The [test](../tests/performance.py) includes signed bias, single-channel defects, a black reference, malformed dimensions, nonfinite samples, incomplete files, extra data and invalid regions. MCP uses session jobs only. Image-only outputs and jobs of different dimensions fail.
+
+A fresh 480 × 320, 512 spp, 10-bounce, seed 42 Metal render of the adaptive panel reproduced the previous raw film byte for byte. It used 32,512 triangles with 9,380 capped edges. During concurrent testing, load, setup, integration and resolve took 0.80, 155.56, 2530.56 and 3.62 ms. File output added 92.99 ms before metadata. Inside these stages, one displacement command took 0.039 ms, acceleration builds 1.253 ms, 20 beauty commands 2477.19 ms and one geometry command 0.048 ms. The acceleration structures occupied 3,048,960 bytes with a largest scratch allocation of 1,474,560 bytes. EXR readback verified 153,600 RGB half pixels, four float geometry channels and four unsigned ID channels. The peak half quantization difference was 0.001946.
+
+The same machine ran three additional controls after the visibility changes and before glass derivatives.
+
+- `python3 bench/lights.py` at 512 spp gave relative L2 0.22464 with uniform light selection and 0.005456 with power selection. Median GPU commands were 33.94 and 26.74 ms.
+- `python3 bench/geometry.py` returned six identical beauty pairs. Median independent geometry GPU time was 0.068 ms.
+- `python3 bench/atelier.py --glaze` gave a 320 × 200, 8192 spp reference mean of 0.08298245. At 32, 128 and 512 spp, relative RMS L2 fell from 0.23272 to 0.11731 to 0.05951. Four 720 × 450, 64 spp raw frames repeated exactly.
+
+### Studio convergence over MCP
+
+2026-12-24 on the same M5 Max. Run `python3 bench/quality.py --large`. The [stdio benchmark](../bench/quality.py) builds the original [Glaze](../fixtures/glaze.py) snapshot and drives Metal using MCP. Read `performance.metal.beauty_ms` from each completed job. Compare 320 × 200 linear frames and their central 160 × 100 region against a separate 2,048 spp, seed 131 render of the same scene. Reference beauty time was 6,329.68 ms across 64 Metal commands. These are single trials. The reference still has Monte Carlo noise.
+
+| Samples, seed 42 | Beauty GPU ms | Native render ms | Full relative L2 | Central relative L2 | Full RGB RMSE |
+|---|---:|---:|---:|---:|---:|
+| 32 | 75.21 | 261.48 | 0.231464 | 0.268578 | 0.073114 |
+| 128 | 329.50 | 513.12 | 0.118725 | 0.132676 | 0.037503 |
+| 512 | 1676.88 | 1905.30 | 0.063132 | 0.071372 | 0.019942 |
+
+In the first session server-side linear comparisons took 16–23 ms each including the CLI process. A separate 512 spp job returned zero numerically different pixels. Downloaded raw films matched byte for byte. Its beauty GPU time was 1,438.81 ms, illustrating timing variability. An independent 960 × 600 frame uses the same camera frustum but a different pixel grid.
+
+The first 960 × 600, 1,024 spp run submitted 171 Metal beauty commands totalling 26.225 s. Render wall time was 26.562 s, excluding file output. All 576,000 raw pixels were finite and nonnegative with alpha one. The maximum linear component was 10.28389. The PNG shows residual noise near the bowl, floor and shadowed highlights. The EXR contains three 16-bit floating-point channels at full resolution. The bowl uses rough OpenPBR transmission. It does not exercise the ideal native slab path. The large benchmark also saves the completed status as result.json and compares a fresh standalone render after the MCP session closes.
+
+A second independently launched MCP session produced identical error reports at all three budgets, including the crop. Its 960 × 600 job used 34.482 s of GPU beauty time and 35.025 s of native render time. PNG, EXR and raw film bytes matched the first session. A fresh CLI render of the saved snapshot after the server stopped took 38.650 s of native render time. The comparison found zero different pixels across all 576,000. A separate binary comparison of frame.rgba also passed. Repeatability applies to this scene, binary and device. Timings are observations, without a performance guarantee.
+
+### Final integration checks
+
+On 2026-12-24, `make -j5 test` passed in the layered working tree and an isolated project copy without build/pbr or USD SDKs. That copy used the same installed OpenEXR. All 41 OpenPBR socket edits and 14 standalone render controls passed their interface checks in the layered run. The two builds exercised the new comparison and timing tools, baseline sphere and room, traversal, analytic transport, thin lens, fog, boundary and cancellation tests. Inspected both baseline PNGs and verified the RGB half EXR headers. The original gallery and separate shader-token fixtures both ran.
+
+The upstream 26.05 runs used `make -j4 test-record` including test-usd, then `make -j4 test-viewer` and `make -j4 test-cli-usd`. CLI half vs usdrecord float linear L2 was 0.00021261. Metal command logs confirmed the viewport render. Both `make -j4 test-blender` and `make -j4 test-blender-ui` passed under the isolated factory launchers in Blender 5.3.1. These integration checks cover the existing fixture suites. The new analytic derivative and scoped variant controls were evaluated in the native CLI and MCP. No commercial host validation was performed.
+
+A final `python3 bench/footprints.py` using structured command timestamps at depth 2 repeated the larger curve and slab errors above. Median GPU times were 5.690 ms mesh vs 3.332 ms local for the curve and 0.656 ms bilinear vs 0.561 ms trilinear through glass. Timing order changed across runs, so there is no stable speedup claim for such short GPU work. Use larger production scenes and matched settings for performance decisions.

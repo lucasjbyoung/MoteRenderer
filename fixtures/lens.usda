@@ -1,0 +1,21 @@
+#usda 1.0
+(
+    defaultPrim = "Studio"
+    metersPerUnit = 1
+    upAxis = "Y"
+    subLayers = [@studio.usda@]
+)
+over "Studio"
+{
+    over "Camera"
+    {
+        # Aperture and focal length in tenths of a metre, focus in metres.
+        float horizontalAperture = 1.68
+        float verticalAperture = 1.26
+        float horizontalApertureOffset = 0.21
+        float verticalApertureOffset = -0.07875
+        float focalLength = 1.5
+        float fStop = 1.5
+        float focusDistance = 3
+    }
+}

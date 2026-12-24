@@ -1,0 +1,272 @@
+#pragma once
+#import <Foundation/Foundation.h>
+#ifdef MOTE_PBR
+#include "pbr_controls.h"
+#endif
+
+// Host-free interchange vocabulary. Both the CLI and the stdio adapter consume
+// this registry. Geometry and cross-field constraints stay in native validation.
+namespace mote {
+inline NSDictionary *controls() {
+    static NSDictionary *const registry=[]() {
+        auto integer=[](uint lo,uint hi,NSNumber *initial,NSString *description) {
+            NSMutableDictionary *d=[@{@"type":@"integer",@"minimum":@(lo),@"maximum":@(hi),
+                                      @"description":description} mutableCopy];
+            if (initial) d[@"default"]=initial;
+            return d;
+        };
+        auto option=[](NSArray *choices,NSString *description) {
+            return @{@"type":@"string",@"enum":choices,@"default":choices[0],@"description":description};
+        };
+        NSDictionary *render=@{
+            @"backend":option(@[@"metal",@"cpu"],@"Metal ray tracing or CPU reference. No fallback."),
+            @"spp":integer(1,65536,@32,@"Camera samples per pixel."),
+            @"seed":integer(0,UINT_MAX,@42,@"Deterministic unsigned sampling seed."),
+            @"width":integer(1,16384,nil,@"Film width in pixels. Set with height, otherwise use scene dimensions."),
+            @"height":integer(1,16384,nil,@"Film height in pixels. Overrides preserve the authored frustum."),
+            @"format":option(@[@"images",@"raw",@"all"],@"Images include PNG and optional OpenEXR. Raw gives linear binary data."),
+            @"light_sampling":option(@[@"power",@"uniform"],@"Area times luminance with 1/8 uniform support, or equal light probabilities."),
+            @"aovs":option(@[@"none",@"geometry",@"sampling",@"all"],@"Geometry adds pinhole depth, normals and snapshot IDs. Sampling adds counts and luminance statistics. All enables both."),
+            @"noise_permille":integer(0,1000,@0,@"Pilot estimate of target luminance standard error in thousandths of max(mean, 0.01). Zero disables adaptation."),
+            @"min_spp":integer(1,65536,@4,@"Minimum beauty samples per pixel when adaptive. Must not exceed spp when enabled."),
+            @"pilot_spp":integer(4,256,@16,@"Independent samples per pixel used only to estimate allocation. Excluded from beauty."),
+            @"depth":integer(1,64,@10,@"Maximum scattering events. Low values truncate indirect energy."),
+            @"roulette":integer(1,65,@3,@"First scattering event for Russian roulette. Above depth disables it."),
+            @"sampler":option(@[@"stratified",@"independent"],@"Scrambled film and first light samples or independent jitter.")
+        };
+        auto vector=[](NSString *description) {
+            return @{@"type":@"array",@"items":@{@"type":@"number"},@"minItems":@3,@"maxItems":@3,
+                     @"description":description};
+        };
+        auto record=[](NSString *required,NSDictionary *properties) {
+            return @{@"type":@"object",@"required":(required.length?[required componentsSeparatedByString:@" "]:@[]),
+                     @"properties":properties,@"additionalProperties":@NO};
+        };
+        auto index=integer(0,UINT_MAX,nil,@"Zero-based table index.");
+        NSDictionary *camera=record(@"eye forward right up",@{
+            @"eye":vector(@"Camera position in metres."),
+            @"forward":vector(@"Unit optical axis. All three axes must be orthogonal."),
+            @"right":vector(@"Horizontal half-span at unit distance."),
+            @"up":vector(@"Vertical half-span at unit distance."),
+            @"shift":@{@"type":@"array",@"items":@{@"type":@"number"},@"minItems":@2,@"maxItems":@2,
+                       @"default":@[@0,@0],@"description":@"XY offset in camera half-spans."},
+            @"radius":@{@"type":@"number",@"minimum":@0,@"default":@0,@"description":@"Pupil radius in metres. Zero is pinhole."},
+            @"focus":@{@"type":@"number",@"default":@0,@"description":@"Axial metres. Must be positive with nonzero radius."}
+        });
+        NSDictionary *light=record(@"center u v emission",@{
+            @"center":vector(@"Rectangle centre in metres."),@"u":vector(@"First half-edge in metres."),
+            @"v":vector(@"Orthogonal second half-edge. Emission faces u cross v."),
+            @"emission":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
+                          @"items":@{@"type":@"number",@"minimum":@0},@"description":@"Linear RGB radiance."}
+        });
+        NSDictionary *medium=record(@"extinction albedo g",@{
+            @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Nonzero fog excludes dielectric materials."},
+            @"albedo":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"description":@"Grey scattering albedo."},
+            @"g":@{@"type":@"number",@"minimum":@(-.95),@"maximum":@.95,@"description":@"HG anisotropy. Positive scatters forward."}
+        });
+        auto list=[](NSDictionary *entry,NSString *description) {
+            return @{@"type":@"array",@"items":entry,@"minItems":@1,@"description":description};
+        };
+        auto name=@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"description":@"UV primvar name, up to 128 UTF-8 bytes."};
+        auto uv=record(@"name values indices",@{
+            @"name":name,@"values":list(@{@"type":@"array",@"minItems":@2,@"maxItems":@2,@"items":@{@"type":@"number"}},@"UV pairs, lower left origin."),
+            @"indices":list(index,@"One UV index per triangle corner.")});
+        auto normals=record(@"values indices",@{@"values":list(vector(@"Object-space shading normal."),@"Nonzero normals."),
+                                        @"indices":list(index,@"One normal index per triangle corner.")});
+        auto rgb=@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1}};
+        auto environment=record(@"width height pixels",@{
+            @"width":integer(1,4096,nil,@"Latitude-longitude columns, up to 1,048,576 total pixels."),
+            @"height":integer(1,2048,nil,@"Rows, north pole first."),
+            @"pixels":list(light[@"properties"][@"emission"],@"Row-major linear Rec.709 radiance. Centre faces -Z, right points towards +X."),
+            @"intensity":@{@"type":@"number",@"minimum":@0,@"default":@1,@"description":@"Linear multiplier for all rays."},
+            @"rotation":@{@"type":@"number",@"minimum":@(-360),@"maximum":@360,@"default":@0,
+                          @"description":@"Degrees around the vertical. Positive moves the image centre towards +X."},
+            @"sampling":option(@[@"luminance",@"uniform",@"bsdf"],@"Sample by luminance and solid angle, solid angle alone, or scattering only.")
+        });
+        auto tile=record(@"number pixels",@{@"number":integer(1001,1999,nil,@"1001 + column + 10 times row. Use 1001 for a single image."),
+                           @"pixels":list(light[@"properties"][@"emission"],@"Bottom row first. [0,1] unless space is hdr.")});
+        auto texture=record(@"width height tiles",@{
+            @"width":integer(1,16384,nil,@"Width of every tile in pixels."),
+            @"height":integer(1,16384,nil,@"Height of every tile in pixels."),
+            @"tiles":list(tile,@"Equal-sized image tiles. Multiple tiles require udim addressing."),
+            @"space":option(@[@"linear",@"srgb",@"raw",@"hdr"],@"Linear Rec.709, encoded sRGB, untransformed data, or linear HDR (graph only, up to 65504)."),
+            @"wrap":option(@[@"repeat",@"clamp",@"udim"],@"Address outside the unit square."),
+            @"filter":option(@[@"trilinear",@"linear",@"nearest",@"anisotropic2",@"anisotropic4",@"anisotropic8",@"anisotropic16"],
+                              @"Primary and flat specular glass footprint mip filtering, bilinear, point or major-axis filtering with a 2, 4, 8 or 16 tap limit."),
+            @"bias":@{@"type":@"number",@"minimum":@(-16),@"maximum":@16,@"default":@0,@"description":@"Trilinear and anisotropic mip level bias in stops."},
+            @"missing":@{@"type":@"array",@"items":rgb[@"items"],@"minItems":@3,@"maxItems":@3,@"default":@[@0,@0,@0],
+                         @"description":@"Missing UDIM fallback, already linear or raw."}});
+        auto maps=@{@"type":@"object",@"additionalProperties":@NO,
+                    @"dependentRequired":@{@"normal_y":@[@"normal"],@"strength":@[@"normal"],@"roughness_channel":@[@"roughness"]},
+                    @"anyOf":@[@{@"required":@[@"color"]},@{@"required":@[@"normal"]},@{@"required":@[@"roughness"]}],
+                    @"properties":@{
+            @"uv_set":@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"default":@"st",@"description":@"Named mesh UV set shared by maps."},
+            @"color":integer(0,UINT_MAX-1,nil,@"Texture index. Multiplies diffuse or conductor RGB."),
+            @"roughness":integer(0,UINT_MAX-1,nil,@"Raw texture index. Selected channel supplies perceptual roughness on metal or glass, squared to GGX alpha."),
+            @"roughness_channel":option(@[@"red",@"green",@"blue"],@"Raw component for roughness. Requires roughness map."),
+            @"normal":integer(0,UINT_MAX-1,nil,@"Raw tangent-space RGB normal texture index."),
+            @"normal_y":option(@[@"positive",@"negative"],@"Positive green points along increasing V. Negative reverses it before normalization. Requires normal map."),
+            @"strength":@{@"type":@"number",@"minimum":@0,@"maximum":@8,@"default":@1,@"description":@"Normal XY scale. Zero disables the map."}}};
+        NSMutableDictionary *material=[record(@"kind color",@{
+            @"maps":maps,@"kind":@{@"type":@"string",@"enum":@[@"diffuse",@"conductor",@"dielectric"]},
+            @"color":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1},
+                       @"description":@"Linear RGB albedo or conductor F0. Required but inactive on glass."},
+            @"alpha":@{@"type":@"number",@"anyOf":@[@{@"const":@0},@{@"minimum":@.02,@"maximum":@1}],
+                       @"description":@"GGX alpha. Required and nonzero on conductor. Defaults to zero for ideal glass. Omit for diffuse."},
+            @"ior":@{@"type":@"number",@"minimum":@1.01,@"maximum":@3,@"description":@"Required on glass only. Exterior is air."},
+            @"absorption":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0},
+                            @"default":@[@0,@0,@0],@"description":@"Glass only. RGB inverse metres. Nonzero requires a closed, consistently wound mesh."}
+        }) mutableCopy];
+        material[@"oneOf"]=@[
+            @{@"properties":@{@"kind":@{@"const":@"diffuse"},@"ior":@NO,@"absorption":@NO,@"alpha":@NO}},
+            @{@"properties":@{@"kind":@{@"const":@"conductor"},@"ior":@NO,@"absorption":@NO,
+                              @"alpha":@{@"minimum":@.02}},@"required":@[@"alpha"]},
+            @{@"properties":@{@"kind":@{@"const":@"dielectric"},@"alpha":@{@"default":@0}},@"required":@[@"ior"]}
+        ];
+#ifdef MOTE_PBR
+        auto sockets=pbrSockets();
+        auto inputs=[NSMutableDictionary dictionary];
+        auto connection=record(@"node",@{@"node":name});
+        for (NSString *key in sockets) {
+            NSDictionary *field=sockets[key];
+            NSString *type=field[@"type"];
+            NSDictionary *value;
+            if ([type isEqual:@"float"]) value=@{@"type":@"number",@"minimum":field[@"minimum"],@"maximum":field[@"maximum"]};
+            else if ([type isEqual:@"boolean"]) value=@{@"type":@"boolean"};
+            else value=[type isEqual:@"color3"]?rgb:vector(field[@"description"]);
+            NSMutableDictionary *prop=[@{@"description":field[@"description"],@"socket_type":type,@"oneOf":@[value,connection]} mutableCopy];
+            if ([type isEqual:@"boolean"]) prop[@"oneOf"]=@[value];
+            if (field[@"default"]) prop[@"default"]=field[@"default"];
+            inputs[key]=prop;
+        }
+        NSMutableDictionary *graph=[material[@"properties"] mutableCopy];
+        graph[@"kind"]=@{@"type":@"string",@"enum":@[@"diffuse",@"conductor",@"dielectric",@"open_pbr_surface"]};
+        graph[@"inputs"]=@{@"type":@"object",@"additionalProperties":@NO,@"properties":inputs,@"default":@{}};
+        NSDictionary *amount=@{@"type":@"number",@"minimum":@(-1e8),@"maximum":@1e8};
+        graph[@"displacement"]=record(@"value",@{
+            @"type":option(@[@"float",@"vector3"],@"Scalar along the normal or signed XYZ in the tangent, bitangent and normal frame. Vector displacement requires UVs."),
+            @"value":@{@"oneOf":@[amount,vector(@"Signed tangent-space offset."),connection],
+                       @"description":@"Metres before scale. Literal or a typed node link matching type."},
+            @"scale":@{@"oneOf":@[amount,connection],@"default":@1,@"description":@"Scalar multiplier or float node link."}});
+        graph[@"uv_set"]=@{@"type":@"string",@"default":@"st",@"description":@"One mesh UV set for surface nodes and tangent frames."};
+        graph[@"nodes"]=@{@"type":@"object",@"maxProperties":@256,@"default":@{},
+            @"description":@"Named typed nodes. A link is an object with one node key. See the patterns registry.",
+            @"additionalProperties":record(@"op type inputs",@{
+                @"op":@{@"type":@"string",@"enum":[[pbrPatterns() allKeys] sortedArrayUsingSelector:@selector(compare:)]},
+                @"type":@{@"type":@"string",@"enum":@[@"float",@"color3",@"vector3",@"vector2"]},
+                @"inputs":@{@"type":@"object"}})};
+        material[@"properties"]=graph;
+        material[@"required"]=@[@"kind"];
+        NSMutableArray *variants=[NSMutableArray array];
+        for (NSDictionary *item in material[@"oneOf"]) {
+            NSMutableDictionary *params=[item[@"properties"] mutableCopy];
+            params[@"inputs"]=params[@"uv_set"]=params[@"nodes"]=params[@"displacement"]=@NO;
+            NSArray *needed=item[@"required"] ?: @[];
+            [variants addObject:@{@"properties":params,@"required":[needed arrayByAddingObject:@"color"]}];
+        }
+        [variants addObject:@{@"properties":@{@"kind":@{@"const":@"open_pbr_surface"},@"color":@NO,@"alpha":@NO,
+                                              @"ior":@NO,@"absorption":@NO,@"maps":@NO}}];
+        material[@"oneOf"]=variants;
+#endif
+        NSDictionary *mesh=record(@"vertices indices",@{
+            @"refinement":record(@"",@{
+                @"levels":integer(0,7,@0,@"Maximum subdivision passes before displacement. Zero keeps original vertices."),
+                @"scheme":option(@[@"linear",@"loop"],@"Linear edge midpoints or Loop subdivision with smoothed control points."),
+                @"boundary":option(@[@"smooth",@"pin"],@"Loop only. Smooth open boundaries or keep their existing vertices fixed."),
+                @"normals":option(@[@"auto",@"smooth",@"flat",@"preserve"],@"Shading normals after displacement. Auto recomputes smooth normals for Loop or displacement and preserves other inputs."),
+                @"seams":option(@[@"reject",@"average"],@"Reject inconsistent corner offsets at a shared vertex or average them to keep the mesh closed."),
+                @"strategy":option(@[@"uniform",@"adaptive"],@"Uniform per prototype or adaptive per shared edge. Adaptive requires linear, positive levels and a positive target. Any enabled target can request a split."),
+                @"min_levels":integer(0,7,@0,@"Adaptive only. Uniform passes before testing targets. Cannot exceed levels. Raise to capture small features."),
+                @"target_edge_pixels":@{@"type":@"number",@"minimum":@0,@"maximum":@65536,@"default":@0,
+                    @"description":@"Adaptive only. Maximum projected pinhole edge length before displacement in output pixels. Zero disables."},
+                @"target_displacement_error":@{@"type":@"number",@"minimum":@0,@"maximum":@1e6,@"default":@0,
+                    @"description":@"Adaptive displaced meshes only. Midpoint and centroid offset residual in world metres. Sampled estimate, limited by levels. Zero disables."},
+                @"target_edge_length":@{@"type":@"number",@"minimum":@0,@"maximum":@1e6,@"default":@0,
+                    @"description":@"Metres before displacement, across all instances. Longest edge for uniform or per edge for adaptive. Zero disables."},
+                @"max_displacement":@{@"type":@"number",@"minimum":@0,@"maximum":@1e6,@"default":@0,
+                    @"description":@"Limit in world metres for each evaluated offset. Zero uses actual bounds. Exceeding the limit rejects the scene."}
+            }),
+            @"uv_sets":list(uv,@"Named face-varying coordinates."),@"normals":normals,
+            @"vertices":@{@"type":@"array",@"items":vector(@"Local position in metres."),@"minItems":@3},
+            @"indices":@{@"type":@"array",@"items":index,@"minItems":@3,@"description":@"Flat triples of local vertex indices."}
+        });
+        NSDictionary *instance=record(@"mesh material",@{
+            @"mesh":index,@"material":index,
+            @"mask":integer(0,255,@255,@"Zero hides the whole instance. Any nonzero value enables its visibility controls."),
+            @"visibility":record(@"",@{
+                @"camera":@{@"type":@"boolean",@"default":@YES,@"description":@"Visible to the primary camera and geometry outputs."},
+                @"shadow":@{@"type":@"boolean",@"default":@YES,@"description":@"Block sampled rectangle and sky connections, including both direct-light sampling strategies."},
+                @"secondary":@{@"type":@"boolean",@"default":@YES,@"description":@"Visible to bounced, volume and ideal specular rays. Required for camera-visible solid glass."}
+            }),
+            @"transform":@{@"type":@"array",@"minItems":@4,@"maxItems":@4,@"items":vector(@"Affine column."),
+                           @"default":@[@[@1,@0,@0],@[@0,@1,@0],@[@0,@0,@1],@[@0,@0,@0]],
+                           @"description":@"Three basis columns followed by translation in metres."}
+        });
+        NSDictionary *snapshot=record(@"version width height camera materials meshes instances",@{
+            @"version":@{@"const":@1},
+            @"width":integer(1,16384,nil,@"Authored film width in pixels."),
+            @"height":integer(1,16384,nil,@"Authored film height in pixels."),
+            @"textures":list(texture,@"Self-contained texture images."),
+            @"camera":camera,@"light":light,@"lights":@{@"type":@"array",@"minItems":@1,@"maxItems":@64,@"items":light},
+            @"environment":environment,@"medium":medium,@"materials":@{@"type":@"array",@"minItems":@1,@"items":material},
+            @"meshes":@{@"type":@"array",@"minItems":@1,@"items":mesh},
+            @"instances":@{@"type":@"array",@"minItems":@1,@"items":instance}
+        });
+        NSMutableDictionary *schema=[snapshot mutableCopy];
+        schema[@"anyOf"]=@[@{@"required":@[@"light"]},@{@"required":@[@"lights"]},@{@"required":@[@"environment"]}];
+        schema[@"not"]=@{@"required":@[@"light",@"lights"]};
+        NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432} mutableCopy];
+        result[@"comparison"]=@{
+            @"region":@{@"type":@"array",@"items":integer(0,16384,nil,@"Pixel coordinate or extent"),
+                         @"minItems":@4,@"maxItems":@4,
+                         @"description":@"Optional top-left X, Y, width, height. Defaults to the full film. Extents must be positive."},
+            @"metrics":@"Linear RGB RMSE, per-channel RMSE and signed candidate minus reference bias, different pixel count, maximum absolute error with location and relative L2. For a black reference, relative L2 is zero for a match or null otherwise."};
+        result[@"performance"]=@{
+            @"load_ms":@"Wall time to decode and validate the scene.",
+            @"setup_ms":@"Wall time to construct the renderer and prepare geometry, resources and output staging.",
+            @"integration_ms":@"Wall time for progressive passes, including first-use pipelines, waits and checks.",
+            @"resolve_ms":@"Wall time for readback, validation, optional geometry and statistics.",
+            @"write_ms":@"Wall time for image and raw output before metadata and publication.",
+            @"metal":@{
+                @"units":@"Completed GPU command time in ms inside the wall stages. Memory in bytes.",
+                @"acceleration_ms":@"Build commands only. Zero on cache reuse.",
+                @"acceleration_reused":@"Reused acceleration structures and static geometry.",
+                @"acceleration_bytes":@"Resident acceleration structures.",
+                @"scratch_peak_bytes":@"Largest build scratch allocation in this render.",
+                @"texel_bytes":@"Texture atlas payload including all mip levels.",
+                @"displacement_ms":@"Final device displacement passes.",
+                @"displacement_commands":@"Count of displacement command buffers.",
+                @"beauty_ms":@"Integration including pilot and compaction work.",
+                @"beauty_commands":@"Count of integration command buffers.",
+                @"geometry_ms":@"Independent pixel-centre geometry pass.",
+                @"geometry_commands":@"Count of geometry command buffers.",
+                @"layered":@"Only on layered Metal renders. Pipeline switches for procedural, anisotropic and glass_footprints."}};
+#ifdef MOTE_PBR
+        schema[@"anyOf"]=[schema[@"anyOf"] arrayByAddingObject:@{@"properties":@{@"materials":@{@"contains":@{@"properties":@{@"kind":@{@"const":@"open_pbr_surface"}}}}}}];
+        result[@"openpbr"]=@{@"displacement":graph[@"displacement"],@"definition":@"1.1.2",@"bsdf":@"1.1.1",@"sockets":sockets,@"patterns":pbrPatterns(),
+                             @"texture_derivatives":@{@"depth":@"primary",@"secondary":@"Chains of flat, ideal native dielectric interfaces",
+                               @"enabled":@"Mipmapped image and height reads",
+                               @"nonlinear":@[@"add",@"subtract",@"multiply",@"divide",@"dotproduct",@"crossproduct",
+                                 @"mix",@"power",@"sin",@"cos",@"exp",@"absval",@"fract",@"sqrt",@"magnitude",@"normalize",@"atan2",
+                                 @"tan",@"asin",@"acos",@"ln",@"rotate2d",@"remap",@"contrast",@"invert",@"extract",@"combine2",
+                                 @"combine3",@"convert",@"texcoord",@"constant"],
+                               @"limits":@"Uniform exponents and remap ranges. Singular reciprocals return zero. Unsupported chains use the mesh footprint."},
+                             @"looks":@{@"default_geometry":@"/instances/i{index}",@"max_instances":@128,
+                                        @"max_terminals":@64,@"overlap":@"reject",@"unmatched":@"preserve",
+                                        @"assignment_order":@[@"reject",@"materialx"],
+                                        @"visibility":@[@"camera",@"shadow",@"secondary"],@"viewer_filters":@NO,@"visibility_only_export":@YES,@"max_variant_selections":@32,
+                                        @"inheritance":@"deepest path, then child look",@"group_selection":@"explicit default",
+                                        @"variants":@"Shader literals and compound graph tokens scoped by category and NodeDef. Look, then requested selections, then material assignment.",
+                                        @"filename_tokens":@{@"types":@[@"string",@"integer"],@"max_characters":@128,
+                                             @"interface":@"[name]",@"geometry":@"<name>",@"binding":@"node@resolved_label",
+                                             @"geometry_sources":@[@"tokendefault",@"geominfo"],@"read_files":@NO,
+                                             @"variant_scope":@[@"node",@"nodedef"],@"precedence":@"Last matching variant per shader"}},
+                             @"max_registers":@64,@"max_live_values":@63,@"max_nodes":@256,@"backends":@[@"cpu",@"metal"]};
+#endif
+        result[@"refinement_limits"]=@{@"triangles":@(Refinement::faceLimit),@"instanced_triangles":@(Refinement::instanceLimit),
+            @"probe_points":@(Refinement::probeLimit),@"source_vertices":@(Refinement::vertexLimit),@"attribute_triangles":@(Refinement::attributeLimit)};
+        return result;
+    }();
+    return registry;
+}
+}

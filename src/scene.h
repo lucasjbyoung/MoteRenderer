@@ -1,0 +1,221 @@
+#pragma once
+#include "trace.h"
+#include "geometry.h"
+#include <vector>
+#include <stdexcept>
+#include <string>
+#include <climits>
+#include <algorithm>
+#include <cstdint>
+
+namespace mote {
+inline void check(bool ok,const char *reason) { if (!ok) throw std::runtime_error(reason); }
+inline bool finite3(float3 v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+struct Geometry {
+    std::vector<float3> vertices;
+    std::vector<uint> indices;
+    std::vector<MeshRange> meshes;
+    std::vector<Instance> instances;
+
+    uint add(const std::vector<float3>& v,const std::vector<uint>& ix) {
+        check(v.size() && ix.size() && ix.size()%3==0 && v.size()+vertices.size()<=UINT_MAX &&
+              ix.size()+indices.size()<=UINT_MAX,"Invalid mesh size");
+        meshes.push_back({uint(vertices.size()),uint(v.size()),uint(indices.size()),uint(ix.size()/3)});
+        vertices.insert(vertices.end(),v.begin(),v.end());
+        indices.insert(indices.end(),ix.begin(),ix.end());
+        return uint(meshes.size()-1);
+    }
+    // Positive absorption relies on entry/exit pairs. Require a consistently
+    // oriented indexed shell. Topology alone cannot establish containment.
+    void checkBoundary(uint mesh) const {
+        MeshRange m=meshes[mesh];
+        std::vector<uint64_t> edges;
+        edges.reserve(3ull*m.triangles);
+        for (uint i=0;i<m.triangles;i++) {
+            auto tri=indices.data()+m.index+3*i;
+            for (uint k=0;k<3;k++) {
+                uint a=tri[k],b=tri[(k+1)%3];
+                edges.push_back((uint64_t(a)<<32)|b);
+            }
+        }
+        std::sort(edges.begin(),edges.end());
+        for (size_t i=0;i<edges.size();i++) {
+            uint64_t e=edges[i],reverse=(e<<32)|(e>>32);
+            check((i==0 || edges[i-1]!=e) && std::binary_search(edges.begin(),edges.end(),reverse),
+                  "Interior media require closed, consistently wound indexed triangles");
+        }
+    }
+    void validate() const {
+        check(!instances.empty() && instances.size()<=UINT_MAX && meshes.size()<=UINT_MAX,"Invalid instance count");
+        for (auto m:meshes) {
+            check(m.triangles && size_t(m.index)+3ull*m.triangles<=indices.size() &&
+                  size_t(m.firstVertex)+m.count<=vertices.size(),"Mesh bounds");
+            for (size_t i=0;i<3ull*m.triangles;i++) check(indices[m.index+i]<m.count,"Vertex index");
+        }
+        for (auto v:vertices) check(finite3(v),"Nonfinite vertex");
+        for (auto a:instances) {
+            float det=dot(a.x,cross(a.y,a.z));
+            check(a.mesh<meshes.size() && std::isfinite(det) && std::abs(det)>1e-12f &&
+                  finite3(a.p) && a.mask<=255 && a.hidden<=AllRayMask,"Invalid instance");
+            auto m=meshes[a.mesh];
+            for (uint i=0;i<m.triangles;i++) {
+                auto at=[&](uint j){return vertices[m.firstVertex+indices[m.index+3*i+j]];};
+                float3 p=at(0),q=at(1),r=at(2);
+                auto validArea=[](float3 u,float3 v) {
+                    float area2=length_squared(cross(u,v));
+                    return area2>1e-24f && std::isfinite(area2);
+                };
+                check(validArea(linearPart(a,q-p),linearPart(a,r-p)) &&
+                      validArea(point(a,q)-point(a,p),point(a,r)-point(a,p)),"Degenerate face");
+            }
+        }
+    }
+};
+inline Instance identity(uint mesh=0,uint material=0) {
+    return {vec(1,0,0),vec(0,1,0),vec(0,0,1),vec(0),mesh,material,255,0};
+}
+}
+
+using std::fabs;
+using std::fmin;
+using std::exp;
+using std::log;
+#include "transport.h"
+#include "attributes.h"
+#include "environment.h"
+namespace mote {
+struct Refinement {
+    enum Normals : uint { Automatic, Smooth, Flat, Preserve };
+    uint levels=0;
+    bool loop=false,pin=false,average=false;
+    Normals normals=Automatic;
+    float bound=0; // Zero means use the actual displaced bounds.
+    float target=0; // Approximate longest control edge after uniform splits, in world metres.
+    bool adaptive=false;
+    uint minimum=0;
+    float pixels=0,error=0;
+    static constexpr uint probeLimit=32000000;
+    void validate() const {
+        check(levels<=7 && minimum<=levels && bound>=0 && bound<=1.e6f && target>=0 && target<=1.e6f &&
+              pixels>=0 && pixels<=65536 && error>=0 && error<=1.e6f,"Invalid refinement range");
+        if (adaptive) {
+            check(!loop && levels,"Adaptive refinement needs linear subdivision and positive levels");
+            check(target || pixels || error,"Adaptive refinement needs a positive target");
+        } else check(!minimum && !pixels && !error,"Select adaptive refinement for minimum levels, pixels or displacement error");
+    }
+    static constexpr uint faceLimit=1048576,instanceLimit=16000000,vertexLimit=4194304,attributeLimit=4194304;
+};
+struct Displacement {
+    std::vector<Instruction> code;
+    bool tangent=false;
+};
+struct RefinementStats {
+    uint64_t vertices=0,triangles=0,instanced=0,displaced=0;
+    float peak=0;
+    double prepareMs=0;
+    uint maxLevels=0;
+    uint64_t adaptive=0,transitions=0,capped=0,probes=0;
+    double tessellateMs=0,displaceMs=0;
+};
+struct Snapshot {
+    RefinementStats detail;
+    std::map<uint,Refinement> refinements; // mesh
+    std::map<uint,Displacement> displacements; // material
+    Geometry geometry;
+    std::vector<Material> materials;
+    std::vector<AreaLight> lights;
+    Settings settings{};
+    bool uniformLights=false;
+    SurfaceData surfaces;
+    Environment environment;
+    SamplingPolicy policy{};
+    void validate() const {
+        geometry.validate();
+        std::vector<bool> checked(geometry.meshes.size());
+        for (auto a:geometry.instances) {
+            check(a.material<materials.size(),"Material index");
+            const auto &m=materials[a.material];
+            bool interior=m.kind==OpenPBR && m.pad<surfaces.program.size() && surfaces.program[m.pad].b;
+            check(!a.mask || !(a.hidden&SecondaryRayMask) || (a.hidden&CameraRayMask) ||
+                  (!interior && m.kind!=Dielectric),"A camera-visible solid dielectric needs secondary visibility for exit rays");
+            if (!checked[a.mesh] && (interior || simd_reduce_max(m.absorption)>0)) {
+                geometry.checkBoundary(a.mesh);
+                checked[a.mesh]=true;
+            }
+        }
+        surfaces.prepare(geometry,materials);
+        auto fog=settings.medium;
+        check(std::isfinite(fog.extinction) && fog.extinction>=0 && fog.albedo>=0 && fog.albedo<=1 &&
+              std::abs(fog.g)<=.95f,"Invalid medium");
+        for (auto m:materials) {
+            if (m.kind==OpenPBR) {
+                check(m.pad<surfaces.program.size() && surfaces.program[m.pad].a<surfaces.program.size()-m.pad,
+                      "Invalid surface program");
+                check(!fog.extinction || !surfaces.program[m.pad].b,"Global fog with a solid interior is unsupported");
+            }
+            check(fog.extinction==0 || m.kind!=Dielectric,"Global medium with glass not supported");
+            check(finite3(m.absorption) && simd_reduce_min(m.absorption)>=0 &&
+                  (m.kind==Dielectric || simd_reduce_max(m.absorption)==0),"Invalid glass absorption");
+            check(finite3(m.color) && simd_reduce_min(m.color)>=0 && simd_reduce_max(m.color)<=1 &&
+                  m.kind<=OpenPBR && m.ior>=1 && m.ior<=3 &&
+                  (m.kind!=Dielectric || m.ior>=1.01f) &&
+                  ((m.kind!=Conductor && m.alpha==0) || (m.alpha>=0.02f && m.alpha<=1)),"Invalid material");
+        }
+        auto s=settings;
+        check(s.width && s.height && size_t(s.width)*s.height<=UINT_MAX && s.depth>0 && s.depth<=64 &&
+              s.roulette>0,"Invalid film or depth");
+        auto orthogonal=[](float3 a,float3 b) {
+            return finite3(a) && finite3(b) && length(a)>1e-6f && length(b)>1e-6f &&
+                   std::abs(dot(normalize(a),normalize(b)))<1e-5f;
+        };
+        auto c=s.camera;
+        check(std::isfinite(c.radius) && c.radius>=0 && std::isfinite(c.focus) &&
+              (c.radius==0 || c.focus>0),"Invalid lens");
+        check(std::isfinite(c.shiftX) && std::isfinite(c.shiftY),"Invalid film shift");
+        check(finite3(c.eye) && orthogonal(c.forward,c.up) && orthogonal(c.forward,c.right) &&
+              orthogonal(c.up,c.right) && std::abs(length(c.forward)-1)<1e-5f,"Invalid camera");
+        check(policy.ceiling<=65536 && policy.noise<=1000 &&
+              (!policy.noise || (policy.minimum>0 && policy.minimum<=policy.ceiling &&
+                policy.pilot>=4 && policy.pilot<=256)),"Invalid adaptive sampling settings");
+        environment.validate();
+        check((!lights.empty() || environment.width || !surfaces.program.empty()) && lights.size()<=64,"Expected rectangles or an environment");
+        for (auto r:lights) {
+            float area=4*length(cross(r.u,r.v));
+            check(finite3(r.center) && orthogonal(r.u,r.v) && std::isfinite(area) && area>0 &&
+                  finite3(r.emission) && simd_reduce_min(r.emission)>=0,"Invalid light");
+        }
+    }
+};
+
+#ifdef MOTE_PBR
+Material compileSurface(Snapshot &,const SurfaceNetwork &);
+#endif
+// Prepare once per validated snapshot. Keep a uniform component so tiny,
+// nearby or deeply saturated lights retain support. Quantize the CDF, then
+// derive the actual MIS mass from the integer interval used by dimension().
+inline LightDistribution lightDistribution(const Snapshot &scene) {
+    LightDistribution out{};
+    for (auto a:scene.geometry.instances) if (a.mask && bool(a.hidden&ShadowRayMask)!=bool(a.hidden&SecondaryRayMask))
+        out.splitVisibility=1;
+    out.count=uint(scene.lights.size());
+    check(out.count<=64,"Invalid light table");
+    double weights[64],total=0;
+    for (uint i=0;i<out.count;++i) {
+        auto r=scene.lights[i];
+        auto c=r.emission;
+        weights[i]=length(cross(r.u,r.v))*(.2126*c.x+.7152*c.y+.0722*c.z);
+        total+=weights[i];
+    }
+    double sum=0;
+    for (uint i=0;i<out.count;++i) {
+        double uniform=1./out.count;
+        sum+=scene.uniformLights || total==0?uniform:(.125*uniform+.875*weights[i]/total);
+        out.end[i]=i+1==out.count?1.f:float(std::round(sum*0x1p24)*0x1p-24);
+        out.probability[i]=out.end[i]-(i?out.end[i-1]:0);
+        check(out.probability[i]>0,"Empty light interval");
+    }
+    return out;
+}
+}

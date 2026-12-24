@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <collection name="prop" includegeom="/instances" excludegeom="/instances/i0"/>
+  <look name="shadow_only">
+    <visibility name="hide" collection="prop" vistype="camera" visible="false"/>
+    <visibility name="bounce" collection="prop" vistype="secondary" visible="false"/>
+  </look>
+  <look name="absent" inherit="shadow_only">
+    <visibility name="unshadow" geom="/instances/i1" vistype="shadow" visible="false"/>
+  </look>
+  <look name="floating" inherit="absent">
+    <visibility name="show" geom="/instances/i1" vistype="camera"/>
+  </look>
+  <look name="hidden">
+    <visibility name="off" geom="/instances/i1" visible="false"/>
+    <visibility name="override" geom="/instances/i1" vistype="camera" visible="true"/>
+  </look>
+</materialx>

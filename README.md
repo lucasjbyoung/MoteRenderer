@@ -1,0 +1,108 @@
+# Mote Renderer
+
+Apple Silicon renderer for macOS. The CPU reference and Metal ray tracer share a host-independent scene and transport implementation. Tested locally in Blender 5.3.1 and upstream OpenUSD 26.05 including usdview and usdrecord. An earlier delegate revision compiled and linked against Houdini 22.0.508’s bundled USD. Running it in Solaris requires an eligible licence. Maya requires a matching installation and devkit. This is a development build. Source licensing and binary releases are still under review. See [dependency and licence notes](docs/DEPENDENCIES.md).
+
+The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift and RenderMan capabilities from Mote measurements.
+
+## OpenPBR and MaterialX
+
+The [optional layered build](docs/MATERIALS.md) renders all 41 OpenPBR Surface sockets and a bounded set of MaterialX graphs on CPU and Metal. Use the project-local Python 3.13 bootstrap once on a fresh checkout. The ordinary build below works independently. Read [dependencies](docs/DEPENDENCIES.md) before fetching.
+
+```sh
+python3.13 tools/setup_pbr.py
+make -j4 build/mote-render
+build/pbr/env/bin/python tools/materialx_io.py apply fixtures/porcelain.mtlx --scene fixtures/studio.mote --index 1 > build/bowl.mote
+./build/mote-render render build/bowl.mote --output build/bowl
+python3 bench/atelier.py --glaze
+python3 bench/quality.py --large
+python3 bench/filtering.py
+python3 bench/footprints.py
+python3 bench/patina.py
+python3 bench/detail.py
+python3 bench/tessellation.py
+python3 bench/visibility.py
+python3 bench/looks.py
+```
+
+Use [mote_materialx](docs/MATERIALS.md#materialx-workflow-over-mcp) for discovery, inspection, validated import and export. Apply [named looks](docs/MATERIALS.md#looks-and-collections) as one revision and use [explicit colour transforms](docs/MATERIALS.md#colour-and-placement) for incoming components. Use [filename tokens](docs/MATERIALS.md#filename-tokens) to bind different swatches for shading and displacement. The CLI and MCP report which [UV transformations](docs/MATERIALS.md#texture-derivatives) drive mip selection. The filter also follows reflection and transmission through flat, ideal native glass. Blender has an opt-in Mote OpenPBR material panel. Use `--standard-surface convert` on the XML CLI or `standard_surface` set to `convert` via MCP for approximate Standard Surface translation. The upstream Hydra plugin can render [authored networks and external MaterialX layers](docs/USD.md#openpbr-networks). See [measurements and limitations](docs/RESULTS.md#openpbr-and-materialx) before comparing results.
+
+[Subdivision and displacement](docs/MATERIALS.md#displacement-and-subdivision) support linear and Loop refinement, explicit edge-length targets and signed normal or tangent-space offsets. For [adaptive linear tessellation](docs/RESULTS.md#adaptive-tessellation), combine world length, projected pixels and a sampled displacement error. Inspect unresolved edges with `mote_validate` and `mote_status`. Try the [relief study](fixtures/relief.py) and [MaterialX graph](fixtures/relief.mtlx) on CPU or Metal. Use [inherited looks and variants](docs/MATERIALS.md#inherited-looks-and-variants) to switch finishes over the CLI or MCP. Read the [quality and cost measurements](docs/RESULTS.md#displacement-and-subdivision) before selecting a tessellation level.
+
+The CLI and MCP share [per-instance ray visibility](docs/INTERFACES.md#ray-visibility). MaterialX looks can assign it independently of materials. Try the [texture variant example](docs/MATERIALS.md#filename-tokens) for per-instance textures selected by geometry and look, without resolving file paths.
+
+## Render a scene
+
+Use an arm64 Mac with Xcode selected. From the project root, choose a fresh output directory for each run.
+
+```sh
+make build/mote-render
+./build/mote-render info
+./build/mote-render schema
+./build/mote-render validate fixtures/studio.mote
+./build/mote-render render fixtures/studio.mote --backend metal --spp 128 --width 640 --height 480 --output build/studio
+open build/studio/frame.png
+```
+
+For [depth, world normals and integer ID passes](docs/INTERFACES.md#geometry-passes), add `--aovs geometry`. Use `--format all` to get raw data alongside the images. Blender exposes the same option as **Geometry Passes** for final renders.
+
+[Adaptive sampling](docs/INTERFACES.md#adaptive-sampling-and-statistics) is opt-in. Add `--spp 256 --noise-permille 40 --min-spp 16 --pilot-spp 16 --aovs all` to request a 4% pilot target and both auxiliary sets. The pilot has a cost and can miss bright paths. See the [measured comparison](docs/RESULTS.md#adaptive-sampling-and-statistics) before choosing a budget.
+
+For the larger three-light still life, generate the original mesh data locally and render it with the same executable.
+
+```sh
+python3 fixtures/atelier.py > build/atelier.mote
+./build/mote-render render build/atelier.mote --spp 512 --output build/still-life
+python3 bench/atelier.py --compare-samplers
+python3 bench/lights.py
+python3 bench/geometry.py
+```
+
+For a textured version of the still life with a two-tile patterned vase and smooth spheres, use the [surface and texture controls](docs/INTERFACES.md#surface-attributes-and-textures).
+
+```sh
+python3 fixtures/inlay.py > build/inlay.mote
+./build/mote-render render build/inlay.mote --spp 512 --aovs geometry --output build/inlay
+python3 bench/textures.py
+python3 bench/environment.py
+python3 bench/adaptive.py
+```
+
+For thickness-dependent jade glass, run `python3 fixtures/atelier.py --tinted > build/jade.mote` and render that file. The [boundary tests](tests/boundaries.mm) check thin glass, near-camera visibility, shadow gaps and translated geometry. The default power-weighted light sampler can be compared with `--light-sampling uniform`.
+
+To generate a ready-to-open **Blender demonstration**, run `python3 blender/atelier.py` and use the printed Open Atelier.command launcher. It loads the engine before opening the saved .blend. Append `--tinted` to the Python command for the absorbing bowl.
+
+Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison) to measure setup, GPU commands and image differences with `mote_status` and `mote_compare`. See [CLI, Blender and MCP](docs/INTERFACES.md) for formats, host limits and exact commands. Load `blender/mote_engine.py` using Blender's `--python` switch to register Mote in one session. Start `python3 tools/mote_mcp.py` from a local MCP client. Its [nine core tools and optional MaterialX tool](docs/INTERFACES.md#mcp) expose all 14 standalone render settings and let clients inspect and edit private revisions of named snapshots. For example, set `--depth 16 --roulette 4 --sampler independent` in the CLI or pass the equivalent settings to `mote_validate` and `mote_render`. With the optional USD build the operator can [freeze trusted USD stages at startup](docs/INTERFACES.md#mcp). Use [operator PNG import](docs/INTERFACES.md#operator-png-import) to freeze named files for texture edits. Live host control and USD layer editing remain open.
+
+## Regression tests
+
+Tests here use macOS 27.4, Xcode 27.3 and an Apple M5 Max. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
+
+```sh
+make test
+make test-blender
+make test-blender-ui
+./build/mesh --preview
+./build/mesh --lens
+./build/mesh --fog
+open build/preview.png
+```
+
+- `build/mote --cpu`, `--metal` or `--check` preserves the original sphere regression (build/mote.*). This legacy scene truncates conductor paths.
+- `build/mesh` accepts the same backend switches for the indexed room (build/room.*). `make build/mesh && ./build/mesh --cpu` needs no GPU dispatch. Preview modes render 640 × 480 at 256 samples per pixel on Metal into separate preview, lens and fog files. Sources compile at runtime.
+- PNG is per-channel Reinhard followed by sRGB. When pkg-config finds OpenEXR, each save also writes and verifies a linear RGB half EXR, sRGB primaries. PNG-only runs leave existing EXRs untouched. Use `make -B test` after dependency changes.
+- Up to 64 rectangular emitters and one [HDR environment](docs/INTERFACES.md#environment-lighting), flat or smooth shading normals, RGB single-scatter GGX surfaces, bounded paths. Noise, grazing-ray sensitivity, incomplete color management and limitations on glass and media remain. See [design](docs/DESIGN.md).
+
+## Optional OpenUSD
+
+Use the separate, project-local SDKs described in [integration and reproduction](docs/USD.md). Never add their libraries or plugins to a DCC search path.
+
+```sh
+make test-usd
+make test-cli-usd
+make test-viewer
+make test-record
+./build/mote-usd --metal fixtures/studio.usda
+./build/mote-usd --cpu fixtures/studio.usda
+```
+
+The headless test compares CPU, Metal and Hydra color before display conversion, checks [six geometry outputs, four statistics and nine sampling controls](docs/USD.md#hydra-settings-and-outputs), applies session-only edits and checks cancellation and teardown. A [generated Preview Surface fixture](fixtures/print_tile.py) exercises three PNG inputs through usdrecord. Hydra expects static, triangulated, metre-scale, Y-up inputs including [shifted perspective and focus](fixtures/lens.usda). The standalone `mote-render-usd` also converts [Z up and centimetres](fixtures/lens-zup-cm.usda). [The optional layered suite](docs/RESULTS.md#openpbr-and-materialx) separates XML and graph validation from rendered comparisons. The current shader subset supports both green conventions and a selectable RGB roughness channel. See [measured runs](docs/RESULTS.md), [comparison](docs/FEATURES.md), [dependencies](docs/DEPENDENCIES.md), [roadmap](ROADMAP.md) and [agent instructions](AGENTS.md).

@@ -1,0 +1,277 @@
+# Local renderer interfaces
+
+Use the project root on an Apple Silicon Mac. The core works without Blender, USD or an MCP client. No software installation, preferences edits, network listener or automatic registration. These are development interfaces with no distribution package or compatibility guarantee.
+
+## CLI
+
+```sh
+make build/mote-render
+./build/mote-render info
+./build/mote-render schema
+./build/mote-render validate fixtures/studio.mote
+./build/mote-render render fixtures/studio.mote --backend metal --seed 42 --spp 128 --width 640 --height 480 --format all --output build/my-studio
+make test-interfaces
+```
+
+Run the binary from any directory in the source checkout. Metal sources are resolved relative to the executable. The defaults are Metal, seed 42, 32 samples per pixel, the authored film and images. The CPU backend needs no GPU work. Choose `--light-sampling power` (default, includes 1/8 uniform probability) or `--light-sampling uniform`. By default both stratify the first light choice. `--sampler independent` switches film and first light sampling to independent jitter. `--depth` sets the maximum scattering events (1–64, default 10). `--roulette` sets the first event eligible for path termination (1–65, default 3, above depth disables roulette). Shortening depth can lose energy. The [Atelier comparison](RESULTS.md#control-coverage) uses both samplers.
+
+`schema` prints control version 1, the render properties, snapshot JSON schema and pixel ceiling. Option names use dashes on the CLI and underscores in JSON. `validate` accepts all the render settings except the output directory and checks the scene and settings before device creation. Use `info` for device and build capabilities, then verify actual rendering separately. All effective render options appear in result.json. A successful render publishes a **new** directory containing result.json plus the requested files. Existing output is never replaced. Both dimensions must be overridden together. The original camera frustum remains fixed, so preserve its aspect for square pixels. Maximum 16,384 per side, 33,554,432 pixels, 65,536 spp, unsigned 32-bit seed. Output progress reports completed and total samples. SIGINT and SIGTERM are checked between submissions and before publication. A forced kill can leave a hidden staging directory. Exit zero indicates success. Errors go to stderr.
+
+| Format | Files |
+|---|---|
+| images | frame.png Reinhard + sRGB preview and, if built with OpenEXR, frame.exr RGB half linear |
+| raw | frame.rgba little-endian float32 RGBA, top row first, alpha 1, linear RGB in sRGB primaries, no header |
+| all | Both sets |
+
+Build `make build/mote-render-usd` with the separate [headless SDK](USD.md) for the same options on .usd, .usda or .usdc. The initial USD film is 160 × 120. Only this standalone loader performs [stage units and up-axis conversion](USD.md#translation-contract). Use trusted stages. Asset resolution is outside the snapshot interface. Verify with `make test-cli-usd`. The Blender worker and MCP render jobs use the host-free executable. `./build/mote-render-usd snapshot fixtures/lens-zup-cm.usda` writes the converted static snapshot as JSON to stdout. The conversion retains evaluated geometry, material values, camera and emitters. It drops USD identity, history, layers and authored structure.
+
+### Performance and linear comparison
+
+Use `build/mote-render schema` or `mote_describe` sections `performance` and `comparison`. No profiling switch is needed. Completed native result.json and `mote_status` include `performance`. The wall stages `load_ms`, `setup_ms`, `integration_ms` and `resolve_ms` add to `render_ms`. Integration includes lazy pipeline setup and batch completion checks. Resolve includes the optional geometry pass. `write_ms` is separate and excludes metadata serialization, final publication and process overhead.
+
+On Metal inspect `performance.metal`. Fields ending in `_ms` use command-buffer timestamps inside the wall stages. Beauty includes pilot sampling and queue compaction. Displacement includes the final device evaluations. Acceleration reuse reports zero build time and scratch allocation for that draw. Acceleration bytes, build scratch peak and atlas texel bytes are partial counters with different lifetimes. They cannot establish the total memory peak. Layered jobs report pipeline features selected for the scene. They do not count individual ray events.
+
+To measure the three-light OpenPBR scene over stdio run [the quality benchmark](../bench/quality.py) with `python3 bench/quality.py`. Add `--large` to save a 960 × 600 preview and linear files under the printed build directory and verify a standalone replay. See [the measured sample budgets](RESULTS.md#studio-convergence-over-mcp).
+
+For a local CLI example, from the repository root with fresh output directories run
+
+```sh
+build/mote-render render fixtures/studio.mote --backend cpu --format raw --output build/ref
+build/mote-render render fixtures/studio.mote --backend metal --format raw --output build/candidate
+build/mote-render compare build/ref build/candidate
+build/mote-render compare build/ref build/candidate --region 30 20 80 50
+```
+
+In MCP use `mote_compare` with `{"reference":1,"candidate":2,"region":[30,20,80,50]}` after both jobs finish. Only jobs in this server session are selectable. Use `raw` or `all` on both jobs. Resolution must match. Omit region to compare the complete frame. A region starts at zero-based top-left X and Y and has positive width and height in pixels.
+
+The [native comparison](../src/comparison.h) reads linear float32 RGB before display conversion, one row at a time. It reports overall and per-channel RMS error, mean signed candidate minus reference bias by channel, number of pixels with any numeric RGB difference, and the first absolute peak in film order with full-frame coordinates. A match has a null peak location. Relative L2 divides the RGB difference norm by the reference norm. For a black reference it is zero for a match and null otherwise. The inputs must have opaque alpha. It does not compare EXRs, AOVs or raw bytes. Use a byte comparison as a separate replay check.
+
+### Adaptive sampling and statistics
+
+```sh
+./build/mote-render render fixtures/studio.mote --spp 256 --min-spp 16 --pilot-spp 16 --noise-permille 40 --aovs all --format all --output build/measured
+python3 bench/adaptive.py
+```
+
+The default noise target is zero, giving fixed sampling. For adaptation, spp is the maximum number of **beauty** samples per pixel. The minimum must be no larger. The separate pilot estimates the sample count needed for a luminance standard error target of noise_permille / 1000 times max(mean, 0.01). Example 40 means 4%. The estimate can miss rare paths, colour noise and high-frequency detail. A target is not a guarantee. The pilot is skipped if minimum equals maximum. See [measured trade-offs](RESULTS.md#adaptive-sampling-and-statistics).
+
+Use `--aovs sampling` for per-pixel statistics or `--aovs all` to include geometry too. These are independent of `--format`. Raw output includes frame.stats, top row first, little-endian 16-byte records, Python struct `<I3f`. With OpenEXR the image set includes frame.sampling.exr. The channels in raw order are samples (uint32 beauty count), luminance (float32 average), variance (float32 sample variance using N − 1) and standardError (float32 square root of variance / N). Variance and error are zero with a single sample and unreliable for small N. For stratified sampling they are diagnostic estimates. They do not bound bias or account for sample correlation.
+
+Adaptive or measured jobs return sample_stats in result.json and completed MCP status. It reports minimum, maximum, mean, beauty_paths and pilot_paths. Progress follows the scheduled maximum, so a pixel may have finished earlier. Discarded pilot work counts toward time. Use fixed sampling for deterministic reference costs.
+
+### Geometry passes
+
+```sh
+./build/mote-render render fixtures/studio.mote --aovs geometry --format all --output build/passes
+exrheader build/passes/frame.geometry.exr
+```
+
+Default `--aovs none`. With `geometry`, raw and all include `frame.geom`. With OpenEXR, images and all include `frame.geometry.exr` alongside the usual beauty. Without OpenEXR, choose raw or all. The standalone USD CLI also accepts this option. The [Hydra delegate](USD.md#hydra-settings-and-outputs) also accepts each output separately.
+
+Each top-first pixel has a 32-byte little-endian record, Python struct `<4f4I`. No header. Resolution is in result.json. EXR stores the same fields in [typed channels](https://openexr.com/en/latest/ReadingAndWritingImageFiles.html).
+
+| Raw order | Native EXR | Meaning |
+|---|---|---|
+| float32 × 1 | Z | Positive axial camera depth in metres |
+| float32 × 3 | N.X, N.Y, N.Z | Exterior world geometric normal, Mote Y up. Rectangles use their emitting normal even when viewed from behind |
+| uint32 × 4 | id.instance, id.material, id.primitive, id.light | One-based instance, material, mesh-local triangle and rectangle indices. Zero for absent values |
+
+A miss is all zeros. The first visible boundary includes glass and opaque lamp backs. One ray passes through each pixel centre and the pupil centre, preserving film shift. The pass ignores stochastic fog, focus blur and jitter, so it can differ from the beauty at edges. IDs are local to the current snapshot. No stable mapping across edits, coverage masks or Cryptomatte.
+
+### Snapshot v1
+
+[Studio](../fixtures/studio.mote) is an authored JSON example in right-handed metres, Y up. Limit 128 MiB and 16 million triangles counting instances. Only use unique keys. Width and height specify the film. Camera eye is a point, forward a unit vector, right and up orthogonal vectors spanning half the film at unit distance. Optional shift is an XY pair in these half-spans. Optional radius is the pupil radius in metres with positive axial focus for nonzero radius. The defaults give a centered pinhole. Use light for one rectangle or lights for an array of 1–64. The environment can accompany either or provide all the illumination. A rectangle has a center, orthogonal half edges u and v, and RGB emission towards u cross v. Optional medium takes extinction per metre, scattering albedo and g. Glass cannot be combined with this global medium.
+
+Use zero-based local triangle indices and an array of positions per mesh. Instances reference mesh and material by index. Optional integer mask ranges from 0 to 255, default 255. Zero hides the instance. All nonzero legacy values enable the separate ray visibility settings. Their optional transform contains three basis columns then a translation, identity by default. Materials carry kind and RGB color. Diffuse uses albedo. Conductor uses F0 and requires alpha in [0.02, 1]. Dielectric requires ior in [1.01, 3] and accepts alpha zero for ideal glass or the same range for roughness. Glass defaults to clear. The optional dielectric field `"absorption": [9, 1.25, 3.5]` gives the three nonnegative absorption coefficients per metre. Transmittance is exp(−coefficient × distance) per channel. The required color field remains unused on glass. For nonzero absorption each indexed edge must have one oppositely directed mate within the same mesh. Use outward winding and share indices across seams. Keep the camera in air and avoid intersecting or nested shells. See [transport limits](DESIGN.md).
+
+### Ray visibility
+
+Each instance accepts a `visibility` object with three optional booleans, all true by default. Camera includes the geometry pass. Shadow applies to lighting connections to rectangles and environments. Secondary includes indirect surfaces and ideal glass bounces. Keep secondary visibility on for camera-visible solid dielectrics. The object-wide mask takes precedence. To leave only the cast shadow, add `{"camera":false,"secondary":false}` at `/instances/1/visibility` with `mote_edit`. Use `replace` when that field is present. Read the three defaults with `mote_inspect` in resolved mode, and check both beauty and geometry. In Blender use **Object Properties → Mote Ray Visibility**. Settings apply to that evaluated object's mesh instances, including all material slots.
+
+For [MaterialX looks](MATERIALS.md#visibility-assignments) use `mote_materialx` actions `looks`, `inspect`, `apply` and `export`. Set `visibility_only` to true on look export for any material type. The optional XML workflow requires the layered build. Native visibility is also in the base renderer. The [transport tests](RESULTS.md#ray-visibility-and-filename-tokens) distinguish direct connections from bounced rays. Class exclusions are artistic changes to transport. A mesh that is invisible to the camera can still occlude lights.
+
+### Environment lighting
+
+```json
+{"width":1,"height":1,"pixels":[[0.4,0.55,0.8]],"intensity":1.5,"rotation":0,"sampling":"luminance"}
+```
+
+Use this record as the optional root `environment`. A 1 × 1 map is constant. Supply nonnegative scene-linear RGB in sRGB primaries, row-major from the north pole (+Y). Image centre looks down −Z, one quarter to its right looks toward +X. Intensity multiplies all rays (default 1). Rotation in degrees (−360 to 360, default 0) moves the centre toward +X for positive angles. Use luminance (default), uniform or bsdf for [sampling](DESIGN.md#infinite-environment). This is independent of rectangle selection. Maximum 4096 columns, 2048 rows and 1,048,576 total texels. Piecewise constant cells, no filtering, portals, visibility switches or separate backplate.
+
+With OpenEXR, `./build/mote-render environment SKY.exr` prints one descriptor for a single flat scanline file. Require RGB float or half, full resolution, equal zero-origin display and data windows. Treat untagged maps as native orientation. A latlong envmap tag selects 180° to face +Z. Reject other envmap tags. Samples occupy cells, so duplicated endpoint rows or columns in some OpenEXR panoramas are approximate. No colour transform, negative values, exposure metadata or alpha processing. Other channels are ignored.
+
+Launch `python3 tools/mote_mcp.py --environment SKY.exr` to populate `mote_info.environments`. Repeat for more maps with distinct stems. Use `{"op":"add","path":"/environment","environment":"SKY"}` in a `mote_edit` change and optionally remove the old light in the same revision. Replace existing maps with replace. The same session byte limits as PNG apply. The map stays fixed at launch. Clients can also author, inspect, page and edit the numeric fields and individual pixels.
+
+### Layered surfaces
+
+See [OpenPBR and MaterialX](MATERIALS.md) for the optional open_pbr_surface material variant, all 41 parameters, typed patterns, HDR texture import, Blender panel and XML interchange. The CLI info line reports openpbr=1 when compiled. The same revision, validation, cancellation, output and replay protocol applies. A mesh with surface emission can light a scene by itself. The baseline material constraints below still apply to their original kinds.
+
+### Surface attributes and textures
+
+For OpenPBR shaders, `mote_describe` section `openpbr` lists `texture_derivatives` and `looks.filename_tokens.variant_scope`. Both `mote_validate` and completed `mote_status` can return [footprint_stats](MATERIALS.md#texture-derivatives) alongside `refinement_stats`. Check `fallback` after editing a coordinate graph, or after applying XML. A supported material can include a lookup that still uses the mesh footprint. Change `/textures/0/filter` with `mote_edit` to compare linear and mipmapped reconstruction.
+
+The v1 additions are optional. See [Weave](../fixtures/weave.py) for a self-contained example. Mesh `normals` has nonzero object-space triples in `values` and one index per triangle corner in `indices`. Each `uv_sets` entry has a unique `name`, UV pairs in `values` and the same corner indexing convention. Index arrays are independent of positions, so seams do not break the shell. Geometry passes still report world geometric normals.
+
+A root `textures` array holds images. Each has width, height and tiles. Each tile has a number and a flat array of RGB triples named pixels, bottom row first, components in [0,1] except for HDR. Use 1001 for a single image. UDIM uses 1001 + U + 10V, U from 0 to 9, maximum tile 1999. All tiles of one texture share dimensions.
+
+| Setting | Choices and effect |
+|---|---|
+| space | linear (default, Rec.709 primaries), srgb (decode before filtering), raw (data) or hdr (linear up to 65504 for graphs) |
+| wrap | repeat (default), clamp or udim. When sampling an existing tile, bilinear taps enter available neighbours and clamp at missing edges |
+| missing | Linear or raw RGB for a missing centre tile. Default black |
+| filter | trilinear (default), linear (bilinear at level zero), nearest, anisotropic2, anisotropic4, anisotropic8 or anisotropic16. The suffix limits major-axis samples, also for rays through flat ideal native glass |
+| bias | −16 to +16 in mip levels, default 0. Positive selects coarser levels |
+
+Optional material `maps` selects one `uv_set` (default st) and at least one texture by zero-based index. `color` multiplies diffuse albedo or conductor F0. `roughness` replaces the metal or glass alpha using the square of the selected raw channel, clamped to at least 0.02 except zero for ideal glass. Set `roughness_channel` to red (default), green or blue. The conductor still requires a constant alpha. `normal` is a raw tangent-space RGB map. With `normal_y` positive (default), green points along increasing V. Choose negative for inverted green. This is separate from mirrored UVs and object transforms. `strength` scales tangent XY from 0 to 8 (default 1). Use a zero strength to disable. Normal and roughness require raw data. These selectors require the corresponding map. Surface textures are fully resident, without alpha or external paths in snapshots. [HDR inputs](MATERIALS.md#images-and-roles) require a graph.
+
+### Operator PNG import
+
+`./build/mote-render texture IMAGE.png --space srgb` prints a single texture object for insertion in the textures array. Use an opaque 8-bit RGB PNG, up to 1,048,576 pixels. Choose srgb (default), linear or raw explicitly according to the samples. Embedded colour tags do not select a transform. The [supported Preview Surface connections](USD.md#preview-surface-image-connections) can also import local PNGs.
+
+For MCP, generate the fixtures in a fresh directory and pass the inputs at startup.
+
+```sh
+python3 fixtures/weave.py > build/weave.mote
+python3 fixtures/print_tile.py build/print-example
+python3 tools/mote_mcp.py --scene build/weave.mote --texture srgb build/print-example/color.png
+```
+
+Use `mote_describe` for the schema. Inspect `/meshes/0/uv_sets`, page `/textures/0/tiles/0/pixels`, or use `mote_edit` on `/materials/0/maps/uv_set`, `/materials/0/maps/strength` and `/textures/0/bias`. Validate each revision and render it by number. Repeat `--texture SPACE FILE` at launch to freeze images under unique filename stems. Clients submit names or pixel values, never file paths. Use `mote_info.textures` to discover names. For example pass this to `mote_edit` to replace the first image.
+
+```json
+{"scene":"weave","changes":[{"op":"replace","path":"/textures/0","texture":"color"}]}
+```
+
+Use add at `/textures` to create a one-image array, or add at `/textures/-` to append. Choose either texture or value for each change. The converted image, the sum of images inserted per request and the resulting scene must each fit the 8 MiB snapshot limit. A later edit can change the role, filtering or individual texels.
+
+## Blender
+
+Built and tested with arm64 Blender 5.3.1, build 6dba84d904e6, Python 3.13.13 and NumPy 2.3.4. Use an isolated session, then select **Mote** in Render Properties. A stock Blender cube scene needs its point lamp replaced with an area lamp. Set Samples, Viewport Samples and Seed in the Mote Metal panel. A nonzero Final Noise Target enables adaptive sampling on final and batch renders and reveals minimum and pilot settings. The viewport retains its own fixed budget. Use Rendered shading in perspective view and Render Image for the final.
+
+```sh
+make build/mote-render
+/Applications/Blender.app/Contents/MacOS/Blender --factory-startup --offline-mode --python blender/mote_engine.py
+make test-blender
+make test-blender-ui
+```
+
+The tests create their own scenes. The UI test needs a desktop and exits its own Blender instance. The other test saves a local .blend and runs the equivalent of the following from the project root with a new background process. Register the engine before loading a file that uses it.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender --factory-startup --offline-mode --background --python-exit-code 1 --python blender/mote_engine.py /path/to/scene.blend -E MOTE -o /path/to/image#### -f 1
+```
+
+- Evaluated mesh triangles, material groups and instance transforms come from the dependency graph. Scene unit scale multiplies geometry and positions. Blender XYZ becomes Mote X,Z,−Y. The final camera uses Blender's projection including pixel aspect and shift. Round depth of field uses focal length in metres divided by twice the f-stop for radius. Focus uses axial distance. No clipping planes, motion blur, panorama, orthographic, border, transparent film or stereo.
+- Use no World for black, or an active World Output with a Background and constant strength. A constant colour or an opaque Closest equirectangular Environment Texture without vector mapping is supported. The image centre is +X in Blender. Use nonnegative linear samples within the environment and JSON limits. Volume links are unsupported. Plain square and rectangular area emitters use RGB times energy times two to the exposure power divided by π and, with Normalize, by physical area. Constant emission nodes multiply that result. This defines Mote's mapping. No exact Cycles shader or photometric match is claimed.
+- Zero-roughness Diffuse, Glass and opaque matte or fully metallic Principled endpoints only. Principled base color maps to Lambert or conductor F0. GGX alpha uses squared roughness with a 0.02 minimum except ideal glass. Specular layers, other Principled controls, general node evaluation and per-ray visibility controls are incomplete or absent. Use only the documented subset.
+- The adapter exports UV layers and evaluated smooth/custom corner normals. Supported image connections are a flat Image Texture to base colour, a greyscale Non-Color image to metal/glass roughness, or a Non-Color image through tangent Normal Map with constant strength. Use the active render UV or one explicit UV Map node shared across maps. Closest selects point sampling, Linear selects Mote trilinear. Repeat and Extend are supported. Use opaque RGBA images up to one megapixel per image in [0,1], within the aggregate JSON limit. The adapter reads Blender's pixel buffer. Verify colour per source. No Blender tiled image, animation, general colour conversion, mapping node or full Principled equivalence.
+- To tint glass, connect a constant Glass BSDF to Surface and a constant Volume Absorption node to Volume. Use white Glass Color. Mote maps [Volume Absorption](https://docs.blender.org/manual/en/latest/render/shader_nodes/shader/volume_coefficients.html) to (1 − Color) × Density divided by metres per Blender unit. Give the full closed boundary one material slot. Other volume networks are rejected.
+- **Sampling Passes** adds Mote Samples, Mote Luminance, Mote Variance and Mote Std Error to Blender final and batch. Choose 32-bit multilayer EXR to preserve values.
+- Enable **Geometry Passes** for the final or batch result. In Blender 5.3 choose Multi-Layer Image and 32-bit OpenEXR to preserve all six extra passes. Mote Depth uses metres, Mote Normal is in Blender XYZ, and Mote Instance, Material, Primitive and Light are scalar indices. Blender stores these channels as floats. Values above 2²⁴ are rejected. IDs refer to exported tables and material groups, independent of Blender pass indices. Viewport remains beauty-only.
+- Final and batch return full linear float RGBA to Combined, flipped to Blender row order. Final checks for cancellation while waiting. Blender controls the saved image. Viewport previews are pinhole, capped at 640 pixels on the long edge, with Reinhard followed by Blender viewport display conversion. No matched AgX preview. The adapter writes a full snapshot per submission, reuses a Metal worker across viewport edits and skips superseded results. New geometry rebuilds acceleration structures. Preview data crosses disk and CPU memory. No progressive viewport refinement or zero-copy texture sharing.
+
+## MCP
+
+Launch `python3 tools/mote_mcp.py` as a child of a local MCP client. For clients with another working directory, use the absolute path to the script. Default scene name is studio. Repeating `--scene /path/to/name.mote` replaces the catalog at startup. Each input is frozen in a session directory, addressed by its filename stem. Scene and output paths are never accepted from the client. No shell access, live host control or network listener.
+
+With the optional upstream CLI installed in build/, the operator can also select trusted .usd, .usda or .usdc stages **at launch**. USD asset resolution can read referenced resources. Trust the entire composition and resolver environment before selecting it. Only this startup step launches the USD executable. It has a 60-second conversion timeout per stage. The converted snapshot must fit 8 MiB. A failed import stops startup. Clients receive the evaluated [supported subset](USD.md#translation-contract) in metres and Y up. In this case authored inspection means the converted snapshot, without original USD paths or nodes. Edits never write back to USD. Do not use this path to evaluate MaterialX.
+
+```sh
+make build/mote-render build/mote-render-usd
+python3 tools/mote_mcp.py --scene fixtures/studio.mote --scene fixtures/lens-zup-cm.usda
+```
+
+Use scene names studio and lens-zup-cm in that session. The latter exposes `/lights/0/emission` and `/camera/focus`. The build string reports the host-free render worker. The origins map distinguishes a native mote scene from a usd_snapshot import.
+
+Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
+
+Server 0.3.0 exposes ten baseline tools. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+
+| Tool | Arguments and result |
+|---|---|
+| mote_info | Build capabilities, scene names and origins, frozen texture and environment names, session limits, revision list and schema version |
+| mote_describe | Optional section all, render, snapshot, comparison, performance or openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
+| mote_inspect | scene, optional revision, path, view, offset and limit. Default view authored preserves omitted fields. resolved fills optional camera, material and instance defaults. [snapshot](#saving-a-revision) returns exact .mote bytes. Omit path for root. Follow next for arrays, default 64 and maximum 1,024 items per page. Large items return a hint to select a narrower path |
+| mote_edit | scene, optional revision and dry_run, and 1–256 ordered changes. Check the whole edited copy. On success return a new revision, or null for a dry run |
+| mote_materialx | Optional. scene and action library, looks, inspect, apply or export. Select one terminal or a [look](MATERIALS.md#looks-and-collections) with geometry mappings. Discover categories and definitions, bind labelled textures, validate XML and edit a private revision. [Examples and limits](MATERIALS.md#materialx-workflow-over-mcp) |
+| mote_validate | scene, optional revision and render settings. Returns validity, native report, resolved render settings and common inactive controls with reasons |
+| mote_render | Same arguments as validate. Starts a job tied to that immutable revision and returns its number and settings |
+| mote_status | job, returns completed samples, state, settings, performance, available diagnostics and outputs |
+| mote_compare | reference and candidate job numbers, optional region. Returns [linear RGB error metrics](#performance-and-linear-comparison) |
+| mote_cancel | job, stops a running render. Completed jobs remain available |
+| mote_output | job and format. png returns an MCP image. rgba, exr, geom, geometry.exr, stats and sampling.exr return base64 chunks in JSON text. Supply the returned next byte offset until null |
+
+### Render controls
+
+Every entry below is accepted by both `mote_validate` and `mote_render`. The service manages the output directory. MCP defaults to all formats so a client can retrieve either a preview or linear data. The standalone CLI defaults to images.
+
+| Name | Values | MCP default |
+|---|---|---|
+| backend | metal or cpu | metal |
+| width, height | 1–16,384 each, supply both, subject to pixel limit | authored film |
+| spp | 1–65,536 samples per pixel | 32 |
+| seed | 0–4,294,967,295 | 42 |
+| sampler | stratified or independent | stratified |
+| light_sampling | power or uniform | power |
+| depth | 1–64 scattering events | 10 |
+| roulette | 1–65 first event | 3 |
+| noise_permille | 0–1000, zero for fixed sampling | 0 |
+| min_spp | 1–65,536 beauty samples when adaptive | 4 |
+| pilot_spp | 4–256 separate pilot samples | 16 |
+| aovs | none, geometry, sampling or all | none |
+| format | images, raw or all | all |
+
+### Saving a revision
+
+Use `mote_inspect` with `{"scene":"studio","revision":1,"view":"snapshot","offset":0}` to retrieve the entire snapshot for CLI replay. Omit path and limit. Decode the base64 field of each structured reply separately, append the bytes and request the next byte offset on the same scene and revision until next is null. Verify the final length against size. Each block holds up to 48 KiB of raw data. The client chooses where to save this file. The server exposes no filesystem path or write command.
+
+This captures geometry, materials, texture pixels, filtering and the environment, including resources already bound in that revision. It omits unused operator assets, editable USD layers, source MaterialX formatting, render overrides and job outputs. Retain the selected render settings separately. For an example of paged transfer see [the test client](../tests/mcp_client.py) and [the patina benchmark](../bench/patina.py). Retrieve the snapshot before closing the session.
+
+### Editing a snapshot
+
+Revision 0 is the frozen source and is always selected when revision is omitted. Every successful edit branches from the selected revision. Pass the returned number on subsequent calls. To undo, select the parent. Paths traverse object keys or zero-based array indices. Use add for a missing key or to insert an array member, including `/-` to append. Use replace for an existing value. Use remove without a value to delete an item or reset an optional field. Array indices can shift. Update dependent bindings in the same transaction. Invalid edits leave all revisions intact.
+
+For example, call `mote_describe` and inspect `/materials/1` on studio. Pass these arguments to `mote_edit` first with dry_run true, then false to publish the private revision.
+
+```json
+{
+  "scene": "studio",
+  "dry_run": true,
+  "changes": [
+    {"op": "replace", "path": "/materials/1/color", "value": [0.08, 0.64, 0.25]},
+    {"op": "replace", "path": "/light/emission", "value": [18, 15, 12]},
+    {"op": "add", "path": "/camera/radius", "value": 0.05},
+    {"op": "add", "path": "/camera/focus", "value": 3}
+  ]
+}
+```
+
+If the result is revision 1, use the following arguments for `mote_validate` and then `mote_render`. Poll `mote_status` with the returned job number and request `mote_output` with that number and format png or rgba.
+
+```json
+{"scene":"studio","revision":1,"backend":"metal","width":640,"height":480,"spp":128,"seed":42,"sampler":"stratified","light_sampling":"power","depth":16,"roulette":4,"aovs":"geometry","format":"all"}
+```
+
+One active job per session, up to 32 submissions and 32 published revisions across all scenes, 8 MiB per snapshot. The default cap is 1,048,576 pixels per film. The operator can pass `--max-pixels` at startup up to 33,554,432. Budget for film, stored outputs and whole inline PNG responses first. Edits check the native scene, while validation and submission also enforce the session film limit. Supply a smaller width and height together if needed. CPU time depends on geometry and samples. No external resource manager. Progress is polled. Job cancellation is explicit because the submission request has already completed. Retrieve results before closing stdin. EOF stops active work and removes all private revisions and results. The [subprocess client](../tests/interfaces.py) exercises this protocol locally. No external client configuration was changed. See [remaining control work](PARITY.md#control-contract-for-new-work) for asset, graph, host, persistence and workflow gaps.
+
+## Atelier in Blender
+
+```sh
+make build/mote-render
+python3 blender/atelier.py
+```
+
+This optional demonstration creates a uniquely named directory under build/. It generates the original Atelier mesh data, renders the native reference, builds Atelier.blend in an isolated factory session, reopens it with Mote registered and verifies the Blender EXR against the raw reference. Add `--tinted` for the jade bowl. Append `--test-ui` to the Python command to run a separate camera viewport and screenshot check that exits automatically. The script prints the path to **Open Atelier.command** on success. Run that local launcher to open the editable scene with Mote registered and Rendered shading selected. It uses absolute paths specific to this checkout. Regenerate after moving the checkout. F12 requests a 960 × 600, 512 spp final. The preview uses 96 spp and the viewport projection. The final additionally uses the camera's thin lens. The demonstration script only translates this authored fixture. No general-purpose .mote importer is installed.
+
+## Mesh detail and look selection
+
+[Material authoring](MATERIALS.md#displacement-and-subdivision) lists the eleven refinement controls and three displacement fields. The base CLI and MCP accept linear and Loop subdivision without the optional SDK. Displacement requires the layered build. Scene inputs and revisions store the control mesh and graph so a replay can change the refinement level.
+
+1. Generate `build/panel.mote` with `python3 fixtures/relief.py > build/panel.mote`. Start the local service with `python3 tools/mote_mcp.py --scene build/panel.mote --scene fixtures/studio.mote`.
+2. Use `mote_describe` with section `snapshot` for mesh and material records. `limits.refinement` reports 1,048,576 stored triangles, 16 million instanced triangles, 4,194,304 source vertices across realised copies and 4,194,304 triangle units weighted by one plus the number of UV sets. These expansion limits apply to scenes requesting refinement or displacement. Uniform counts are checked before expansion. Adaptive counts are checked before each split pass. The optional sampled displacement target has a 32 million point budget per snapshot.
+3. Use `mote_materialx` with `scene` set to `panel`, `action` set to `library` and `category` set to `displacement` for the source NodeDefs. Apply the contents of [relief.mtlx](../fixtures/relief.mtlx) to index 1 with action `apply`. Retain the returned revision. Check `/materials/1/displacement` and `/meshes/1/refinement` with `mote_inspect`, view `resolved`.
+4. Pass the revision to `mote_edit`. Use `replace` for an authored field or `add` for an implicit default. A single changes array can update both the height limit and material scale. Invalid data and dry runs do not create revisions. Use `remove` on optional fields to restore defaults or render the earlier revision.
+5. To request adaptive detail, replace `/meshes/1/refinement` with `{"levels":7,"strategy":"adaptive","min_levels":4,"target_edge_pixels":2,"target_displacement_error":0.002,"max_displacement":0.1}`. Use `mote_validate` for a CPU geometry preflight and `mote_render` with `aovs` set to `geometry`. The completed `mote_status` and CLI result.json include `refinement_stats` with vertices, triangles, instanced_triangles, displaced_instances, max_levels, peak_metres and prepare_ms. Validation returns the same fields in `refinement_stats` using the requested width and height. CLI validation also prints that JSON after the human-readable report. `adaptive_meshes` counts source meshes, `transition_faces` counts one- and two-edge splits across passes, `capped_edges` counts remaining requests at the limit and `probe_points` counts CPU offset samples. `tessellate_ms` includes probes and topology. `displace_ms` includes final evaluation and reconciliation. Peak measures the largest final individual corner offset. Time includes setup and any first-use compilation during displacement, excluding acceleration structure construction. Read linear RGBA and geometry via `mote_output`.
+6. For looks, send the contents of [editions.mtlx](../fixtures/editions.mtlx) as XML with action `looks`, scene `studio`. Use `inspect` or `apply` with `"look":"colours","variants":[{"set":"colour","variant":"teal"}],"assignment_order":"materialx"`. Omit index and terminal. The [selection rules](MATERIALS.md#inherited-looks-and-variants) also apply to the XML CLI. Export a resolved look with action `export` and a new look name.
+
+Blender provides a mesh panel for the same registry and reads displacement from the OpenPBR text block. MCP controls frozen snapshots, without live Blender or USD edits. The [interface regression](../tests/refinement.py) exercises both material variants, defaults, selection, invalid input, readback and raw replay.

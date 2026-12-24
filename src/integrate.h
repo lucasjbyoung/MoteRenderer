@@ -1,0 +1,253 @@
+// Shared path loop. Recompile with MOTE_LAYERED for the optional scattering model.
+#ifdef MOTE_LAYERED
+float3 layeredPath(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,uint sampleId) {
+    constexpr bool Mapped=true;
+    Interior inside{};
+#else
+template<bool Mapped>
+inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,uint sampleId) {
+#ifdef MOTE_PBR
+#ifdef __METAL_VERSION__
+    return layeredPath(world,data,s,pixelId,sampleId);
+#else
+    if (data.program) return layeredPath(world,data,s,pixelId,sampleId);
+#endif
+#endif
+#endif
+    uint base=scramble(scramble(pixelId)^s.seed);
+    uint key=base^scramble(sampleId+0x40000000u);
+    uint blockKey=scramble(base+scramble(sampleId>>5));
+    float jx=s.independent?dimension(key,0):stratified(blockKey,sampleId,0,key);
+    float jy=s.independent?dimension(key,1):stratified(blockKey,sampleId,1,key);
+    float x=2*(float(pixelId%s.width)+jx)/s.width-1;
+    float y=1-2*(float(pixelId/s.width)+jy)/s.height;
+    // Lens dimensions are distinct from all 64 allowed bounce blocks.
+    CameraRay ray0=primary(s.camera,x,y,dimension(key,386),dimension(key,387));
+    float3 o=ray0.o,d=ray0.d,displacement=vec(0),absorption=vec(0);
+    float3 result=vec(0),weight=vec(1);
+    RaySpread spread{};
+    float lastPdf=0,etaScale=1;
+    for (uint depth=0;depth<=s.depth;++depth) {
+        float t;
+        uint emitter;
+        uint visibilityMask=depth?SecondaryRayMask:CameraRayMask;
+        Contact hit=closest(world,data,o,d,visibilityMask,t,emitter);
+#ifdef MOTE_LAYERED
+        hit=covered(world,data,Query{o,d,0x1p-126f,t,visibilityMask,0},hit,s,depth,key,0,spread);
+        OpenPBR_PreparedBsdf prepared;
+        Interior materialVolume{};
+        bool solid=false;
+        float3 exterior=vec(0);
+#endif
+        Medium fog=s.medium;
+        // Both strategies for an explicit light connection must see the
+        // same blockers. Split the BSDF/phase-sampled endpoint from the
+        // continuation only when the two instance masks disagree. Ideal
+        // specular paths have no NEE competitor and use secondary visibility.
+        bool separate=lastPdf>0 && data.distribution->splitVisibility;
+        if (separate && (emitter<data.distribution->count ||
+                         (Mapped && data.distribution->skyWidth && fog.extinction==0))) {
+            Query q={o,d,0x1p-126f,t,ShadowRayMask,0};
+            Contact blocker=traceMesh(world,q);
+#ifdef MOTE_LAYERED
+            blocker=covered(world,data,q,blocker,s,depth,key,0,spread);
+#endif
+            if (blocker.t<0) {
+                float3 sigma=absorption+fog.extinction;
+#ifdef MOTE_LAYERED
+                sigma+=inside.sigma;
+#endif
+                if (emitter<data.distribution->count) {
+                    AreaLight light=data.lights[emitter];
+                    float3 delta=t*d+displacement;
+                    float pdf=areaPdf(light,delta)*data.distribution->probability[emitter];
+                    if (pdf>0) result+=weight*light.emission*beer(sigma,length(delta))*powerWeight(lastPdf,pdf);
+                } else {
+                    SkyCell sky=skyLookup(data,d);
+                    result+=weight*sky.value*beer(sigma,t)*powerWeight(lastPdf,sky.pdf);
+                }
+            }
+        }
+        float boundary=hit.t<0?t:hit.t;
+        // Restore displacement when measuring a glass segment, including
+        // the final segment to an emitter at maximum depth.
+        if (absorption.x>0 || absorption.y>0 || absorption.z>0)
+            weight*=beer(absorption,length(boundary*d+displacement));
+        // Global fog samples survival instead. It is mutually exclusive with glass.
+        float flight=fog.extinction>0?-log(1-dimension(key,388+depth))/fog.extinction:boundary;
+#ifdef MOTE_LAYERED
+        if (inside.sigma.x>0 || inside.sigma.y>0 || inside.sigma.z>0) {
+            float reach=length(boundary*d+displacement);
+            float t0=freeFlight(inside,reach,dimension(key,710+depth),dimension(key,388+depth),weight);
+            if (t0<reach) flight=fmax(0.f,t0-dot(displacement,d));
+            fog.g=inside.g;
+            fog.albedo=1;
+            if (dot(weight,weight)==0) break;
+        }
+#endif
+        bool volume=flight<boundary;
+        if (!volume && hit.t<0) {
+            if (separate) break;
+            if (emitter<data.distribution->count) {
+                AreaLight hitLight=data.lights[emitter];
+                float pdf=areaPdf(hitLight,t*d+displacement)*data.distribution->probability[emitter];
+                if (pdf>0) result+=weight*hitLight.emission*(lastPdf>0?powerWeight(lastPdf,pdf):1.f);
+            } else if (Mapped && data.distribution->skyWidth && fog.extinction==0) {
+                SkyCell sky=skyLookup(data,d);
+                result+=weight*sky.value*(lastPdf>0?powerWeight(lastPdf,sky.pdf):1.f);
+            }
+            break;
+        }
+#ifdef MOTE_LAYERED
+        if (depth==s.depth && (volume || data.materials[data.objects[hit.object].material].kind!=OpenPBR)) break;
+#else
+        if (depth==s.depth) break;
+#endif
+        float3 p,n=vec(0),v=-d;
+        float3 ns=vec(0);
+        bool perturbed=false;
+        float margin=0;
+        float eta=1;
+        Material m={vec(0),0,1,Diffuse,0};
+        if (volume) {
+            if (fog.albedo==0) break;
+            weight*=fog.albedo;
+            p=o+flight*d;
+        } else {
+            m=data.materials[data.objects[hit.object].material];
+            SurfacePoint surface=surfacePoint(data,hit);
+            p=surface.p; n=surface.n; margin=surface.margin;
+            ns=n;
+#ifdef MOTE_LAYERED
+            if (m.kind==OpenPBR) {
+                auto inputs=resolveSurface(data,m,hit,p,n,d,s,depth,spread);
+                exterior=n;
+                ns=fromBSDF(inputs.geometry_basis.n);
+                perturbed=true;
+                solid=!inputs.geometry_thin_walled;
+                prepared=openpbr_prepare(inputs,toBSDF(weight),OpenPBR_BaseRgbWavelengths_nm,1.f,toBSDF(v));
+                materialVolume=interiorOf(prepared);
+                // Mesh emission has no competing explicit sampling technique.
+                result+=weight*fromBSDF(prepared.emission);
+                if (depth==s.depth) break;
+            } else
+#endif
+            if (Mapped && data.slots[hit.object].flags) {
+                SurfaceSlot slot=data.slots[hit.object];
+                ns=mappedSurface(data,slot,hit,n,d,s,depth,m,spread);
+                perturbed=bool(slot.flags&HasNormal) || slot.normalMap;
+            }
+            bool entering=dot(n,v)>0;
+            if (!entering) { n=-n; ns=-ns; }
+            eta=entering?m.ior:1/m.ior;
+        }
+        uint dim=2+6*depth;
+        if (data.distribution->count) {
+            float u=depth || s.independent?dimension(key,dim):stratified(blockKey,sampleId,2,key);
+            float w=depth || s.independent?dimension(key,dim+1):stratified(blockKey,sampleId,3,key);
+            // 388..452 are reserved for free flights, including the terminal event.
+            uint selected=0;
+            if (data.distribution->count>1) {
+                float pick=depth || s.independent?dimension(key,453+depth):stratified(blockKey,sampleId,453,key);
+                selected=selectLight(data,pick);
+            }
+            AreaLight light=data.lights[selected];
+            float3 delta=light.center-p+(2*u-1)*light.u+(2*w-1)*light.v;
+            float pdf=areaPdf(light,delta)*data.distribution->probability[selected];
+            if (pdf>0) {
+                float distance=sqrt(dot(delta,delta));
+                float3 l=delta/distance;
+                Evaluation e;
+                if (volume) {
+                    float phase=phaseHG(dot(d,l),fog.g);
+                    e=Evaluation{vec(phase),phase};
+                } else {
+#ifdef MOTE_LAYERED
+                    if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
+                    else
+#endif
+                    e=evaluate(m,ns,v,l,eta);
+                    if (perturbed) e.value*=shadingWeight(n,ns,v,l);
+                }
+                if (e.pdf>0) {
+                    // Aim the displaced segment at the original sample. Keep BSDF,
+                    // solid angle and transmittance at the undisplaced surface.
+                    float3 start=spawn(p,n,margin,l);
+                    float3 segment=delta-(start-p);
+                    float reach=sqrt(dot(segment,segment));
+                    if (reach>0 && (volume || dot(n,segment)*dot(n,l)>0)) {
+                        Query shadow={start,segment/reach,0x1p-126f,reach*(1-0x1p-24f),ShadowRayMask,0};
+                        if (!blockedByLight(data,selected,start,shadow.d,shadow.nearT,shadow.farT) &&
+#ifdef MOTE_LAYERED
+                            covered(world,data,shadow,traceMesh(world,shadow),s,depth,key,1,RaySpread{}).t<0) {
+#else
+                            traceMesh(world,shadow).t<0) {
+#endif
+                            float3 sigma=outgoingAbsorption(m,absorption,eta,n,l);
+#ifdef MOTE_LAYERED
+                            sigma+=solid?(dot(exterior,l)<0?materialVolume.sigma:vec(0)):inside.sigma;
+#endif
+                            float3 visibility=beer(sigma+fog.extinction,distance);
+                            result+=weight*light.emission*e.value*(powerWeight(pdf,e.pdf)/pdf)*visibility;
+                        }
+                    }
+                }
+            }
+        }
+        // Infinite light and rectangles are independent NEE techniques with
+        // disjoint endpoints. In global fog no infinite connection survives.
+        if (Mapped && data.distribution->sampleSky && fog.extinction==0) {
+            uint begin=517+3*depth;
+            float3 l;
+            auto sky=skySample(data,dimension(key,begin),dimension(key,begin+1),dimension(key,begin+2),l);
+            Evaluation e;
+#ifdef MOTE_LAYERED
+            if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
+            else
+#endif
+            e=evaluate(m,ns,v,l,eta);
+            if (perturbed) e.value*=shadingWeight(n,ns,v,l);
+            if (e.pdf>0) {
+                float3 start=spawn(p,n,margin,l);
+                Query shadow={start,l,0x1p-126f,1.e20f,ShadowRayMask,0};
+                if (!blockedByLight(data,data.distribution->count,start,l,shadow.nearT,shadow.farT) &&
+#ifdef MOTE_LAYERED
+                    covered(world,data,shadow,traceMesh(world,shadow),s,depth,key,2,RaySpread{}).t<0)
+#else
+                    traceMesh(world,shadow).t<0)
+#endif
+                    result+=weight*sky.value*e.value*(powerWeight(sky.pdf,e.pdf)/sky.pdf);
+            }
+        }
+        float a=dimension(key,dim+2),b=dimension(key,dim+3);
+        Scatter next;
+#ifdef MOTE_LAYERED
+        if (m.kind==OpenPBR) next=pbrScatter(prepared,a,b,dimension(key,dim+4));
+        else
+#endif
+        next=volume?phaseSample(d,fog.g,a,b):scatter(m,ns,v,eta,a,b,dimension(key,dim+4));
+        if (perturbed) next.weight*=shadingWeight(n,ns,v,next.direction);
+        weight*=next.weight;
+        float peak=fmax(weight.x,fmax(weight.y,weight.z));
+        if (peak<=0) break;
+        etaScale*=next.etaScale;
+        if (depth+1>=s.roulette) {
+            float survival=fmin(.95f,fmax(.05f,peak*etaScale));
+            if (dimension(key,dim+5)>=survival) break;
+            weight/=survival;
+        }
+        if (Mapped && glassFootprints()) {
+            if (m.kind==Dielectric && m.alpha==0 && !perturbed)
+                throughGlass(spread,s,depth,hit.t,d,n,next.direction,eta);
+            else spread=RaySpread{};
+        }
+        lastPdf=next.pdf;
+        d=next.direction; o=spawn(p,n,margin,d);
+        displacement=o-p;
+#ifdef MOTE_LAYERED
+        if (solid) inside=dot(exterior,d)<0?materialVolume:Interior{};
+#endif
+        absorption=outgoingAbsorption(m,absorption,eta,n,d);
+    }
+    return result;
+}

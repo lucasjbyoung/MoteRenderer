@@ -1,0 +1,25 @@
+#usda 1.0
+(
+    defaultPrim = "Studio"
+    metersPerUnit = 1
+    upAxis = "Y"
+    subLayers = [@studio.usda@]
+)
+over "Studio"
+{
+    over "Floor"
+    {
+        uniform token orientation = "leftHanded"
+        int[] faceVertexIndices = [0,2,1,0,3,2]
+        texCoord2f[] primvars:st = [(0,0),(1,0),(1,1),(0,1),(2,1)] (
+            interpolation = "faceVarying"
+        )
+        int[] primvars:st:indices = [0,2,1,0,3,4]
+        texCoord2f[] primvars:UVMap = [(-1,0),(2,0),(2,1),(-1,1)] (
+            interpolation = "vertex"
+        )
+        normal3f[] normals = [(-0.18,1,0),(0.18,1,0),(0.18,1,0),(-0.18,1,0)] (
+            interpolation = "vertex"
+        )
+    }
+}

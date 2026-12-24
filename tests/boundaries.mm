@@ -1,0 +1,311 @@
+#include "../src/renderer.h"
+#include "../src/fixture.h"
+#include <cstdio>
+
+using namespace mote;
+
+// Keep the footprint tiny but sample different rays on either side of the shared edge.
+static Snapshot plate() {
+    auto s=room(32,32);
+    s.settings.camera={vec(0,0,1),vec(0,0,-1),vec(.00001f,0,0),vec(0,.00001f,0),0,0,0,0};
+    s.settings.depth=1;
+    s.settings.roulette=65;
+    s.geometry.instances={identity()};
+    s.materials[0].color=vec(.75f);
+    s.lights={{vec(0,0,2),vec(1,0,0),vec(0,-1,0),vec(1)}};
+    return s;
+}
+
+static int failures=0;
+static void sharedEdge() {
+    auto s=plate();
+    CpuWorld world(s.geometry);
+    uint misses=0;
+    // The receiver fills this footprint. Rays pass within a few ulps of
+    // the internal diagonal. A hit on either incident triangle is valid.
+    for (uint i=0;i<262144;++i) {
+        float x=2*dimension(i,0)-1,y=2*dimension(i,1)-1;
+        auto d=normalize(normalize(vec(1,0,-1))+vec(x*1.e-5f,y*2.e-5f,x*1.e-5f));
+        auto hit=traceMesh(world,{vec(-.25f,0,.25f),d,0,1,255,0});
+        if (hit.t<0 || std::abs(hit.t+.25f/d.z)>1.e-6f) ++misses;
+    }
+    printf("CPU shared edge misses %u/262144\n",misses);
+    check(!misses,"Shared diagonal should have no cracks");
+}
+
+static void verify(MetalCache &cache,const char *name,Snapshot s,double truth,double tol,uint spp=64,uint channel=0) {
+    auto mean=[&](Renderer &renderer) {
+        check(renderer.pass(spp),"Incomplete boundary frame");
+        double total=0;
+        for (auto rgb:renderer.read()) {
+            check(finite3(rgb) && simd_reduce_min(rgb)>=0,"Invalid radiance");
+            total+=rgb[channel];
+        }
+        return total/renderer.size;
+    };
+    CpuRenderer cpu(s);
+    auto gpu=cache.create(s);
+    double x=mean(cpu),y=mean(*gpu);
+    bool ok=std::abs(x-truth)<=tol && std::abs(y-truth)<=tol;
+    printf("%s expected=%.8f CPU=%.8f Metal=%.8f %s\n",name,truth,x,y,ok?"PASS":"FAIL");
+    failures+=!ok;
+}
+
+static void subdivision() {
+    auto s=plate();
+    auto &settings=s.refinements[0];
+    settings.levels=1;
+    settings.loop=true;
+    auto &uv=s.surfaces.meshes[0].uv["st"];
+    uv.values={vec(0,0,0),vec(1,0,0),vec(1,1,0),vec(2,2,0),vec(3,3,0),vec(2,3,0)};
+    uv.indices={0,1,2,3,4,5};
+    s.geometry.instances.push_back(identity());
+    s.geometry.instances.back().p=vec(0,0,-1);
+    auto result=prepareCPU(s);
+    result.validate();
+    auto &g=result.geometry;
+    check(g.meshes.size()==1 && g.vertices.size()==9 && g.indices.size()==24 &&
+          result.detail.instanced==16 && g.instances.back().mesh==0,"Expected a shared refined prototype");
+    check(length(g.vertices[0]-vec(-.75f,-.75f,0))==0 && length(g.vertices[6])==0,
+          "Loop boundary or odd midpoint");
+    auto &chart=result.surfaces.meshes.at(0).uv.at("st");
+    check(g.indices[2]==g.indices[13] && chart.values[chart.indices[2]].x==.5f &&
+          chart.values[chart.indices[13]].x==2.5f,"Lost UV seam");
+    settings.pin=true;
+    check(length(prepareCPU(s).geometry.vertices[0]-vec(-1,-1,0))==0,"Pinned boundary moved");
+    s.refinements[0].target=1.5f;
+    s.refinements[0].levels=7;
+    s.geometry.instances.back().x=vec(4,0,0);
+    auto scaled=prepareCPU(s);
+    check(scaled.detail.maxLevels==3 && scaled.detail.instanced==256,"World edge target ignored instance scale");
+    // Valence three even weights and asymmetric odd stencil on a tetrahedron.
+    refinement::Mesh tet{{vec(0),vec(1,0,0),vec(0,1,0),vec(0,0,1)},
+                         {0,2,1,0,1,3,0,3,2,1,2,3},{}};
+    refinement::subdivide(tet,settings);
+    check(length(tet.p[0]-vec(3.f/16))==0 && length(tet.p[4]-vec(.125f,.375f,.125f))==0,
+          "Loop interior weights");
+    for (auto bad:std::vector<std::vector<uint>>{{0,1,2,0,1,3},{0,1,2,0,3,4},{0,1,2,1,0,3,1,0,4}}) {
+        bool rejected=false;
+        try {
+            refinement::Mesh m{tet.p,bad,{}};
+            refinement::subdivide(m,settings);
+        } catch (const std::runtime_error &) { rejected=true; }
+        check(rejected,"Invalid topology accepted");
+    }
+    s=room(16,16);
+    s.refinements[1]={3,true};
+    auto detailed=prepareCPU(s);
+    detailed.validate();
+    auto &geometry=detailed.geometry;
+    geometry.instances[1].mask=1;
+    geometry.instances.push_back(geometry.instances[5]);
+    CpuWorld linear(geometry,false),tree(geometry);
+    check(!tree.tree.empty(),"Missing CPU hierarchy");
+    for (uint i=0;i<8192;++i) {
+        auto d=normalize(vec(2*dimension(i,0)-1,2*dimension(i,1)-1,-1));
+        if (!(i%7)) d.x=0;
+        if (!(i%13)) d.y=0;
+        Query q{vec(0,1.5f,4),d,i%2?0.f:.1f,i%3?100.f:4.f,i%5?255u:2u,0};
+        auto a=traceMesh(linear,q),b=traceMesh(tree,q);
+        check(a.t==b.t && a.u==b.u && a.v==b.v && a.object==b.object && a.primitive==b.primitive,
+              "CPU hierarchy changed intersection");
+    }
+    puts("Loop stencils, UV seams, instancing, invalid topology and 8192 CPU BVH rays PASS");
+}
+
+static void adaptive(MetalCache &cache) {
+    using namespace refinement;
+    // All eight edge masks, both quadrilateral diagonals. Each child must
+    // retain winding and affine face-varying data, with no lost area.
+    for (uint mask=0;mask<8;++mask) for (float skew:{-.6f,.8f}) {
+        Mesh m{{vec(0),vec(1,0,0),vec(skew,1,0)},{0,1,2},{}};
+        m.attr.uv["chart"]={m.p,m.ix};
+        m.attr.normals={{vec(0,0,1)},{0,0,0}};
+        auto t=topology(m);
+        std::vector<uint> marked={mask&1,(mask>>1)&1,mask>>2};
+        uint extra=marked[0]+marked[1]+marked[2];
+        RefinementStats stats;
+        splitMarked(m,t,marked,extra,stats);
+        check(m.ix.size()==3*(1+extra) && m.p.size()==3+extra,"Adaptive mask count");
+        auto &uv=m.attr.uv.at("chart");
+        float area=0;
+        for (uint i=0;i<m.ix.size();++i) {
+            check(length(uv.values[uv.indices[i]]-m.p[m.ix[i]])==0 &&
+                  m.attr.normals.values[m.attr.normals.indices[i]].z==1,"Incorrect child primvar");
+            if (i%3) continue;
+            auto a=m.p[m.ix[i]],b=m.p[m.ix[i+1]],c=m.p[m.ix[i+2]];
+            float value=cross(b-a,c-a).z;
+            check(value>0,"Inverted child");
+            area+=value;
+        }
+        check(std::abs(area-1)<1.e-6f,"Lost triangle area");
+    }
+    auto s=plate();
+    auto &r=s.refinements[0];
+    r.adaptive=true; r.levels=7; r.target=2.1f;
+    auto &uv=s.surfaces.meshes[0].uv["st"];
+    uv.values={vec(0),vec(1,0,0),vec(1,1,0),vec(2,2,0),vec(3,3,0),vec(2,3,0)};
+    uv.indices={0,1,2,3,4,5};
+    auto refined=prepareCPU(s);
+    refined.validate();
+    auto &g=refined.geometry;
+    check(g.vertices.size()==5 && g.indices.size()==12 && length(g.vertices[4])==0 &&
+          refined.detail.transitions==2 && refined.detail.maxLevels==1,"Shared adaptive diagonal");
+    auto &chart=refined.surfaces.meshes.at(0).uv.at("st");
+    uint count=0;
+    for (uint i=0;i<12;++i) if (g.indices[i]==4) {
+        ++count;
+        check(chart.values[chart.indices[i]].x==(i<6?.5f:2.5f),"Merged chart midpoint");
+    }
+    check(count==4,"Unshared position on seam");
+    s.geometry.instances.push_back(identity());
+    s.geometry.instances.back().x=vec(2,0,0);
+    s.geometry.instances.back().p.z=-1;
+    auto both=prepareCPU(s);
+    both.validate();
+    check(both.geometry.meshes.size()==1 && both.detail.triangles>4 &&
+          both.detail.instanced==2*both.detail.triangles && !both.detail.capped,"Adaptive instance sharing");
+    s.geometry.instances.pop_back();
+    s.settings.camera.right=vec(1,0,0);
+    s.settings.camera.up=vec(0,1,0);
+    r.target=0; r.pixels=36;
+    check(prepareCPU(s).detail.triangles==4,"Screen-space length");
+    s.settings.camera.eye.z=2;
+    check(prepareCPU(s).detail.triangles==2,"Camera move");
+    s.settings.width=s.settings.height=64;
+    check(prepareCPU(s).detail.triangles==4,"Film resize");
+    s.settings.camera.eye.z=-1;
+    check(prepareCPU(s).detail.triangles==2,"Behind-camera projection");
+    r.target=1.8f;
+    check(prepareCPU(s).detail.triangles==8,"Missing off-camera world target");
+    r.target=0; r.levels=1;
+    s.geometry.vertices[0].z=-2;
+    check(prepareCPU(s).detail.capped>0,"Eye-plane crossing");
+    // Demand growth after the base charge with only one face left.
+    Budget budget;
+    budget.charge(Refinement::faceLimit-1,1,1,0);
+    bool failed=false;
+    try { budget.charge(2,1,1,0); } catch (const std::runtime_error &) { failed=true; }
+    check(failed,"Adaptive budget not enforced");
+
+    // Adjacent rays find geometry either side of this subpixel opening.
+    // The exact central ray must continue to see a gap.
+    auto slit=plate();
+    slit.settings.width=3; slit.settings.height=1;
+    slit.geometry={};
+    constexpr float half=0x1p-22f;
+    for (auto bounds:{std::pair{-1.f,-half},std::pair{half,1.f}}) {
+        auto [a,b]=bounds;
+        uint mesh=slit.geometry.add({vec(a,-1,0),vec(b,-1,0),vec(b,1,0),vec(a,1,0)},{0,1,2,0,2,3});
+        slit.geometry.instances.push_back(identity(mesh));
+    }
+    for (auto hits:{CpuRenderer(slit).readGeometry(),cache.create(slit)->readGeometry()})
+        check(hits[0].object==1 && !hits[1].object && hits[2].object==2,"Filled a real gap");
+    puts("Adaptive masks, area, seam, instance scale, film, camera, cap, budget and subpixel slit PASS");
+}
+
+int main() { @autoreleasepool { try {
+    MetalCache cache("src");
+    sharedEdge();
+    subdivision();
+    adaptive(cache);
+    // Square of half-width 1 at height 2. Exact Lambertian projected solid angle.
+    double k=1/std::sqrt(5.);
+    double square=.75*4*k*std::atan(k)/std::acos(-1.);
+    auto s=plate();
+    s.settings.camera.eye.z=4.e-6f;
+    verify(cache,"Primary 4 um",s,square,.001);
+    s.lights[0].center.z=8.e-6f;
+    s.settings.camera.forward.z=1;
+    verify(cache,"Emitter 4 um",s,1,0);
+    // Light and camera on opposite sides of the z axis. At z=6 um all
+    // camera rays have x<0 and all shadow rays have x>0.
+    s=plate();
+    s.settings.camera={vec(-.25f,0,.25f),normalize(vec(1,0,-1)),vec(1.e-6f,0,1.e-6f),
+                       vec(0,2.e-6f,0),0,0,0,0};
+    s.lights[0]={vec(1,0,1),vec(.25f,0,0),vec(0,-.25f,0),vec(5)};
+    auto blocker=identity();
+    blocker.p=vec(1,0,6.e-6f);
+    s.geometry.instances.push_back(blocker);
+    verify(cache,"Shadow gap 6 um",s,0,0);
+    // Rotate the complete scene and mirror the plate. The normal and camera
+    // are oblique to the world axes. Translation must not darken the result.
+    for (float offset:{0.f,4096.f}) {
+        s=plate();
+        float3 p=vec(offset),n=vec(.8f,0,.6f),u=vec(.6f,0,-.8f),v=vec(0,1,0);
+        s.geometry.instances[0]={-2*u,v,n,p,0,0,255,0};
+        s.settings.camera={p+1.25f*n,-n,.00001f*u,.00001f*v,0,0,0,0};
+        s.lights[0]={p+2*n,u,-v,vec(1)};
+        verify(cache,offset?"Translated 4096 m":"Origin",s,square,.001);
+    }
+    s=plate();
+    s.settings.depth=10;
+    s.lights[0]={vec(0,0,-1),vec(1,0,0),vec(0,1,0),vec(1)};
+    s.materials[4].alpha=0;
+    s.geometry.instances={identity(1,4)};
+    s.geometry.instances[0].x.x=-1;
+    s.geometry.instances[0].z.z=4.e-6f;
+    // Normal-incidence slab, sum transmitted paths with 0,2,...,8 internal reflections.
+    double R=.04,T=1-R;
+    verify(cache,"Glass slab 8 um",s,T*T*(1-std::pow(R,10))/(1-R*R),.003,128);
+    // Beer attenuation for each traverse, including every reflected trip.
+    auto slab=[&](double tau) {
+        double a=std::exp(-tau);
+        return T*T*a*(1-std::pow(R*a,10))/(1-R*R*a*a);
+    };
+    s.materials[4].absorption=vec(125000,0,0);
+    verify(cache,"Absorbing 8 um",s,slab(1),.002,128);
+    s.geometry.instances[0].z.z=.125f;
+    s.materials[4].absorption=vec(4,2,0);
+    verify(cache,"Red 25 cm",s,slab(1),.002,128);
+    verify(cache,"Green 25 cm",s,slab(.5),.002,128,1);
+    verify(cache,"Blue 25 cm",s,slab(0),.003,128,2);
+    s.geometry.instances[0].z.z=.25f;
+    verify(cache,"Red 50 cm",s,slab(2),.001,128);
+    // An emitter inside the slab reached on the last permitted segment.
+    s.settings.depth=1;
+    s.lights[0].center.z=0;
+    verify(cache,"Interior emitter",s,T*std::exp(-1.)/2.25,.001,128);
+    // With a rough interface the connection can also be made explicitly.
+    // A narrow emitter limits the maximum path length to sqrt(.25^2+2*.01^2).
+    s.materials[4].alpha=.16f;
+    s.lights[0].u.x=.01f;
+    s.lights[0].v.y=.01f;
+    CpuRenderer cpu(s);
+    auto gpu=cache.create(s);
+    for (Renderer *r:{static_cast<Renderer*>(&cpu),gpu.get()}) {
+        check(r->pass(128),"Rough glass pass");
+        double red=0,blue=0;
+        for (auto rgb:r->read()) { red+=rgb.x; blue+=rgb.z; }
+        printf("Rough interior red/blue=%.8f\n",red/blue);
+        check(blue>0 && red/blue>=std::exp(-4*std::sqrt(.25*.25+.0002))-1e-5 &&
+              red/blue<=std::exp(-1.)+1e-5,"Rough interior Beer bounds");
+    }
+    // A partial sample range never changes the chosen per-pixel budget.
+    // Stopping a later submission must retain the published film and moments.
+    auto measured=room(16,12);
+    measured.policy={41,5,8,180};
+    for (bool metal:{false,true}) {
+        auto create=[&]()->std::unique_ptr<Renderer> {
+            if (metal) return cache.create(measured);
+            return std::make_unique<CpuRenderer>(measured);
+        };
+        auto all=create(),split=create();
+        check(all->pass(41) && split->pass(3),"Sampling first pass");
+        auto early=split->readMoments();
+        check(split->pass(14) && split->pass(24),"Sampling partition");
+        auto a=all->readMoments(),b=split->readMoments();
+        auto rgb=all->read(),rgb2=split->read();
+        for (size_t i=0;i<a.size();++i)
+            check(early[i].count==3 && early[i].target==a[i].count && a[i].count==b[i].count &&
+                  a[i].mean==b[i].mean && a[i].m2==b[i].m2 && length(rgb[i]-rgb2[i])==0,
+                  "Adaptive pass split changed film or variance");
+        bool rejected=false;
+        try { all->pass(1); } catch (const std::runtime_error &) { rejected=true; }
+        check(rejected,"Adaptive ceiling not enforced");
+        split->cancel();
+        check(!split->pass(1) && split->readMoments()[0].mean==b[0].mean,"Adaptive cancellation");
+        printf("%s adaptive 3 + 14 + 24, variance, ceiling and cancellation PASS\n",metal?"Metal":"CPU");
+    }
+    return failures?1:0;
+} catch (const std::exception &e) { fprintf(stderr,"%s\n",e.what()); return 1; } } }

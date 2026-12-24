@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <constant name="chip" type="color3">
+    <input name="value" type="color3" value="0.58, 0.37, 0.74"/>
+  </constant>
+  <srgb_displayp3_to_lin_rec709 name="linear" type="color3">
+    <input name="in" type="color3" nodename="chip"/>
+  </srgb_displayp3_to_lin_rec709>
+  <open_pbr_surface name="patch" type="surfaceshader">
+    <input name="emission_color" type="color3" nodename="linear"/>
+    <input name="emission_luminance" type="float" value="1"/>
+  </open_pbr_surface>
+  <surfacematerial name="display" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="patch"/>
+  </surfacematerial>
+</materialx>

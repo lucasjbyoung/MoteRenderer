@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <texcoord name="uv" type="vector2"/>
+  <multiply name="repeat" type="vector2">
+    <input name="in1" type="vector2" nodename="uv"/>
+    <input name="in2" type="float" value="12"/>
+  </multiply>
+  <fractal2d name="grain" type="float">
+    <input name="texcoord" type="vector2" nodename="repeat"/>
+    <input name="amplitude" type="float" value="0.55"/>
+  </fractal2d>
+  <worleynoise2d name="cells" type="float">
+    <input name="texcoord" type="vector2" nodename="repeat"/>
+    <input name="jitter" type="float" value="0.7"/>
+  </worleynoise2d>
+  <add name="mask" type="float">
+    <input name="in1" type="float" nodename="cells"/>
+    <input name="in2" type="float" nodename="grain"/>
+  </add>
+  <smoothstep name="polish" type="float">
+    <input name="in" type="float" nodename="mask"/>
+    <input name="low" type="float" value="0.14"/>
+    <input name="high" type="float" value="0.63"/>
+  </smoothstep>
+  <mix name="patina" type="color3">
+    <input name="fg" type="color3" value="0.92, 0.47, 0.25"/>
+    <input name="bg" type="color3" value="0.04, 0.25, 0.18"/>
+    <input name="mix" type="float" nodename="polish"/>
+  </mix>
+  <open_pbr_surface name="bronze" type="surfaceshader">
+    <input name="base_color" type="color3" nodename="patina"/>
+    <input name="base_metalness" type="float" nodename="polish"/>
+    <input name="specular_roughness" type="float" value="0.44"/>
+  </open_pbr_surface>
+  <surfacematerial name="finish" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="bronze"/>
+  </surfacematerial>
+</materialx>
