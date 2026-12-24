@@ -128,6 +128,7 @@ Material compileSurface(Snapshot &scene,const SurfaceNetwork &network) { @autore
     return result;
 }}
 #endif
+Snapshot decodeSnapshot(id root);
 Snapshot loadSnapshot(const char *path) { @autoreleasepool {
     namespace fs=std::filesystem;
     check(fs::is_regular_file(path) && fs::file_size(path)<=128ull*1024*1024,"Expected scene file up to 128 MiB");
@@ -136,6 +137,9 @@ Snapshot loadSnapshot(const char *path) { @autoreleasepool {
     NSError *error=nil;
     id root=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:&error];
     check(root!=nil,error ? error.localizedDescription.UTF8String:"Bad JSON");
+    return decodeSnapshot(root);
+}}
+Snapshot decodeSnapshot(id root) { @autoreleasepool {
     auto d=object(root,nil);
     check(indexValue(d[@"version"])==1,"Unsupported snapshot version");
     Snapshot s;

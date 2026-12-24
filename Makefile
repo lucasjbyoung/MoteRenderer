@@ -228,7 +228,7 @@ test-record:
 	@exit 1
 endif
 
-CLI_SRC = src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
+CLI_SRC = src/render_options.h src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
 build/mote-render: $(CLI_SRC) $(PBR_DEPS)
 	mkdir -p build
 	$(CXX) $(FLAGS) $(PBR_FLAGS) src/cli.mm src/snapshot.mm src/renderer.mm $(PBR_SRC) -o $@ $(LIBS)
@@ -256,3 +256,5 @@ test-interfaces: build/mote-render
 
 test-cli-usd: build/mote-render build/mote-render-usd
 	$(MX_RUN) python3 tests/interfaces.py --usd
+
+include app/App.mk

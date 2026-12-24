@@ -6,6 +6,8 @@ Engineering inventory for the public source tree. [Original source licences](../
 
 Apple Xcode 27.3 (27C47), Clang 21, macOS 27.4 arm64. Use SDK headers and system frameworks locally under [Apple terms](https://developer.apple.com/support/terms/). Do not copy the SDK, system libraries, sample code or toolchain into the repo. Recheck distribution and signing requirements for plugins.
 
+The local [macOS workspace](INTERFACES.md#macos-app) uses Swift 6.4.4 in Swift 5 language mode, AppKit, SwiftUI, MetalKit, UniformTypeIdentifiers and the existing system frameworks. Xcode tools compile the Objective-C++ bridge and generate the local icon. [Scene generation](../app/examples.py) uses the Python standard library, original project fixtures and Mote renders. No package manager or third-party UI library is involved. `make app` signs locally with an ad hoc identity. Optional OpenEXR, OpenPBR and USD dependencies below retain their own requirements. The local bundle is not a reviewed redistribution package.
+
 The optional CPU displacement evaluator uses the macOS SDK's system Dispatch library to schedule independent blocks of samples. It links through libSystem. No vendored scheduler, package download or host runtime is required.
 
 The local CLI and upstream USD adapters use the same Apple system frameworks for PNG input as output. [ImageIO](https://developer.apple.com/documentation/imageio/cgimagesource) and CoreGraphics decode caller-selected files. The [original fixture generator](../fixtures/print_tile.py) uses Python standard library struct and zlib. No bundled images or additional codec dependency.

@@ -1,7 +1,7 @@
 #include "renderer.h"
 #include "output.h"
 #include "geometry_output.h"
-#include "controls.h"
+#include "render_options.h"
 #include "comparison.h"
 #include "image.h"
 #include "sky_input.h"
@@ -198,7 +198,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     for (NSString *name in registry)
         if (!options[name] && registry[name][@"default"]) options[name]=registry[name][@"default"];
     std::string backend=[options[@"backend"] UTF8String],format=[options[@"format"] UTF8String];
-    std::string sampling=[options[@"light_sampling"] UTF8String],aovs=[options[@"aovs"] UTF8String];
+    std::string aovs=[options[@"aovs"] UTF8String];
     uint spp=[options[@"spp"] unsignedIntValue],seed=[options[@"seed"] unsignedIntValue];
     bool stats=aovs=="sampling" || aovs=="all";
     uint noise=[options[@"noise_permille"] unsignedIntValue];
@@ -214,24 +214,9 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     else if (ext==".usd" || ext==".usda" || ext==".usdc") s=loadStage(argv[2]);
 #endif
     else throw std::runtime_error("Expected .mote scene or use optional USD build for USD stages");
-    auto &r=s.settings;
-    if (w || h) {
-        check(w && h,"Specify both width and height");
-        r.width=w; r.height=h;
-    }
-    w=r.width; h=r.height;
-    check(w<=[registry[@"width"][@"maximum"] unsignedIntValue] &&
-          h<=[registry[@"height"][@"maximum"] unsignedIntValue] &&
-          size_t(w)*h<=[controls()[@"max_pixels"] unsignedIntValue],"Film exceeds CLI limits");
+    configureRender(s,options);
+    w=s.settings.width; h=s.settings.height;
     options[@"width"]=@(w); options[@"height"]=@(h);
-    r.depth=[options[@"depth"] unsignedIntValue];
-    r.roulette=[options[@"roulette"] unsignedIntValue];
-    r.independent=[options[@"sampler"] isEqual:@"independent"];
-    r.seed=seed;
-    s.uniformLights=sampling=="uniform";
-    if (noise || stats) s.policy={spp,[options[@"min_spp"] unsignedIntValue],
-                                   [options[@"pilot_spp"] unsignedIntValue],noise};
-    s.validate();
     printf("scene %ux%u meshes=%zu instances=%zu lights=%zu load=%.3f ms\n",w,h,s.geometry.meshes.size(),
            s.geometry.instances.size(),s.lights.size(),1000*elapsed(start));
     auto fp=s.surfaces.footprints;
@@ -265,7 +250,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     else if (backend=="metal") renderer=metalRenderer(std::move(s),resources().c_str());
     else renderer=std::make_unique<CpuRenderer>(std::move(s));
     double readyMs=1000*elapsed(start);
-    uint batch=std::max(1u,std::min(32u,4000000u/(w*h)));
+    uint batch=renderBatch(w,h);
     for (uint n=0;n<spp;) {
         check(!interrupted,"Interrupted");
         uint step=std::min(batch,spp-n);

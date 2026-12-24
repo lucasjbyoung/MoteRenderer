@@ -1,0 +1,293 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+private struct Header: View {
+    @ObservedObject var model: Workspace
+    @Environment(\.colorScheme) var scheme
+    @State private var hover = false
+    var body: some View {
+        HStack(spacing:12) {
+            HStack(spacing:7) {
+                BadgeMark()
+                Text("Mote").font(.system(size:17,weight:.semibold))
+            }.padding(.trailing,6)
+            VerticalRule().frame(height:20)
+            HStack(spacing:4) {
+                Tool("sidebar.left","Toggle scene outline (⌘1)") { model.showLeft.toggle() }
+                Tool("folder","Open scene (⌘O)") { model.choose() }
+            }
+            Spacer()
+            Tool("sidebar.right","Toggle inspector (⌘2)") { model.showRight.toggle() }
+            VerticalRule().frame(height:20)
+            Menu {
+                ForEach([Output.png,.exr,.rgba,.mote],id:\.self) { type in
+                    if type == .mote { Divider() }
+                    Button(type.label + "…") { model.export(type) }
+                        .disabled(type == .mote ? model.source == nil :
+                                    model.completed == nil || (type == .exr && !MREngine.hasEXR()))
+                }
+            } label: {
+                HStack(spacing:7) {
+                    Image(systemName:"square.and.arrow.up")
+                    Text("Export").font(.system(size:13,weight:.medium))
+                    Image(systemName:"chevron.down").font(.system(size:9,weight:.semibold))
+                }.padding(.horizontal,12).frame(height:31).well(8)
+            }.flatMenu().disabled(model.saving).help("Export the last completed beauty image or save the current scene")
+            Button {
+                if model.rendering { model.cancel() } else { model.render() }
+            } label: {
+                HStack(spacing:7) {
+                    Image(systemName:model.rendering ? "stop.fill" : "play.fill").font(.system(size:11))
+                    Text(model.rendering ? "Cancel" : "Render").font(.system(size:13,weight:.semibold))
+                }.foregroundStyle(scheme == .dark ? Color.black.opacity(0.85) : .white)
+                .frame(width:104,height:32)
+                .background(Theme.accent.gradient,in:RoundedRectangle(cornerRadius:8))
+                .brightness(hover ? 0.055 : 0)
+            }.buttonStyle(.plain).disabled(model.loading || model.source == nil || model.phase == "Cancelling")
+                .onHover { hover = $0 }.help(model.rendering ? "Cancel render (Esc)" : "Render (⌘R)")
+        }
+        .padding(.leading,88).padding(.trailing,16).frame(height:56).background(Theme.bar)
+        .overlay {
+            Menu {
+                Button("Open Scene…") { model.choose() }
+                if !model.recents.isEmpty {
+                    Divider()
+                    ForEach(model.recents.prefix(10),id:\.self) { url in
+                        Button(url.lastPathComponent) { model.open(url) }
+                    }
+                }
+                Divider()
+                ForEach(Workspace.examples,id:\.self) { name in
+                    Button(name) { model.open(Workspace.example(name)) }
+                }
+            } label: {
+                HStack(spacing:7) {
+                    Image(systemName:"cube").foregroundStyle(Theme.muted)
+                    Text(model.title).font(.system(size:14,weight:.semibold))
+                        .lineLimit(1).truncationMode(.middle).frame(maxWidth:230)
+                        .fixedSize(horizontal:false,vertical:true)
+                    if model.modified { Circle().fill(Theme.accent).frame(width:6,height:6).help("Unsaved scene edits") }
+                    Image(systemName:"chevron.down").font(.system(size:9,weight:.bold)).foregroundStyle(Theme.muted)
+                }
+            }.flatMenu().help("Open a recent scene or example")
+        }
+    }
+}
+
+private struct ViewControls: View {
+    @ObservedObject var model: Workspace
+    @State private var adjust = false
+    var body: some View {
+        HStack(spacing:7) {
+            Menu {
+                ForEach(Pass.allCases) { pass in
+                    Button { model.pass = pass; model.comparing = false } label: {
+                        if model.pass == pass { Label(pass.title,systemImage:"checkmark") }
+                        else { Text(pass.title) }
+                    }.disabled(pass != .beauty && (model.rendering || model.frame?.geometry == nil))
+                }
+            } label: {
+                HStack(spacing:8) {
+                    Image(systemName:"square.3.layers.3d").foregroundStyle(Theme.accent)
+                    Text(model.pass.title).font(Theme.label)
+                    Image(systemName:"chevron.down").font(.system(size:9,weight:.semibold)).foregroundStyle(Theme.muted)
+                }.padding(.horizontal,10).frame(height:27).well()
+            }.flatMenu().help("View a render pass")
+            Tool("rectangle.split.2x1","Compare with the previous render",on:model.comparing) {
+                model.comparing.toggle(); model.split = 0.5
+            }.disabled(!model.canCompare)
+            VerticalRule().frame(height:17)
+            Button { adjust.toggle() } label: {
+                HStack(spacing:6) {
+                    Image(systemName:"sun.max").font(.system(size:14))
+                    Text(String(format:"%+.1f EV",model.exposure)).font(Theme.label.monospacedDigit())
+                }.foregroundStyle(model.exposure == 0 ? Theme.subtle : Theme.accent)
+            }.buttonStyle(.plain).disabled(model.pass != .beauty).help("Display exposure")
+                .popover(isPresented:$adjust,arrowEdge:.bottom) {
+                    VStack(alignment:.leading,spacing:10) {
+                        HStack {
+                            Text("Display exposure").font(.headline)
+                            Spacer()
+                            Button("Reset") { model.exposure = 0 }.buttonStyle(.link)
+                        }
+                        Slider(value:$model.exposure,in:-6...6,step:0.1).accessibilityLabel("Exposure in stops")
+                        Text("Exports keep the original exposure.").font(.caption).foregroundStyle(.secondary)
+                    }.padding(16).frame(width:247)
+                }
+            Spacer(minLength:0)
+            HStack(spacing:0) {
+                Tool("minus","Zoom out",size:11) { model.zoom = max(1,model.zoom/1.25) }.disabled(model.zoom <= 1)
+                Menu {
+                    Button("Fit to View") { model.fit() }
+                    Button("Actual Pixels (1:1)") { model.zoomPixels() }
+                    ForEach([1.5,2,3,4,8],id:\.self) { factor in
+                        Button("\(Int(factor*100))% of Fit") { model.zoom = factor }
+                    }
+                } label: {
+                    HStack(spacing:5) {
+                        Text(model.zoom == 1 ? "Fit" : model.zoom == model.pixelZoom ? "1:1" : "\(Int((model.zoom*100).rounded()))%")
+                            .font(Theme.label.monospacedDigit())
+                        Image(systemName:"chevron.down").font(.system(size:9,weight:.semibold)).foregroundStyle(Theme.muted)
+                    }.frame(width:60)
+                }.flatMenu()
+                Tool("plus","Zoom in",size:11) { model.zoom = min(12,max(1,model.zoom*1.25)) }.disabled(model.zoom >= 12)
+                Tool("arrow.up.left.and.arrow.down.right","Fit image (⌘0)",size:12) { model.fit() }
+            }
+            VerticalRule().frame(height:17)
+            Tool("rectangle.bottomthird.inset.filled","Toggle examples (⌘3)") { model.showExamples.toggle() }
+        }.padding(.leading,16).padding(.trailing,10).frame(height:45).background(Theme.base)
+    }
+}
+
+private struct Thumbnail: View {
+    let name: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+    static let pictures = Dictionary(uniqueKeysWithValues:Workspace.examples.map { name in
+        (name,NSImage(contentsOf:Workspace.example(name,ext:"png")) ?? NSImage())
+    })
+    var body: some View {
+        Button(action:action) {
+            VStack(spacing:7) {
+                GeometryReader { p in
+                    Image(nsImage:Self.pictures[name]!).resizable().scaledToFill()
+                        .frame(width:p.size.width,height:p.size.height)
+                        .clipShape(RoundedRectangle(cornerRadius:6))
+                        .brightness(hover ? 0.06 : 0)
+                        .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(.white.opacity(0.12),lineWidth:1))
+                        .overlay(RoundedRectangle(cornerRadius:9).inset(by:-3)
+                            .stroke(selected ? Theme.accent : .clear,lineWidth:2))
+                }
+                Text(name).font(Theme.label).foregroundStyle(selected ? Theme.accent : hover ? Theme.text : Theme.subtle)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { hover = $0 }
+            .help("Open \(name)").accessibilityLabel("Open \(name) example")
+    }
+}
+
+private struct Examples: View {
+    @ObservedObject var model: Workspace
+    var body: some View {
+        VStack(spacing:12) {
+            HStack(spacing:7) {
+                Button { model.showExamples = false } label: {
+                    HStack(spacing:8) {
+                        Image(systemName:"chevron.down").font(.system(size:10,weight:.bold)).foregroundStyle(Theme.muted)
+                        Text("Examples").font(.system(size:13,weight:.semibold))
+                    }
+                }.buttonStyle(.plain)
+                Spacer()
+                Button { model.choose() } label: {
+                    Label("Open scene…",systemImage:"folder").font(Theme.label).foregroundStyle(Theme.subtle)
+                }.buttonStyle(.plain)
+            }
+            HStack(spacing:16) {
+                ForEach(Workspace.examples,id:\.self) { name in
+                    Thumbnail(name:name,selected:model.exampleName == name) { model.open(Workspace.example(name)) }
+                }
+            }.frame(maxWidth:980)
+        }.padding(.horizontal,21).padding(.top,12).padding(.bottom,11).background(Theme.base)
+    }
+}
+
+private struct Status: View {
+    @ObservedObject var model: Workspace
+    func time(_ elapsed:Double) -> String {
+        if elapsed < 60 { return String(format:"%.2f s",elapsed) }
+        return String(format:"%d:%02d",Int(elapsed)/60,Int(elapsed)%60)
+    }
+    var body: some View {
+        let busy = model.loading || model.saving || model.rendering
+        let shot = model.rendering ? model.shot : model.completed?.shot ?? model.shot
+        HStack(spacing:13) {
+            HStack(spacing:8) {
+                Circle().fill(busy ? Theme.accent : model.phase == "Render complete" ? Theme.green : Theme.gold)
+                    .frame(width:7,height:7)
+                Text(model.saving ? "Saving" : model.phase).foregroundStyle(Theme.text)
+            }
+            if model.rendering {
+                let ratio = Double(model.samples)/Double(shot.spp)
+                ProgressView(value:ratio).progressViewStyle(.linear).frame(width:96)
+                Text("\(model.samples) / \(shot.spp) \(shot.adaptive ? "budget" : "spp")")
+                TimelineView(.periodic(from:.now,by:0.25)) { clock in
+                    let elapsed = max(0,clock.date.timeIntervalSince(model.start))
+                    Text(time(elapsed) + (elapsed > 1 && ratio > 0.04 && ratio < 1 && !shot.adaptive ?
+                         "   ·   ~\(time(elapsed*(1/ratio-1))) left" : ""))
+                }
+            } else if let result = model.completed {
+                VerticalRule().frame(height:14)
+                Text("\(shot.spp) \(shot.adaptive ? "max spp" : "spp")")
+                Label(time(result.elapsed),systemImage:"timer")
+            }
+            if let url = model.lastExport, !busy {
+                Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
+                    Label(url.lastPathComponent,systemImage:"folder").lineLimit(1).truncationMode(.middle).frame(maxWidth:130)
+                }.buttonStyle(.plain).foregroundStyle(Theme.accent).help("Reveal in Finder")
+            }
+            Spacer(minLength:0)
+            Text("\(shot.width) × \(shot.height)").fixedSize()
+            VerticalRule().frame(height:14)
+            Text("\(model.triangleCount) triangles").help("Instanced triangles before refinement")
+            VerticalRule().frame(height:14)
+            Label(shot.backend == "metal" ? model.deviceName + "  ·  Metal" : "CPU",systemImage:"cpu")
+        }.font(.system(size:11.5,weight:.medium).monospacedDigit()).foregroundStyle(Theme.muted)
+            .lineLimit(1).padding(.horizontal,17).frame(height:34).background(Theme.bar)
+            .overlay(alignment:.topLeading) {
+                if model.rendering {
+                    GeometryReader { p in
+                        Rectangle().fill(Theme.accent)
+                            .frame(width:p.size.width*Double(model.samples)/Double(shot.spp),height:2)
+                    }.allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+struct WorkspaceView: View {
+    @ObservedObject var model: Workspace
+    @State private var dropping = false
+    var body: some View {
+        VStack(spacing:0) {
+            Header(model:model)
+            Rule()
+            HStack(spacing:0) {
+                if model.showLeft {
+                    Outline(model:model).id(model.source)
+                    VerticalRule()
+                }
+                GeometryReader { proxy in
+                    VStack(spacing:0) {
+                        ViewControls(model:model)
+                        Rule()
+                        CanvasView(model:model)
+                        if model.showExamples {
+                            Rule()
+                            Examples(model:model).frame(height:min(165,max(123,proxy.size.height*0.19)))
+                        }
+                    }
+                }
+                if model.showRight {
+                    VerticalRule()
+                    Inspector(model:model).id(model.source)
+                }
+            }
+            Rule()
+            Status(model:model)
+        }
+        .font(Theme.body).foregroundStyle(Theme.text).tint(Theme.accent)
+        .background(Theme.base).ignoresSafeArea()
+        .overlay { if dropping { RoundedRectangle(cornerRadius:14).strokeBorder(Theme.accent,lineWidth:3) } }
+        .onDrop(of:[UTType.fileURL],isTargeted:$dropping) { items in
+            guard let first = items.first else { return false }
+            first.loadDataRepresentation(forTypeIdentifier:UTType.fileURL.identifier) { item,_ in
+                guard let data = item, let url = URL(dataRepresentation:data,relativeTo:nil), url.isFileURL else { return }
+                DispatchQueue.main.async { model.open(url) }
+            }
+            return true
+        }
+        .alert("Mote",isPresented:Binding(get:{model.error != nil && !model.testing},set:{ if !$0 {model.error = nil} })) {
+            Button("OK",role:.cancel) { model.error = nil }
+        } message: { Text(model.error ?? "") }
+    }
+}

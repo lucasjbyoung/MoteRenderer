@@ -1,0 +1,400 @@
+import SwiftUI
+
+struct InspectorGroup<Content: View>: View {
+    let title: String
+    let icon: String
+    @ViewBuilder var content: () -> Content
+    @State private var expanded = true
+    var body: some View {
+        VStack(spacing:11) {
+            Button { expanded.toggle() } label: {
+                HStack(spacing:8) {
+                    Image(systemName:icon).font(.system(size:13,weight:.medium)).foregroundStyle(Theme.muted).frame(width:16)
+                    Text(title).font(.system(size:13,weight:.semibold))
+                    Spacer()
+                    Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold)).foregroundStyle(Theme.muted)
+                        .rotationEffect(.degrees(expanded ? 0 : -90))
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if expanded { content() }
+        }.padding(.horizontal,16).padding(.vertical,14)
+        Rule()
+    }
+}
+
+struct ValueField: View {
+    let title: String
+    let value: Double
+    var digits: Int = 0
+    var range: ClosedRange<Double>
+    var onEdit: (Double) -> Void
+    @State private var text = ""
+    @FocusState private var active: Bool
+    var string: String { String(format:"%.*f",digits,value) }
+    func commit() {
+        if text != string, let number = Double(text), range.contains(number),
+           digits > 0 || number.rounded() == number {
+            onEdit(number)
+        } else if text != string {
+            NSSound.beep()
+        }
+        text = string
+    }
+    var body: some View {
+        TextField(title,text:$text)
+            .accessibilityLabel(title).multilineTextAlignment(.trailing).textFieldStyle(.plain)
+            .font(.system(size:12,weight:.medium).monospacedDigit()).foregroundStyle(Theme.text)
+            .padding(.horizontal,9).frame(height:28).well().focused($active)
+            .onAppear { text = string }
+            .onChange(of:value) { _,_ in text = string }
+            .onChange(of:active) { _,editing in if !editing { commit() } }
+            .onSubmit { active = false }
+            .onExitCommand { text = string; active = false }
+            .help("\(title) · \(range.lowerBound.formatted()) – \(range.upperBound.formatted())")
+    }
+}
+
+struct SettingRow<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        HStack(spacing:8) {
+            Text(title).foregroundStyle(Theme.subtle).lineLimit(1)
+            Spacer(minLength:0)
+            content()
+        }.font(Theme.body).frame(minHeight:22)
+    }
+}
+
+struct Choices: View {
+    let label: String
+    let selected: String
+    let names: [String]
+    let change: (String) -> Void
+    var body: some View {
+        Menu {
+            ForEach(names,id:\.self) { item in
+                Button { change(item) } label: {
+                    if item == selected { Label(item,systemImage:"checkmark") } else { Text(item) }
+                }
+            }
+        } label: {
+            HStack(spacing:6) {
+                Text(selected).lineLimit(1).font(Theme.label)
+                Spacer(minLength:0)
+                Image(systemName:"chevron.up.chevron.down").font(.system(size:9,weight:.semibold)).foregroundStyle(Theme.muted)
+            }.padding(.horizontal,9).frame(width:130,height:28).well()
+        }.flatMenu().accessibilityLabel(label)
+    }
+}
+
+struct Inspector: View {
+    @ObservedObject var model: Workspace
+    @State private var locked = true
+    var shot: Shot { model.shot }
+    var body: some View {
+        VStack(spacing:0) {
+            HStack(spacing:2) {
+                ForEach(Panel.allCases,id:\.self) { tab in
+                    Button { model.panel = tab } label: {
+                        Text(tab.rawValue).font(Theme.label).frame(maxWidth:.infinity,maxHeight:.infinity)
+                            .foregroundStyle(model.panel == tab ? Theme.text : Theme.muted)
+                            .overlay(alignment:.bottom) {
+                                if tab == model.panel { Rectangle().fill(Theme.accent).frame(height:2) }
+                            }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }.frame(height:45).padding(.horizontal,8)
+            Rule()
+            ScrollView {
+                VStack(spacing:0) {
+                    switch model.panel {
+                    case .render: renderPanel
+                    case .camera: cameraPanel
+                    case .selection: properties
+                    }
+                }.id(model.panel)
+            }
+            Rule()
+            HStack(spacing:5) {
+                Tool("arrow.uturn.backward","Undo scene edit (⌘Z)",size:12) { model.undo() }.disabled(!model.canUndo)
+                Tool("arrow.uturn.forward","Redo scene edit (⇧⌘Z)",size:12) { model.undo(true) }.disabled(!model.canRedo)
+                Spacer()
+                Button { model.restore() } label: { Label("Reset scene",systemImage:"arrow.counterclockwise").font(Theme.label) }
+                    .buttonStyle(.plain).foregroundStyle(Theme.subtle).disabled(!model.canUndo)
+            }.padding(.horizontal,13).frame(height:42)
+        }.frame(width:270).background(Theme.base)
+    }
+
+    func option(_ key:String) -> String { shot.options[key] as? String ?? "" }
+    func set(_ key:String,_ val:Any) { model.edit(scene:false) { $0.options[key] = val } }
+    func integer(_ key:String,_ name:String, _ lower:Int? = nil, _ upper:Int? = nil) -> some View {
+        let spec = Shot.registry[key]!
+        let low = lower ?? (spec["minimum"] as! Int)
+        let high = upper ?? (spec["maximum"] as! Int)
+        return ValueField(title:name,value:Double(shot.options[key] as? Int ?? 0),range:Double(low)...Double(high)) {
+            let v = Int($0)
+            model.edit(scene:false) { s in
+                s.options[key] = v
+                if key == "spp" && v < s.options["min_spp"] as! Int { s.options["min_spp"] = v }
+            }
+        }.frame(width:85)
+    }
+    func menu(_ key:String,_ title:String) -> some View {
+        let list = Shot.registry[key]!["enum"] as! [String]
+        return Choices(label:title,selected:option(key).capitalized,names:list.map(\.capitalized)) { set(key,$0.lowercased()) }
+    }
+    func dimension(_ key:String) -> some View {
+        let w = key == "width"
+        let max = Shot.registry[key]!["maximum"] as! Double
+        return ValueField(title:key.capitalized,value:Double(w ? shot.width : shot.height),range:1...max) { n in
+            var width = w ? Int(n) : shot.width, height = w ? shot.height : Int(n)
+            if locked {
+                let ratio = model.basis.width/model.basis.height
+                if w { height = Swift.max(1,Int((n/ratio).rounded())) }
+                else { width = Swift.max(1,Int((n*ratio).rounded())) }
+            }
+            guard width <= Int(max) && height <= Int(max) && width*height <= 33554432 else { model.error = "Try a smaller size. The limit is 16,384 pixels per side and 33,554,432 pixels overall."; return }
+            model.edit { $0.scene["width"] = width; $0.scene["height"] = height }
+        }
+    }
+    @ViewBuilder var renderPanel: some View {
+        InspectorGroup(title:"Engine",icon:"cpu") {
+            HStack(spacing:3) {
+                ForEach(["metal","cpu"],id:\.self) { backend in
+                    Button { if shot.backend != backend { set("backend",backend) } } label: {
+                        HStack(spacing:6) {
+                            Image(systemName:backend == "metal" ? "bolt.fill" : "cpu").font(.system(size:11))
+                            Text(backend == "metal" ? "Metal GPU" : "CPU")
+                        }.font(Theme.label).frame(maxWidth:.infinity).frame(height:28)
+                            .foregroundStyle(shot.backend == backend ? Theme.accent : Theme.subtle)
+                            .background(shot.backend == backend ? Theme.selected : .clear,in:RoundedRectangle(cornerRadius:6))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }.padding(3).background(Theme.canvas,in:RoundedRectangle(cornerRadius:8))
+            SettingRow(title:"Live updates") {
+                Toggle("Render after edits",isOn:$model.live).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    .help("Automatically render when settings change")
+            }
+        }
+        InspectorGroup(title:"Resolution",icon:"aspectratio") {
+            HStack(spacing:7) {
+                dimension("width")
+                Image(systemName:"multiply").font(.system(size:10)).foregroundStyle(Theme.muted)
+                dimension("height")
+                Tool(locked ? "lock" : "lock.open","Lock original aspect ratio",on:locked,size:12) { locked.toggle() }
+            }
+            HStack(spacing:6) {
+                ForEach([0.5,1,1.5,2],id:\.self) { scale in
+                    let w = max(1,Int((scale*model.basis.width).rounded()))
+                    let h = max(1,Int((scale*model.basis.height).rounded()))
+                    let chosen = w == shot.width && h == shot.height
+                    Button {
+                        model.edit { $0.scene["width"] = w; $0.scene["height"] = h }
+                    } label: {
+                        Text("\(Int(scale*100))%").font(.system(size:11,weight:.medium)).frame(maxWidth:.infinity)
+                            .frame(height:23).foregroundStyle(chosen ? Theme.accent : Theme.subtle)
+                            .background(chosen ? Theme.selected : Theme.field,in:RoundedRectangle(cornerRadius:5))
+                    }.buttonStyle(.plain).disabled(w>16384 || h>16384 || w*h>33554432)
+                }
+            }
+        }
+        InspectorGroup(title:"Sampling",icon:"square.stack.3d.up") {
+            SettingRow(title:shot.adaptive ? "Max samples" : "Samples") { integer("spp","Samples") }
+            HStack(spacing:7) {
+                ForEach([32,128,512,1024],id:\.self) { n in
+                    Button {
+                        model.edit(scene:false) { s in
+                            s.options["spp"] = n; s.options["min_spp"] = min(n,s.options["min_spp"] as! Int)
+                        }
+                    } label: {
+                        Text(String(n)).font(.system(size:11,weight:.medium)).frame(maxWidth:.infinity).frame(height:23)
+                            .foregroundStyle(n == shot.spp ? Theme.accent : Theme.subtle)
+                            .background(n == shot.spp ? Theme.selected : Theme.field,in:RoundedRectangle(cornerRadius:5))
+                    }.buttonStyle(.plain)
+                }
+            }
+            SettingRow(title:"Sampler") { menu("sampler","Sampler") }
+            SettingRow(title:"Adaptive") {
+                Toggle("Adaptive sampling",isOn:Binding(get:{ shot.adaptive },set:{ set("noise_permille",$0 ? 40 : 0) }))
+                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
+            }
+            if shot.adaptive {
+                SettingRow(title:"Target noise ‰") { integer("noise_permille","Noise",1) }
+                SettingRow(title:"Minimum") { integer("min_spp","Minimum samples",1,shot.spp) }
+                SettingRow(title:"Pilot") { integer("pilot_spp","Pilot samples") }
+            }
+            SettingRow(title:"Seed") { integer("seed","Random seed") }
+        }
+        InspectorGroup(title:"Light paths",icon:"point.3.connected.trianglepath.dotted") {
+            SettingRow(title:"Max depth") { integer("depth","Maximum depth") }
+            SettingRow(title:"Roulette start") { integer("roulette","Russian roulette start") }
+            SettingRow(title:"Light sampling") { menu("light_sampling","Light sampling") }
+        }
+        InspectorGroup(title:"Passes",icon:"square.3.layers.3d") {
+            SettingRow(title:"Geometry passes") {
+                Toggle("Geometry passes",isOn:Binding(get:{model.useGeometry},set:{set("aovs",$0 ? "geometry" : "none")}))
+                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+            }
+        }
+    }
+
+    func camera(_ key:String,_ v:Any) { model.edit { s in var c = s.camera; c[key] = v; s.scene["camera"] = c } }
+    func axis(_ name:String,_ xyz:[Double],change:@escaping ([Double])->Void) -> some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(name).foregroundStyle(Theme.subtle)
+            HStack(spacing:5) {
+                ForEach(0..<3,id:\.self) { i in
+                    ValueField(title:"\(name) \(["X","Y","Z"][i])",value:xyz[i],digits:3,range:-1e6...1e6) {
+                        var next = xyz; next[i] = $0; change(next)
+                    }
+                }
+            }
+        }
+    }
+    @ViewBuilder var cameraPanel: some View {
+        let cam = shot.camera
+        if let position = cam["eye"] as? [Double] {
+            InspectorGroup(title:"Render camera",icon:"video") {
+                axis("Position  ·  X, Y, Z",position) { camera("eye",$0) }
+                let shift = cam["shift"] as? [Double] ?? [0,0]
+                ForEach(0..<2,id:\.self) { i in
+                    SettingRow(title:i == 0 ? "Shift X" : "Shift Y") {
+                        ValueField(title:"Film shift",value:shift[i],digits:3,range:-100...100) { value in
+                            var next = shift; next[i] = value; camera("shift",next)
+                        }.frame(width:98)
+                    }
+                }
+                let right = cam["right"] as! [Double]
+                let span = sqrt(right.reduce(0){$0+$1*$1})
+                SettingRow(title:"Horizontal FOV") {
+                    ValueField(title:"Field of view in degrees",value:atan(span)*360 / .pi,digits:2,range:1...175) { value in
+                        let factor = tan(value * .pi/360)/span
+                        model.edit { s in
+                            var c = s.camera
+                            for key in ["right","up"] { c[key] = (c[key] as! [Double]).map { $0*factor } }
+                            s.scene["camera"] = c
+                        }
+                    }.frame(width:98)
+                }
+            }
+            InspectorGroup(title:"Lens",icon:"camera.aperture") {
+                let focus = cam["focus"] as? Double ?? 0
+                let radius = cam["radius"] as? Double ?? 0
+                SettingRow(title:"Focus distance (m)") {
+                    ValueField(title:"Focus",value:focus,digits:3,range:(radius > 0 ? 0.001 : 0)...1e6) {
+                        camera("focus",$0)
+                    }.frame(width:98)
+                }
+                SettingRow(title:"Pupil radius (m)") {
+                    ValueField(title:"Radius",value:radius,digits:4,range:0...1000) { v in
+                        var c = cam
+                        if focus == 0 && v > 0 { c["focus"] = 5.0 }
+                        c["radius"] = v
+                        model.edit { $0.scene["camera"] = c }
+                    }.frame(width:98)
+                }
+                Text("Set the radius to zero for a pinhole camera.").font(.system(size:12)).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    func material(_ index:Int,_ key:String,_ value:Any) {
+        guard shot.materials.indices.contains(index) else { return }
+        model.edit { s in var items = s.materials; items[index][key] = value; s.scene["materials"] = items }
+    }
+    @ViewBuilder func surface(_ i:Int) -> some View {
+        let m = shot.materials[i]
+        let kind = model.materialKind(i)
+        InspectorGroup(title:model.materialName(i),icon:"circle.lefthalf.filled") {
+            HStack {
+                Swatch(material:m)
+                Text(kind).foregroundStyle(Theme.subtle)
+                Spacer()
+                if kind != "Dielectric" && m["color"] != nil {
+                    ColorPicker("Color",selection:Binding(get:{shade(m)},set:{ v in
+                        if let color = NSColor(v).usingColorSpace(NSColorSpace(cgColorSpace:CGColorSpace(name:CGColorSpace.extendedLinearSRGB)!)!) {
+                            material(i,"color",[color.redComponent,color.greenComponent,color.blueComponent].map { min(1,max(0,Double($0))) })
+                        }
+                    }),supportsOpacity:false).labelsHidden()
+                }
+            }
+            if let a = m["alpha"] as? Double, kind == "Conductor" {
+                SettingRow(title:"Roughness α") {
+                    ValueField(title:"Alpha",value:a,digits:3,range:0.02...1) { material(i,"alpha",$0) }.frame(width:90)
+                }
+            }
+            if let ior = m["ior"] as? Double {
+                SettingRow(title:"Index of refraction") {
+                    ValueField(title:"IOR",value:ior,digits:3,range:1.01...3) { material(i,"ior",$0) }.frame(width:90)
+                }
+            }
+            if kind == "Dielectric" {
+                let absorption = m["absorption"] as? [Double] ?? [0,0,0]
+                axis("Absorption  ·  R, G, B per metre",absorption) { next in
+                    material(i,"absorption",next.map { max(0,$0) })
+                }
+            }
+            if kind == "OpenPBR" {
+                Text("Edit the full graph through the MaterialX tools or MCP.").font(Theme.label).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+    @ViewBuilder var properties: some View {
+        switch model.selection {
+        case .light(let i):
+            let lamp = shot.lights[i]
+            InspectorGroup(title:model.lightName(i),icon:"lightbulb") {
+                axis("Position  ·  X, Y, Z",lamp["center"] as! [Double]) { setLamp(i,"center",$0) }
+                axis("Emission  ·  R, G, B",lamp["emission"] as! [Double]) { setLamp(i,"emission",$0.map { max(0,$0) }) }
+            }
+        case .object(let i):
+            let item = shot.instances[i], index = item["material"] as! Int
+            InspectorGroup(title:model.objectName(i),icon:"cube") {
+                SettingRow(title:"Material") {
+                    Choices(label:"Material",selected:model.materialName(index),names:shot.materials.indices.map(model.materialName)) { v in
+                        if let key = shot.materials.indices.first(where:{model.materialName($0)==v}) {
+                            model.edit { s in var items = s.instances; items[i]["material"] = key; s.scene["instances"] = items }
+                        }
+                    }
+                }
+                let visibility = item["visibility"] as? Record ?? [:]
+                ForEach(["camera","shadow","secondary"],id:\.self) { ray in
+                    SettingRow(title:ray.capitalized+" rays") {
+                        Toggle(ray,isOn:Binding(get:{visibility[ray] as? Bool ?? true},set:{ value in
+                            model.edit { s in
+                                var items = s.instances, mask = visibility
+                                mask[ray] = value
+                                items[i]["visibility"] = mask
+                                s.scene["instances"] = items
+                            }
+                        })).toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    }
+                }
+                let matrix = item["transform"] as? [[Double]] ?? [[1,0,0],[0,1,0],[0,0,1],[0,0,0]]
+                axis("Position  ·  X, Y, Z",matrix[3]) { p in
+                    model.edit { s in
+                        var items = s.instances, next = matrix
+                        next[3] = p; items[i]["transform"] = next; s.scene["instances"] = items
+                    }
+                }
+            }
+            surface(index)
+        case .material(let i): surface(i)
+        case .camera: cameraPanel
+        case nil:
+            VStack(spacing:14) {
+                Image(systemName:"cursorarrow.click").font(.title)
+                Text("Select a scene item or click an object in the beauty pass.").multilineTextAlignment(.center)
+            }.foregroundStyle(Theme.muted).padding(25)
+        }
+    }
+    func setLamp(_ i:Int,_ key:String,_ value:[Double]) {
+        model.edit { shot in
+            var lamps = shot.lights; lamps[i][key] = value
+            if shot.scene["light"] != nil { shot.scene["light"] = lamps[0] }
+            else { shot.scene["lights"] = lamps }
+        }
+    }
+}

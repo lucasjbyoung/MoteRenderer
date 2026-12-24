@@ -4,11 +4,24 @@ Apple Silicon renderer for macOS. The CPU reference and Metal ray tracer share a
 
 The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift and RenderMan capabilities from Mote measurements.
 
-Today you can [render standalone from the CLI](#render-a-scene). The [planned macOS app](ROADMAP.md#standalone-macos-app) will add a native workspace for scene import, interactive previews and progressive rendering, with `.3ds` first among new import formats.
+Render on the Mac in the [standalone app](#standalone-macos-app) or [from the CLI](#render-a-scene). Both use the same renderer and scene snapshots.
+
+## Standalone macOS app
+
+From the repository root on an Apple Silicon Mac with Xcode, Python 3 and Metal ray tracing, run
+
+```sh
+make -j4 app
+open build/Mote.app
+```
+
+Mote opens **Atelier** and starts rendering. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. The scene outline, inspector and five example scenes each collapse to leave more room for the image.
+
+Open or drop a `.mote` scene. Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when built with it. With the [standalone OpenUSD SDK](docs/USD.md), `make app-usd` adds trusted USD stage import. This is a local development bundle. [3D Studio, OBJ and glTF](ROADMAP.md#bring-in-other-scene-formats) remain planned. See the [keyboard shortcuts and limitations](docs/INTERFACES.md#macos-app) and [render comparisons](docs/RESULTS.md#native-macos-workspace).
 
 ## Licensing
 
-Copyright 2026 Mote Renderer contributors. The original renderer core and supporting source, including the CPU and Metal backends, CLI, MCP server and OpenUSD/Hydra integration, are licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`).
+Copyright 2026 Mote Renderer contributors. The original renderer core and supporting source, including the CPU and Metal backends, macOS app, CLI, MCP server and OpenUSD/Hydra integration, are licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`).
 
 The following five scripts use Blender’s Python API and are licensed separately under the [GNU General Public License, version 3 or later](LICENSES/GPL-3.0-or-later.txt) (`GPL-3.0-or-later`).
 

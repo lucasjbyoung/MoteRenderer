@@ -1,0 +1,45 @@
+# Local development bundle. No host SDK and no changes to /Applications.
+APP_DIR = build/Mote.app/Contents
+APP_OBJ = build/app/Bridge.o build/app/snapshot.o build/app/renderer.o $(if $(PBR_SRC),build/pbr-model.o)
+APP_HEADERS = $(CORE) $(PBR_DEPS) src/output.h src/controls.h src/render_options.h src/metal.h app/Bridge.h Makefile app/App.mk
+APP_SWIFT = $(wildcard app/*.swift)
+APP_SHADERS = $(addprefix src/,trace.h geometry.h transport.h surface_types.h tables.h shading.h path.h integrate.h moments.h path.metal) $(if $(PBR_SRC),src/program.h $(PBR_SHADER))
+
+build/app/Bridge.o: app/Bridge.mm $(APP_HEADERS)
+	mkdir -p build/app
+	$(CXX) $(FLAGS) $(PBR_FLAGS) -Isrc -c $< -o $@
+
+build/app/%.o: src/%.mm $(APP_HEADERS)
+	mkdir -p build/app
+	$(CXX) $(FLAGS) $(PBR_FLAGS) -c $< -o $@
+
+build/app/Mote: $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
+	swiftc -swift-version 5 -O -whole-module-optimization -import-objc-header app/Bridge.h $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) -o $@
+
+.PHONY: app app-usd test-app
+app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.metal $(APP_SHADERS) app/Info.plist
+	mkdir -p $(APP_DIR)/MacOS $(APP_DIR)/Resources/Shaders $(APP_DIR)/Resources/Examples
+	cp app/Info.plist $(APP_DIR)/
+	cp build/app/Mote $(APP_DIR)/MacOS/
+	cp build/app/Mote.icns LICENSE $(APP_DIR)/Resources/
+	cp app/Display.metal $(APP_SHADERS) $(APP_DIR)/Resources/Shaders/
+	cp build/app/examples/*.mote build/app/examples/*.png $(APP_DIR)/Resources/Examples/
+	rm -f $(APP_DIR)/MacOS/mote-render-usd
+	codesign --force -s - build/Mote.app
+
+app-usd: app build/mote-render-usd
+	cp build/mote-render-usd $(APP_DIR)/MacOS/
+	codesign --force -s - build/Mote.app
+
+build/app/examples.stamp: app/examples.py fixtures/atelier.py fixtures/inlay.py fixtures/studio.mote build/mote-render
+	mkdir -p build/app/examples
+	python3 app/examples.py build/app/examples
+	touch $@
+
+build/app/Mote.icns: app/art/Icon.swift
+	mkdir -p build/app/Mote.iconset
+	swift $< build/app/Mote.iconset
+	iconutil -c icns build/app/Mote.iconset -o $@
+
+test-app: app
+	python3 tests/mac_app.py

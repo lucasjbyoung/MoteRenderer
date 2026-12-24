@@ -1,6 +1,37 @@
 # Local renderer interfaces
 
-Use the project root on an Apple Silicon Mac. The core works without Blender, USD or an MCP client. No software installation, preferences edits, network listener or automatic registration. These are development interfaces with no distribution package or compatibility guarantee.
+Use the project root on an Apple Silicon Mac. The core works without Blender, USD or an MCP client. No installer, network listener or automatic DCC registration. The Mac app declares its document type to macOS and uses the standard recent files list. These are development interfaces with no distribution package or compatibility guarantee.
+
+## macOS app
+
+Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mote.app" fixtures/studio.mote` to open an existing document through macOS. The app has one workspace. The document menu lists recent files and the five bundled examples. Finder drops open the first file. A malformed snapshot leaves the previous scene and completed image available.
+
+| Action | Shortcut |
+| --- | --- |
+| Open a scene | ⌘O |
+| Render or restart, cancel | ⌘R, Escape |
+| Toggle outline, inspector, examples | ⌘1, ⌘2, ⌘3 |
+| Fit, actual display pixels | ⌘0, ⌘9 |
+| Undo, redo scene or setting edits | ⌘Z, ⇧⌘Z |
+| Save scene as, export PNG, export EXR if available | ⇧⌘S, ⌘S, ⌘E |
+| Switch light and dark appearance | ⇧⌘L |
+
+### Working with a shot
+
+- **Render** selects Metal or the CPU reference. The display itself requires Metal. The [registry](../src/controls.h) supplies the same seed, sampler, depth, roulette, adaptive and light sampling settings as the CLI. External scenes start at 32 samples per pixel. The bundled still lifes use 1,024 and Studio uses 128. The app enables geometry passes initially. The film keeps the authored frustum when changing resolution. The lock uses the original aspect ratio.
+- **Live updates** submits the latest edit after 350 ms of inactivity. Turn it off to make a group of changes before rendering. Undo retains up to 32 edits. Reset restores the original scene and initial settings. The progress count in adaptive mode is a ceiling across pixels. Pilot work contributes time but no beauty samples. The remaining time estimate is for fixed sampling only.
+- **Camera** adjusts eye, horizontal field of view, film shift, focus and pupil radius. **Selection** edits object translation, material assignment and ray visibility, rectangle position and RGB emission, and basic surface properties. Changes to a shared material affect all its users. The colour picker converts to linear RGB. Glass absorption is per metre. OpenPBR graphs render with the optional layered build. Use the [MaterialX tools](MATERIALS.md) to author them.
+- **Image** supports pinch, double click, zoom buttons and dragging a magnified image. Hover to inspect scene-linear RGB. The beauty menu also shows normals, compressed depth and false-colour object and material IDs from the pinhole [geometry passes](#geometry-passes). A click on a finished image with geometry selects the centre-ray object. IDs are local to this scene. Zoom and exposure are display controls. After a second same-size beauty frame, use the split rectangle and drag to compare the previous and current images.
+- **Export** writes the last completed beauty, even while a replacement is in progress. PNG uses the standard Reinhard and sRGB preview. EXR uses RGB half and the raw file is little-endian RGBA32F with opaque alpha. Display EV, wipes and auxiliary visualisations stay out of the exports. Click the saved filename to reveal it. A `.mote` copy stores the current [v1 snapshot](#snapshot-v1), including camera and resolution. It omits job settings, history and view state. The purple dot marks unsaved scene edits.
+- **Automation** uses that snapshot and the same render settings with the [CLI](#cli) or [MCP](#mcp). Register a saved scene explicitly with `--scene`. The app adds no renderer parameters or network service. MCP works with its own authorised scene catalogue and jobs. It cannot drive a running app window.
+
+### Local builds and checks
+
+`make app-usd` adds the existing local headless USD executable to the bundle. Use Open or drop a trusted `.usd`, `.usda` or `.usdc` stage, confirm access to referenced files and export a converted snapshot if needed. The [standalone translation limits](USD.md#translation-contract) apply. The helper still depends on the separately built local libraries. `make app` and `make test-app` rebuild the normal bundle without the USD helper.
+
+On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed by `python3 tests/mac_app.py`. Keep the test window visible and run GUI suites one at a time. `MOTE_CAPTURE=1 python3 tests/mac_app.py` optionally saves five window captures to ignored `build/app-captures/`. The [test driver](../app/AppChecks.swift) targets its own window in an isolated run, renders the examples and exercises cancellation, edits, failed opens and export. [Python](../tests/mac_app.py) compares results to independent CLI and MCP runs. See [measurements](RESULTS.md#native-macos-workspace).
+
+The app currently has a single render camera, two completed frames and no scene-format importer beyond snapshot v1 and optional USD. Separate free navigation, asset repair, graph editing, multi-document workflows, display colour management beyond sRGB, comprehensive accessibility testing and binary distribution remain open.
 
 ## CLI
 

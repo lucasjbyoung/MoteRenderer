@@ -1,0 +1,147 @@
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let model = Workspace()
+    var window: NSWindow!
+    var pending: URL?
+
+    func applicationDidFinishLaunching(_ notification:Notification) {
+        NSApp.appearance = NSAppearance(named:.darkAqua)
+        menus()
+        let space = NSScreen.main?.visibleFrame.size ?? NSSize(width:1440,height:900)
+        let size = NSSize(width:min(1410,space.width-40),height:min(910,space.height-32))
+        window = NSWindow(contentRect:NSRect(origin:.zero,size:size),
+            styleMask:[.titled,.fullSizeContentView,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.title = "Mote"
+        window.isMovableByWindowBackground = true
+        window.minSize = NSSize(width:1020,height:680)
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.delegate = self
+        let root = NSHostingView(rootView:WorkspaceView(model:model))
+        root.sizingOptions = []
+        window.contentView = root
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        alignTitlebar()
+        NSApp.activate()
+        if model.testing || CommandLine.arguments.contains("--app-test") {
+            print("WINDOW \(window.windowNumber)")
+            fflush(stdout)
+        }
+        let path = CommandLine.arguments.dropFirst().first(where:{$0.hasSuffix(".mote")})
+        model.open(pending ?? path.map { URL(fileURLWithPath:$0) } ?? Workspace.example("Atelier"))
+        if model.testing, let path = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"] {
+            Task { @MainActor in await AppChecks(app:self,folder:URL(fileURLWithPath:path)).run() }
+        }
+    }
+    // Keep AppKit's own close, minimise and full screen controls in the header.
+    func alignTitlebar() {
+        guard let window, !window.styleMask.contains(.fullScreen),
+              let button = window.standardWindowButton(.closeButton),
+              let bar = button.superview?.superview,
+              bar.superview === window.contentView?.superview,
+              bar.frame.height < 56 else { return }
+        bar.setFrameOrigin(NSPoint(x:6,y:window.frame.height-28-bar.frame.height/2))
+    }
+    func windowDidResize(_ notification: Notification) { alignTitlebar() }
+    func windowDidExitFullScreen(_ notification: Notification) { alignTitlebar() }
+    func application(_ application:NSApplication,open urls:[URL]) {
+        guard let url = urls.first else { return }
+        if window == nil { pending = url }
+        else { window.makeKeyAndOrderFront(nil); model.open(url) }
+    }
+    func windowShouldClose(_ sender:NSWindow) -> Bool {
+        NSApp.terminate(nil)
+        return false
+    }
+    func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        if model.saving && !model.testing {
+            let a = NSAlert()
+            a.messageText = "Wait for the export to finish before quitting."
+            a.runModal()
+            return .terminateCancel
+        }
+        if model.modified && !model.testing {
+            let a = NSAlert()
+            a.messageText = "Discard unsaved scene edits and quit?"
+            a.addButton(withTitle:"Cancel")
+            a.addButton(withTitle:"Discard and Quit")
+            guard a.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        }
+        model.invalidate()
+        return .terminateNow
+    }
+    func menus() {
+        let bar = NSMenu()
+        func menu(_ name:String) -> NSMenu {
+            let group = NSMenuItem()
+            bar.addItem(group)
+            let list = NSMenu(title:name)
+            group.submenu = list
+            return list
+        }
+        let app = menu("Mote")
+        app.addItem(withTitle:"About Mote",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        app.addItem(.separator())
+        app.addItem(withTitle:"Hide Mote",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        app.addItem(withTitle:"Quit Mote",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let file = menu("File")
+        file.addItem(withTitle:"Open Scene…",action:#selector(openScene),keyEquivalent:"o")
+        file.addItem(withTitle:"Save Scene As…",action:#selector(saveScene),keyEquivalent:"S")
+        file.addItem(.separator())
+        file.addItem(withTitle:"Export PNG…",action:#selector(png),keyEquivalent:"s")
+        if MREngine.hasEXR() { file.addItem(withTitle:"Export OpenEXR…",action:#selector(exr),keyEquivalent:"e") }
+        file.addItem(.separator())
+        file.addItem(withTitle:"Close",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        let edit = menu("Edit")
+        edit.addItem(withTitle:"Undo",action:#selector(undo(_:)),keyEquivalent:"z")
+        edit.addItem(withTitle:"Redo",action:#selector(redo(_:)),keyEquivalent:"Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle:"Cut",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
+        edit.addItem(withTitle:"Copy",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
+        edit.addItem(withTitle:"Paste",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+        edit.addItem(withTitle:"Select All",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
+        let view = menu("View")
+        view.addItem(withTitle:"Actual Pixels",action:#selector(pixels),keyEquivalent:"9")
+        view.addItem(withTitle:"Fit Image",action:#selector(fit),keyEquivalent:"0")
+        view.addItem(withTitle:"Toggle Scene Outline",action:#selector(left),keyEquivalent:"1")
+        view.addItem(withTitle:"Toggle Inspector",action:#selector(right),keyEquivalent:"2")
+        view.addItem(withTitle:"Toggle Examples",action:#selector(examples),keyEquivalent:"3")
+        view.addItem(.separator())
+        view.addItem(withTitle:"Switch Light / Dark Appearance",action:#selector(appearance),keyEquivalent:"L")
+        let render = menu("Render")
+        render.addItem(withTitle:"Render",action:#selector(start),keyEquivalent:"r")
+        let stop = render.addItem(withTitle:"Cancel Render",action:#selector(cancel),keyEquivalent:"\u{1b}")
+        stop.keyEquivalentModifierMask = []
+        let windows = menu("Window")
+        windows.addItem(withTitle:"Minimize",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
+        windows.addItem(withTitle:"Zoom",action:#selector(NSWindow.performZoom(_:)),keyEquivalent:"")
+        NSApp.windowsMenu = windows
+        NSApp.mainMenu = bar
+    }
+    @objc func openScene() { model.choose() }
+    @objc func saveScene() { if model.source != nil { model.export(.mote) } }
+    @objc func png() { if model.completed != nil { model.export(.png) } }
+    @objc func exr() { if model.completed != nil { model.export(.exr) } }
+    @objc func undo(_ sender:Any?) { model.undo() }
+    @objc func redo(_ sender:Any?) { model.undo(true) }
+    @objc func pixels() { model.zoomPixels() }
+    @objc func fit() { model.fit() }
+    @objc func left() { model.showLeft.toggle() }
+    @objc func right() { model.showRight.toggle() }
+    @objc func examples() { model.showExamples.toggle() }
+    @objc func appearance() {
+        NSApp.appearance = NSAppearance(named:NSApp.appearance?.name == .darkAqua ? .aqua : .darkAqua)
+    }
+    @objc func start() { model.render() }
+    @objc func cancel() { model.cancel() }
+}
+
+let application = NSApplication.shared
+let delegate = AppDelegate()
+application.setActivationPolicy(.regular)
+application.delegate = delegate
+application.run()

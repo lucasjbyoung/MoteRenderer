@@ -952,3 +952,36 @@ build/mote-render render fixtures/studio.mote --backend metal --width 640 --heig
 ```
 
 Both runs reported 10 completed batches, ending at 13, 26, 39, 52, 65, 78, 91, 104, 117 and 128 samples per pixel. The final raw RGBA32F files matched byte for byte. The batch size depends on resolution. The CLI reports sampling progress before it finishes writing output. The app will need to distinguish those stages and measure time to first visible pixels separately.
+
+## Native macOS workspace
+
+2026-12-24 · Apple M5 Max, 128 GiB, macOS 27.4 arm64, Xcode 27.3, Swift 6.4.4 in Swift 5 mode, Apple Clang 21, OpenEXR 3.5.5, optional OpenPBR and standalone OpenUSD 26.05. [App and controls](INTERFACES.md#macos-app) · [Implementation](DESIGN.md#standalone-macos-app) · [Test harness](../tests/mac_app.py).
+
+```sh
+make -j5 test
+make -j5 test-app
+make -j5 app-usd
+python3 tests/mac_app.py
+python3 tests/mac_app.py
+MOTE_CAPTURE=1 python3 tests/mac_app.py
+open -a "$PWD/build/Mote.app" fixtures/studio.mote
+```
+
+The two consecutive USD-enabled runs below used separate app processes on a visible desktop, without screenshot waits. The test launched the signed local bundle executable from a scratch working directory. Both runs used seed 42, stratified sampling, power-weighted light selection, depth 10 and roulette from 3, except for the adaptive case. Geometry was enabled except in that case. The Mac times start at render submission after file loading and initial validation, including any queue wait, renderer creation, CPU copies for previews, geometry and final publication. CLI times use the fresh process's reported `render_ms`. Neither column includes encoding. Scene loading and reuse of pipelines and acceleration data differ, so these figures do not establish a general speedup.
+
+| Frame | Resolution | Samples per pixel | Mac runs (ms) | CLI runs (ms) | Exact comparison |
+| --- | --- | ---: | ---: | ---: | --- |
+| Atelier · Metal | 960 × 600 | 1,024 | 1539.64 / 1506.98 | 1422.34 / 1433.59 | CLI RGBA32F |
+| Studio · Metal | 640 × 480 | 128 | 31.02 / 25.65 | 78.09 / 91.99 | CLI and MCP RGBA32F and geometry, CLI PNG and EXR |
+| Studio · shifted | 640 × 480 | 32 | 28.50 / 31.33 | 77.85 / 74.61 | CLI and MCP RGBA32F |
+| Shifted · CPU | 160 × 120 | 4 | 16.44 / 17.76 | 12.32 / 12.05 | CLI and MCP RGBA32F |
+| Shifted · adaptive Metal | 160 × 120 | 64 ceiling | 15.17 / 16.17 | 71.77 / 70.43 | CLI and MCP RGBA32F |
+| Glaze · OpenPBR Metal | 160 × 100 | 32 | 93.24 / 89.99 | 221.05 / 233.07 | CLI RGBA32F |
+| Studio · USD Metal | 160 × 120 | 32 | 43.03 / 44.42 | 78.34 / 73.95 | Standalone USD CLI RGBA32F |
+
+- **Startup and progress**. Process launch to the window marker took 248.89 / 224.38 ms. From the start of the in-app check just after the open request, the first Atelier drawable presentation callback arrived at 102.72 / 125.47 ms. The first CPU preview reached the UI 72.49 / 77.48 ms after render submission. Atelier's GPU beauty commands totalled 1419.83 / 1385.10 ms. The complete app film took 8.2% / 5.1% longer than the respective CLI measurement with the above timing differences. Peak child RSS reported before CLI comparisons was 459.1 / 471.2 MiB for the test sequence. This does not account for all unified GPU allocations.
+- **Edit and cancellation**. Requested 65,536 samples at 640 × 480, waited for a partial frame and cancelled. The app reported 884 / 910 samples and acknowledged in 6.68 / 6.25 ms including test polling. The unchanged complete frame survived. A second active job was superseded by edits to the sample budget and camera shift `[0.21,-0.12]`. Edit to completion took 379.03 / 385.93 ms including the 350 ms delay. Reopening the saved snapshot reproduced beauty and geometry exactly. An invalid document left that scene and frame intact. The adaptive test used independent sampling, seed 97, target 50 per thousand, minimum 4 and pilot 16.
+- **Visible controls**. A real window received local mouse events to collapse and restore the outline, select Camera and pick the vase from the geometry buffer. The test waited for presentation of beauty, normals, depth, object ID and material ID. Reviewed captures of the dark and light layouts, 1:1 view, selection, in-progress rendering and A/B divider. Separately opened Studio through Launch Services and inspected the 160 × 120 result. A first concurrent desktop run timed out waiting for picking. The test now waits for layout and uses the actual Metal view bounds. Keep desktop suites separate. The other 960 × 600, 1,024-sample examples completed in 3776–3787 ms for Inlay, 2183–2252 ms for Jade and 1103–1118 ms for Orbit.
+- **Build coverage**. A clean source export without any optional SDK directories passed `make -j5 HAVE_EXR=no test-app`, including the CLI and MCP comparisons available in that build. The normal layered `make test-app` passed. Both USD-enabled runs above passed. The final raw files were compared as bytes before display transforms. The core `make test`, `make test-cli-usd`, `make test-record`, `make test-viewer`, `make test-blender` and `make test-blender-ui` passed. Inspected the sphere and room previews and RGB half EXR headers at 320 × 200 and 160 × 120. The test reader checked the pixels.
+- **Independent material regression**. `python3 bench/atelier.py --glaze` at 320 × 200 gave stratified RMS relative L2 of 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp against the 8,192-spp reference. At 720 × 450 and seed 42, all four 64-spp raw beauty frames matched, including the run with sampling statistics.
+- **Limits**. Only the original Studio ASCII stage was exercised through the app's USD helper. Import time, packaged USD dependencies, Finder drops, full-screen and VoiceOver behaviour, other displays and sustained large-film use still need independent checks. These measurements include warm system shader caches. A separate first Glaze invocation took 3.17 s during other desktop work. Timing is observational, with no performance threshold or assumed startup guarantee. No Houdini or Maya runtime was involved.

@@ -1,0 +1,50 @@
+"""Build the local scene shelf using only Mote's original fixtures."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+out=Path(sys.argv[1]).resolve()
+cli=Path("build/mote-render").resolve()
+backend="metal" if "metalRT=1" in subprocess.check_output([cli,"info"],text=True) else "cpu"
+
+
+def fixture(name,*args):
+    return json.loads(subprocess.check_output([sys.executable,f"fixtures/{name}.py",*args]))
+
+
+def generate(name,doc):
+    src=out/(name+".mote")
+    src.write_text(json.dumps(doc,separators=(",",":")))
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        dest=Path(tmp)/"images"
+        subprocess.run([cli,"render",src,"--output",dest,"--spp","256","--backend",backend,
+                        "--width","240","--height",str(round(240*doc["height"]/doc["width"]))],
+                       check=True,stdout=subprocess.DEVNULL)
+        shutil.copyfile(dest/"frame.png",out/(name+".png"))
+
+
+def crop(doc,eye,scale,focus):
+    camera=doc["camera"]
+    camera.update(eye=eye,focus=focus,radius=.015)
+    for k in ("right","up"):
+        camera[k]=[v*scale for v in camera[k]]
+    return doc
+
+
+generate("Atelier",fixture("atelier"))
+generate("Inlay",crop(fixture("inlay"),[-.8,2.55,6.8],.86,7))
+jade=fixture("atelier","--tinted")
+jade["materials"][0]["color"]=[.07,.16,.14]
+generate("Jade",crop(jade,[.78,1.48,4.9],.69,4.3))
+orbit=fixture("atelier")
+orbit["materials"][0]["color"]=[.08,.05,.15]
+orbit["materials"][2]["color"]=[.53,.49,.98]
+orbit["materials"][5]["color"]=[.96,.28,.25]
+orbit["instances"]=[orbit["instances"][i] for i in (0,7,8,9)]
+for inst,(x,y,z,r) in zip(orbit["instances"][1:],[(.42,.85,-.4,.85),(-.89,.62,0,.62),(0,.35,1.25,.35)]):
+    inst["transform"]=[[r,0,0],[0,r,0],[0,0,r],[x,y,z]]
+generate("Orbit",crop(orbit,[-.1,1.74,5],.92,5))
+generate("Studio",json.loads(Path("fixtures/studio.mote").read_text()))

@@ -1,0 +1,432 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import Metal
+
+typealias Record = [String:Any]
+
+enum Selection: Equatable {
+    case camera, light(Int), object(Int), material(Int)
+}
+
+enum Panel: String, CaseIterable {
+    case render = "Render", camera = "Camera", selection = "Selection"
+}
+
+enum Pass: Int, CaseIterable, Identifiable {
+    case beauty, normals, depth, objects, materials
+    var id: Int { rawValue }
+    var title: String { ["Beauty","Normals","Depth","Object ID","Material ID"][rawValue] }
+}
+
+struct Shot {
+    var scene: Record
+    var revision = 0
+    var options: Record
+    var settings: Record {
+        var settings = options
+        settings["width"] = scene["width"]
+        settings["height"] = scene["height"]
+        return settings
+    }
+    var width: Int { scene["width"] as? Int ?? 0 }
+    var height: Int { scene["height"] as? Int ?? 0 }
+    var camera: Record { scene["camera"] as? Record ?? [:] }
+    var materials: [Record] { scene["materials"] as? [Record] ?? [] }
+    var instances: [Record] { scene["instances"] as? [Record] ?? [] }
+    var lights: [Record] {
+        if let single = scene["light"] as? Record { return [single] }
+        return scene["lights"] as? [Record] ?? []
+    }
+    var backend: String { options["backend"] as? String ?? "metal" }
+    var spp: Int { options["spp"] as? Int ?? 32 }
+    var adaptive: Bool { (options["noise_permille"] as? Int ?? 0) != 0 }
+    static let registry = MREngine.options()
+    static var defaults: Record {
+        var defaults = registry.compactMapValues { $0["default"] }
+        defaults["aovs"] = "geometry"
+        return defaults
+    }
+    var triangles: Int {
+        let meshes = scene["meshes"] as? [Record] ?? []
+        let counts = meshes.map { ($0["indices"] as? NSArray)?.count ?? 0 }
+        return instances.reduce(0) { $0 + counts[$1["mesh"] as! Int] / 3 }
+    }
+}
+
+struct ResultFrame {
+    let image: MRImage
+    let shot: Shot
+    let elapsed: Double
+}
+
+enum Output: String {
+    case png, exr, rgba, mote
+    var label: String {
+        switch self {
+        case .png: return "PNG image"
+        case .exr: return "OpenEXR image"
+        case .rgba: return "Linear RGBA32F"
+        case .mote: return "Mote scene"
+        }
+    }
+}
+
+struct AppError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+// The model is owned by the main thread. Workers only receive immutable values.
+final class Workspace: ObservableObject {
+    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio"]
+    static let resources = Bundle.main.resourceURL!
+    static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
+    static var hasUSD: Bool { FileManager.default.isExecutableFile(atPath: usd.path) }
+    static func example(_ name: String, ext: String = "mote") -> URL {
+        resources.appendingPathComponent("Examples/\(name).\(ext)")
+    }
+    let deviceName = MTLCreateSystemDefaultDevice()?.name ?? "Metal unavailable"
+    var presented: ((Int,UInt32) -> Void)?
+    let testing = CommandLine.arguments.contains("--app-test") &&
+        ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"] != nil
+    private let queue = DispatchQueue(label:"Mote.Render",qos:.userInitiated)
+    private let engine = MREngine()
+    private var generation = 0
+    private var job: MRJob?
+    private var pending: DispatchWorkItem?
+    private var undoStack: [Shot] = []
+    private var redoStack: [Shot] = []
+    private var original: Shot?
+    private var savedRevision = 0
+    private var revision = 0
+    @Published private(set) var source: URL?
+    @Published private(set) var shot = Shot(scene:[:],options:Shot.defaults)
+    @Published private(set) var triangleCount = 0
+    @Published private(set) var completed: ResultFrame?
+    @Published private(set) var previous: ResultFrame?
+    @Published private(set) var preview: MRImage?
+    @Published private(set) var phase = "Opening scene"
+    @Published private(set) var rendering = false
+    @Published private(set) var loading = false
+    @Published private(set) var saving = false
+    @Published private(set) var samples = 0
+    @Published private(set) var start = Date()
+    @Published private(set) var firstPreview: Double?
+    @Published private(set) var modified = false
+    @Published var selection: Selection?
+    @Published var panel = Panel.render
+    @Published var pass = Pass.beauty
+    @Published var error: String?
+    @Published var exposure = 0.0
+    @Published var zoom = 1.0
+    @Published var pixelZoom = 1.0
+    @Published var pan = CGSize.zero
+    @Published var comparing = false
+    @Published var split = 0.5
+    @Published var showLeft = true
+    @Published var showRight = true
+    @Published var showExamples = true
+    @Published var live = true {
+        didSet { if !live { pending?.cancel(); pending = nil } }
+    }
+    @Published var lastExport: URL?
+    @Published var recents = NSDocumentController.shared.recentDocumentURLs
+    var title: String { source?.deletingPathExtension().lastPathComponent ?? "Mote" }
+    var exampleName: String? { Self.examples.contains(title) && source == Self.example(title) ? title : nil }
+    var frame: MRImage? { preview ?? completed?.image }
+    var canUndo: Bool { !undoStack.isEmpty }
+    var canRedo: Bool { !redoStack.isEmpty }
+    var basis = CGSize(width:1,height:1)
+    var canCompare: Bool {
+        guard let a = completed?.image, let b = previous?.image else { return false }
+        return !rendering && a.width == b.width && a.height == b.height && pass == .beauty
+    }
+    var useGeometry: Bool { shot.options["aovs"] as? String == "geometry" }
+    var isAtelier: Bool { ["Atelier","Jade","Inlay"].contains(exampleName ?? "") }
+
+    func objectName(_ i: Int) -> String {
+        if isAtelier {
+            return ["Backdrop","Left plinth","Left trim","Right plinth","Right trim","Fluted vase","Glass bowl","Brass sphere","Clay sphere","Small sphere"][i]
+        }
+        if exampleName == "Orbit" { return ["Backdrop","Iris","Coral","Satellite"][i] }
+        if exampleName == "Studio" { return ["Floor","Pyramid"][i] }
+        return "Object \(i+1)"
+    }
+    func materialName(_ i: Int) -> String {
+        if isAtelier {
+            return ["Midnight","Slate","Brass",exampleName == "Atelier" ? "Clear glass" : "Jade glass",
+                    exampleName == "Inlay" ? "Porcelain" : "Terracotta","Linen"][i]
+        }
+        return "\(materialKind(i)) \(i+1)"
+    }
+    func materialKind(_ i: Int) -> String {
+        let k = shot.materials[i]["kind"] as? String ?? ""
+        return k == "open_pbr_surface" ? "OpenPBR" : k.capitalized
+    }
+    func lightName(_ i: Int) -> String {
+        isAtelier ? ["Key light","Rim light","Top light"][i] : "Area light \(i+1)"
+    }
+
+    func zoomPixels() { zoom = pixelZoom; pan = .zero }
+    func fit() { zoom = 1; pan = .zero }
+    func select(_ value: Selection) {
+        selection = value
+        panel = value == .camera ? .camera : .selection
+        showRight = true
+    }
+    func choose() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = (Self.hasUSD ? ["mote","usd","usda","usdc"] : ["mote"]).compactMap { UTType(filenameExtension:$0) }
+        p.canChooseDirectories = false
+        p.allowsMultipleSelection = false
+        p.prompt = "Open Scene"
+        if p.runModal() == .OK, let url = p.url { open(url) }
+    }
+    private func confirmUSD() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Open this USD stage?"
+        alert.informativeText = "USD can read files referenced by this stage. Only open stages from sources you trust."
+        alert.addButton(withTitle:"Open")
+        alert.addButton(withTitle:"Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+    func open(_ url: URL) {
+        let ext = url.pathExtension.lowercased()
+        if ext != "mote" {
+            guard Self.hasUSD && ["usd","usda","usdc"].contains(ext) else {
+                error = Self.hasUSD ? "Choose a .mote, .usd, .usda or .usdc file." : "Choose a .mote scene. USD needs the optional USD build."
+                return
+            }
+            let testStage = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"].map {
+                URL(fileURLWithPath:$0).appendingPathComponent("studio.usda")
+            }
+            if !(testing && url == testStage) && !confirmUSD() { return }
+        }
+        if modified && !testing {
+            let a = NSAlert()
+            a.messageText = "Discard unsaved scene edits?"
+            a.informativeText = "Choose Cancel to keep working or save a copy."
+            a.addButton(withTitle:"Cancel")
+            a.addButton(withTitle:"Discard Edits")
+            guard a.runModal() == .alertSecondButtonReturn else { return }
+        }
+        invalidate()
+        let token = generation
+        loading = true; phase = "Opening scene"; error = nil
+        queue.async {
+            do {
+                let doc = try Self.read(url)
+                try MREngine.validate(doc)
+                var next = Shot(scene:doc,options:Shot.defaults)
+                let title = url.deletingPathExtension().lastPathComponent
+                let demo = Self.examples.contains(title) && url == Self.example(title)
+                if demo { next.options["spp"] = title == "Studio" ? 128 : 1024 }
+                let triangles = next.triangles
+                DispatchQueue.main.async { [self, next] in
+                    guard generation == token else { return }
+                    selection = nil; panel = .render
+                    shot = next; original = next; triangleCount = triangles
+                    basis = CGSize(width:next.width,height:next.height)
+                    savedRevision = 0; modified = false; source = url
+                    loading = false; completed = nil; previous = nil; lastExport = nil
+                    exposure = 0; fit(); pass = .beauty; comparing = false
+                    undoStack.removeAll(); redoStack.removeAll()
+                    if !demo && !testing {
+                        NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                        recents = NSDocumentController.shared.recentDocumentURLs
+                    }
+                    render()
+                }
+            } catch {
+                DispatchQueue.main.async { [self] in
+                    guard generation == token else { return }
+                    loading = false; phase = "Open failed"; self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    static func read(_ url: URL) throws -> Record {
+        let fm = FileManager.default
+        let limit = 128*1024*1024
+        var file = url
+        var temp: URL?
+        defer { if let temp { try? fm.removeItem(at:temp) } }
+        if url.pathExtension.lowercased() != "mote" {
+            let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+            temp = folder
+            file = folder.appendingPathComponent("snapshot.mote")
+            let log = folder.appendingPathComponent("log")
+            try Data().write(to:file); try Data().write(to:log)
+            let out = try FileHandle(forWritingTo:file), err = try FileHandle(forWritingTo:log)
+            let task = Process()
+            task.executableURL = usd
+            task.arguments = ["snapshot",url.path]
+            task.standardOutput = out; task.standardError = err
+            try task.run(); task.waitUntilExit()
+            try out.close(); try err.close()
+            if task.terminationStatus != 0 {
+                let text = try String(contentsOf:log,encoding:.utf8)
+                throw AppError(text.isEmpty ? "Could not import this USD stage." : String(text.suffix(512)))
+            }
+        }
+        let info = try file.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey])
+        guard info.isRegularFile == true, (info.fileSize ?? 0) <= limit else { throw AppError("Choose a scene file up to 128 MiB.") }
+        let data = try Data(contentsOf:file)
+        guard data.count <= limit, let doc = try JSONSerialization.jsonObject(with:data) as? Record else {
+            throw AppError("This file does not contain a Mote scene.")
+        }
+        return doc
+    }
+
+    func invalidate() {
+        generation += 1; pending?.cancel(); pending = nil
+        job?.cancel(); job = nil
+        rendering = false; preview = nil
+    }
+    func cancel() {
+        guard rendering, phase != "Cancelling" else { return }
+        phase = "Cancelling"; job?.cancel()
+    }
+    func render() {
+        guard source != nil && !loading else { return }
+        invalidate()
+        let token = generation, request = shot, ticket = MRJob()
+        job = ticket; rendering = true; samples = 0; firstPreview = nil; start = Date()
+        phase = "Preparing"; comparing = false; pass = .beauty
+        let begin = start
+        let displaySlot = DispatchSemaphore(value:1)
+        queue.async { [self] in
+            do {
+                let result = try engine.render(request.scene,settings:request.settings,job:ticket) { n,frame in
+                    // A busy UI can skip previews without delaying the next batch.
+                    if frame != nil && displaySlot.wait(timeout:.now()) != .success { return }
+                    DispatchQueue.main.async { [self] in
+                        defer { if frame != nil { displaySlot.signal() } }
+                        guard generation == token, phase != "Cancelling" else { return }
+                        samples = Int(n)
+                        phase = samples == request.spp ? "Finishing" : "Rendering"
+                        if let frame {
+                            if preview == nil { firstPreview = Date().timeIntervalSince(begin) }
+                            preview = frame
+                        }
+                    }
+                }
+                DispatchQueue.main.async { [self] in
+                    guard generation == token else { return }
+                    if phase == "Cancelling" { finishCancel(); return }
+                    let elapsed = Date().timeIntervalSince(begin)
+                    previous = completed
+                    completed = ResultFrame(image:result,shot:request,elapsed:elapsed)
+                    rendering = false; job = nil; preview = nil; phase = "Render complete"
+                }
+            } catch {
+                DispatchQueue.main.async { [self] in
+                    guard generation == token else { return }
+                    if phase == "Cancelling" { finishCancel(); return }
+                    rendering = false; job = nil; preview = nil; phase = "Render failed"
+                    self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+    private func finishCancel() {
+        rendering = false; phase = "Cancelled"; job = nil; preview = nil
+    }
+    func edit(scene: Bool = true, _ body: (inout Shot) -> Void) {
+        guard !loading && source != nil else { return }
+        undoStack.append(shot)
+        if undoStack.count > 32 { undoStack.removeFirst() }
+        redoStack.removeAll()
+        body(&shot)
+        if scene { revision += 1; shot.revision = revision }
+        changed()
+    }
+    func undo(_ redo: Bool = false) {
+        guard !loading else { return }
+        if redo {
+            guard let next = redoStack.popLast() else { return }
+            undoStack.append(shot); shot = next
+        } else {
+            guard let prior = undoStack.popLast() else { return }
+            redoStack.append(shot); shot = prior
+        }
+        changed()
+    }
+    func restore() {
+        if let original { edit(scene:false) { $0 = original } }
+    }
+    func toggleVisibility(_ index:Int) {
+        let mask = original?.instances[index]["mask"] as? Int ?? 255
+        edit { shot in
+            var list = shot.instances
+            list[index]["mask"] = list[index]["mask"] as? Int == 0 ? (mask == 0 ? 255 : mask) : 0
+            shot.scene["instances"] = list
+        }
+    }
+    private func changed() {
+        modified = shot.revision != savedRevision
+        invalidate()
+        phase = "Settings changed"
+        if live {
+            let token = generation
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.generation == token else { return }
+                self.render()
+            }
+            pending = work
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:work)
+        }
+    }
+    func export(_ type: Output) {
+        guard !saving else { return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = title + "." + type.rawValue
+        if let t = UTType(filenameExtension:type.rawValue) { panel.allowedContentTypes = [t] }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        save(type,to:url)
+    }
+    func save(_ type: Output,to url: URL) {
+        guard !saving else { return }
+        guard !url.resolvingSymlinksInPath().path.hasPrefix(Bundle.main.bundlePath + "/") else {
+            error = "Choose a folder outside the Mote application."
+            return
+        }
+        let image = completed?.image, doc = shot.scene, saved = shot.revision, file = source
+        saving = true
+        DispatchQueue.global(qos:.userInitiated).async {
+            do {
+                try Self.write(type: type,doc:doc,image:image,to:url)
+                DispatchQueue.main.async { [self] in
+                    saving = false
+                    if file == source {
+                        lastExport = url
+                        if type == .mote { savedRevision = saved; modified = shot.revision != saved }
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async { [self] in saving = false; self.error = error.localizedDescription }
+            }
+        }
+    }
+    static func write(type: Output,doc: Record,image: MRImage?,to url: URL) throws {
+        if type == .mote {
+            try MREngine.validate(doc)
+            let data = try JSONSerialization.data(withJSONObject:doc,options:[.sortedKeys])
+            guard data.count <= 128*1024*1024 else { throw AppError("Scene exceeds the 128 MiB snapshot limit.") }
+            try data.write(to:url,options:.atomic)
+            return
+        }
+        guard let image else { throw AppError("Render an image first.") }
+        if type == .rgba { try image.rgba.write(to:url,options:.atomic); return }
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { try? fm.removeItem(at:folder) }
+        let stem = folder.appendingPathComponent("image")
+        try image.encode(at:stem.path)
+        try Data(contentsOf:stem.appendingPathExtension(type.rawValue)).write(to:url,options:.atomic)
+    }
+}
