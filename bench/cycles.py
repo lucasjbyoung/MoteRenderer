@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Mote Renderer contributors
+# Distributed without warranty. See LICENSES/GPL-3.0-or-later.txt.
+
 """Run with the existing Blender CLI and --background --factory-startup."""
 import bpy
 from pathlib import Path

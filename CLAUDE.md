@@ -2,6 +2,8 @@
 
 Follow [AGENTS.md](AGENTS.md) as the shared contributor guide. Update the same roadmap and test record. Follow the [feature, quality and MCP coverage requirements](docs/PARITY.md) for every new artist control.
 
+Preserve the [source licence split](README.md#licensing). The core uses Apache-2.0. Five scripts that call Blender APIs use GPL-3.0-or-later. Check new host imports with `python3 tests/licensing.py`. Keep downloaded libraries, external assets and generated shaders under their own terms.
+
 For the standalone Hydra and viewer builds see [USD integration](docs/USD.md). The [roadmap](ROADMAP.md) records host gates and the [results](docs/RESULTS.md) distinguish headless, viewport and recorder evidence.
 
 See [local CLI, MCP and Blender](docs/INTERFACES.md) for the shared snapshot and worker protocol. Keep Blender tests in isolated factory sessions. Follow the source publication instructions in AGENTS.md for [MoteRenderer](https://github.com/lucasjbyoung/MoteRenderer). Keep website and community launch work separate.

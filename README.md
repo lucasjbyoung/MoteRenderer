@@ -1,8 +1,20 @@
 # Mote Renderer
 
-Apple Silicon renderer for macOS. The CPU reference and Metal ray tracer share a host-independent scene and transport implementation. Tested locally in Blender 5.3.1 and upstream OpenUSD 26.05 including usdview and usdrecord. An earlier delegate revision compiled and linked against Houdini 22.0.508’s bundled USD. Running it in Solaris requires an eligible licence. Maya requires a matching installation and devkit. This is a development build. Source licensing and binary releases are still under review. See [dependency and licence notes](docs/DEPENDENCIES.md).
+Apple Silicon renderer for macOS. The CPU reference and Metal ray tracer share a host-independent scene and transport implementation. Tested locally in Blender 5.3.1 and upstream OpenUSD 26.05 including usdview and usdrecord. An earlier delegate revision compiled and linked against Houdini 22.0.508’s bundled USD. Running it in Solaris requires an eligible licence. Maya requires a matching installation and devkit. This is a development build. Binary releases are still under review.
 
 The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift and RenderMan capabilities from Mote measurements.
+
+## Licensing
+
+Copyright 2026 Mote Renderer contributors. The original renderer core and supporting source, including the CPU and Metal backends, CLI, MCP server and OpenUSD/Hydra integration, are licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`).
+
+The following five scripts use Blender’s Python API and are licensed separately under the [GNU General Public License, version 3 or later](LICENSES/GPL-3.0-or-later.txt) (`GPL-3.0-or-later`).
+
+- [Render engine](blender/mote_engine.py) and [Atelier demonstration](blender/atelier.py)
+- [Integration tests](tests/blender.py) and [viewport tests](tests/atelier_view.py)
+- [Cycles comparison](bench/cycles.py)
+
+The Blender adapter exchanges scene data and rendered frames with the standalone executable. Third-party libraries, SDKs and external assets retain their own terms. See [dependency and licence notes](docs/DEPENDENCIES.md).
 
 ## OpenPBR and MaterialX
 
@@ -72,7 +84,7 @@ For thickness-dependent jade glass, run `python3 fixtures/atelier.py --tinted > 
 
 To generate a ready-to-open **Blender demonstration**, run `python3 blender/atelier.py` and use the printed Open Atelier.command launcher. It loads the engine before opening the saved .blend. Append `--tinted` to the Python command for the absorbing bowl.
 
-Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison) to measure setup, GPU commands and image differences with `mote_status` and `mote_compare`. See [CLI, Blender and MCP](docs/INTERFACES.md) for formats, host limits and exact commands. Load `blender/mote_engine.py` using Blender's `--python` switch to register Mote in one session. Start `python3 tools/mote_mcp.py` from a local MCP client. Its [nine core tools and optional MaterialX tool](docs/INTERFACES.md#mcp) expose all 14 standalone render settings and let clients inspect and edit private revisions of named snapshots. For example, set `--depth 16 --roulette 4 --sampler independent` in the CLI or pass the equivalent settings to `mote_validate` and `mote_render`. With the optional USD build the operator can [freeze trusted USD stages at startup](docs/INTERFACES.md#mcp). Use [operator PNG import](docs/INTERFACES.md#operator-png-import) to freeze named files for texture edits. Live host control and USD layer editing remain open.
+Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison) to measure setup, GPU commands and image differences with `mote_status` and `mote_compare`. See [CLI, Blender and MCP](docs/INTERFACES.md) for formats, host limits and exact commands. Load `blender/mote_engine.py` using Blender's `--python` switch to register Mote in one session. Start `python3 tools/mote_mcp.py` from a local MCP client. Its [ten core tools and optional MaterialX tool](docs/INTERFACES.md#mcp) expose all 14 standalone render settings and let clients inspect and edit private revisions of named snapshots. For example, set `--depth 16 --roulette 4 --sampler independent` in the CLI or pass the equivalent settings to `mote_validate` and `mote_render`. With the optional USD build the operator can [freeze trusted USD stages at startup](docs/INTERFACES.md#mcp). Use [operator PNG import](docs/INTERFACES.md#operator-png-import) to freeze named files for texture edits. Live host control and USD layer editing remain open.
 
 ## Regression tests
 

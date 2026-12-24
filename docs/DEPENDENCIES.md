@@ -1,6 +1,6 @@
 # Provenance and release gates · 2026-12-23
 
-Engineering inventory for the public source tree. Licence decisions are pending. No vendoring. Links below pin the GitHub default HEAD observed on this date and the actual license path inspected at that commit. These are research snapshots, not a dependency lockfile. Only license headers/text and selected project documentation were reviewed, no full-tree audit. A permissive root file cannot clear individual assets or linked libraries.
+Engineering inventory for the public source tree. [Original source licences](../README.md#licensing) were selected on 2026-12-24. Third-party distribution review remains open. No vendoring. Links below pin the GitHub default HEAD observed on this date and the actual license path inspected at that commit. These are research snapshots, not a dependency lockfile. Only license headers/text and selected project documentation were reviewed, no full-tree audit. A permissive root file cannot clear individual assets or linked libraries.
 
 ## Active build
 
@@ -44,7 +44,7 @@ Installed Homebrew [OpenEXR](https://github.com/AcademySoftwareFoundation/openex
 
 ## Decision and separate risks
 
-Recommend [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) for original contributions because it spells out patent terms and change notices. [MIT](https://opensource.org/license/mit) is shorter with lower notice overhead but less explicit on patents. Owner decision pending. No project license granted here. Maintain a per-release manifest of hashes, origins, linked libraries, code generators, assets, model weights, notices, contributor rights and local changes.
+The original renderer core and its supporting source use [Apache-2.0](../LICENSE). The [five named Blender API scripts](../README.md#licensing) use [GPL-3.0-or-later](../LICENSES/GPL-3.0-or-later.txt) and carry per-file SPDX identifiers. The full texts come from the [Apache Software Foundation](https://www.apache.org/licenses/LICENSE-2.0.txt) and the [Free Software Foundation](https://www.gnu.org/licenses/gpl-3.0.txt). These selections concern original source. Each dependency keeps its own terms. Maintain a per-release manifest of hashes, origins, linked libraries, code generators, assets, model weights, notices, contributor rights and local changes.
 
 Paper publication, permissive licenses and independent implementation do not settle third-party patent claims. No patent search or freedom-to-operate opinion. Review techniques and jurisdictions separately before distribution. Use published math, original code and authored fixtures. No extraction from commercial software.
 
@@ -70,7 +70,7 @@ The optional second comparator is [Mitsuba 3.9.1](https://github.com/mitsuba-ren
 
 ### M4 local interfaces
 
-The original Python adapter runs inside the existing arm64 Blender 5.3.1 (6dba84d904e6, Python 3.13.13, bundled NumPy 2.3.4). Use only public [RenderEngine](https://docs.blender.org/api/current/bpy.types.RenderEngine.html), [dependency graph](https://docs.blender.org/api/current/bpy.types.Depsgraph.html) and [GPU](https://docs.blender.org/api/current/gpu.types.html) APIs. No copied add-on, template or binary. Blender communicates through data files with a separate native program. Keep adapter licensing and distribution under review independently of the core. Blender's [extension platform](https://docs.blender.org/manual/en/latest/advanced/extensions/licenses.html) requires GPL-3.0-or-later for add-ons. Recheck the target channel, bundled [NumPy notices](https://numpy.org/doc/stable/license.html) and compatibility before any distribution. No Blender binary or extension package is included.
+The original Python adapter runs inside the existing arm64 Blender 5.3.1 (6dba84d904e6, Python 3.13.13, bundled NumPy 2.3.4). Use only public [RenderEngine](https://docs.blender.org/api/current/bpy.types.RenderEngine.html), [dependency graph](https://docs.blender.org/api/current/bpy.types.Depsgraph.html) and [GPU](https://docs.blender.org/api/current/gpu.types.html) APIs. No copied add-on, template or binary. Blender communicates through data files with a separate native program. The GPL selection follows Blender’s [Python API guidance](https://www.blender.org/support/faq/) and [Extensions terms](https://extensions.blender.org/terms-of-service/). Keep the renderer executable separate. Check the platform’s asset and binary restrictions before proposing an extension package. Recheck the target channel, bundled [NumPy notices](https://numpy.org/doc/stable/license.html) and compatibility before any distribution. No Blender binary or extension package is included.
 
 The CLI uses existing Foundation JSON and renderer dependencies. The local MCP implementation and tests use installed Python 3.13.12 standard library only ([PSF terms](https://docs.python.org/3/license.html)). No MCP SDK, network transport or vendored runtime. Follow the public [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25).
 

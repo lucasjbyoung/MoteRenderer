@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Mote Renderer contributors
+# Distributed without warranty. See LICENSES/GPL-3.0-or-later.txt.
+
 """UI check for an already generated Atelier scene. Invoked by the isolated launcher."""
 import os
 from pathlib import Path

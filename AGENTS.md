@@ -2,6 +2,8 @@
 
 Read README.md, ROADMAP.md, docs/DESIGN.md and docs/RESULTS.md before editing. Keep these Markdown files current for both Claude and Codex. Record test commands, toolchain, scene parameters, measured results and known gaps. Keep changes scoped and respect local edits.
 
+Preserve the [source licence split](README.md#licensing). The core uses Apache-2.0. Five scripts that call Blender APIs use GPL-3.0-or-later. Check new host imports with `python3 tests/licensing.py`. Keep downloaded libraries, external assets and generated shaders under their own terms.
+
 - Commit and push verified source milestones to [MoteRenderer](https://github.com/lucasjbyoung/MoteRenderer) on `main`. Check the staged file list, run `git diff --cached --check` and verify the published commit. Keep local branches, downloaded SDKs, generated binaries, external assets, machine paths and private notes out of pushes. Use the project owner’s GitHub noreply address for automation on this device.
 - Website work, public branding, third-party outreach, binary releases, purchases, host installs and machine changes remain separate decisions.
 - Author fixtures and implementations from public research. No proprietary code, reverse engineering, commercial shader extraction, unverified assets, generated build products or binary commits. Update docs/DEPENDENCIES.md before introducing dependencies. Preserve all applicable notices.

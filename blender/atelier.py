@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Mote Renderer contributors
+# Distributed without warranty. See LICENSES/GPL-3.0-or-later.txt.
+
 """Build a local Blender demonstration and compare the saved .blend with native Metal.
 
 Run via python3 blender/atelier.py from the checkout after building mote-render.

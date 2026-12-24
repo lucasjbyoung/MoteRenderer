@@ -15,6 +15,7 @@ build/mote: src/output.h src/main.mm src/trace.h src/render.metal Makefile
 
 .PHONY: test
 test: build/mote build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh test-interfaces
+	python3 tests/licensing.py
 	python3 tests/material_graph.py
 	python3 bench/visibility.py
 	./build/analytic

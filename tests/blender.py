@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 Mote Renderer contributors
+# Distributed without warranty. See LICENSES/GPL-3.0-or-later.txt.
+
 """Run only via the isolated factory-startup targets in the Makefile."""
 from pathlib import Path
 import json

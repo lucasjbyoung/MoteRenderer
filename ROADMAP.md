@@ -36,11 +36,12 @@ Updated 2026-12-24. Milestones describe tested subsets. Use the [production back
 - [x] M5–6 · [Adaptive sampling and statistics](docs/RESULTS.md#adaptive-sampling-and-statistics). Separate pilot, linear moments, GPU compaction, sample-count and variance outputs. CPU, Metal, CLI, MCP, Hydra and Blender. Keep fixed as the default.
 - [x] M6 · [Performance and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison). Wall stages, Metal command times, selected memory counters and specialization flags. Compare complete frames or rectangular regions from the CLI and MCP.
 - [ ] M6 · Stable cross-edit IDs, filtered coverage, light groups, Cryptomatte, deep output, optional denoising, resumable batches, farm diagnostics and memory stress scenes. Evaluate spectral extension independently.
-- [ ] Before release · Resolve naming conflicts, select license, audit dependencies and patents, reproduce clean builds, document supported versions and signing.
+- [x] [Source licensing](README.md#licensing) · Apache-2.0 for the core, GPL-3.0-or-later for five Blender API scripts.
+- [ ] Before release · Resolve naming conflicts, audit dependencies and patents, reproduce clean builds, document supported versions and signing.
 
 ## Product direction
 
-Target the union of Redshift and RenderMan workflows, including their quality and configurability. Seek measurable improvements in error per unit of render time, interactive latency and automation on native Apple Silicon. Record matched tasks and trade-offs independently for each engine and host. Recheck the [competitive matrix](docs/FEATURES.md) as each feature lands. [MoteRenderer](https://github.com/lucasjbyoung/MoteRenderer) is the public development repository. The project website at moterenderer.com and community launch are future work. Name clearance, project and Blender adapter licences, packaging and binary distribution remain open.
+Target the union of Redshift and RenderMan workflows, including their quality and configurability. Seek measurable improvements in error per unit of render time, interactive latency and automation on native Apple Silicon. Record matched tasks and trade-offs independently for each engine and host. Recheck the [competitive matrix](docs/FEATURES.md) as each feature lands. [MoteRenderer](https://github.com/lucasjbyoung/MoteRenderer) is the public development repository. The project website at moterenderer.com and community launch are future work. Name clearance, packaging, third-party notices and binary distribution remain open.
 
 ## Next handover
 
