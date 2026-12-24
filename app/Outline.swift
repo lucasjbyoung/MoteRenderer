@@ -117,7 +117,7 @@ struct Outline: View {
                                         Image(systemName:visible ? "eye" : "eye.slash")
                                             .font(.system(size:12)).foregroundStyle(Theme.muted)
                                             .frame(width:21,height:25).contentShape(Rectangle())
-                                    }.buttonStyle(.plain).help(visible ? "Hide from all rays" : "Show object")
+                                    }.buttonStyle(.plain).disabled(model.exploring).help(visible ? "Hide from all rays" : "Show object")
                                         .accessibilityLabel("\(visible ? "Hide" : "Show") \(model.objectName(i))")
                                 }.opacity(visible ? 1 : 0.52)
                             }

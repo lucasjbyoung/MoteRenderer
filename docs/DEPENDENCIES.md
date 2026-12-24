@@ -1,4 +1,4 @@
-# Provenance and release gates · 2026-12-23
+# Provenance and release gates · 2026-12-24
 
 Engineering inventory for the public source tree. [Original source licences](../README.md#licensing) were selected on 2026-12-24. Third-party distribution review remains open. No vendoring. Links below pin the GitHub default HEAD observed on this date and the actual license path inspected at that commit. These are research snapshots, not a dependency lockfile. Only license headers/text and selected project documentation were reviewed, no full-tree audit. A permissive root file cannot clear individual assets or linked libraries.
 
@@ -7,6 +7,10 @@ Engineering inventory for the public source tree. [Original source licences](../
 Apple Xcode 27.3 (27C47), Clang 21, macOS 27.4 arm64. Use SDK headers and system frameworks locally under [Apple terms](https://developer.apple.com/support/terms/). Do not copy the SDK, system libraries, sample code or toolchain into the repo. Recheck distribution and signing requirements for plugins.
 
 The local [macOS workspace](INTERFACES.md#macos-app) uses Swift 6.4.4 in Swift 5 language mode, AppKit, SwiftUI, MetalKit, UniformTypeIdentifiers and the existing system frameworks. Xcode tools compile the Objective-C++ bridge and generate the local icon. [Scene generation](../app/examples.py) uses the Python standard library, original project fixtures and Mote renders. No package manager or third-party UI library is involved. `make app` signs locally with an ad hoc identity. Optional OpenEXR, OpenPBR and USD dependencies below retain their own requirements. The local bundle is not a reviewed redistribution package.
+
+The [3DS reader](../src/studio_reader.h), [conversion policy](../src/studio_io.h), camera math and original [Fold](../fixtures/fold.py) and [Knot](../fixtures/knot.py) fixtures introduce no external libraries. For record identifiers and binary layouts we used Jochen Wilhelmy’s public [3D Studio File Format Information](https://gist.github.com/wernsey/9f18df8b928566a2a7296a29ab545072). No third-party parser source, model, image, SDK, or text is bundled. Assumptions about coordinate conventions, smoothing, colour and lighting are [Mote choices](DESIGN.md#static-3d-studio-conversion) requiring further exporter tests. Generated models and images stay in the ignored build directory.
+
+An optional interoperability check uses an already installed [Assimp](https://github.com/assimp/assimp) 6.0.6 command-line executable in a separate process, with original geometry only. The installed top-level LICENSE has BSD three-clause terms. No Assimp code, library, data or generated files are included in Mote. No build or normal test depends on it. This does not review its transitive dependencies for redistribution.
 
 The optional CPU displacement evaluator uses the macOS SDK's system Dispatch library to schedule independent blocks of samples. It links through libSystem. No vendored scheduler, package download or host runtime is required.
 

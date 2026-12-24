@@ -1,7 +1,7 @@
 # Local development bundle. No host SDK and no changes to /Applications.
 APP_DIR = build/Mote.app/Contents
 APP_OBJ = build/app/Bridge.o build/app/snapshot.o build/app/renderer.o $(if $(PBR_SRC),build/pbr-model.o)
-APP_HEADERS = $(CORE) $(PBR_DEPS) src/output.h src/controls.h src/render_options.h src/metal.h app/Bridge.h Makefile app/App.mk
+APP_HEADERS = $(STUDIO_HEADERS) $(CORE) $(PBR_DEPS) src/output.h src/controls.h src/render_options.h src/metal.h app/Bridge.h Makefile app/App.mk
 APP_SWIFT = $(wildcard app/*.swift)
 APP_SHADERS = $(addprefix src/,trace.h geometry.h transport.h surface_types.h tables.h shading.h path.h integrate.h moments.h path.metal) $(if $(PBR_SRC),src/program.h $(PBR_SHADER))
 

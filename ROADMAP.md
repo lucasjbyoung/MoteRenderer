@@ -10,8 +10,9 @@ Updated 2026-12-24. Milestones describe tested subsets. Use the [production back
 - [x] M4 · Local Blender 5.3.1 integration. Mote selected in an isolated session. Rendered viewport, [material and camera edits](docs/RESULTS.md#blender-viewport-presentation), final Combined, background .blend and cancellation checks. [Subset and reproduction](docs/INTERFACES.md). Distribution, host Escape test and additional versions outstanding.
 - [x] M4 · Local renderer CLI. Snapshot v1 and optional USD build, backend selection, validation, diagnostics, atomic publication, raw film and encoded outputs. Existing development controls retained.
 - [x] M4 · [Standalone macOS app](#standalone-macos-app). Local SwiftUI workspace, progressive Metal and CPU rendering, original example scenes, inspection, editing, comparisons and export. [Measured scope](docs/RESULTS.md#native-macos-workspace).
-- [ ] M4 · Extend the workspace with independent 3D navigation and interchange. Prioritise **3D Studio (.3ds)** as the next new importer.
-- [x] M4 · Local MCP server. [Ten base tools plus optional MaterialX](docs/INTERFACES.md#mcp), shared CLI schema, all 14 public render settings, snapshot inspection, [paged export](docs/INTERFACES.md#saving-a-revision) and validated private revisions, progress, cancellation, errors and [byte-identical CLI output](docs/RESULTS.md#adaptive-sampling-and-statistics). Other MCP clients and packaging remain to verify.
+- [x] M4 · [Independent 3D view and static 3D Studio import](docs/RESULTS.md#explore-and-3d-studio). Progressive Metal navigation, preview and PNG relinking in the app. Shared camera and conversion controls through the CLI and MCP.
+- [ ] M4 · Extend interchange with OBJ and MTL, then glTF. Verify production assets separately from authored tests.
+- [x] M4 · Local MCP server. [Eleven base tools plus optional 3DS and MaterialX](docs/INTERFACES.md#mcp), shared CLI schema, all 14 public render settings, snapshot inspection, [paged export](docs/INTERFACES.md#saving-a-revision) and validated private revisions, progress, cancellation, errors and [byte-identical CLI output](docs/RESULTS.md#adaptive-sampling-and-statistics). Other MCP clients and packaging remain to verify.
 - [ ] Across milestones · Include each new renderer action, parameter, dependency, scope, default and reset in MCP, with behaviour and round-trip tests. Add durable presets, asset and graph editing, time samples, live host tools, batch and diagnostics as their native capabilities land.
 - [x] M5 · Perspective film shifts and multiple rectangle lights. Split-light quadrature, occlusion and one- and two-light host comparisons. Three-light [Atelier benchmark](docs/RESULTS.md#atelier). Thin lens and homogeneous grey scattering tested standalone.
 - [x] M5 · Scale-aware mesh origins, RGB absorption in isolated glass, Blender Volume Absorption, power-weighted rectangle selection and shifted thin lenses in upstream OpenUSD. [Tests and limitations](docs/RESULTS.md#mesh-boundaries-and-glass).
@@ -53,19 +54,22 @@ The [Mac workspace](docs/INTERFACES.md#macos-app) uses the [existing renderer an
 - [x] Open `.mote` snapshots and expose the existing optional OpenUSD loader for trusted `.usd`, `.usda` and `.usdc` stages. Adjust the camera, lights, object placement, visibility, basic materials, resolution and sampling. Undo, redo and reset.
 - [x] Show progressive images, separate loading, preparation, sampling and saving, and report the actual backend, elapsed time and sample budget. Estimate remaining time for longer fixed-sample jobs. Cancel and restart while retaining the last completed image.
 - [x] Inspect linear pixels, switch between beauty and geometry passes, pick objects and compare two frames with an A/B wipe. Save a reusable scene, export PNG, linear RGBA32F and optional OpenEXR. Reveal the output in Finder.
-- [ ] Orbit, pan, dolly and frame a selection in a separate 3D view. The current view magnifies and pans the rendered image. Add persistent job presets and richer material controls.
+- [x] Orbit, pan, dolly and frame a selection or scene in [Explore](docs/INTERFACES.md#explore). Retain the last render, refine at rest and apply a camera in one undoable edit.
+- [ ] Add persistent job presets and richer material controls. Measure large-scene navigation, including displaced bounds, more gestures and active render interruption.
 - [ ] Verify full-screen interaction, keyboard-only editing, VoiceOver, Finder drops, colour appearance across monitors and large-scene memory pressure. Test the distribution package separately.
 
 ### Bring in other scene formats
 
-- [ ] **3D Studio (`.3ds`) first.** Test a multi-object scene with local transforms, smoothing groups, UV seams, per-face materials and relative texture paths. Check imported scale, orientation and framing. List approximations and skipped elements, including unsupported camera, light or animation data.
+- [x] **[3D Studio (`.3ds`) static editor subset](docs/INTERFACES.md#3d-studio-import).** Test a multi-object scene with local transforms, smoothing groups, UV seams, per-face materials and relative texture paths. Check imported scale, orientation and framing. List approximations and skipped elements, including unsupported camera, light or animation data.
 - [ ] Proposed next formats are Wavefront OBJ with MTL and glTF 2.0 (`.gltf` and `.glb`). Publish the tested geometry, material, camera and light coverage for each format. Review importer licences and provenance before adopting libraries.
-- [ ] Preview import warnings, let the artist correct units and up axis, relink missing assets and choose a camera. Offer a temporary camera and studio light for unlit models. Keep source files untouched. Expose the same import options and diagnostics through the CLI and MCP.
+- [x] Preview 3DS warnings, correct units and up axis, relink diffuse PNGs, choose a fitted view and generate studio lighting. Keep source files untouched. Expose options and diagnostics through the CLI and MCP.
+- [ ] Extend the [independent exporter check](tests/studio_exchange.py) to production 3DS files, legacy encodings, map transforms, camera and light mapping and animated hierarchies. Revisit the import and snapshot limits for larger assets.
 
 ### Acceptance checks
 
 - [x] Open [Studio](fixtures/studio.mote) through macOS document services. Match the [Metal CLI baseline](docs/RESULTS.md#standalone-app-progress-baseline) in the native app. Cancel mid-render, supersede an active job with a camera edit, restart and reopen a saved scene. Verify [linear CLI and MCP replay](docs/RESULTS.md#native-macos-workspace) with matching settings.
-- [ ] Test each importer with original fixtures, a missing texture and a malformed file. Compare the imported scene and render with a native reference. Record import time, time to first visible pixels, edit and cancellation latency, peak memory and final render overhead versus the CLI. Review the UI on laptop and external displays.
+- [x] Exercise 3DS with [Fold](fixtures/fold.py), broken data, missing textures and the larger [Knot](fixtures/knot.py). Compare Fold with a hand-built native reference. Log conversion, visible preview, final rendering, memory and matching CLI and MCP outputs.
+- [ ] Repeat for each additional format. Review the UI on laptop and external displays. Measure import cancellation and peak resource use for large scenes.
 
 ## Product direction
 

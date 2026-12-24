@@ -114,6 +114,8 @@ final class Workspace: ObservableObject {
     @Published private(set) var start = Date()
     @Published private(set) var firstPreview: Double?
     @Published private(set) var modified = false
+    @Published var importer: StudioImport?
+    @Published private(set) var importReport: Record?
     @Published var selection: Selection?
     @Published var panel = Panel.render
     @Published var pass = Pass.beauty
@@ -134,18 +136,31 @@ final class Workspace: ObservableObject {
     @Published var recents = NSDocumentController.shared.recentDocumentURLs
     var title: String { source?.deletingPathExtension().lastPathComponent ?? "Mote" }
     var exampleName: String? { Self.examples.contains(title) && source == Self.example(title) ? title : nil }
-    var frame: MRImage? { preview ?? completed?.image }
+    var frame: MRImage? { viewImage ?? preview ?? completed?.image }
+    @Published private(set) var exploring = false
+    @Published private(set) var viewImage: MRImage?
+    @Published private(set) var viewPose: MRPose?
+    @Published private(set) var viewElapsed = 0.0
+    @Published var gesture = ViewGesture.orbit
+    private var viewport: MRViewport?
+    private var renderingView = false
+    private var requestedView: (MRPose, Int)?
+    private var settleView: DispatchWorkItem?
+    private var savedPass = Pass.beauty
+    private var savedZoom = 1.0
+    private var savedPan = CGSize.zero
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
     var basis = CGSize(width:1,height:1)
     var canCompare: Bool {
         guard let a = completed?.image, let b = previous?.image else { return false }
-        return !rendering && a.width == b.width && a.height == b.height && pass == .beauty
+        return !exploring && !rendering && a.width == b.width && a.height == b.height && pass == .beauty
     }
     var useGeometry: Bool { shot.options["aovs"] as? String == "geometry" }
     var isAtelier: Bool { ["Atelier","Jade","Inlay"].contains(exampleName ?? "") }
 
     func objectName(_ i: Int) -> String {
+        if let names = importReport?["objects"] as? [String], names.indices.contains(i) { return names[i] }
         if isAtelier {
             return ["Backdrop","Left plinth","Left trim","Right plinth","Right trim","Fluted vase","Glass bowl","Brass sphere","Clay sphere","Small sphere"][i]
         }
@@ -154,6 +169,9 @@ final class Workspace: ObservableObject {
         return "Object \(i+1)"
     }
     func materialName(_ i: Int) -> String {
+        if let names = importReport?["materials"] as? [String], names.indices.contains(i) {
+            return "\(names[i]) · \(i+1)"
+        }
         if isAtelier {
             return ["Midnight","Slate","Brass",exampleName == "Atelier" ? "Clear glass" : "Jade glass",
                     exampleName == "Inlay" ? "Porcelain" : "Terracotta","Linen"][i]
@@ -177,7 +195,7 @@ final class Workspace: ObservableObject {
     }
     func choose() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = (Self.hasUSD ? ["mote","usd","usda","usdc"] : ["mote"]).compactMap { UTType(filenameExtension:$0) }
+        p.allowedContentTypes = (Self.hasUSD ? ["mote","3ds","usd","usda","usdc"] : ["mote","3ds"]).compactMap { UTType(filenameExtension:$0) }
         p.canChooseDirectories = false
         p.allowsMultipleSelection = false
         p.prompt = "Open Scene"
@@ -191,11 +209,20 @@ final class Workspace: ObservableObject {
         alert.addButton(withTitle:"Cancel")
         return alert.runModal() == .alertFirstButtonReturn
     }
-    func open(_ url: URL) {
+    func accept(_ session: StudioImport) {
+        guard session === importer, !session.busy, session.error == nil, let converted = session.converted else { return }
+        importer = nil
+        open(session.url,converted:converted)
+    }
+    func open(_ url: URL,converted: StudioConversion? = nil) {
         let ext = url.pathExtension.lowercased()
-        if ext != "mote" {
+        if ext == "3ds" && converted == nil {
+            importer = StudioImport(url:url)
+            return
+        }
+        if ext != "mote" && ext != "3ds" {
             guard Self.hasUSD && ["usd","usda","usdc"].contains(ext) else {
-                error = Self.hasUSD ? "Choose a .mote, .usd, .usda or .usdc file." : "Choose a .mote scene. USD needs the optional USD build."
+                error = Self.hasUSD ? "Choose a .mote, .3ds, .usd, .usda or .usdc file." : "Choose a .mote or .3ds scene. USD needs the optional USD build."
                 return
             }
             let testStage = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"].map {
@@ -216,7 +243,7 @@ final class Workspace: ObservableObject {
         loading = true; phase = "Opening scene"; error = nil
         queue.async {
             do {
-                let doc = try Self.read(url)
+                let doc = try converted?.scene ?? Self.read(url)
                 try MREngine.validate(doc)
                 var next = Shot(scene:doc,options:Shot.defaults)
                 let title = url.deletingPathExtension().lastPathComponent
@@ -225,7 +252,7 @@ final class Workspace: ObservableObject {
                 let triangles = next.triangles
                 DispatchQueue.main.async { [self, next] in
                     guard generation == token else { return }
-                    selection = nil; panel = .render
+                    selection = nil; panel = .render; importReport = converted?.report
                     shot = next; original = next; triangleCount = triangles
                     basis = CGSize(width:next.width,height:next.height)
                     savedRevision = 0; modified = false; source = url
@@ -281,17 +308,119 @@ final class Workspace: ObservableObject {
         return doc
     }
 
+    // A free view lives outside the render film, undo stack and saved document.
+    // There is at most one submitted Metal preview and one pending pose.
+    func explore() {
+        guard !exploring, !rendering, !loading, source != nil else { return }
+        invalidate()
+        savedPass = pass; savedZoom = zoom; savedPan = pan
+        pass = .beauty; comparing = false; fit(); exploring = true
+        let request = shot, token = generation
+        queue.async { [self] in
+            do {
+                let session = try MRViewport(scene:request.scene,settings:request.settings)
+                DispatchQueue.main.async { [self] in
+                    guard exploring && token == generation else { return }
+                    viewport = session
+                    viewPose = session.initial
+                    requestPreview(session.initial,samples:32)
+                }
+            } catch {
+                DispatchQueue.main.async { [self] in
+                    guard exploring && token == generation else { return }
+                    leaveView(); self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+    func moveView(_ options:Record,from base:MRPose? = nil,dragging:Bool = false) {
+        guard let viewport, let start = base ?? viewPose else { return }
+        do {
+            let pose = try viewport.move(from:start,options:options)
+            viewPose = pose
+            settleView?.cancel()
+            requestPreview(pose,samples:dragging ? 2 : 32)
+            if dragging {
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.viewPose === pose else { return }
+                    self.requestPreview(pose,samples:32)
+                }
+                settleView = work
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.16,execute:work)
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+    func resetView() {
+        if let initial = viewport?.initial { moveView([:],from:initial) }
+    }
+    func frameView() {
+        if case .object(let i) = selection { moveView(["frame":"selection","target":i]) }
+        else { moveView(["frame":"scene"]) }
+    }
+    private func requestPreview(_ pose:MRPose,samples:Int) {
+        guard let viewport else { return }
+        if renderingView { requestedView = (pose,samples); return }
+        renderingView = true
+        let start = Date()
+        queue.async { [self] in
+            do {
+                let image = try engine.preview(viewport,pose:pose,samples:UInt(samples))
+                DispatchQueue.main.async { [self] in
+                    guard viewport === self.viewport else { return }
+                    renderingView = false
+                    // Keep motion visible even when input runs faster than the GPU.
+                    if samples == 2 || pose === viewPose {
+                        viewElapsed = -start.timeIntervalSinceNow
+                        viewImage = image
+                    }
+                    if let (next,n) = requestedView {
+                        requestedView = nil
+                        requestPreview(next,samples:n)
+                    } else if pose === viewPose && samples >= 32 && samples < 256 {
+                        // Refine only a stationary pose. Yield between passes for new input.
+                        DispatchQueue.main.asyncAfter(deadline:.now()+(samples == 32 ? 0.12 : 0)) { [weak self] in
+                            guard let self, self.viewPose === pose else { return }
+                            self.requestPreview(pose,samples:samples+32)
+                        }
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async { [self] in
+                    guard viewport === self.viewport else { return }
+                    leaveView(); self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+    func leaveView(apply:Bool = false) {
+        guard exploring else { return }
+        let pose = viewPose
+        settleView?.cancel(); settleView = nil; viewport = nil
+        requestedView = nil; renderingView = false; viewPose = nil
+        exploring = false; viewImage = nil; viewElapsed = 0
+        pass = savedPass; zoom = savedZoom; pan = savedPan
+        if apply, let pose {
+            fit(); pass = .beauty
+            edit { $0.scene["camera"] = pose.camera }
+        }
+    }
     func invalidate() {
+        leaveView()
         generation += 1; pending?.cancel(); pending = nil
         job?.cancel(); job = nil
         rendering = false; preview = nil
     }
     func cancel() {
+        if exploring { leaveView(); return }
         guard rendering, phase != "Cancelling" else { return }
         phase = "Cancelling"; job?.cancel()
     }
     func render() {
         guard source != nil && !loading else { return }
+        if exploring {
+            guard viewPose != nil else { return }
+            leaveView(apply:true)
+        }
         invalidate()
         let token = generation, request = shot, ticket = MRJob()
         job = ticket; rendering = true; samples = 0; firstPreview = nil; start = Date()
@@ -336,7 +465,7 @@ final class Workspace: ObservableObject {
         rendering = false; phase = "Cancelled"; job = nil; preview = nil
     }
     func edit(scene: Bool = true, _ body: (inout Shot) -> Void) {
-        guard !loading && source != nil else { return }
+        guard !exploring && !loading && source != nil else { return }
         undoStack.append(shot)
         if undoStack.count > 32 { undoStack.removeFirst() }
         redoStack.removeAll()
@@ -345,7 +474,7 @@ final class Workspace: ObservableObject {
         changed()
     }
     func undo(_ redo: Bool = false) {
-        guard !loading else { return }
+        guard !exploring && !loading else { return }
         if redo {
             guard let next = redoStack.popLast() else { return }
             undoStack.append(shot); shot = next

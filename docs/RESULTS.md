@@ -985,3 +985,59 @@ The two consecutive USD-enabled runs below used separate app processes on a visi
 - **Build coverage**. A clean source export without any optional SDK directories passed `make -j5 HAVE_EXR=no test-app`, including the CLI and MCP comparisons available in that build. The normal layered `make test-app` passed. Both USD-enabled runs above passed. The final raw files were compared as bytes before display transforms. The core `make test`, `make test-cli-usd`, `make test-record`, `make test-viewer`, `make test-blender` and `make test-blender-ui` passed. Inspected the sphere and room previews and RGB half EXR headers at 320 × 200 and 160 × 120. The test reader checked the pixels.
 - **Independent material regression**. `python3 bench/atelier.py --glaze` at 320 × 200 gave stratified RMS relative L2 of 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp against the 8,192-spp reference. At 720 × 450 and seed 42, all four 64-spp raw beauty frames matched, including the run with sampling statistics.
 - **Limits**. Only the original Studio ASCII stage was exercised through the app's USD helper. Import time, packaged USD dependencies, Finder drops, full-screen and VoiceOver behaviour, other displays and sustained large-film use still need independent checks. These measurements include warm system shader caches. A separate first Glaze invocation took 3.17 s during other desktop work. Timing is observational, with no performance threshold or assumed startup guarantee. No Houdini or Maya runtime was involved.
+
+## Explore and 3D Studio
+
+2026-12-24 · Apple M5 Max, 128 GiB, macOS 27.4 arm64, Xcode 27.3, Clang 21, Swift 6.4.4 with `-O -swift-version 5`, Python 3.13.12, OpenEXR 3.5.5, layered OpenPBR and standalone OpenUSD 26.05. [Workflow](INTERFACES.md#explore) · [Import limits](INTERFACES.md#3d-studio-import) · [Camera and conversion design](DESIGN.md#independent-view).
+
+```sh
+make -j5 test
+python3 tests/interfaces.py --studio
+python3 tests/studio_exchange.py   # optional, installed Assimp CLI only
+make -j5 test-app
+make -j5 app-usd
+python3 tests/mac_app.py
+python3 tests/mac_app.py
+MOTE_CAPTURE=1 python3 tests/mac_app.py
+```
+
+### Independent references
+
+- [Fold](../fixtures/fold.py) supplies two meshes, four triangles, a rotated and translated basis, 0.5 master scale, duplicated UV seam, intersecting smoothing masks, three material assignments, a relative 2 × 2 PNG, camera, light, keyframe and an unknown chunk. The [test](../tests/studio_import.py) builds a separate metre/Y-up front-view reference with explicit world-space positions, UV corners, area normals, colour samples, camera and lights. At 128 × 80, 32 spp, seed 42, relative linear RGB L2 was `1.06857756e-8` on CPU and `1.30090567e-8` on Metal. The new `1e-5` limit applies only to this comparison of independently rounded, transformed and baked data. No existing thresholds changed. Same-snapshot replay uses exact bytes.
+- World and local representations gave identical converted scenes with the matching setting. Checked a non-overlapping smoothing mask, axes, units, scale policies, top and front views, shared map indices, missing or outside paths, a symlink, explicit relinking, invalid indices and malformed chunks. Verified analytic scene and selection distances, a 90° yaw with half-distance dolly, hidden geometry rejection and invalid controls. CLI and MCP discovery, dry runs, edits and exact raw replay passed even after deleting the registered sources and map files. The MCP server owns private revisions and cannot control a running app window.
+- [Knot](../fixtures/knot.py) uses a continuous tube and a pedestal, 13,248 triangles and four material parts. In the [optional exchange test](../tests/studio_exchange.py) a separately installed Assimp 6.0.6 executable converted an original asymmetric tetrahedron into 3DS. Both readers found four faces, two assigned materials and Y-up bounds `[0,0,−2]` to `[1,3,0]`. In the other direction the Assimp CLI reported the same face and material counts for Knot with materials written before the meshes. An earlier version with materials following the meshes appeared there with a single default material. The independent bounds comparison uses `1e-5` absolute tolerance for the CLI's six-decimal single-precision output.
+- The independent reader applied reciprocal master scale to Knot. Mote’s default multiply policy gives approximately 0.608 m width for a source width of 6.0835 at scale 0.1. Divide gives 60.835 m and matches the independent bounds. Ignore gives 6.0835 m. This is a convention choice. Verify a known physical length before rendering. Both the object positions and the fitted camera and lights scale, so the resulting image alone can hide the issue.
+
+### Mac measurements
+
+Two consecutive runs of the USD-enabled app, each in a fresh process without screenshot waits. Times in ms on the same machine. Stratified Metal, power sampling, depth 10, roulette 3, seed 42. Both static imports used the default world placement, Z up, multiply mode, metres, perspective camera and relative textures.
+
+| Measurement | First run | Second run |
+| --- | ---: | ---: |
+| Atelier · first drawable after opening | 110.15 | 114.30 |
+| Explore · first 32 spp, 640 × 400 | 86.03 | 128.80 |
+| Explore · median of ten individual 2 spp updates | 8.23 | 7.74 |
+| Explore · 15 rapid changes through 256 spp presentation | 545.80 | 810.96 |
+| Fold · conversion including PNG and validation | 0.73 | 0.71 |
+| Fold · open through first preview drawable | 338.07 | 325.96 |
+| Knot · conversion and validation | 17.67 | 17.44 |
+| Knot · open through first preview drawable | 326.82 | 319.77 |
+| Studio · edit through render including 350 ms debounce | 381.44 | 375.39 |
+| Studio · acknowledge cancellation of 65,536 spp job | 11.86 | 13.40 |
+
+Navigation updates measure submission through main-thread publication. This excludes event polling and display latency. The burst test includes both deliberate waits, refinement and presentation. The final pose had yaw 15°, horizontal pan 0.08 widths and dolly 0.92. Its 256-sample RGBA32F matched the independently navigated CLI frame exactly, including the transition from two to 32 samples. Geometry remained identical while refining. Native mouse events picked the vase and moved the free camera. Reset reproduced the initial view. Leaving preserved the completed image and undo history.
+
+| 960 × 600 Metal frame | spp | App times (ms) | CLI times (ms) | Matching raw files |
+| --- | ---: | ---: | ---: | --- |
+| Atelier | 1,024 | 1386.42 / 2750.14 | 1344.88 / 2759.47 | CLI |
+| Fold | 32 | 66.37 / 335.82 | 81.07 / 86.43 | CLI and MCP |
+| Fold, new camera | 32 | 80.19 / 109.63 | 126.50 / 121.35 | CLI |
+| Knot | 32 | 65.50 / 62.66 | 114.32 / 117.74 | CLI and MCP |
+
+The app measures render submission through publication, including queue wait and main-thread delays. The CLI column uses `render_ms`. Neither column includes conversion or encoding. Fold's slower completion included only 41.27 ms of GPU beauty commands. The cause of the remaining delay was not isolated. Peak child RSS before CLI comparisons was 480.1 / 486.7 MiB across the test sequence. This excludes some GPU allocations. Differences in caching, load and UI timing prevent general performance conclusions.
+
+The [window tests](../app/AppChecks.swift) exercised malformed input, file scale and unit edits, top view, relinking, reset and acceptance. The saved Fold snapshot matched the CLI conversion. Framing instance 0 with yaw 25°, pitch −12°, pan (0.03, −0.04) and dolly 0.92 changed only the camera. Undo restored the original pose. The [Python driver](../tests/mac_app.py) checked the new frames alongside the prior CPU, Metal, adaptive, USD, optional layered, geometry, PNG and EXR comparisons. A clean source export without the optional SDKs passed `make -j5 HAVE_EXR=no test-app`, `python3 tests/interfaces.py --studio` and the separate exchange test.
+
+Also ran `make -j5 test-cli-usd`, `make -j5 test-record`, `make -j5 test-viewer`, `make -j5 test-blender` and `make -j5 test-blender-ui` in this milestone. The upstream and Blender checks covered existing integrations. No new host importer was added. The original sphere and room controls retained their linear and RGB half checks. The independent `python3 bench/atelier.py --glaze` run reproduced stratified relative RMS L2 of 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp against 8,192 samples at 320 × 200. Four 720 × 450, 64-sample raw replays matched. The timings above preceded a layout-only change adding 34 points of height to the import sheet for warnings.
+
+The evidence covers the authored models and a small independently exported static file. Other exporters, huge meshes, texture search beyond the source tree, general material conversion, animated scenes, full-screen use and assistive technology still need tests. No live DCC or remote session is required for this workflow.

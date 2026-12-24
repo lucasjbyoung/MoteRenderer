@@ -267,6 +267,26 @@ inline NSDictionary *controls() {
                                              @"variant_scope":@[@"node",@"nodedef"],@"precedence":@"Last matching variant per shader"}},
                              @"max_registers":@64,@"max_live_values":@63,@"max_nodes":@256,@"backends":@[@"cpu",@"metal"]};
 #endif
+        result[@"import_3ds"]=@{
+            @"units":option(@[@"m",@"cm",@"mm",@"in",@"ft"],@"Metres, centimetres, millimetres, inches or feet per source unit."),
+            @"scale_mode":option(@[@"multiply",@"divide",@"ignore"],@"Multiply by the file master scale, divide by it, or ignore it. Check the resulting dimensions."),
+            @"up_axis":option(@[@"z",@"y"],@"Rotate Z-up to Y-up or retain Y-up."),
+            @"coordinates":option(@[@"world",@"local"],@"World vertices preserve the editor pose. Local vertices apply the object matrix once."),
+            @"textures":option(@[@"relative",@"ignore"],@"Resolve contained relative diffuse PNGs or ignore all maps."),
+            @"view":option(@[@"perspective",@"front",@"top"],@"Frame the mesh bounds from a three-quarter, front or overhead direction.")
+        };
+        auto real=[](double lo,double hi,double initial,NSString *description) {
+            return @{@"type":@"number",@"minimum":@(lo),@"maximum":@(hi),@"default":@(initial),@"description":description};
+        };
+        result[@"navigate"]=@{
+            @"frame":option(@[@"keep",@"scene",@"selection"],@"Keep the lens and pivot, or fit visible bounds and reset film shift."),
+            @"target":integer(0,UINT_MAX,nil,@"Zero-based instance index, required only with selection."),
+            @"yaw":real(-360,360,0,@"Orbit degrees around the camera up axis."),
+            @"pitch":real(-180,180,0,@"Orbit degrees around the rotated right axis."),
+            @"pan_x":real(-10,10,0,@"Horizontal translation in frame widths at the pivot."),
+            @"pan_y":real(-10,10,0,@"Vertical translation in frame heights at the pivot."),
+            @"dolly":real(.01,100,1,@"Distance multiplier. Values below one move closer.")
+        };
         result[@"refinement_limits"]=@{@"triangles":@(Refinement::faceLimit),@"instanced_triangles":@(Refinement::instanceLimit),
             @"probe_points":@(Refinement::probeLimit),@"source_vertices":@(Refinement::vertexLimit),@"attribute_triangles":@(Refinement::attributeLimit)};
         return result;

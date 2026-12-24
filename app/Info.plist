@@ -17,6 +17,22 @@
             <key>CFBundleTypeRole</key><string>Editor</string>
             <key>LSItemContentTypes</key><array><string>com.moterenderer.scene</string></array>
         </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>3D Studio</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>com.autodesk.3ds</string></array>
+        </dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.autodesk.3ds</string>
+            <key>UTTypeDescription</key><string>3D Studio model</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>3ds</string></array></dict>
+        </dict>
     </array>
     <key>UTExportedTypeDeclarations</key>
     <array>

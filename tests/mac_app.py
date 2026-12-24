@@ -20,6 +20,8 @@ studio = root / "fixtures/studio.mote"
 
 def window(work):
     subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
+    for fixture in ("fold", "knot"):
+        subprocess.run([sys.executable, root/f"fixtures/{fixture}.py", work], check=True)
     shutil.copyfile(root / "fixtures/studio.usda", work / "studio.usda")
     if "openpbr=1" in subprocess.check_output([cli, "info"], text=True):
         glaze = json.loads(subprocess.check_output([sys.executable, root/"fixtures/glaze.py"]))
@@ -44,7 +46,7 @@ def window(work):
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
                     subprocess.run(["screencapture", "-x", "-o", "-l", str(number), path], check=True)
-                if line.startswith(("RENDER ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                if line.startswith(("RENDER ", "Free view", "Settled Metal", "3DS ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
             assert proc.wait(timeout=5) == 0, "".join(log[-20:])
         finally:
@@ -79,7 +81,8 @@ def direct(work, name, scene, **settings):
 
 def replay(work, cases):
     with subprocess.Popen([sys.executable, root / "tools/mote_mcp.py", "--scene", studio,
-                           "--scene", work/"edited.mote"], cwd=work, text=True,
+                           "--scene", work/"edited.mote", "--scene", work/"fold.3ds",
+                           "--scene", work/"Knot.3ds"], cwd=work, text=True,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             client = Client(proc)
@@ -109,6 +112,11 @@ def run():
         assert json.loads(scene.read_text()) == edited
         direct(work, "atelier", bundle/"Contents/Resources/Examples/Atelier.mote",
                backend="metal", spp=1024, seed=42, aovs="geometry")
+        atelier = bundle/"Contents/Resources/Examples/Atelier.mote"
+        pose = json.loads(subprocess.check_output([cli,"navigate",atelier,"--yaw","15","--pan-x",".08","--dolly",".92"]))
+        view = work/"explore.mote"
+        view.write_text(json.dumps(dict(json.loads(atelier.read_text()),camera=pose["camera"])))
+        direct(work, "explore", view, backend="metal", width=640, height=400, spp=256, seed=42, aovs="geometry")
         cases = [
             ("baseline", studio, dict(backend="metal", width=640, height=480, spp=128, seed=42, aovs="geometry")),
             ("edited", scene, dict(backend="metal", spp=32, seed=42, aovs="geometry")),
@@ -122,7 +130,18 @@ def run():
             direct(work, name, source, **settings)
         if (bundle/"Contents/MacOS/mote-render-usd").is_file():
             direct(work, "usd", work/"studio.usda", backend="metal", spp=32, seed=42, aovs="geometry")
-        replay(work, cases)
+        fold = work/"fold.3ds"
+        native = json.loads(subprocess.check_output([cli,"import-3ds",fold]))
+        assert native == json.loads((work/"baked.mote").read_text())
+        view = json.loads(subprocess.check_output([cli,"navigate",work/"baked.mote","--frame","selection",
+                         "--target","0","--yaw","25","--pitch","-12","--pan-x",".03","--pan-y","-.04","--dolly",".92"]))
+        assert json.loads((work/"framed.mote").read_text()) == dict(native, camera=view["camera"])
+        settings = dict(backend="metal", spp=32, seed=42, aovs="geometry")
+        direct(work, "fold", fold, **settings)
+        direct(work, "framed", work/"framed.mote", **settings)
+        knot = work/"Knot.3ds"
+        direct(work, "Knot", knot, **settings)
+        replay(work, cases+[("fold",fold,settings), ("Knot",knot,settings)])
 
 
 if __name__ == "__main__":

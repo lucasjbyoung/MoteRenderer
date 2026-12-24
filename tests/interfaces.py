@@ -1047,7 +1047,7 @@ def mcp():
             c.send("notifications/initialized", notify=True)
             assert c.send("ping") == {}
             tools = {t["name"]:t for t in c.send("tools/list")["tools"]}
-            assert len(tools) == 10+int("mote_materialx" in tools)
+            assert len(tools) == 11+int("mote_materialx" in tools)
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
             c.send("tools/call", {"name": "unknown"}, error=-32602)
@@ -1114,6 +1114,10 @@ def mcp():
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
     if "--usd" not in sys.argv:
+        from studio_import import exercise as studio_tests
+        studio_tests(work,command)
+        if "--studio" in sys.argv:
+            sys.exit(0)
         performance.exercise(work,command)
         if "--performance" in sys.argv:
             sys.exit(0)

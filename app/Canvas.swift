@@ -19,6 +19,54 @@ final class FilmView: MTKView {
     private var params = DisplayParameters(ev:0,split:0,zoom:1,offsetX:0,offsetY:0,pass:0)
     var onPresented: ((Int, UInt32) -> Void)?
     var onFailure: ((String) -> Void)?
+    weak var workspace: Workspace?
+    private var origin: CGPoint?
+    private var startPose: MRPose?
+    private var initialPan = CGSize.zero
+    private var dragged = false
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    private func location(_ event:NSEvent) -> CGPoint {
+        let p = convert(event.locationInWindow,from:nil)
+        return CGPoint(x:p.x,y:isFlipped ? p.y : bounds.height-p.y)
+    }
+    override func mouseDown(with event:NSEvent) {
+        guard let model = workspace else { return }
+        origin = location(event); initialPan = model.pan
+        startPose = model.viewPose; dragged = false
+        if event.clickCount == 2 {
+            origin = nil
+            if model.exploring { model.frameView() }
+            else if model.zoom != 1 { model.fit() } else { model.zoom = 2 }
+        }
+    }
+    override func mouseDragged(with event:NSEvent) {
+        guard let model = workspace, let origin else { return }
+        let p = location(event)
+        let delta = CGSize(width:p.x-origin.x,height:p.y-origin.y)
+        guard hypot(delta.width,delta.height)>=2 else { return }
+        dragged = true
+        if model.exploring {
+            model.moveView(model.gesture.options(delta,bounds.size),from:startPose,dragging:true)
+        } else if model.comparing && model.canCompare {
+            model.split = min(1,max(0,p.x/bounds.width))
+        } else {
+            let extent = max(0,model.zoom-1)/2
+            let w = bounds.width*extent, h = bounds.height*extent
+            model.pan = CGSize(width:min(w,max(-w,initialPan.width+delta.width)),
+                               height:min(h,max(-h,initialPan.height+delta.height)))
+        }
+    }
+    override func mouseUp(with event:NSEvent) {
+        defer { origin = nil; startPose = nil }
+        guard let model = workspace, let p = origin, !dragged, let image = source,
+              let bytes = image.geometry, !model.comparing, !model.rendering else { return }
+        let uv = coordinates(p,bounds.size,model)
+        let x = min(Int(image.width)-1,max(0,Int(uv.x*Double(image.width))))
+        let y = min(Int(image.height)-1,max(0,Int(uv.y*Double(image.height))))
+        let i = bytes.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset:(y*Int(image.width)+x)*32+16,as:UInt32.self)) }
+        if i > 0 && i <= model.shot.instances.count { model.select(.object(i-1)) }
+    }
     func configure() throws {
         guard let device else { throw AppError("No Metal display device is available.") }
         colorPixelFormat = .bgra8Unorm_srgb
@@ -45,6 +93,10 @@ final class FilmView: MTKView {
             t.replace(region:MTLRegionMake2D(0,0,w,h),mipmapLevel:0,withBytes:ptr.baseAddress!,bytesPerRow:w*16)
         }
         return t
+    }
+    func showStill(_ image:MRImage) {
+        guard image !== source || current == nil else { return }
+        present(image,prior:nil,params:DisplayParameters(ev:0,split:0,zoom:1,offsetX:0,offsetY:0,pass:0))
     }
     fileprivate func present(_ image: MRImage, prior old: MRImage?, params p: DisplayParameters) {
         if source !== image || current == nil {
@@ -92,12 +144,26 @@ final class FilmView: MTKView {
     }
 }
 
+struct StillFrame: NSViewRepresentable {
+    let image: MRImage
+    var presented: (() -> Void)? = nil
+    func makeNSView(context:Context) -> FilmView {
+        let film = FilmView(frame:.zero,device:MTLCreateSystemDefaultDevice())
+        if let presented { film.onPresented = { _,_ in presented() } }
+        do { try film.configure() }
+        catch { film.toolTip = error.localizedDescription }
+        return film
+    }
+    func updateNSView(_ film:FilmView,context:Context) { film.showStill(image) }
+}
+
 private struct MetalImage: NSViewRepresentable {
     @ObservedObject var model: Workspace
     let image: MRImage
     let size: CGSize
     func makeNSView(context: Context) -> FilmView {
         let view = FilmView(frame:.zero,device:MTLCreateSystemDefaultDevice())
+        view.workspace = model
         view.onFailure = { [weak model] message in
             DispatchQueue.main.async { if model?.error == nil { model?.error = message } }
         }
@@ -120,7 +186,7 @@ private struct MetalImage: NSViewRepresentable {
 
 struct CanvasView: View {
     @ObservedObject var model: Workspace
-    @State private var startPan: CGSize?
+    @State private var pinchPose: MRPose?
     @State private var startZoom: Double?
     @State private var pixel = ""
     @Environment(\.displayScale) var backing
@@ -136,11 +202,11 @@ struct CanvasView: View {
                     MetalImage(model:model,image:image,size:size)
                         .frame(width:size.width,height:size.height)
                         .shadow(color:.black.opacity(scheme == .dark ? 0.32 : 0.15),radius:14,y:5)
-                        .overlay(Rectangle().stroke(.white.opacity(0.07),lineWidth:1))
+                        .overlay(Rectangle().stroke(.white.opacity(0.07),lineWidth:1).allowsHitTesting(false))
                         .accessibilityLabel("Rendered \(model.pass.title), \(image.width) by \(image.height)")
                         .onContinuousHover { phase in
                             if case .active(let at) = phase {
-                                let uv = coordinates(at,size)
+                                let uv = coordinates(at,size,model)
                                 let x = min(Int(image.width)-1,max(0,Int(uv.x*Double(image.width))))
                                 let y = min(Int(image.height)-1,max(0,Int(uv.y*Double(image.height))))
                                 let v = image.rgba.withUnsafeBytes { $0.loadUnaligned(fromByteOffset:(y*Int(image.width)+x)*16,as:SIMD4<Float>.self) }
@@ -151,11 +217,17 @@ struct CanvasView: View {
                         Rectangle().fill(.white).frame(width:1.5,height:size.height)
                             .overlay(Image(systemName:"arrow.left.and.right").font(.system(size:11,weight:.semibold))
                                 .foregroundColor(.black).frame(width:28,height:28).background(.white,in:Circle()))
-                            .offset(x:size.width*(model.split-0.5))
+                            .offset(x:size.width*(model.split-0.5)).allowsHitTesting(false)
                     }
                 }
                 .frame(width:size.width,height:size.height)
-                .overlay(alignment:.top) {
+                .overlay(alignment:.topLeading) {
+                    if model.exploring {
+                        Label("Free view",systemImage:"rotate.3d").font(Theme.section)
+                            .foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,6)
+                            .background(.black.opacity(0.62),in:Capsule()).padding(11)
+                            .allowsHitTesting(false)
+                    }
                     if model.comparing && model.canCompare {
                         HStack {
                             Text("A  ·  Previous").padding(6).background(.black.opacity(0.6),in:RoundedRectangle(cornerRadius:5))
@@ -164,31 +236,16 @@ struct CanvasView: View {
                         }.font(Theme.section).foregroundStyle(.white).padding(10).allowsHitTesting(false)
                     }
                 }
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance:2).onChanged { drag in
-                    if model.comparing && model.canCompare {
-                        model.split = min(1,max(0,drag.location.x/size.width))
-                    } else {
-                        let base = startPan ?? model.pan
-                        startPan = base
-                        model.pan = CGSize(width:base.width+drag.translation.width,height:base.height+drag.translation.height)
-                        clampPan(size)
-                    }
-                }.onEnded { _ in startPan = nil })
                 .simultaneousGesture(MagnificationGesture().onChanged { factor in
+                    if model.exploring {
+                        if pinchPose == nil { pinchPose = model.viewPose }
+                        model.moveView(["dolly":max(0.01,min(100,1/Double(factor)))],from:pinchPose,dragging:true)
+                        return
+                    }
                     if startZoom == nil { startZoom = model.zoom }
                     model.zoom = max(1,min(12,(startZoom ?? 1)*factor))
                     clampPan(size)
-                }.onEnded { _ in startZoom = nil })
-                .onTapGesture(count:2) { if model.zoom != 1 { model.fit() } else { model.zoom = 2 } }
-                .onTapGesture(coordinateSpace:.local) { point in
-                    guard let bytes = image.geometry, !model.comparing, !model.rendering else { return }
-                    let uv = coordinates(point,size)
-                    let x = min(Int(image.width)-1,max(0,Int(uv.x*Double(image.width))))
-                    let y = min(Int(image.height)-1,max(0,Int(uv.y*Double(image.height))))
-                    let i = bytes.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset:(y*Int(image.width)+x)*32+16,as:UInt32.self)) }
-                    if i > 0 && i <= model.shot.instances.count { model.select(.object(i-1)) }
-                }
+                }.onEnded { _ in startZoom = nil; pinchPose = nil })
                 .onChange(of:fit*backing,initial:true) { old,new in
                     let exact = old != new && model.zoom == model.pixelZoom && model.zoom != 1
                     model.pixelZoom = 1/new
@@ -215,13 +272,14 @@ struct CanvasView: View {
         .background(Theme.canvas)
         .clipped()
     }
-    func coordinates(_ p: CGPoint,_ size: CGSize) -> CGPoint {
-        CGPoint(x:((p.x-model.pan.width)/size.width-0.5)/max(1,model.zoom)+0.5,
-                y:((p.y-model.pan.height)/size.height-0.5)/max(1,model.zoom)+0.5)
-    }
     func clampPan(_ size: CGSize) {
         let bound = max(0,model.zoom-1)/2
         model.pan = CGSize(width:min(size.width*bound,max(-size.width*bound,model.pan.width)),
                            height:min(size.height*bound,max(-size.height*bound,model.pan.height)))
     }
 }
+
+private func coordinates(_ p: CGPoint,_ size: CGSize,_ model: Workspace) -> CGPoint {
+        CGPoint(x:((p.x-model.pan.width)/size.width-0.5)/max(1,model.zoom)+0.5,
+                y:((p.y-model.pan.height)/size.height-0.5)/max(1,model.zoom)+0.5)
+    }

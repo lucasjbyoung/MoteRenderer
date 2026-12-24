@@ -15,7 +15,25 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
+@interface MRPose : NSObject
+@property(nonatomic,readonly) NSDictionary<NSString *,id> *camera;
+@end
+
+@interface MRViewport : NSObject
+@property(nonatomic,readonly) MRPose *initial;
+- (nullable instancetype)initWithScene:(NSDictionary<NSString *,id> *)scene
+                              settings:(NSDictionary<NSString *,id> *)settings error:(NSError **)error;
+- (nullable MRPose *)moveFrom:(MRPose *)base options:(NSDictionary<NSString *,id> *)options error:(NSError **)error;
+@end
+
 @interface MREngine : NSObject
++ (NSDictionary<NSString *,NSDictionary *> *)importOptions;
++ (nullable NSDictionary<NSString *,id> *)convert3DS:(NSString *)path
+                                             settings:(NSDictionary<NSString *,id> *)settings
+                                                links:(NSDictionary<NSNumber *,NSString *> *)links
+                                                error:(NSError **)error;
+- (nullable MRImage *)preview:(MRViewport *)viewport pose:(MRPose *)pose
+                      samples:(NSUInteger)samples error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)options;
 + (BOOL)hasEXR;
 + (BOOL)validate:(NSDictionary<NSString *,id> *)scene error:(NSError **)error;

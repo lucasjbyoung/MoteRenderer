@@ -17,7 +17,16 @@ open build/Mote.app
 
 Mote opens **Atelier** and starts rendering. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. The scene outline, inspector and five example scenes each collapse to leave more room for the image.
 
-Open or drop a `.mote` scene. Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when built with it. With the [standalone OpenUSD SDK](docs/USD.md), `make app-usd` adds trusted USD stage import. This is a local development bundle. [3D Studio, OBJ and glTF](ROADMAP.md#bring-in-other-scene-formats) remain planned. See the [keyboard shortcuts and limitations](docs/INTERFACES.md#macos-app) and [render comparisons](docs/RESULTS.md#native-macos-workspace).
+Select **Explore** (⌘4) to orbit, pan and dolly. Press **F** to frame the selected object or the scene. **Return** or Escape restores your render. **Use View** makes the new angle an undoable camera edit.
+
+Open a `.mote` scene or preview a static [3D Studio model](docs/INTERFACES.md#3d-studio-import). Check the size in metres, axis, vertex coordinates, camera and PNG links before importing. Try the original Knot sculpture with
+
+```sh
+python3 fixtures/knot.py build/models
+open -a "$PWD/build/Mote.app" build/models/Knot.3ds
+```
+
+The importer approximates legacy materials with diffuse surfaces and supplies a fitted camera and two lights. It skips authored cameras, lights and animation. The [CLI and MCP](docs/INTERFACES.md#3d-studio-import) share the conversion and camera controls. Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when built with it. With the [standalone OpenUSD SDK](docs/USD.md), `make app-usd` adds trusted USD stage import. This is a local development bundle. [OBJ and glTF](ROADMAP.md#bring-in-other-scene-formats) remain planned. See the [keyboard shortcuts and limitations](docs/INTERFACES.md#macos-app) and [render comparisons](docs/RESULTS.md#native-macos-workspace).
 
 ## Licensing
 
@@ -102,7 +111,7 @@ For thickness-dependent jade glass, run `python3 fixtures/atelier.py --tinted > 
 
 To generate a ready-to-open **Blender demonstration**, run `python3 blender/atelier.py` and use the printed Open Atelier.command launcher. It loads the engine before opening the saved .blend. Append `--tinted` to the Python command for the absorbing bowl.
 
-Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison) to measure setup, GPU commands and image differences with `mote_status` and `mote_compare`. See [CLI, Blender and MCP](docs/INTERFACES.md) for formats, host limits and exact commands. Load `blender/mote_engine.py` using Blender's `--python` switch to register Mote in one session. Start `python3 tools/mote_mcp.py` from a local MCP client. Its [ten core tools and optional MaterialX tool](docs/INTERFACES.md#mcp) expose all 14 standalone render settings and let clients inspect and edit private revisions of named snapshots. For example, set `--depth 16 --roulette 4 --sampler independent` in the CLI or pass the equivalent settings to `mote_validate` and `mote_render`. With the optional USD build the operator can [freeze trusted USD stages at startup](docs/INTERFACES.md#mcp). Use [operator PNG import](docs/INTERFACES.md#operator-png-import) to freeze named files for texture edits. Live host control and USD layer editing remain open.
+Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison) to measure setup, GPU commands and image differences with `mote_status` and `mote_compare`. See [CLI, Blender and MCP](docs/INTERFACES.md) for formats, host limits and exact commands. Load `blender/mote_engine.py` using Blender's `--python` switch to register Mote in one session. Start `python3 tools/mote_mcp.py` from a local MCP client. Its [eleven core tools and optional 3DS and MaterialX tools](docs/INTERFACES.md#mcp) expose all 14 standalone render settings and let clients inspect and edit private revisions of named snapshots. For example, set `--depth 16 --roulette 4 --sampler independent` in the CLI or pass the equivalent settings to `mote_validate` and `mote_render`. With the optional USD build the operator can [freeze trusted USD stages at startup](docs/INTERFACES.md#mcp). Use [operator PNG import](docs/INTERFACES.md#operator-png-import) to freeze named files for texture edits. Live host control and USD layer editing remain open.
 
 ## Regression tests
 

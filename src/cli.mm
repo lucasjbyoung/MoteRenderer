@@ -1,7 +1,7 @@
 #include "renderer.h"
 #include "output.h"
 #include "geometry_output.h"
-#include "render_options.h"
+#include "studio_io.h"
 #include "comparison.h"
 #include "image.h"
 #include "sky_input.h"
@@ -25,6 +25,13 @@ void writeSnapshot(const Snapshot &);
 using namespace mote;
 static const char *usage=R"(mote-render info
 mote-render schema
+mote-render import-3ds MODEL.3ds [--units m|cm|mm|in|ft] [--scale-mode multiply|divide|ignore]
+    [--up-axis z|y] [--coordinates world|local]
+    [--view perspective|front|top] [--textures relative|ignore] [--relink MATERIAL_INDEX IMAGE.png]... [--report]
+    Writes a .mote snapshot to stdout. With --report, writes a JSON object containing snapshot and report.
+mote-render navigate SCENE.mote [--frame keep|scene|selection] [--target INDEX] [--yaw DEGREES]
+    [--pitch DEGREES] [--pan-x WIDTHS] [--pan-y HEIGHTS] [--dolly FACTOR]
+    Writes the resolved settings and camera to stdout.
 mote-render compare REFERENCE_DIR CANDIDATE_DIR [--region X Y WIDTH HEIGHT]
 mote-render environment MAP.exr
 mote-render texture IMAGE.png [--space srgb|linear|raw]
@@ -80,6 +87,57 @@ static void stop(int) { interrupted=1; }
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
     if (argc==2 && action=="--help") { puts(usage); return 0; }
+    if (action=="import-3ds" || action=="navigate") {
+        check(argc>=3,usage);
+        bool importing=action=="import-3ds",report=false;
+        NSString *section=importing?@"import_3ds":@"navigate";
+        auto args=[NSMutableDictionary dictionary],links=[NSMutableDictionary dictionary];
+        for (int i=3;i<argc;++i) {
+            std::string option=argv[i];
+            if (option=="--report" && importing && !report) { report=true; continue; }
+            check(option.rfind("--",0)==0 && option.find('_')==std::string::npos && ++i<argc,usage);
+            if (option=="--relink" && importing) {
+                auto index=@(number(argv[i]));
+                check(!links[index] && ++i<argc,"Expected one replacement PNG per material");
+                NSString *file=[NSString stringWithUTF8String:argv[i]];
+                check(file.length,"Expected a replacement file"); links[index]=file; continue;
+            }
+            std::replace(option.begin(),option.end(),'-','_');
+            NSString *key=[NSString stringWithUTF8String:option.c_str()+2];
+            NSDictionary *spec=key?controls()[section][key]:nil;
+            check(spec && !args[key],"Unknown or repeated option");
+            if (spec[@"enum"]) {
+                NSString *value=[NSString stringWithUTF8String:argv[i]];
+                check(value!=nil,"Invalid option value");
+                args[key]=value;
+            } else if ([spec[@"type"] isEqual:@"integer"]) args[key]=@(number(argv[i]));
+            else {
+                double v;
+                auto end=argv[i]+strlen(argv[i]);
+                auto r=std::from_chars(argv[i],end,v);
+                check(r.ec==std::errc() && r.ptr==end,"Expected number");
+                args[key]=@(v);
+            }
+        }
+        NSDictionary *result;
+        if (importing) {
+            auto file=[NSString stringWithUTF8String:argv[2]];
+            check(file && [file.pathExtension.lowercaseString isEqual:@"3ds"],"Expected a .3ds source");
+            auto converted=studio::convert(file,args,links);
+            result=report?converted:converted[@"snapshot"];
+        } else {
+            auto scene=loadSnapshot(argv[2]);
+            configureRender(scene,resolvedOptions(@"render",@{}));
+            auto opts=resolvedOptions(section,args);
+            scene.settings.camera=navigate(scene.settings.camera,scene.geometry,opts);
+            scene.validate();
+            result=@{@"settings":opts,@"camera":cameraRecord(scene.settings.camera)};
+        }
+        NSData *json=[NSJSONSerialization dataWithJSONObject:result options:NSJSONWritingSortedKeys error:nullptr];
+        check(json && json.length<=128ull*1024*1024,"Conversion exceeds the snapshot limit");
+        check(fwrite(json.bytes,1,json.length,stdout)==json.length,"Conversion output failed");
+        return 0;
+    }
     if (action=="environment") {
         check(argc==3,usage);
 #ifdef MOTE_EXR
@@ -210,10 +268,12 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     auto ext=fs::path(argv[2]).extension();
     Snapshot s;
     if (ext==".mote") s=loadSnapshot(argv[2]);
+    else if (ext==".3ds" || ext==".3DS")
+        s=decodeSnapshot(studio::convert([NSString stringWithUTF8String:argv[2]],@{},@{})[@"snapshot"]);
 #ifdef MOTE_USD
     else if (ext==".usd" || ext==".usda" || ext==".usdc") s=loadStage(argv[2]);
 #endif
-    else throw std::runtime_error("Expected .mote scene or use optional USD build for USD stages");
+    else throw std::runtime_error("Expected .mote or .3ds scene or use optional USD build for USD stages");
     configureRender(s,options);
     w=s.settings.width; h=s.settings.height;
     options[@"width"]=@(w); options[@"height"]=@(h);

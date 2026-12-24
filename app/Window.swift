@@ -38,18 +38,21 @@ private struct Header: View {
             } label: {
                 HStack(spacing:7) {
                     Image(systemName:model.rendering ? "stop.fill" : "play.fill").font(.system(size:11))
-                    Text(model.rendering ? "Cancel" : "Render").font(.system(size:13,weight:.semibold))
+                    Text(model.rendering ? "Cancel" : model.exploring ? "Set & Render" : "Render").font(.system(size:13,weight:.semibold))
                 }.foregroundStyle(scheme == .dark ? Color.black.opacity(0.85) : .white)
-                .frame(width:104,height:32)
+                .frame(width:model.exploring ? 126 : 104,height:32)
                 .background(Theme.accent.gradient,in:RoundedRectangle(cornerRadius:8))
                 .brightness(hover ? 0.055 : 0)
-            }.buttonStyle(.plain).disabled(model.loading || model.source == nil || model.phase == "Cancelling")
+            }.buttonStyle(.plain).disabled(model.loading || model.source == nil || model.phase == "Cancelling" || model.exploring && model.viewPose == nil)
                 .onHover { hover = $0 }.help(model.rendering ? "Cancel render (Esc)" : "Render (⌘R)")
         }
         .padding(.leading,88).padding(.trailing,16).frame(height:56).background(Theme.bar)
         .overlay {
             Menu {
                 Button("Open Scene…") { model.choose() }
+                if model.importReport != nil, let url = model.source {
+                    Button("Reimport 3D Studio…") { model.open(url) }
+                }
                 if !model.recents.isEmpty {
                     Divider()
                     ForEach(model.recents.prefix(10),id:\.self) { url in
@@ -115,6 +118,14 @@ private struct ViewControls: View {
                     }.padding(16).frame(width:247)
                 }
             Spacer(minLength:0)
+            Button { model.explore() } label: {
+                HStack(spacing:6) {
+                    Image(systemName:"rotate.3d").font(.system(size:13,weight:.medium))
+                    Text("Explore").font(Theme.label)
+                }.padding(.horizontal,9).frame(height:27).foregroundStyle(Theme.accent).well()
+            }.buttonStyle(.plain).help("Orbit, pan and dolly in a free view (⌘4)")
+                .disabled(model.rendering || model.loading || model.source == nil)
+            VerticalRule().frame(height:17)
             HStack(spacing:0) {
                 Tool("minus","Zoom out",size:11) { model.zoom = max(1,model.zoom/1.25) }.disabled(model.zoom <= 1)
                 Menu {
@@ -258,7 +269,8 @@ struct WorkspaceView: View {
                 }
                 GeometryReader { proxy in
                     VStack(spacing:0) {
-                        ViewControls(model:model)
+                        if model.exploring { NavigationControls(model:model) }
+                        else { ViewControls(model:model) }
                         Rule()
                         CanvasView(model:model)
                         if model.showExamples {
@@ -269,11 +281,24 @@ struct WorkspaceView: View {
                 }
                 if model.showRight {
                     VerticalRule()
-                    Inspector(model:model).id(model.source)
+                    if model.exploring { NavigationInspector(model:model) }
+                    else { Inspector(model:model).id(model.source) }
                 }
             }
             Rule()
-            Status(model:model)
+            if model.exploring {
+                HStack(spacing:12) {
+                    Circle().fill(Theme.accent).frame(width:7,height:7)
+                    Text("Drag to "+model.gesture.rawValue.lowercased()+"   ·   Pinch to dolly   ·   F to frame")
+                    Spacer()
+                    if let image = model.viewImage {
+                        Text("\(image.width) × \(image.height)   ·   \(image.samples) spp")
+                        Text(String(format:"%.0f ms",model.viewElapsed*1000))
+                    } else { Text("Preparing view") }
+                    Label(model.deviceName+"  ·  Metal",systemImage:"cpu")
+                }.font(Theme.label.monospacedDigit()).foregroundStyle(Theme.subtle)
+                    .padding(.horizontal,17).frame(height:34).background(Theme.bar)
+            } else { Status(model:model) }
         }
         .font(Theme.body).foregroundStyle(Theme.text).tint(Theme.accent)
         .background(Theme.base).ignoresSafeArea()
@@ -285,6 +310,9 @@ struct WorkspaceView: View {
                 DispatchQueue.main.async { model.open(url) }
             }
             return true
+        }
+        .sheet(item:$model.importer) { session in
+            ImportSheet(session:session,model:model)
         }
         .alert("Mote",isPresented:Binding(get:{model.error != nil && !model.testing},set:{ if !$0 {model.error = nil} })) {
             Button("OK",role:.cancel) { model.error = nil }

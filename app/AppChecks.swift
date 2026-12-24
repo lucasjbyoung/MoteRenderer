@@ -31,7 +31,7 @@ import AppKit
         }
     }
     func film(in view:NSView) -> FilmView? {
-        if let film = view as? FilmView { return film }
+        if let film = view as? FilmView, film.workspace != nil { return film }
         for child in view.subviews {
             if let match = film(in:child) { return match }
         }
@@ -68,6 +68,135 @@ import AppKit
             try await Task.sleep(nanoseconds:950_000_000)
         }
     }
+    func checkFreeView() async throws {
+        let film = model.completed!.image
+        let begin = Date()
+        app.explore()
+        try await wait("free view") { model.viewImage?.samples == 32 }
+        let initial = model.viewImage!
+        print(String(format:"Free view entry %.2f ms, %lux%lu",-begin.timeIntervalSinceNow*1000,initial.width,initial.height))
+        let pose = model.viewPose!
+        guard let surface = self.film(in:app.window.contentView!) else { throw AppError("Missing free view") }
+        let rect = surface.convert(surface.bounds,to:nil)
+        for kind in [NSEvent.EventType.leftMouseDown,.leftMouseDragged,.leftMouseUp] {
+            let offset = kind == .leftMouseDown ? 0.0 : 38.0
+            let event = NSEvent.mouseEvent(with:kind,location:NSPoint(x:rect.midX+offset,y:rect.midY),
+                modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:app.window.windowNumber,
+                context:nil,eventNumber:0,clickCount:1,pressure:1)!
+            NSApp.postEvent(event,atStart:false)
+        }
+        try await wait("orbit drag") { model.viewPose !== pose && model.viewImage?.samples == 2 }
+        try require(model.viewImage!.rgba != initial.rgba,"Mouse drag did not move the camera")
+        var timings = [Double]()
+        for i in 1...10 {
+            let previous = model.viewImage
+            model.moveView(["yaw":Double(i)*2,"pitch":-6],from:pose,dragging:true)
+            try await wait("motion") { model.viewImage !== previous }
+            timings.append(model.viewElapsed*1000)
+        }
+        print(String(format:"Free view 2 spp median %.2f ms", (timings.sorted()[4]+timings.sorted()[5])/2))
+        let burst = Date()
+        for n in 1...15 {
+            model.moveView(["yaw":Double(n),"pan_x":0.08,"dolly":0.92],from:pose,dragging:true)
+        }
+        try await wait("settled view") { model.viewImage?.samples == 32 && model.viewImage !== initial }
+        try require(model.viewImage!.rgba != initial.rgba && model.completed?.image === film && !model.modified,
+                    "Free view changed the document")
+        print(String(format:"Settled Metal preview %.2f ms",model.viewElapsed*1000))
+        let geometry = model.viewImage!.geometry
+        try await wait("refined view") { model.viewImage?.samples == 256 && lastSample == 256 }
+        print(String(format:"Settled Metal preview through 256 spp presentation %.2f ms",-burst.timeIntervalSinceNow*1000))
+        try require(geometry != nil && geometry == model.viewImage!.geometry,"Picking data changed during refinement")
+        try model.viewImage!.rgba.write(to:folder.appendingPathComponent("explore.rgba"))
+        try await mark("Explore")
+        model.resetView()
+        try await wait("reset view") { model.viewImage?.samples == 32 }
+        try require(model.viewImage!.rgba == initial.rgba,"Reset did not reproduce camera")
+        let previous = model.viewImage
+        model.frameView()
+        try await wait("frame vase") { model.viewImage !== previous }
+        try require(model.viewImage?.geometry != nil,"No viewport IDs")
+        model.leaveView()
+        try require(!model.exploring && model.frame === film && !model.canUndo,"Return replaced render")
+    }
+    func checkImport() async throws {
+        let previous = model.completed!.image
+        let bad = folder.appendingPathComponent("broken.3ds")
+        try Data([77,77,6,0,0,0]).write(to:bad)
+        model.open(bad)
+        try await wait("invalid 3DS") { model.importer?.error != nil }
+        model.importer = nil
+        try await wait("hide invalid importer") { app.window.attachedSheet == nil }
+        try require(model.completed?.image === previous,"Bad model replaced the active shot")
+        try await settle()
+        let source = folder.appendingPathComponent("fold.3ds")
+        let begin = Date()
+        model.open(source)
+        guard let session = model.importer else { throw AppError("Missing conversion sheet") }
+        var shown: Double?
+        session.presented = { if shown == nil { shown = -begin.timeIntervalSinceNow*1000 } }
+        try await wait("3DS preview") { !session.busy }
+        guard let result = session.converted else { throw AppError(session.error ?? "No preview") }
+        print(String(format:"3DS decode %.2f ms, preview ready %.2f ms",result.elapsed*1000,-begin.timeIntervalSinceNow*1000))
+        try require(result.image.gpuMilliseconds > 0 && model.completed?.image === previous,"Unconfirmed import")
+        try await wait("visible importer") { app.window.attachedSheet?.isVisible == true }
+        try await wait("3DS drawable") { shown != nil }
+        print(String(format:"3DS drawable %.2f ms",shown!))
+        try await mark("Import")
+        session.set("units","cm")
+        session.set("scale_mode","divide")
+        session.set("view","top")
+        try await wait("conversion options") { !session.busy }
+        try require(session.converted?.report["metres_per_unit"] as? Double == 0.02 &&
+                    session.converted?.image.rgba != result.image.rgba,"Stale preview")
+        session.relink(0,to:folder.appendingPathComponent("maps/grid.png"))
+        try await wait("relink") { !session.busy }
+        let maps = session.converted?.report["maps"] as? [Record]
+        try require(maps?.first?["status"] as? String == "relinked","Relink failed")
+        session.reset()
+        try await wait("reset import") { !session.busy }
+        model.accept(session)
+        let frame = try await finished("Fold")
+        try require(frame.width == 960 && model.objectName(0) == "Fold · Grid","3DS object names")
+        try await save("fold",.rgba)
+        try await save("baked",.mote)
+        model.explore()
+        try await wait("3DS free view") { model.viewImage?.samples == 32 }
+        let start = model.viewPose!
+        let opts:Record = ["frame":"selection","target":0,"yaw":25,"pitch":-12,"pan_x":0.03,"pan_y":-0.04,"dolly":0.92]
+        model.moveView(opts,from:start)
+        let camera = model.viewPose!.camera
+        try require(model.shot.camera["eye"] as? [Double] != camera["eye"] as? [Double],"Isolated view")
+        model.leaveView(apply:true)
+        try require(model.modified && model.canUndo,"Camera was not committed")
+        model.render()
+        _ = try await finished("Framed")
+        try await save("framed",.rgba)
+        try await save("framed",.mote)
+        model.undo()
+        try require(model.shot.camera["eye"] as? [Double] == result.scene["camera"].flatMap { ($0 as? Record)?["eye"] as? [Double] },"Camera undo")
+    }
+    func checkKnot() async throws {
+        try await wait("dismiss Fold") { app.window.attachedSheet == nil }
+        try await settle()
+        let source = folder.appendingPathComponent("Knot.3ds")
+        let before = try Data(contentsOf:source)
+        let start = Date()
+        model.open(source)
+        guard let session = model.importer else { throw AppError("Missing Knot import") }
+        var shown: Double?
+        session.presented = { if shown == nil { shown = -start.timeIntervalSinceNow*1000 } }
+        try await wait("Knot preview") { !session.busy }
+        guard let value = session.converted else { throw AppError(session.error ?? "Missing preview") }
+        try require(value.report["triangles"] as? Int == 13248,"Knot mesh count")
+        try await wait("Knot drawable") { shown != nil }
+        print(String(format:"3DS Knot decode %.2f ms, drawable %.2f ms",value.elapsed*1000,shown!))
+        try await mark("Knot")
+        model.accept(session)
+        _ = try await finished("Knot")
+        try await save("Knot",.rgba)
+        try require(try Data(contentsOf:source) == before,"Modified 3DS source")
+    }
     func exercise() async throws {
         let opened = Date()
         model.presented = { [weak self] n,channel in
@@ -98,6 +227,7 @@ import AppKit
         click(rect.minX+0.37*rect.width,app.window.frame.height-rect.midY)
         try await wait("vase picking") { model.selection == .object(5) }
         try await mark("Selection")
+        try await checkFreeView()
         model.pass = .normals
         try await wait("normals") { lastPass == 1 }
         model.zoomPixels()
@@ -203,6 +333,8 @@ import AppKit
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
             try await exercise()
+            try await checkImport()
+            try await checkKnot()
             print("Mote app PASS")
             fflush(stdout)
             NSApp.terminate(nil)

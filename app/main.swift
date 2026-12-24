@@ -1,6 +1,6 @@
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     let model = Workspace()
     var window: NSWindow!
     var pending: URL?
@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             print("WINDOW \(window.windowNumber)")
             fflush(stdout)
         }
-        let path = CommandLine.arguments.dropFirst().first(where:{$0.hasSuffix(".mote")})
+        let path = CommandLine.arguments.dropFirst().first(where:{["mote","3ds"].contains(URL(fileURLWithPath:$0).pathExtension.lowercased())})
         model.open(pending ?? path.map { URL(fileURLWithPath:$0) } ?? Workspace.example("Atelier"))
         if model.testing, let path = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"] {
             Task { @MainActor in await AppChecks(app:self,folder:URL(fileURLWithPath:path)).run() }
@@ -110,6 +110,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         view.addItem(withTitle:"Toggle Scene Outline",action:#selector(left),keyEquivalent:"1")
         view.addItem(withTitle:"Toggle Inspector",action:#selector(right),keyEquivalent:"2")
         view.addItem(withTitle:"Toggle Examples",action:#selector(examples),keyEquivalent:"3")
+        view.addItem(withTitle:"Toggle Free View",action:#selector(explore),keyEquivalent:"4")
+        let frame = view.addItem(withTitle:"Frame Selection or Scene",action:#selector(frameView),keyEquivalent:"f")
+        frame.keyEquivalentModifierMask = []; frame.target = self
         view.addItem(.separator())
         view.addItem(withTitle:"Switch Light / Dark Appearance",action:#selector(appearance),keyEquivalent:"L")
         let render = menu("Render")
@@ -122,13 +125,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.windowsMenu = windows
         NSApp.mainMenu = bar
     }
+    func validateMenuItem(_ item:NSMenuItem) -> Bool {
+        if item.action == #selector(frameView) {
+            return model.exploring && !(window.firstResponder is NSTextView) && window.attachedSheet == nil
+        }
+        return true
+    }
     @objc func openScene() { model.choose() }
     @objc func saveScene() { if model.source != nil { model.export(.mote) } }
     @objc func png() { if model.completed != nil { model.export(.png) } }
     @objc func exr() { if model.completed != nil { model.export(.exr) } }
     @objc func undo(_ sender:Any?) { model.undo() }
     @objc func redo(_ sender:Any?) { model.undo(true) }
-    @objc func pixels() { model.zoomPixels() }
+    @objc func explore() { if model.exploring { model.leaveView() } else { model.explore() } }
+    @objc func frameView() { if model.exploring { model.frameView() } }
+    @objc func pixels() { if !model.exploring { model.zoomPixels() } }
     @objc func fit() { model.fit() }
     @objc func left() { model.showLeft.toggle() }
     @objc func right() { model.showRight.toggle() }

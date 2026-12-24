@@ -12,6 +12,7 @@ Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mo
 | Render or restart, cancel | ⌘R, Escape |
 | Toggle outline, inspector, examples | ⌘1, ⌘2, ⌘3 |
 | Fit, actual display pixels | ⌘0, ⌘9 |
+| Enter or leave Explore, frame object or scene | ⌘4, F |
 | Undo, redo scene or setting edits | ⌘Z, ⇧⌘Z |
 | Save scene as, export PNG, export EXR if available | ⇧⌘S, ⌘S, ⌘E |
 | Switch light and dark appearance | ⇧⌘L |
@@ -25,13 +26,50 @@ Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mo
 - **Export** writes the last completed beauty, even while a replacement is in progress. PNG uses the standard Reinhard and sRGB preview. EXR uses RGB half and the raw file is little-endian RGBA32F with opaque alpha. Display EV, wipes and auxiliary visualisations stay out of the exports. Click the saved filename to reveal it. A `.mote` copy stores the current [v1 snapshot](#snapshot-v1), including camera and resolution. It omits job settings, history and view state. The purple dot marks unsaved scene edits.
 - **Automation** uses that snapshot and the same render settings with the [CLI](#cli) or [MCP](#mcp). Register a saved scene explicitly with `--scene`. The app adds no renderer parameters or network service. MCP works with its own authorised scene catalogue and jobs. It cannot drive a running app window.
 
+### Explore
+
+After rendering, click **Explore** or press ⌘4. Choose **Orbit**, **Pan** or **Dolly** and drag the image. Pinch to dolly. The inspector shows a reference to the last completed render, precise steps, eye position and focus. **Reset view** starts again at the render camera. Click an object in the settled preview or outline, then press **F** or double-click to frame it. **Entire scene** fits visible mesh bounds. This uses original mesh points before displacement. No light geometry enters the bounds.
+
+The preview uses Metal even with CPU selected for final rendering. It caps the longer side at 640 pixels, takes two samples per pixel during motion and refines to 256 when stationary. The time in the footer measures the latest update through UI publication. Geometry picking resumes at 32 samples. **Return** or Escape restores the render and image transform. **Use View** applies the camera in one undoable edit and respects Live updates. **Set & Render** (⌘R) applies it and renders immediately. Exports still use the completed film or the committed camera.
+
+### 3D Studio import
+
+Open a trusted `.3ds` file via ⌘O, a file drop or the command below. Review the 480 × 300 preview, mesh counts, warnings, diffuse maps and physical dimensions. File conventions vary. Compare the size in metres against a known measurement since the fitted camera can mask a scale change. Adjust scene settings and use the link button to choose an opaque RGB PNG. **Reset** clears overrides. **Import Scene** accepts the previewed conversion, then renders at 960 × 600 and 32 samples per pixel. Cancel or a failed conversion leaves the previous scene alone. **Reimport 3D Studio** in the title menu starts again from disk. Export a `.mote` copy to preserve the geometry, inline pixels and camera. Source labels, import choices and warnings stay outside snapshot v1.
+
+```sh
+python3 fixtures/fold.py build/models
+open -a "$PWD/build/Mote.app" build/models/fold.3ds
+build/mote-render import-3ds build/models/fold.3ds --report > build/fold-report.json
+build/mote-render import-3ds build/models/fold.3ds --view front --relink 0 build/models/maps/grid.png > build/fold.mote
+build/mote-render navigate build/fold.mote --frame selection --target 0 --yaw 25 --pitch -12 --pan-x .03 --pan-y -.04 --dolly .92
+python3 tools/mote_mcp.py --scene build/models/fold.3ds --texture srgb build/models/maps/grid.png
+```
+
+**Conversion.** `validate` and `render` accept `.3ds` directly with defaults. `import-3ds` prints a native snapshot. With `--report` the output has `snapshot` and `report` including effective settings, master scale, metres per unit, bounds, source counts, object and material labels, map statuses, skipped records and warnings. For [MCP](#mcp), `mote_info` identifies the origin as `3ds_snapshot`. Only operator-selected models are available. The session freezes the source and successfully resolved relative images at startup. The 8 MiB converted snapshot limit applies. Changes on disk require restarting the service.
+
+| CLI option | Choices in order, default first | Meaning |
+| --- | --- | --- |
+| `--units` | `m`, `cm`, `mm`, `in`, `ft` | Source unit in metres |
+| `--scale-mode` | `multiply`, `divide`, `ignore` | Apply the file scale directly, apply its reciprocal or use the selected unit alone |
+| `--up-axis` | `z`, `y` | Convert Z-up to Y-up or keep Y-up |
+| `--coordinates` | `world`, `local` | Keep editor-space positions, or interpret vertices relative to the object basis |
+| `--view` | `perspective`, `front`, `top` | Fit a perspective camera from the chosen direction and orient two area lights |
+| `--textures` | `relative`, `ignore` | Read contained diffuse PNGs or use untextured colours |
+| `--relink INDEX PNG` | Omit or repeat for distinct maps | Substitute an original material's map by zero-based index. Requires relative mode |
+
+**Navigation.** `navigate` reads a `.mote` file and prints `camera` and `settings`. Use the returned camera in the scene before rendering. `--frame keep` preserves the pivot, `scene` fits the scene, and `selection` requires `--target` with a visible zero-based instance. Fitting clears film shift. Yaw (±360°) and pitch (±180°) orbit about camera up then right. Pan X and Y move up to ten frame widths and heights at the pivot, positive to the right and up. Dolly multiplies distance by 0.01–100. The defaults are zero rotation and pan and unit dolly.
+
+**MCP example.** Call `mote_import_3ds` with `{"scene":"fold","view":"front","relink":[{"material":0,"texture":"grid"}],"dry_run":true}`. Omit `dry_run` to publish a revision. Every reconversion starts at the original model. Relinks require operator-supplied sRGB PNG names. Pass the returned revision to `mote_navigate`, for example `{"scene":"fold","revision":1,"frame":"selection","target":0,"yaw":25,"pitch":-12,"pan_x":0.03,"pan_y":-0.04,"dolly":0.92}`. Send its new revision to `mote_render` or use `dry_run` on navigation to inspect the camera only. Revision 0 keeps the default conversion.
+
+**Limits.** Static triangle meshes, one UV set, smoothing masks, per-face diffuse assignments and one diffuse PNG per material. Nonlinear diffuse colours and maps assume sRGB. Unresolved maps fall back to the colour. Automatic paths stay inside the source directory and exclude symlinks, absolute paths and traversal. The importer reports skipped chunks and replaces authored cameras, lights and legacy shading. No keyframe hierarchy, animation, legacy specular or transparency, map transforms or JPEG input. Limits include a 32 MiB source, 100,000 chunks, 4,096 source meshes and materials each, 300,000 vertices, 250,000 triangles, 16,384 material parts, 1,048,576 aggregate texels and the renderer's validation limits. See [design](DESIGN.md#static-3d-studio-conversion) and [fixture coverage](RESULTS.md#explore-and-3d-studio).
+
 ### Local builds and checks
 
 `make app-usd` adds the existing local headless USD executable to the bundle. Use Open or drop a trusted `.usd`, `.usda` or `.usdc` stage, confirm access to referenced files and export a converted snapshot if needed. The [standalone translation limits](USD.md#translation-contract) apply. The helper still depends on the separately built local libraries. `make app` and `make test-app` rebuild the normal bundle without the USD helper.
 
-On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed by `python3 tests/mac_app.py`. Keep the test window visible and run GUI suites one at a time. `MOTE_CAPTURE=1 python3 tests/mac_app.py` optionally saves five window captures to ignored `build/app-captures/`. The [test driver](../app/AppChecks.swift) targets its own window in an isolated run, renders the examples and exercises cancellation, edits, failed opens and export. [Python](../tests/mac_app.py) compares results to independent CLI and MCP runs. See [measurements](RESULTS.md#native-macos-workspace).
+On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed by `python3 tests/mac_app.py`. Keep the test window visible and run GUI suites one at a time. `MOTE_CAPTURE=1 python3 tests/mac_app.py` optionally saves eight window captures to ignored `build/app-captures/`. The [test driver](../app/AppChecks.swift) targets its own window in an isolated run, renders the examples and exercises cancellation, edits, failed opens and export. [Python](../tests/mac_app.py) compares results to independent CLI and MCP runs. See [measurements](RESULTS.md#native-macos-workspace).
 
-The app currently has a single render camera, two completed frames and no scene-format importer beyond snapshot v1 and optional USD. Separate free navigation, asset repair, graph editing, multi-document workflows, display colour management beyond sRGB, comprehensive accessibility testing and binary distribution remain open.
+The app has one render camera and two completed frames. OBJ and glTF, general asset repair, graph editing, multi-document workflows, display colour management beyond sRGB, comprehensive accessibility testing and binary distribution remain open.
 
 ## CLI
 
@@ -220,14 +258,16 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.3.0 exposes ten baseline tools. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.4.0 exposes eleven baseline tools and adds `mote_import_3ds` when a 3DS model is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|
 | mote_info | Build capabilities, scene names and origins, frozen texture and environment names, session limits, revision list and schema version |
-| mote_describe | Optional section all, render, snapshot, comparison, performance or openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
+| mote_describe | Optional section all, render, snapshot, comparison, performance, import_3ds, navigate or openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
 | mote_inspect | scene, optional revision, path, view, offset and limit. Default view authored preserves omitted fields. resolved fills optional camera, material and instance defaults. [snapshot](#saving-a-revision) returns exact .mote bytes. Omit path for root. Follow next for arrays, default 64 and maximum 1,024 items per page. Large items return a hint to select a narrower path |
 | mote_edit | scene, optional revision and dry_run, and 1–256 ordered changes. Check the whole edited copy. On success return a new revision, or null for a dry run |
+| mote_navigate | scene, optional revision, dry_run, frame, target, yaw, pitch, pan_x, pan_y, dolly. Returns effective settings and camera, publishing a revision unless previewing |
+| mote_import_3ds | Optional. scene, units, scale_mode, up_axis, coordinates, view, textures, relink and dry_run. Returns a [conversion report](#3d-studio-import) and optional revision |
 | mote_materialx | Optional. scene and action library, looks, inspect, apply or export. Select one terminal or a [look](MATERIALS.md#looks-and-collections) with geometry mappings. Discover categories and definitions, bind labelled textures, validate XML and edit a private revision. [Examples and limits](MATERIALS.md#materialx-workflow-over-mcp) |
 | mote_validate | scene, optional revision and render settings. Returns validity, native report, resolved render settings and common inactive controls with reasons |
 | mote_render | Same arguments as validate. Starts a job tied to that immutable revision and returns its number and settings |
