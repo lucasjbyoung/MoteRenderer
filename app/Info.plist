@@ -23,6 +23,24 @@
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>LSItemContentTypes</key><array><string>com.autodesk.3ds</string></array>
         </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Binary glTF</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>org.khronos.glb</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>glTF</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>org.khronos.gltf</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Wavefront OBJ</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.geometry-definition-format</string></array>
+        </dict>
     </array>
     <key>UTImportedTypeDeclarations</key>
     <array>
@@ -32,6 +50,27 @@
             <key>UTTypeConformsTo</key><array><string>public.data</string></array>
             <key>UTTypeTagSpecification</key>
             <dict><key>public.filename-extension</key><array><string>3ds</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>org.khronos.glb</string>
+            <key>UTTypeDescription</key><string>Binary glTF model</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>glb</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>org.khronos.gltf</string>
+            <key>UTTypeDescription</key><string>glTF model</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>gltf</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>public.geometry-definition-format</string>
+            <key>UTTypeDescription</key><string>Wavefront OBJ model</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>obj</string></array></dict>
         </dict>
     </array>
     <key>UTExportedTypeDeclarations</key>

@@ -1041,3 +1041,54 @@ The [window tests](../app/AppChecks.swift) exercised malformed input, file scale
 Also ran `make -j5 test-cli-usd`, `make -j5 test-record`, `make -j5 test-viewer`, `make -j5 test-blender` and `make -j5 test-blender-ui` in this milestone. The upstream and Blender checks covered existing integrations. No new host importer was added. The original sphere and room controls retained their linear and RGB half checks. The independent `python3 bench/atelier.py --glaze` run reproduced stratified relative RMS L2 of 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp against 8,192 samples at 320 × 200. Four 720 × 450, 64-sample raw replays matched. The timings above preceded a layout-only change adding 34 points of height to the import sheet for warnings.
 
 The evidence covers the authored models and a small independently exported static file. Other exporters, huge meshes, texture search beyond the source tree, general material conversion, animated scenes, full-screen use and assistive technology still need tests. No live DCC or remote session is required for this workflow.
+
+## OBJ and glTF interchange
+
+2026-12-24 on Apple M5 Max with 128 GiB, macOS 27.4 arm64, Xcode 27.3 (27C47), Apple Clang 21 with C++17, `-O2 -ffp-contract=off` and ARC, Swift 6.4.4 in Swift 5 mode with `-O`, Python 3.13.12, OpenEXR 3.5.5 and the existing optional OpenPBR build. See [import options](INTERFACES.md#obj-and-gltf-import) and [conversion policy](DESIGN.md#model-interchange). All source models, maps and geometry used here come from the [original generator](../fixtures/interchange.py) or [independent export test](../tests/studio_exchange.py).
+
+```sh
+make -j5 build/mote-render
+python3 tests/interfaces.py --models
+python3 tests/studio_exchange.py
+make -j5 test
+make -j5 test-app
+make -j5 app-usd
+python3 tests/mac_app.py
+python3 tests/mac_app.py --launch-model
+MOTE_CAPTURE=1 python3 tests/mac_app.py
+python3 fixtures/interchange.py build/models
+build/mote-render import-gltf build/models/Galleria.glb --view camera > build/elevation.mote
+build/mote-render render build/elevation.mote --spp 1024 --seed 42 --output build/elevation
+```
+
+### Import correctness
+
+- The [two-card test](../tests/model_import.py) compares Paper.obj and Cards.gltf to a separately constructed scene with a front camera, two area lights and two textured squares. With diffuse shading, 160 × 100, stratified 32 spp and seed 42, both imported RGBA32F films matched the reference byte for byte on each backend. This checks map orientation, tint, indexed corners, unit scale and framing. The two backend references are separate.
+- Cards uses a single mesh with two instances, a parent translation and a child matrix. World bounds were (−1, −0.5, 0) to (1.25, 0.5, 0). After parent scale (2, 3, 1) and a 90° Z rotation they were (−4, −0.5, 0) to (−1, 4, 0) within 1e−10. Non-indexed strip and fan indices matched the expected winding sequence. The perspective camera produced 900 × 600 at eye (0.125, 0, 3) with vertical half-span tan(0.27).
+- External, Base64 and GLB encodings of Cards produced equal snapshots and identical raw films. The JPEG check encoded the generated grid using macOS `sips` and verified identical external and embedded texture data plus a change from PNG. The encoder output has no fixed byte expectation across OS versions.
+- OpenPBR map factors 0.75 and 0.8 multiplied by raw blue 255/255 and green 64/255 agreed with independently supplied constants. Relative linear RGB L2 was 6.1823e−8 on CPU and 6.7472e−8 on Metal. This new check permits 1e−6 for separate float rounding of the texture sample and product. The diffuse reference and storage replays require exact equality. No existing thresholds changed.
+- The five-corner concave OBJ produced three triangles of total area 2.5 in either winding. Tests cover negative indices, authored and area-weighted normals, flat shading, numeric sRGB decoding, missing maps, a symlink, relinking, invalid indices and malformed files. glTF cases include truncation, accessor overrun, cycles, bad quaternions, unknown required extensions, skinning, invalid URIs and missing buffers.
+- After startup and discovery the test removed the original files. MCP defaults, invalid settings, report readback, edits and dry runs all worked on the frozen catalogue. Custom settings matched CLI films exactly. Relinking sRGB colour or the separate raw packed slot changed the render and revision zero still reproduced the original. The first combined suite exposed a temporary output name shared with a MaterialX test. Model tests now use an isolated subdirectory and the full rerun passed.
+- Separate Assimp 6.0.6 CLI exports from a two-material tetrahedron matched Mote and Assimp bounds (0, 0, 0) to (1, 2, 3) with four faces. Both glTF encodings produced the same 128 × 80, 32 spp Metal diffuse film. The 3DS axis and master scale comparisons also passed. This is a small independent exporter check. It does not establish equivalence with arbitrary DCC exports.
+
+### Import preview and frame timings
+
+Two sequential, separate launches of the USD-enabled local bundle without screen capture or concurrent benchmark runs. The [window harness](../app/AppChecks.swift) first exercised the existing examples and 3DS navigation checks. Measurements therefore include a warm renderer. Each column gives run 1 / run 2 in milliseconds. Import measures conversion and validation. Drawable measures opening the sheet through presentation of the 480 × 300 Metal preview at 32 spp, including that conversion and UI time. Final frames use 960 × 600, 32 spp, seed 42, the default perspective view, stratified sampling, power light selection and geometry passes. App total measures render request to publication. GPU measures beauty command time. CLI uses render_ms. Final render times exclude import and file output.
+
+| Model | Import | Drawable | App total | GPU | CLI |
+|---|---:|---:|---:|---:|---:|
+| Arcade.obj | 12.35 / 10.52 | 327.64 / 319.55 | 62.47 / 62.63 | 20.77 / 14.54 | 112.15 / 106.62 |
+| Cards.gltf | 0.73 / 1.18 | 313.79 / 317.34 | 144.54 / 320.91 | 127.32 / 158.23 | 205.12 / 164.22 |
+| Galleria.glb | 2.39 / 2.56 | 319.60 / 318.54 | 279.68 / 285.34 | 253.21 / 261.74 | 331.07 / 328.10 |
+
+Arcade and Galleria share 5,640 triangles, six meshes and five materials. Arcade is diffuse. Galleria uses OpenPBR and analytic normals on the two spheres. Cards has four instanced triangles with two sampled images. The different shaders and image coverage preclude a speed ranking by file format. Cards took 320.91 ms in the second run including 158.23 ms of GPU beauty commands. The extra latency was not isolated. Peak child RSS before CLI comparisons was 484.4 / 483.8 MiB across the two app sequences. This excludes some GPU allocations and does not isolate importer memory. Render cancellation in the existing Studio test took 5.90 / 7.43 ms. Import cancellation latency remains unmeasured.
+
+The app changed OBJ normals and colour space, replaced the card textures, switched to native shading and restored the packed map on return to OpenPBR, then exercised Galleria’s Elevation camera. Reset restored each preview byte for byte. The three accepted snapshots matched CLI JSON. Each final RGBA32F matched both the CLI and MCP. The [driver](../tests/mac_app.py) also verified the Studio geometry, PNG and EXR comparisons. A separate capture run produced eleven window images. Inspected the model sheets, the 1,024 spp view from the GLB camera, the control previews and RGB half EXR channels. All generated assets and captures remain local.
+
+The timing runs preceded a first-launch UI fix. Opening Galleria through macOS document services showed an empty inspector behind the import sheet. The window now hides empty scene controls until a document is loaded. The separate `--launch-model` run dismissed the initial GLB sheet, rendered Atelier and completed the remaining workspace and replay tests. A cancellation with an existing document retains that document.
+
+From a clean source export without optional SDKs, `make -j5 HAVE_EXR=no test-app`, `python3 tests/interfaces.py --models` and `python3 tests/studio_exchange.py` passed. The baseline uses native shading. Also passed `make -j5 test-cli-usd`, `make -j5 test-record`, `make -j5 test-viewer`, `make -j5 test-blender` and `make -j5 test-blender-ui` on the normal build with OpenUSD 26.05 and Blender 5.3.1. These checks cover the existing bridges. The model importers run in the standalone workspace, CLI and MCP.
+
+Sphere and room relative linear L2 were 0.00005036 and 0.00000104. The half EXR checks passed for 64,000 and 19,200 pixels. `python3 bench/atelier.py --glaze` gave relative RMS L2 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp against 8,192 spp at 320 × 200. All four 720 × 450 replays at 64 spp matched. The convergence run overlapped the separate screen capture run, so its timing is excluded.
+
+Open work includes larger production files, memory pressure, more exporters, alpha, normal maps, original light rigs, deformation and animation. Neither identical input mappings nor film replay within Mote establish visual parity with another renderer.

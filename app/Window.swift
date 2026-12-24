@@ -51,7 +51,7 @@ private struct Header: View {
             Menu {
                 Button("Open Scene…") { model.choose() }
                 if model.importReport != nil, let url = model.source {
-                    Button("Reimport 3D Studio…") { model.open(url) }
+                    Button("Reimport "+(ModelImport.formats[url.pathExtension.lowercased()] ?? "Model")+"…") { model.open(url) }
                 }
                 if !model.recents.isEmpty {
                     Divider()
@@ -237,10 +237,12 @@ private struct Status: View {
                 }.buttonStyle(.plain).foregroundStyle(Theme.accent).help("Reveal in Finder")
             }
             Spacer(minLength:0)
-            Text("\(shot.width) × \(shot.height)").fixedSize()
-            VerticalRule().frame(height:14)
-            Text("\(model.triangleCount) triangles").help("Instanced triangles before refinement")
-            VerticalRule().frame(height:14)
+            if model.source != nil {
+                Text("\(shot.width) × \(shot.height)").fixedSize()
+                VerticalRule().frame(height:14)
+                Text("\(model.triangleCount) triangles").help("Instanced triangles before refinement")
+                VerticalRule().frame(height:14)
+            }
             Label(shot.backend == "metal" ? model.deviceName + "  ·  Metal" : "CPU",systemImage:"cpu")
         }.font(.system(size:11.5,weight:.medium).monospacedDigit()).foregroundStyle(Theme.muted)
             .lineLimit(1).padding(.horizontal,17).frame(height:34).background(Theme.bar)
@@ -263,7 +265,7 @@ struct WorkspaceView: View {
             Header(model:model)
             Rule()
             HStack(spacing:0) {
-                if model.showLeft {
+                if model.showLeft && model.source != nil {
                     Outline(model:model).id(model.source)
                     VerticalRule()
                 }
@@ -279,7 +281,7 @@ struct WorkspaceView: View {
                         }
                     }
                 }
-                if model.showRight {
+                if model.showRight && model.source != nil {
                     VerticalRule()
                     if model.exploring { NavigationInspector(model:model) }
                     else { Inspector(model:model).id(model.source) }
@@ -311,7 +313,12 @@ struct WorkspaceView: View {
             }
             return true
         }
-        .sheet(item:$model.importer) { session in
+        .sheet(item:$model.importer,onDismiss:{
+            // A model opened from Finder can be the very first document.
+            if model.source == nil && !model.loading && model.importer == nil && model.error == nil {
+                model.open(Workspace.example("Atelier"))
+            }
+        }) { session in
             ImportSheet(session:session,model:model)
         }
         .alert("Mote",isPresented:Binding(get:{model.error != nil && !model.testing},set:{ if !$0 {model.error = nil} })) {

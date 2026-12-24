@@ -1118,6 +1118,10 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         studio_tests(work,command)
         if "--studio" in sys.argv:
             sys.exit(0)
+        from model_import import exercise as model_tests
+        model_tests(work,command)
+        if "--models" in sys.argv:
+            sys.exit(0)
         performance.exercise(work,command)
         if "--performance" in sys.argv:
             sys.exit(0)

@@ -197,6 +197,57 @@ import AppKit
         try await save("Knot",.rgba)
         try require(try Data(contentsOf:source) == before,"Modified 3DS source")
     }
+    func checkExchange(_ file:String) async throws {
+        try await wait("dismiss previous sheet") { app.window.attachedSheet == nil }
+        try await settle()
+        let url = folder.appendingPathComponent(file)
+        let title = url.deletingPathExtension().lastPathComponent
+        let previous = model.completed!.image
+        let start = Date()
+        model.open(url)
+        guard let session = model.importer else { throw AppError("Missing importer for "+file) }
+        var shown: Double?
+        session.presented = { if shown == nil { shown = -start.timeIntervalSinceNow*1000 } }
+        try await wait(file+" preview") { !session.busy }
+        guard let result = session.converted else { throw AppError(session.error ?? "Preview failed for "+file) }
+        try await wait(file+" presentation") { shown != nil }
+        print(String(format:"MODEL %@ decode %.2f ms, drawable %.2f ms",file,result.elapsed*1000,shown!))
+        try require(result.image.gpuMilliseconds > 0 && model.completed?.image === previous,"Premature replacement")
+        try await mark(title)
+        switch url.pathExtension {
+        case "obj":
+            session.set("normals","smooth")
+            session.set("colour_space","srgb")
+        case "gltf":
+            session.relink(0,to:folder.appendingPathComponent("maps/info.png"))
+        default:
+            session.set("view","camera")
+        }
+        try await wait(file+" preview edit") { !session.busy }
+        try require(session.error == nil && session.converted?.image.rgba != result.image.rgba,"Missing import effect")
+        if url.pathExtension == "gltf" && session.settings["shading"] == "openpbr" {
+            session.relink(4096,to:folder.appendingPathComponent("maps/grid A.png"))
+            try await wait("Packed relink") { !session.busy }
+            let linked = session.converted?.image.rgba
+            try require(session.error == nil && linked != nil,"Packed link")
+            session.set("shading","native")
+            try await wait("Native shading") { !session.busy }
+            try require(session.error == nil && linked != session.converted?.image.rgba,"Inactive packed link")
+            session.set("shading","openpbr")
+            try await wait("Restored shading") { !session.busy }
+            try require(session.error == nil && linked == session.converted?.image.rgba,"Lost packed link")
+        }
+        if url.pathExtension == "glb" {
+            try require(session.converted?.report["camera"] as? String == "Elevation","Scene camera")
+        }
+        session.reset()
+        try await wait(file+" reset") { !session.busy }
+        try require(session.converted?.image.rgba == result.image.rgba,"Import reset changed preview")
+        model.accept(session)
+        _ = try await finished(title)
+        try await save(title,.rgba)
+        try await save(title,.mote)
+    }
     func exercise() async throws {
         let opened = Date()
         model.presented = { [weak self] n,channel in
@@ -332,9 +383,16 @@ import AppKit
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
+            if let first = model.importer {
+                try await wait("launch preview") { app.window.attachedSheet?.isVisible == true && !first.busy }
+                try require(first.converted != nil && model.source == nil,"Unexpected launch document")
+                model.importer = nil
+                print("Cancelled initial model preview")
+            }
             try await exercise()
             try await checkImport()
             try await checkKnot()
+            for file in ["Arcade.obj","Cards.gltf","Galleria.glb"] { try await checkExchange(file) }
             print("Mote app PASS")
             fflush(stdout)
             NSApp.terminate(nil)

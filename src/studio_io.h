@@ -90,6 +90,28 @@ inline NSDictionary *png(const fs::path &file,size_t &texels) {
              @"tiles":@[@{@"number":@1001,@"pixels":pixels}]};
 }
 
+inline NSMutableDictionary *fittedRig(const Framing &bounds,NSString *view) {
+    auto centre=bounds.centre();
+    double r=bounds.radius(),distance=bounds.distance(.55,.34375);
+    check(std::isfinite(r) && r>0,"Invalid model bounds");
+    auto direction=normalize(double3{-.65,-.45,-1}),up=double3{0,1,0};
+    if ([view isEqual:@"front"]) direction=double3{0,0,-1};
+    if ([view isEqual:@"top"]) { direction=double3{0,-1,0}; up=double3{0,0,-1}; }
+    auto right=normalize(cross(direction,up)); up=normalize(cross(right,direction));
+    auto camera=@{@"eye":components3(centre-direction*distance),@"forward":components3(direction),
+                  @"right":components3(right*.55),@"up":components3(up*.34375),@"focus":@(distance)};
+    auto light=[&](double3 delta,double3 emission) {
+        auto normal=normalize(-delta);
+        auto u=normalize(cross(up,normal));
+        return @{@"center":components3(centre+delta*r),@"u":components3(u*r),
+                 @"v":components3(cross(normal,u)*r),@"emission":components3(emission)};
+    };
+    // Keep the emitters outside the fitted frustum in all three views.
+    auto lights=@[light(-right*2.6+up*2.-direction*1.6,double3{22,20,17}),
+                  light(right*2.9+up*.65-direction*1.4,double3{12,15,19})];
+    return [@{@"version":@1,@"width":@960,@"height":@600,@"camera":camera,@"lights":lights} mutableCopy];
+}
+
 inline NSDictionary *convert(NSString *path,NSDictionary *requested,NSDictionary<NSNumber *,NSString *> *links) {
     auto options=resolvedOptions(@"import_3ds",requested);
     fs::path file(path.fileSystemRepresentation);
@@ -225,26 +247,8 @@ inline NSDictionary *convert(NSString *path,NSDictionary *requested,NSDictionary
             [meshes addObject:geometry];
         }
     }
-    auto centre=bounds.centre();
-    double r=bounds.radius(),distance=bounds.distance(.55,.34375);
-    check(std::isfinite(r) && r>0,"Invalid 3DS bounds");
-    auto direction=normalize(double3{-.65,-.45,-1}),up=double3{0,1,0};
-    if ([options[@"view"] isEqual:@"front"]) direction=double3{0,0,-1};
-    if ([options[@"view"] isEqual:@"top"]) { direction=double3{0,-1,0}; up=double3{0,0,-1}; }
-    auto right=normalize(cross(direction,up)); up=normalize(cross(right,direction));
-    auto camera=@{@"eye":components3(centre-direction*distance),@"forward":components3(direction),
-                  @"right":components3(right*.55),@"up":components3(up*.34375),@"focus":@(distance)};
-    auto light=[&](double3 delta,double3 emission) {
-        auto normal=normalize(-delta);
-        auto u=normalize(cross(up,normal));
-        return @{@"center":components3(centre+delta*r),@"u":components3(u*r),
-                 @"v":components3(cross(normal,u)*r),@"emission":components3(emission)};
-    };
-    // Keep the emitters outside the fitted frustum in all three views.
-    auto lights=@[light(-right*2.6+up*2.-direction*1.6,double3{22,20,17}),
-                  light(right*2.9+up*.65-direction*1.4,double3{12,15,19})];
-    NSMutableDictionary *doc=[@{@"version":@1,@"width":@960,@"height":@600,@"camera":camera,@"lights":lights,
-                @"meshes":meshes,@"instances":instances,@"materials":materials} mutableCopy];
+    auto doc=fittedRig(bounds,options[@"view"]);
+    [doc addEntriesFromDictionary:@{@"meshes":meshes,@"instances":instances,@"materials":materials}];
     if (textures.count) doc[@"textures"]=textures;
     auto snapshot=decodeSnapshot(doc);
     configureRender(snapshot,resolvedOptions(@"render",@{}));

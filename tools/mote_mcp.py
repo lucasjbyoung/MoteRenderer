@@ -29,6 +29,9 @@ def choice(*values):
     return {"type": "string", "enum": list(values)}
 
 
+MODEL_TYPES = {".3ds":"3ds", ".obj":"obj", ".gltf":"gltf", ".glb":"gltf"}
+
+
 def definitions(scenes, controls, textures, environments, layered, comparison, schema, models, pngs):
     job = integer(1, 32)
     source = {"scene": choice(*scenes), "revision": dict(integer(0, scene_edits.MAX_REVISIONS), default=0,
@@ -48,7 +51,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "snapshot", "performance", "comparison", "import_3ds", "navigate")}, []),
+                          {"section": choice("all", "render", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "navigate")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -80,15 +83,22 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         "Orbit, pan, dolly or fit a revision's render camera. Frame selection requires a zero-based target "
         "instance. Preview with dry_run or publish a new revision. The source remains unchanged.",
         {**source, **schema["navigate"], "dry_run":dry}, ["scene"])
-    if models:
-        parameters = {"scene":choice(*models), **schema["import_3ds"], "dry_run":dry}
-        if pngs:
-            item = dict(type="object", additionalProperties=False, required=["material","texture"],
-                        properties=dict(material=integer(0,4095), texture=choice(*pngs)))
-            parameters["relink"] = dict(type="array", minItems=1, maxItems=128, items=item,
-                description="Replace named diffuse maps by original material index with a frozen sRGB PNG.")
-        specs["mote_import_3ds"] = (
-            "Convert an operator-selected frozen 3DS model. Use dry_run to preview settings, bounds, "
+    for kind in ("3ds","obj","gltf"):
+        labels = [label for label,(fmt,_) in models.items() if fmt == kind]
+        if not labels:
+            continue
+        parameters = {"scene":choice(*labels), **schema["import_"+kind], "dry_run":dry}
+        for key,role in (("relink","srgb"),("relink_packed","raw")):
+            if role == "raw" and (kind != "gltf" or not layered):
+                continue
+            available = [label for label,(space,_) in pngs.items() if space == role]
+            if available:
+                item = dict(type="object", additionalProperties=False, required=["material","texture"],
+                            properties=dict(material=integer(0,4095), texture=choice(*available)))
+                parameters[key] = dict(type="array", minItems=1, maxItems=128, items=item,
+                    description=f"Replace a {role} map by zero-based material index using an operator-selected PNG.")
+        specs["mote_import_"+kind] = (
+            f"Convert a frozen {kind.upper()} model. Use dry_run to preview settings, bounds, "
             "map status, approximations and skipped data. Each conversion starts from the original.",
             parameters, ["scene"])
     if layered:
@@ -243,31 +253,35 @@ class Server:
                 raise ValueError("Specify existing scene files with unique names")
             # Freeze the catalog at launch. Neither paths nor commands come from MCP.
             snapshot = folder / f"scene-{len(self.scenes)}.mote"
-            if source.suffix.lower() == ".3ds":
-                # Freeze the original and only its successfully resolved, contained
-                # diffuse PNGs. Later conversions never return to the source folder.
+            kind = MODEL_TYPES.get(source.suffix.lower())
+            if kind:
+                # Freeze exactly the contained assets consumed at launch. Do not
+                # copy unrelated siblings, or let revisions reopen the originals.
                 if source.stat().st_size > 32*1024*1024:
-                    raise ValueError("3DS file too large")
+                    raise ValueError("Model file too large")
                 directory = folder / f"model-{len(self.models)}"
                 directory.mkdir()
-                model = directory / "source.3ds"
+                model = directory / source.name
                 shutil.copyfile(source, model)
-                converted = json.loads(cli("import-3ds", source, "--report"))
+                converted = json.loads(cli("import-"+kind, source, "--report"))
                 self.write_conversion(snapshot, converted["snapshot"])
-                for asset in converted["report"]["maps"]:
-                    if asset["status"] != "resolved":
-                        continue
-                    ref = Path(asset["reference"])
-                    if ref.is_absolute() or ".." in ref.parts or ref.suffix.lower() != ".png":
-                        raise ValueError("Expected a contained PNG")
+                report = converted["report"]
+                needed = report.get("dependencies", [m["reference"] for m in report["maps"] if m["status"]=="resolved"])
+                allowed = {".png",".jpg",".jpeg",".mtl",".bin"}
+                for ref in map(Path,needed):
+                    if ref.is_absolute() or ".." in ref.parts or ref.suffix.lower() not in allowed:
+                        raise ValueError("Expected a contained model dependency")
                     original = source.parent / ref
                     original.resolve().relative_to(source.parent.resolve())
                     frozen = directory / ref
                     frozen.parent.mkdir(exist_ok=True, parents=True)
                     if not frozen.exists():
                         shutil.copyfile(original, frozen)
-                self.models[name] = model
-                self.origins[name] = "3ds_snapshot"
+                replay = json.loads(cli("import-"+kind, model))
+                if replay != converted["snapshot"]:
+                    raise ValueError("Model changed while freezing dependencies")
+                self.models[name] = (kind,model)
+                self.origins[name] = kind+"_snapshot"
             elif source.suffix in (".usd", ".usda", ".usdc"):
                 if not USD_CLI.is_file():
                     raise ValueError("USD scenes require make build/mote-render-usd")
@@ -282,7 +296,7 @@ class Server:
                 self.origins[name] = "usd_snapshot"
             else:
                 if source.suffix != ".mote" or source.stat().st_size > scene_edits.MAX_SCENE:
-                    raise ValueError("Expected .mote up to 8 MiB, .3ds or an operator-selected USD stage")
+                    raise ValueError("Expected .mote up to 8 MiB, 3DS, OBJ, glTF, GLB or a trusted USD stage")
                 shutil.copyfile(source, snapshot)
                 self.origins[name] = "mote"
             self.scenes[name] = snapshot
@@ -296,9 +310,10 @@ class Server:
             if len(encoded) > scene_edits.MAX_SCENE:
                 raise ValueError("Converted texture exceeds session snapshot limit")
             self.textures[label] = encoded
-            if self.models and role == "srgb":
-                self.pngs[label] = folder / f"replacement-{len(self.pngs)}.png"
-                shutil.copyfile(source, self.pngs[label])
+            if self.models and role in ("srgb","raw"):
+                replacement = folder / f"replacement-{len(self.pngs)}.png"
+                self.pngs[label] = (role,replacement)
+                shutil.copyfile(source, replacement)
         self.environments = {}
         for source in environments:
             label = source.stem
@@ -340,7 +355,7 @@ class Server:
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","snapshot","performance","comparison","openpbr","import_3ds","navigate"):
+            for key in ("render","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","navigate"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             return content(result)
@@ -351,7 +366,7 @@ class Server:
                 if self.revisions.get(rev, {}).get("scene") != label:
                     raise ValueError("Unknown revision for this scene")
                 scene = self.folder / f"revision-{rev}.mote"
-            if name in ("mote_navigate", "mote_import_3ds"):
+            if name == "mote_navigate" or name.startswith("mote_import_"):
                 key = name[5:]
                 flags = [part for k in self.schema[key] if k in args
                          for part in ("--"+k.replace("_","-"), str(args[k]))]
@@ -361,9 +376,11 @@ class Server:
                     result = self.call("mote_edit", dict(scene=label, revision=rev, dry_run=dry,
                         changes=[dict(op="replace", path="/camera", value=view["camera"])]))
                     return content(dict(result["structuredContent"], **view))
-                for mapping in args.get("relink", []):
-                    flags.extend(["--relink", str(mapping["material"]), self.pngs[mapping["texture"]]])
-                model = json.loads(cli("import-3ds", self.models[label], "--report", *flags))
+                kind,source = self.models[label]
+                for slot in ("relink","relink_packed"):
+                    for mapping in args.get(slot, []):
+                        flags.extend(["--"+slot.replace("_","-"), str(mapping["material"]), self.pngs[mapping["texture"]][1]])
+                model = json.loads(cli("import-"+kind, source, "--report", *flags))
                 new = len(self.revisions)+1
                 if not dry and new > self.limits["revisions"]:
                     raise ValueError("Session revision limit reached")
@@ -373,7 +390,7 @@ class Server:
                 if not dry:
                     self.revisions[new] = record
                 return content(dict(record, valid=True, dry_run=dry, report=model["report"],
-                                    relink=args.get("relink", [])))
+                                    relink=args.get("relink", []),relink_packed=args.get("relink_packed", [])))
             if name == "mote_inspect":
                 # Edits have already passed native validation. The frozen source
                 # is immutable for the whole session, including across pages.
@@ -526,7 +543,7 @@ class Server:
                     not isinstance(params.get("clientInfo"), dict) or not isinstance(params.get("capabilities"), dict)):
                 return failure(ident, -32602, "Invalid initialize")
             self.state = "initializing"
-            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.4.0"))
+            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.5.0"))
         elif self.state != "ready":
             return failure(ident, -32600, "Initialize the session first")
         elif method == "tools/list":
@@ -564,7 +581,7 @@ def failure(ident, code, message):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scene", type=Path, action="append",
-                        help="Freeze a .mote file, trusted 3DS model with relative PNGs or trusted USD stage by filename stem")
+                        help="Freeze a .mote file, trusted 3DS/OBJ/glTF/GLB model with local dependencies or trusted USD stage by filename stem")
     parser.add_argument("--texture", action="append", nargs=2, metavar=("SPACE","IMAGE"), default=[],
                         help="Freeze a PNG (srgb, linear or raw) or EXR (hdr) for mote_edit")
     parser.add_argument("--environment", action="append", type=Path, metavar="EXR", default=[],

@@ -1,7 +1,7 @@
 #import "Bridge.h"
 #include "renderer.h"
 #include "output.h"
-#include "studio_io.h"
+#include "import_model.h"
 
 using namespace mote;
 
@@ -134,10 +134,10 @@ static void report(NSError **error,const std::exception &e) {
     std::unique_ptr<MetalCache> cache;
 }
 + (NSDictionary *)options { return controls()[@"render"]; }
-+ (NSDictionary *)importOptions { return controls()[@"import_3ds"]; }
-+ (NSDictionary *)convert3DS:(NSString *)path settings:(NSDictionary *)settings
++ (NSDictionary *)importOptionsForFile:(NSString *)file { return controls()[exchange::nameFor(file)]; }
++ (NSDictionary *)convertModel:(NSString *)path settings:(NSDictionary *)settings
                        links:(NSDictionary *)links error:(NSError **)error {
-    try { return studio::convert(path,settings,links); }
+    try { return exchange::convert(path,settings,links); }
     catch (const std::exception &e) { report(error,e); return nil; }
 }
 - (MetalCache *)deviceCache {

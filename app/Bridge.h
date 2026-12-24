@@ -27,8 +27,8 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 @end
 
 @interface MREngine : NSObject
-+ (NSDictionary<NSString *,NSDictionary *> *)importOptions;
-+ (nullable NSDictionary<NSString *,id> *)convert3DS:(NSString *)path
++ (NSDictionary<NSString *,NSDictionary *> *)importOptionsForFile:(NSString *)file NS_SWIFT_NAME(importOptions(file:));
++ (nullable NSDictionary<NSString *,id> *)convertModel:(NSString *)path
                                              settings:(NSDictionary<NSString *,id> *)settings
                                                 links:(NSDictionary<NSNumber *,NSString *> *)links
                                                 error:(NSError **)error;

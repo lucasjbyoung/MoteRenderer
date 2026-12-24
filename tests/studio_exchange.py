@@ -51,6 +51,22 @@ f 1 4 3
     assert len({i["material"] for i in scene["snapshot"]["instances"]}) == 2
     bounds("model.3ds", report["bounds"], 2, 4)
     print("Assimp export, Mote default bounds, face count and two assigned materials PASS")
+    frames=[]
+    for filename,fmt in (("tetra.obj",None),("tetra.gltf","gltf2"),("tetra.glb","glb2")):
+        if fmt:
+            read("assimp","export","tetra.obj",filename,"-f"+fmt)
+        options=["import-gltf",filename,"--shading","diffuse"] if fmt else ["import-obj",filename]
+        converted=json.loads(read(program,*options,"--report"))
+        info=converted["report"]
+        assert info["triangles"]==4 and info["bounds"]==[[0,0,0],[1,2,3]]
+        assert len({i["material"] for i in converted["snapshot"]["instances"]})==2
+        bounds(filename,info["bounds"],2,4)
+        (work/"converted.mote").write_text(json.dumps(converted["snapshot"]))
+        read(program,"render","converted.mote","--width","128","--height","80",
+             "--format","raw","--spp","32","--output",filename+"-frame")
+        frames.append((work/(filename+"-frame")/"frame.rgba").read_bytes())
+    assert len(frames[0])==128*80*16 and frames[1]==frames[2]
+    print("OBJ and Assimp glTF and GLB bounds, assignments and glTF pair raw replay PASS")
     read(sys.executable, root/"fixtures/knot.py", work)
     knot = model("Knot.3ds", "--scale-mode", "divide")
     assert knot["report"]["triangles"] == 13248 and len(knot["snapshot"]["materials"]) == 3

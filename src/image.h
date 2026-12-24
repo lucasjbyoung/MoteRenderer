@@ -14,17 +14,13 @@ template<class T> struct ImageObject {
     ~ImageObject() { CFRelease(value); }
     operator T() const { return value; }
 };
-inline Tile readPNG(const std::string &file,TextureInfo &texture,uint number=1001) {
-    check(std::filesystem::is_regular_file(file),"Missing local texture");
-    ImageObject url(CFURLCreateFromFileSystemRepresentation(nullptr,
-        reinterpret_cast<const UInt8 *>(file.data()),file.size(),false));
-    ImageObject source(CGImageSourceCreateWithURL(url,nullptr));
+inline Tile decodeRaster(CGImageSourceRef source,TextureInfo &texture,uint number,bool allowJPEG,size_t maxPixels) {
     auto type=CGImageSourceGetType(source);
-    check(type && CFEqual(type,CFSTR("public.png")) && CGImageSourceGetCount(source)==1,
-          "Expected a single PNG");
+    check(type && (CFEqual(type,CFSTR("public.png")) || (allowJPEG && CFEqual(type,CFSTR("public.jpeg")))) && CGImageSourceGetCount(source)==1,
+          allowJPEG?"Expected a single PNG or JPEG":"Expected a single PNG");
     ImageObject image(CGImageSourceCreateImageAtIndex(source,0,nullptr));
     auto w=CGImageGetWidth(image),h=CGImageGetHeight(image);
-    check(w && h && w<=16384 && h<=16384 && w*h<=16777216 && CGImageGetBitsPerComponent(image)==8,
+    check(w && h && w<=16384 && h<=16384 && w*h<=maxPixels && CGImageGetBitsPerComponent(image)==8,
           "Expected an 8-bit PNG up to 16 megapixels");
     check(CGColorSpaceGetModel(CGImageGetColorSpace(image))==kCGColorSpaceModelRGB,
           "Expected RGB texture");
@@ -48,5 +44,12 @@ inline Tile readPNG(const std::string &file,TextureInfo &texture,uint number=100
         out.pixels.push_back(vec(p[0],p[1],p[2])/255.f);
     }
     return out;
+}
+inline Tile readPNG(const std::string &file,TextureInfo &texture,uint number=1001) {
+    check(std::filesystem::is_regular_file(file),"Missing local texture");
+    ImageObject url(CFURLCreateFromFileSystemRepresentation(nullptr,
+        reinterpret_cast<const UInt8 *>(file.data()),file.size(),false));
+    ImageObject source(CGImageSourceCreateWithURL(url,nullptr));
+    return decodeRaster(source,texture,number,false,16777216);
 }
 }

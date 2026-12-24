@@ -1,7 +1,7 @@
 #include "renderer.h"
 #include "output.h"
 #include "geometry_output.h"
-#include "studio_io.h"
+#include "import_model.h"
 #include "comparison.h"
 #include "image.h"
 #include "sky_input.h"
@@ -25,6 +25,11 @@ void writeSnapshot(const Snapshot &);
 using namespace mote;
 static const char *usage=R"(mote-render info
 mote-render schema
+mote-render import-obj MODEL.obj [--units m|cm|mm|in|ft] [--up-axis y|z] [--normals authored|smooth|flat]
+    [--colour-space linear|srgb] [--view perspective|front|top] [--textures relative|ignore] [--relink INDEX FILE.png]... [--report]
+mote-render import-gltf MODEL.gltf|MODEL.glb [--units m|cm|mm|in|ft] [--up-axis y|z] [--view perspective|front|top|camera]
+    [--shading native|diffuse|openpbr (layered build)] [--textures relative|ignore]
+    [--relink INDEX FILE.png]... [--relink-packed INDEX FILE.png]... [--report]
 mote-render import-3ds MODEL.3ds [--units m|cm|mm|in|ft] [--scale-mode multiply|divide|ignore]
     [--up-axis z|y] [--coordinates world|local]
     [--view perspective|front|top] [--textures relative|ignore] [--relink MATERIAL_INDEX IMAGE.png]... [--report]
@@ -87,17 +92,20 @@ static void stop(int) { interrupted=1; }
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
     if (argc==2 && action=="--help") { puts(usage); return 0; }
-    if (action=="import-3ds" || action=="navigate") {
+    if (action=="import-3ds" || action=="import-obj" || action=="import-gltf" || action=="navigate") {
         check(argc>=3,usage);
-        bool importing=action=="import-3ds",report=false;
-        NSString *section=importing?@"import_3ds":@"navigate";
+        bool importing=action!="navigate",report=false;
+        NSString *section=[[NSString stringWithUTF8String:action.c_str()] stringByReplacingOccurrencesOfString:@"-" withString:@"_"];
         auto args=[NSMutableDictionary dictionary],links=[NSMutableDictionary dictionary];
         for (int i=3;i<argc;++i) {
             std::string option=argv[i];
             if (option=="--report" && importing && !report) { report=true; continue; }
             check(option.rfind("--",0)==0 && option.find('_')==std::string::npos && ++i<argc,usage);
-            if (option=="--relink" && importing) {
-                auto index=@(number(argv[i]));
+            bool packed=option=="--relink-packed" && action=="import-gltf";
+            if ((option=="--relink" || packed) && importing) {
+                unsigned slot=number(argv[i]);
+                check(slot<exchange::packedOffset,"Invalid map material index");
+                auto index=@(slot+(packed?exchange::packedOffset:0));
                 check(!links[index] && ++i<argc,"Expected one replacement PNG per material");
                 NSString *file=[NSString stringWithUTF8String:argv[i]];
                 check(file.length,"Expected a replacement file"); links[index]=file; continue;
@@ -122,8 +130,8 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         NSDictionary *result;
         if (importing) {
             auto file=[NSString stringWithUTF8String:argv[2]];
-            check(file && [file.pathExtension.lowercaseString isEqual:@"3ds"],"Expected a .3ds source");
-            auto converted=studio::convert(file,args,links);
+            check(file && [exchange::nameFor(file) isEqual:section],"Model extension does not match import command");
+            auto converted=exchange::convert(file,args,links);
             result=report?converted:converted[@"snapshot"];
         } else {
             auto scene=loadSnapshot(argv[2]);
@@ -268,12 +276,12 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     auto ext=fs::path(argv[2]).extension();
     Snapshot s;
     if (ext==".mote") s=loadSnapshot(argv[2]);
-    else if (ext==".3ds" || ext==".3DS")
-        s=decodeSnapshot(studio::convert([NSString stringWithUTF8String:argv[2]],@{},@{})[@"snapshot"]);
+    else if (exchange::nameFor([NSString stringWithUTF8String:argv[2]]))
+        s=decodeSnapshot(exchange::convert([NSString stringWithUTF8String:argv[2]],@{},@{})[@"snapshot"]);
 #ifdef MOTE_USD
     else if (ext==".usd" || ext==".usda" || ext==".usdc") s=loadStage(argv[2]);
 #endif
-    else throw std::runtime_error("Expected .mote or .3ds scene or use optional USD build for USD stages");
+    else throw std::runtime_error("Expected .mote, .3ds, .obj, .gltf or .glb scene or use optional USD build for USD stages");
     configureRender(s,options);
     w=s.settings.width; h=s.settings.height;
     options[@"width"]=@(w); options[@"height"]=@(h);

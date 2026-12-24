@@ -1,7 +1,7 @@
 import SwiftUI
 import MetalKit
 
-struct StudioConversion {
+struct ModelConversion {
     let scene: Record
     let report: Record
     let image: MRImage
@@ -9,12 +9,14 @@ struct StudioConversion {
 }
 
 // No edits to the current document until the user accepts the exact preview.
-final class StudioImport: ObservableObject, Identifiable {
+final class ModelImport: ObservableObject, Identifiable {
     let url: URL
-    static let registry = MREngine.importOptions()
-    @Published private(set) var settings = registry.compactMapValues { $0["default"] as? String }
+    static let formats = ["3ds":"3D Studio","obj":"Wavefront OBJ","gltf":"glTF","glb":"Binary glTF"]
+    let registry: [String:[AnyHashable:Any]]
+    var format: String { Self.formats[url.pathExtension.lowercased()] ?? "Model" }
+    @Published private(set) var settings: [String:String]
     @Published private(set) var links: [NSNumber:String] = [:]
-    @Published private(set) var converted: StudioConversion?
+    @Published private(set) var converted: ModelConversion?
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     var presented: (() -> Void)?
@@ -22,7 +24,13 @@ final class StudioImport: ObservableObject, Identifiable {
     private let engine = MREngine()
     private var generation = 0
     private var work: DispatchWorkItem?
-    init(url: URL) { self.url = url; refresh() }
+    init(url: URL) {
+        self.url = url
+        let fields = MREngine.importOptions(file:url.path)
+        registry = fields
+        settings = fields.compactMapValues { $0["default"] as? String }
+        refresh()
+    }
 
     func set(_ key: String,_ value:String) {
         settings[key] = value
@@ -40,31 +48,37 @@ final class StudioImport: ObservableObject, Identifiable {
         if panel.runModal() == .OK, let file = panel.url { relink(material,to:file) }
     }
     func reset() {
-        settings = Self.registry.compactMapValues { $0["default"] as? String }
+        settings = registry.compactMapValues { $0["default"] as? String }
         links = [:]
         refresh()
     }
     private func refresh() {
         generation += 1
         work?.cancel()
-        let token = generation, params = settings, files = settings["textures"] == "relative" ? links : [:]
+        let token = generation, params = settings
+        // Keep replacements when switching modes, but only send active slots.
+        let files = links.filter { key,_ in
+            params["textures"] == "relative" && (key.intValue < 4096 || params["shading"] == "openpbr")
+        }
         busy = true; error = nil
         let pending = DispatchWorkItem { [weak self] in
             guard let self else { return }
             let start = Date()
             do {
-                let output = try MREngine.convert3DS(self.url.path,settings:params,links:files)
+                let output = try MREngine.convertModel(self.url.path,settings:params,links:files)
                 guard let scene = output["snapshot"] as? Record, let report = output["report"] as? Record else {
-                    throw AppError("The 3DS model could not be converted.")
+                    throw AppError("The model could not be converted.")
                 }
                 let elapsed = -start.timeIntervalSinceNow
                 var settings = Shot.defaults
-                settings["width"] = 480; settings["height"] = 300
+                let aspect = Double(scene["width"] as? Int ?? 960) / Double(scene["height"] as? Int ?? 600)
+                settings["width"] = max(1,Int(min(480,300*aspect).rounded()))
+                settings["height"] = max(1,Int(min(300,480/aspect).rounded()))
                 let session = try MRViewport(scene:scene,settings:settings)
                 let image = try self.engine.preview(session,pose:session.initial,samples:32)
                 DispatchQueue.main.async {
                     guard self.generation == token else { return }
-                    self.converted = StudioConversion(scene:scene,report:report,image:image,elapsed:elapsed)
+                    self.converted = ModelConversion(scene:scene,report:report,image:image,elapsed:elapsed)
                     self.busy = false
                 }
             } catch {
@@ -80,7 +94,7 @@ final class StudioImport: ObservableObject, Identifiable {
 }
 
 struct ImportSheet: View {
-    @ObservedObject var session: StudioImport
+    @ObservedObject var session: ModelImport
     @ObservedObject var model: Workspace
     var report: Record { session.converted?.report ?? [:] }
     var body: some View {
@@ -88,7 +102,7 @@ struct ImportSheet: View {
             HStack(spacing:11) {
                 Image(systemName:"shippingbox").font(.system(size:19)).foregroundStyle(Theme.accent)
                 VStack(alignment:.leading,spacing:2) {
-                    Text("Import 3D Studio").font(.system(size:15,weight:.semibold))
+                    Text("Import "+session.format).font(.system(size:15,weight:.semibold))
                     Text(session.url.lastPathComponent).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer()
@@ -103,7 +117,9 @@ struct ImportSheet: View {
                     ZStack {
                         Theme.canvas
                         if let image = session.converted?.image {
-                            StillFrame(image:image,presented:session.presented).opacity(session.busy || session.error != nil ? 0.45 : 1)
+                            StillFrame(image:image,presented:session.presented)
+                                .aspectRatio(CGFloat(image.width)/CGFloat(image.height),contentMode:.fit)
+                                .opacity(session.busy || session.error != nil ? 0.45 : 1)
                         }
                         if session.busy { ProgressView().controlSize(.small) }
                         else if session.error != nil {
@@ -111,20 +127,24 @@ struct ImportSheet: View {
                         }
                     }.frame(width:416,height:260).clipShape(RoundedRectangle(cornerRadius:9))
                     HStack {
-                        Label("\(report["meshes"] as? Int ?? 0) meshes",systemImage:"cube")
+                        let meshes = report["meshes"] as? Int ?? 0
+                        let triangles = (report["instanced_triangles"] ?? report["triangles"]) as? Int ?? 0
+                        let materials = (report["materials"] as? [String])?.count ?? 0
+                        Label(meshes == 1 ? "1 mesh" : "\(meshes) meshes",systemImage:"cube")
                         Spacer()
-                        Text("\(report["triangles"] as? Int ?? 0) triangles")
+                        Text(triangles == 1 ? "1 triangle" : "\(triangles) triangles")
                         Spacer()
-                        Text("\((report["materials"] as? [String])?.count ?? 0) materials")
+                        Text(materials == 1 ? "1 material" : "\(materials) materials")
                     }.font(Theme.label).foregroundStyle(Theme.subtle)
-                    if let bounds = report["bounds"] as? [[Double]], bounds.count == 2,
-                       let scale = report["master_scale"] as? Double {
+                    if let bounds = report["bounds"] as? [[Double]], bounds.count == 2 {
                         HStack {
                             Text("Size  ·  X, Y, Z")
                             Text(zip(bounds[1],bounds[0]).map { String(format:"%.4g",$0-$1) }
                                 .joined(separator:" × ")+" m").foregroundStyle(Theme.subtle)
                             Spacer()
-                            Text(String(format:"File scale  %.4g",scale))
+                            if let scale = report["master_scale"] as? Double {
+                                Text(String(format:"File scale  %.4g",scale))
+                            }
                         }.lineLimit(1).minimumScaleFactor(0.75).font(Theme.label.monospacedDigit()).foregroundStyle(Theme.muted)
                     }
                     Rule()
@@ -137,8 +157,11 @@ struct ImportSheet: View {
                                     Text(warning).foregroundStyle(Theme.subtle)
                                 }
                                 if let skipped = report["skipped"] as? Record {
-                                    let codes = (skipped["chunks"] as? [String] ?? []).joined(separator:", ")
-                                    if !codes.isEmpty { Text("Skipped chunks  \(codes)").foregroundStyle(Theme.muted) }
+                                    ForEach(["chunks","statements","extensions"],id:\.self) { key in
+                                        if let items = skipped[key] as? [String], !items.isEmpty {
+                                            Text("Skipped "+key+"  "+items.joined(separator:", ")).foregroundStyle(Theme.muted)
+                                        }
+                                    }
                                 }
                             }
                         }.font(.system(size:12)).frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
@@ -148,19 +171,32 @@ struct ImportSheet: View {
                 VStack(alignment:.leading,spacing:14) {
                     Text("Scene settings").font(.headline)
                     choice("units","Units",["Metres","Centimetres","Millimetres","Inches","Feet"])
-                    choice("scale_mode","File scale",["Multiply","Divide","Ignore"])
-                    choice("up_axis","Up axis",["Z up","Y up"])
-                    choice("coordinates","Vertices",["World space","Local space"])
-                    choice("view","Camera",["Perspective","Front","Top"])
+                    if session.registry["scale_mode"] != nil {
+                        choice("scale_mode","File scale",["Multiply","Divide","Ignore"])
+                        choice("up_axis","Up axis",["Z up","Y up"])
+                        choice("coordinates","Vertices",["World space","Local space"])
+                    } else {
+                        choice("up_axis","Up axis",["Y up","Z up"])
+                    }
+                    if session.registry["normals"] != nil {
+                        choice("normals","Normals",["As authored","Smooth","Flat"])
+                        choice("colour_space","MTL colour",["Linear","sRGB"])
+                    }
+                    if let modes = session.registry["shading"]?["enum"] as? [String] {
+                        choice("shading","Shading",modes.map { $0 == "openpbr" ? "OpenPBR" : $0.capitalized })
+                        choice("view","Camera",["Perspective","Front","Top","From scene"])
+                    } else {
+                        choice("view","Camera",["Perspective","Front","Top"])
+                    }
                     Rule()
-                    choice("textures","Textures",["Relative PNGs","Ignore"])
+                    choice("textures","Textures",[session.format == "3D Studio" ? "Relative PNGs" : "Resolve maps","Ignore"])
                     ScrollView {
                         VStack(alignment:.leading,spacing:10) {
                             let maps = report["maps"] as? [Record] ?? []
-                            if maps.isEmpty { Text("No diffuse maps").foregroundStyle(Theme.muted) }
+                            if maps.isEmpty { Text("No image maps").foregroundStyle(Theme.muted) }
                             ForEach(maps.indices,id:\.self) { i in
                                 let asset = maps[i]
-                                let key = asset["material"] as? Int ?? 0
+                                let key = (asset["key"] ?? asset["material"]) as? Int ?? 0
                                 let replacement = session.links[NSNumber(value:key)]
                                 let status = asset["status"] as? String ?? ""
                                 HStack(spacing:6) {
@@ -168,7 +204,7 @@ struct ImportSheet: View {
                                     VStack(alignment:.leading,spacing:3) {
                                         Text(replacement.map { URL(fileURLWithPath:$0).lastPathComponent } ??
                                              (asset["reference"] as? String ?? "Map")).lineLimit(1).truncationMode(.middle)
-                                        Text(status.capitalized).foregroundStyle(Theme.muted).font(.caption)
+                                        Text((key >= 4096 ? "Metal / rough · " : "")+status.capitalized).foregroundStyle(Theme.muted).font(.caption)
                                     }
                                     Spacer(minLength:0)
                                     if replacement != nil {
@@ -192,7 +228,7 @@ struct ImportSheet: View {
         }.font(Theme.body).foregroundStyle(Theme.text).background(Theme.base).tint(Theme.accent)
     }
     func choice(_ key:String,_ title:String,_ labels:[String]) -> some View {
-        let spec = StudioImport.registry[key]!
+        let spec = session.registry[key]!
         let values = spec["enum"] as! [String]
         let selected = values.firstIndex(of:session.settings[key] ?? "") ?? 0
         return SettingRow(title:title) {

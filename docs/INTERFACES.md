@@ -63,13 +63,55 @@ python3 tools/mote_mcp.py --scene build/models/fold.3ds --texture srgb build/mod
 
 **Limits.** Static triangle meshes, one UV set, smoothing masks, per-face diffuse assignments and one diffuse PNG per material. Nonlinear diffuse colours and maps assume sRGB. Unresolved maps fall back to the colour. Automatic paths stay inside the source directory and exclude symlinks, absolute paths and traversal. The importer reports skipped chunks and replaces authored cameras, lights and legacy shading. No keyframe hierarchy, animation, legacy specular or transparency, map transforms or JPEG input. Limits include a 32 MiB source, 100,000 chunks, 4,096 source meshes and materials each, 300,000 vertices, 250,000 triangles, 16,384 material parts, 1,048,576 aggregate texels and the renderer's validation limits. See [design](DESIGN.md#static-3d-studio-conversion) and [fixture coverage](RESULTS.md#explore-and-3d-studio).
 
+### OBJ and glTF import
+
+Open a trusted `.obj`, `.gltf` or `.glb` with ⌘O or drop it into the window. The sheet shows a 32-sample Metal preview, dimensions in metres, mesh and material counts, triangles including instances, map status and warnings. **Import Scene** uses the previewed data. **Reset** restores conversion defaults. Cancel keeps the current document. If the model opened at launch, cancelling brings up Atelier. **Reimport** in the title menu rereads the original model with fresh defaults. Save a `.mote` copy to keep the converted scene and its image data.
+
+```sh
+python3 fixtures/interchange.py build/models
+open -a "$PWD/build/Mote.app" build/models/Galleria.glb
+build/mote-render import-obj build/models/Arcade.obj --normals authored --report > build/arcade.json
+build/mote-render import-gltf build/models/Galleria.glb --view camera > build/elevation.mote
+build/mote-render render build/elevation.mote --spp 256 --output build/elevation
+build/mote-render validate build/models/Cards.gltf
+python3 tools/mote_mcp.py --scene build/models/Arcade.obj --scene build/models/Cards.gltf --scene build/models/Galleria.glb --texture srgb build/models/maps/info.png --texture raw "build/models/maps/grid A.png"
+```
+
+`validate` and `render` accept the original files with default settings. Use `import-obj` or `import-gltf` for a custom conversion. Standard output is the native snapshot. Add `--report` for an object containing `snapshot` and `report`. The report includes effective settings, scale, bounds, source labels, geometry counts, material names, dependencies, map slots, warnings and skipped data. Use `build/mote-render schema` or `mote_describe` with `import_obj` or `import_gltf` for choices supported by this build.
+
+| CLI option | MCP field | Meaning |
+|---|---|---|
+| `--units` | `units` | `m` by default, also `cm`, `mm`, `in` or `ft`. glTF specifies metres. Use an override only to correct a source |
+| `--up-axis` | `up_axis` | `y` by default or `z` for Z-up files |
+| `--view` | `view` | Fitted `perspective` by default, `front` or `top`. glTF also accepts `camera` for the first scene perspective camera. Missing perspective data gives an error |
+| `--textures` | `textures` | `relative` loads supported local and embedded maps. `ignore` uses constant values |
+| `--normals` | `normals` | OBJ only. `authored` keeps explicit normals and uses smoothing groups where absent. `smooth` averages shared vertices and `flat` uses face normals |
+| `--colour-space` | `colour_space` | OBJ only. MTL `Kd` defaults to `linear`. Use `srgb` for encoded numbers |
+| `--shading` | `shading` | glTF only. `openpbr` is the default when built. Otherwise `native` approximates constant metalness and roughness. `diffuse` uses base colour only |
+| `--relink INDEX FILE.png` | `relink` | Colour slot. Repeat once per zero-based material with a colour map |
+| `--relink-packed INDEX FILE.png` | `relink_packed` | glTF OpenPBR only. Replace a packed metallic-roughness map using raw data |
+
+**MCP workflow.** Each `--scene` registers the file stem and freezes its resolved assets. `mote_info` reports `obj_snapshot` and `gltf_snapshot` origins. glTF and GLB use the same tool. Example calls for the catalogue above are
+
+- `mote_import_obj` with `{"scene":"Arcade","normals":"flat","view":"top","dry_run":true}`
+- `mote_import_gltf` with `{"scene":"Galleria","view":"camera"}`
+- On a layered build, `mote_import_gltf` with `{"scene":"Cards","shading":"openpbr","relink":[{"material":0,"texture":"info"}],"relink_packed":[{"material":0,"texture":"grid A"}]}`
+
+Only operator-registered PNG labels for the matching role are offered. `dry_run` returns diagnostics without a revision. Otherwise use the returned revision with `mote_inspect`, `mote_navigate` or `mote_render`. Every import branches from the original file. Revision zero keeps the default conversion. These calls work on the private catalogue, independently of open app windows.
+
+**Wavefront scope.** Polygonal OBJ supports independent position, UV and normal indices including negative references, simple concave polygons up to 1,024 corners, object or group labels, smoothing groups and material assignments. Put `mtllib` before the faces. MTL handles `Kd`, `map_Kd` relative to the library, quoted filenames and `-clamp on|off`. Use diffuse shading. Free-form geometry, vertex colours, map transforms, opacity, bump and legacy specular parameters are outside this subset.
+
+**glTF 2.0 scope.** Load static triangles, strips and fans from the default scene, transformed nodes, repeated meshes, one UV set, a perspective camera on request, and metallic-roughness factors. Read local `.bin` buffers, GLB chunks, Base64 data and image views. In OpenPBR mode the packed map supplies green roughness and blue metalness. The [design notes](DESIGN.md#model-interchange) describe the approximations. Both formats supply a fitted camera by default and two area lights. glTF near and far clipping, authored lights, animation, tangent normals, occlusion, emissive and alpha modes, texture transforms, vertex colours and optional extension semantics are omitted. Required extensions, sparse accessors, skins and morph targets are rejected. Unsupported image maps may fall back to constants. Inspect warnings and the skipped list before accepting.
+
+**Budgets.** Automatic references must stay below the source directory. Absolute paths, parent traversal, symlinks and network resources are excluded. Use opaque RGB8 PNG or JPEG for source maps and opaque RGB8 PNG for replacements. Limits include 32 MiB per file, 512 external files totalling 64 MiB, 64 MiB each for declared glTF buffers and extracted image data, 1,048,576 decoded texels, 300,000 vertices, 250,000 unique triangles, 16,384 parts or instances and four million glTF triangles after instancing. Native scene, graph and MCP limits still apply. The 8 MiB MCP snapshot limit can be reached much earlier because pixels are serialised to JSON. See [measured coverage](RESULTS.md#obj-and-gltf-interchange).
+
 ### Local builds and checks
 
 `make app-usd` adds the existing local headless USD executable to the bundle. Use Open or drop a trusted `.usd`, `.usda` or `.usdc` stage, confirm access to referenced files and export a converted snapshot if needed. The [standalone translation limits](USD.md#translation-contract) apply. The helper still depends on the separately built local libraries. `make app` and `make test-app` rebuild the normal bundle without the USD helper.
 
-On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed by `python3 tests/mac_app.py`. Keep the test window visible and run GUI suites one at a time. `MOTE_CAPTURE=1 python3 tests/mac_app.py` optionally saves eight window captures to ignored `build/app-captures/`. The [test driver](../app/AppChecks.swift) targets its own window in an isolated run, renders the examples and exercises cancellation, edits, failed opens and export. [Python](../tests/mac_app.py) compares results to independent CLI and MCP runs. See [measurements](RESULTS.md#native-macos-workspace).
+On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed by `python3 tests/mac_app.py`. Use `python3 tests/mac_app.py --launch-model` to exercise cancelling the initial GLB preview and returning to Atelier. Keep the test window visible and run GUI suites one at a time. `MOTE_CAPTURE=1 python3 tests/mac_app.py` optionally saves eleven window captures to ignored `build/app-captures/`. The [test driver](../app/AppChecks.swift) targets its own window in an isolated run, renders the examples and exercises cancellation, edits, failed opens and export. [Python](../tests/mac_app.py) compares results to independent CLI and MCP runs. See [measurements](RESULTS.md#native-macos-workspace).
 
-The app has one render camera and two completed frames. OBJ and glTF, general asset repair, graph editing, multi-document workflows, display colour management beyond sRGB, comprehensive accessibility testing and binary distribution remain open.
+The app has one render camera and two completed frames. General asset repair, graph editing, multi-document workflows, display colour management beyond sRGB, comprehensive accessibility testing and binary distribution remain open.
 
 ## CLI
 
@@ -258,16 +300,18 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.4.0 exposes eleven baseline tools and adds `mote_import_3ds` when a 3DS model is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.5.0 exposes eleven baseline tools and adds `mote_import_3ds`, `mote_import_obj` and `mote_import_gltf` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|
 | mote_info | Build capabilities, scene names and origins, frozen texture and environment names, session limits, revision list and schema version |
-| mote_describe | Optional section all, render, snapshot, comparison, performance, import_3ds, navigate or openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
+| mote_describe | Optional section all, render, snapshot, comparison, performance, import_3ds, import_obj, import_gltf, navigate or openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
 | mote_inspect | scene, optional revision, path, view, offset and limit. Default view authored preserves omitted fields. resolved fills optional camera, material and instance defaults. [snapshot](#saving-a-revision) returns exact .mote bytes. Omit path for root. Follow next for arrays, default 64 and maximum 1,024 items per page. Large items return a hint to select a narrower path |
 | mote_edit | scene, optional revision and dry_run, and 1–256 ordered changes. Check the whole edited copy. On success return a new revision, or null for a dry run |
 | mote_navigate | scene, optional revision, dry_run, frame, target, yaw, pitch, pan_x, pan_y, dolly. Returns effective settings and camera, publishing a revision unless previewing |
 | mote_import_3ds | Optional. scene, units, scale_mode, up_axis, coordinates, view, textures, relink and dry_run. Returns a [conversion report](#3d-studio-import) and optional revision |
+| mote_import_obj | Optional. scene, units, up_axis, view, textures, normals, colour_space, relink and dry_run. Returns an [OBJ report](#obj-and-gltf-import) and optional revision |
+| mote_import_gltf | Optional. scene, units, up_axis, view, textures, shading, relink, relink_packed and dry_run. Returns a [glTF or GLB report](#obj-and-gltf-import) and optional revision |
 | mote_materialx | Optional. scene and action library, looks, inspect, apply or export. Select one terminal or a [look](MATERIALS.md#looks-and-collections) with geometry mappings. Discover categories and definitions, bind labelled textures, validate XML and edit a private revision. [Examples and limits](MATERIALS.md#materialx-workflow-over-mcp) |
 | mote_validate | scene, optional revision and render settings. Returns validity, native report, resolved render settings and common inactive controls with reasons |
 | mote_render | Same arguments as validate. Starts a job tied to that immutable revision and returns its number and settings |

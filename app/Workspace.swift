@@ -114,7 +114,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var start = Date()
     @Published private(set) var firstPreview: Double?
     @Published private(set) var modified = false
-    @Published var importer: StudioImport?
+    @Published var importer: ModelImport?
     @Published private(set) var importReport: Record?
     @Published var selection: Selection?
     @Published var panel = Panel.render
@@ -195,7 +195,7 @@ final class Workspace: ObservableObject {
     }
     func choose() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = (Self.hasUSD ? ["mote","3ds","usd","usda","usdc"] : ["mote","3ds"]).compactMap { UTType(filenameExtension:$0) }
+        p.allowedContentTypes = (["mote"] + ModelImport.formats.keys.sorted() + (Self.hasUSD ? ["usd","usda","usdc"] : [])).compactMap { UTType(filenameExtension:$0) }
         p.canChooseDirectories = false
         p.allowsMultipleSelection = false
         p.prompt = "Open Scene"
@@ -209,20 +209,20 @@ final class Workspace: ObservableObject {
         alert.addButton(withTitle:"Cancel")
         return alert.runModal() == .alertFirstButtonReturn
     }
-    func accept(_ session: StudioImport) {
+    func accept(_ session: ModelImport) {
         guard session === importer, !session.busy, session.error == nil, let converted = session.converted else { return }
         importer = nil
         open(session.url,converted:converted)
     }
-    func open(_ url: URL,converted: StudioConversion? = nil) {
+    func open(_ url: URL,converted: ModelConversion? = nil) {
         let ext = url.pathExtension.lowercased()
-        if ext == "3ds" && converted == nil {
-            importer = StudioImport(url:url)
+        if ModelImport.formats[ext] != nil && converted == nil {
+            importer = ModelImport(url:url)
             return
         }
-        if ext != "mote" && ext != "3ds" {
+        if ext != "mote" && converted == nil {
             guard Self.hasUSD && ["usd","usda","usdc"].contains(ext) else {
-                error = Self.hasUSD ? "Choose a .mote, .3ds, .usd, .usda or .usdc file." : "Choose a .mote or .3ds scene. USD needs the optional USD build."
+                error = Self.hasUSD ? "Choose a Mote, 3DS, OBJ, glTF, GLB or USD file." : "Choose a Mote, 3DS, OBJ, glTF or GLB file. USD needs the optional USD build."
                 return
             }
             let testStage = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"].map {

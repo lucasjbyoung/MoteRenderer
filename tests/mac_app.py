@@ -20,7 +20,7 @@ studio = root / "fixtures/studio.mote"
 
 def window(work):
     subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
-    for fixture in ("fold", "knot"):
+    for fixture in ("fold", "knot", "interchange"):
         subprocess.run([sys.executable, root/f"fixtures/{fixture}.py", work], check=True)
     shutil.copyfile(root / "fixtures/studio.usda", work / "studio.usda")
     if "openpbr=1" in subprocess.check_output([cli, "info"], text=True):
@@ -31,7 +31,10 @@ def window(work):
     capture = env.get("MOTE_CAPTURE") == "1"
     start = time.monotonic()
     log = []
-    with subprocess.Popen([bundle / "Contents/MacOS/Mote", "--app-test"], env=env, cwd=work,
+    args = [bundle / "Contents/MacOS/Mote", "--app-test"]
+    if "--launch-model" in sys.argv:
+        args.append(work / "Galleria.glb")
+    with subprocess.Popen(args, env=env, cwd=work,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
         timer = threading.Timer(90, proc.kill)
         timer.start()
@@ -46,7 +49,7 @@ def window(work):
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
                     subprocess.run(["screencapture", "-x", "-o", "-l", str(number), path], check=True)
-                if line.startswith(("RENDER ", "Free view", "Settled Metal", "3DS ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                if line.startswith(("RENDER ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
             assert proc.wait(timeout=5) == 0, "".join(log[-20:])
         finally:
@@ -54,6 +57,8 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
+    if "--launch-model" in sys.argv:
+        assert "Cancelled initial model preview" in text
     for token in ("Metal RT device=", "Mote Metal samples=[0,13)", "Mote Metal geometry pixels=307200",
                   "Mote app PASS", "CHECK Light", "CHECK Compare"):
         assert token in text, token
@@ -80,9 +85,9 @@ def direct(work, name, scene, **settings):
 
 
 def replay(work, cases):
-    with subprocess.Popen([sys.executable, root / "tools/mote_mcp.py", "--scene", studio,
-                           "--scene", work/"edited.mote", "--scene", work/"fold.3ds",
-                           "--scene", work/"Knot.3ds"], cwd=work, text=True,
+    scenes = dict.fromkeys(source for _,source,_ in cases)
+    inputs = [arg for file in scenes for arg in ("--scene",file)]
+    with subprocess.Popen([sys.executable, root / "tools/mote_mcp.py", *inputs], cwd=work, text=True,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         try:
             client = Client(proc)
@@ -141,7 +146,16 @@ def run():
         direct(work, "framed", work/"framed.mote", **settings)
         knot = work/"Knot.3ds"
         direct(work, "Knot", knot, **settings)
-        replay(work, cases+[("fold",fold,settings), ("Knot",knot,settings)])
+        cases.extend([("fold",fold,settings), ("Knot",knot,settings)])
+        for file in ("Arcade.obj","Cards.gltf","Galleria.glb"):
+            source = work/file
+            name = source.stem
+            kind = "import-obj" if source.suffix == ".obj" else "import-gltf"
+            snapshot = json.loads(subprocess.check_output([cli,kind,source]))
+            assert snapshot == json.loads((work/(name+".mote")).read_text())
+            direct(work,name,source,**settings)
+            cases.append((name,source,settings))
+        replay(work,cases)
 
 
 if __name__ == "__main__":

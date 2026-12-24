@@ -19,14 +19,18 @@ Mote opens **Atelier** and starts rendering. Pick an object in the finished imag
 
 Select **Explore** (⌘4) to orbit, pan and dolly. Press **F** to frame the selected object or the scene. **Return** or Escape restores your render. **Use View** makes the new angle an undoable camera edit.
 
-Open a `.mote` scene or preview a static [3D Studio model](docs/INTERFACES.md#3d-studio-import). Check the size in metres, axis, vertex coordinates, camera and PNG links before importing. Try the original Knot sculpture with
+Open a `.mote` scene or preview a static [3D Studio model](docs/INTERFACES.md#3d-studio-import), [Wavefront OBJ with MTL, glTF or GLB](docs/INTERFACES.md#obj-and-gltf-import). Check the size, up axis, camera and texture links before selecting **Import Scene**. Try the original Galleria sculpture and choose **From scene** in the camera menu to see its elevation.
 
 ```sh
-python3 fixtures/knot.py build/models
-open -a "$PWD/build/Mote.app" build/models/Knot.3ds
+python3 fixtures/interchange.py build/models
+open -a "$PWD/build/Mote.app" build/models/Galleria.glb
 ```
 
-The importer approximates legacy materials with diffuse surfaces and supplies a fitted camera and two lights. It skips authored cameras, lights and animation. The [CLI and MCP](docs/INTERFACES.md#3d-studio-import) share the conversion and camera controls. Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when built with it. With the [standalone OpenUSD SDK](docs/USD.md), `make app-usd` adds trusted USD stage import. This is a local development bundle. [OBJ and glTF](ROADMAP.md#bring-in-other-scene-formats) remain planned. See the [keyboard shortcuts and limitations](docs/INTERFACES.md#macos-app) and [render comparisons](docs/RESULTS.md#native-macos-workspace).
+The same command generates `Arcade.obj` and its material library. For a 3DS example, run `python3 fixtures/knot.py build/models` and open `build/models/Knot.3ds`.
+
+The app, CLI and MCP share [import controls and reports](docs/INTERFACES.md#obj-and-gltf-import). The model importers supply two studio lights. OBJ and 3DS use diffuse materials. For glTF, you can use the first perspective camera. A [layered build](docs/MATERIALS.md) maps base colour, metalness and roughness to OpenPBR. The baseline approximates glTF materials with diffuse or conductor shading. Animation and source lighting remain unsupported.
+
+Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when built with it. With the [standalone OpenUSD SDK](docs/USD.md), `make app-usd` adds trusted USD stage import. This is a local development bundle. See the [keyboard shortcuts and limitations](docs/INTERFACES.md#macos-app) and [render comparisons](docs/RESULTS.md#native-macos-workspace).
 
 ## Licensing
 
@@ -111,7 +115,7 @@ For thickness-dependent jade glass, run `python3 fixtures/atelier.py --tinted > 
 
 To generate a ready-to-open **Blender demonstration**, run `python3 blender/atelier.py` and use the printed Open Atelier.command launcher. It loads the engine before opening the saved .blend. Append `--tinted` to the Python command for the absorbing bowl.
 
-Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison) to measure setup, GPU commands and image differences with `mote_status` and `mote_compare`. See [CLI, Blender and MCP](docs/INTERFACES.md) for formats, host limits and exact commands. Load `blender/mote_engine.py` using Blender's `--python` switch to register Mote in one session. Start `python3 tools/mote_mcp.py` from a local MCP client. Its [eleven core tools and optional 3DS and MaterialX tools](docs/INTERFACES.md#mcp) expose all 14 standalone render settings and let clients inspect and edit private revisions of named snapshots. For example, set `--depth 16 --roulette 4 --sampler independent` in the CLI or pass the equivalent settings to `mote_validate` and `mote_render`. With the optional USD build the operator can [freeze trusted USD stages at startup](docs/INTERFACES.md#mcp). Use [operator PNG import](docs/INTERFACES.md#operator-png-import) to freeze named files for texture edits. Live host control and USD layer editing remain open.
+Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison) to measure setup, GPU commands and image differences with `mote_status` and `mote_compare`. See [CLI, Blender and MCP](docs/INTERFACES.md) for formats, host limits and exact commands. Load `blender/mote_engine.py` using Blender's `--python` switch to register Mote in one session. Start `python3 tools/mote_mcp.py` from a local MCP client. Its [eleven core tools and optional 3DS, OBJ, glTF and MaterialX tools](docs/INTERFACES.md#mcp) expose all 14 standalone render settings and let clients inspect and edit private revisions of named snapshots. For example, set `--depth 16 --roulette 4 --sampler independent` in the CLI or pass the equivalent settings to `mote_validate` and `mote_render`. With the optional USD build the operator can [freeze trusted USD stages at startup](docs/INTERFACES.md#mcp). Use [operator PNG import](docs/INTERFACES.md#operator-png-import) to freeze named files for texture edits. Live host control and USD layer editing remain open.
 
 ## Regression tests
 

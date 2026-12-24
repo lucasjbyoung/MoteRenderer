@@ -275,6 +275,24 @@ inline NSDictionary *controls() {
             @"textures":option(@[@"relative",@"ignore"],@"Resolve contained relative diffuse PNGs or ignore all maps."),
             @"view":option(@[@"perspective",@"front",@"top"],@"Frame the mesh bounds from a three-quarter, front or overhead direction.")
         };
+        auto commonImport=[&]() -> NSMutableDictionary * {
+            return [@{@"units":result[@"import_3ds"][@"units"],
+                      @"up_axis":option(@[@"y",@"z"],@"Keep Y up or rotate Z up to Y up."),
+                      @"textures":option(@[@"relative",@"ignore"],@"Resolve embedded or contained local colour maps, or use solid colours."),
+                      @"view":result[@"import_3ds"][@"view"]} mutableCopy];
+        };
+        auto obj=commonImport();
+        obj[@"normals"]=option(@[@"authored",@"smooth",@"flat"],@"Use explicit normals and smoothing groups, smooth all shared vertices or use face normals.");
+        obj[@"colour_space"]=option(@[@"linear",@"srgb"],@"Treat MTL Kd values as linear RGB or decode them from sRGB. Colour maps use sRGB.");
+        result[@"import_obj"]=obj;
+        auto gltf=commonImport();
+        gltf[@"view"]=option(@[@"perspective",@"front",@"top",@"camera"],@"Use a fitted view or the first perspective camera in the selected scene.");
+        gltf[@"shading"]=option(@[
+#ifdef MOTE_PBR
+            @"openpbr",
+#endif
+            @"native",@"diffuse"],@"Map metallic and roughness to OpenPBR when built, approximate with native endpoints, or force diffuse.");
+        result[@"import_gltf"]=gltf;
         auto real=[](double lo,double hi,double initial,NSString *description) {
             return @{@"type":@"number",@"minimum":@(lo),@"maximum":@(hi),@"default":@(initial),@"description":description};
         };
