@@ -371,22 +371,27 @@ def wake_viewport(area, worker):
     # the main event loop even when the mouse is idle. Hold no engine alive.
     ref = weakref.ref(worker)
     submitted = worker.start
-    redraws = 0
+    # A ready file precedes texture upload. Allow a bounded wait for a draw,
+    # then space out redraws of the cached texture across window presents.
+    ready_at = None
+    delays = iter((.02, .04, .06, .10, .15, .25, .35, .5))
     def poll():
-        nonlocal redraws
+        nonlocal ready_at
         current = ref()
         if not current or not current.child or current.start != submitted:
             return None
-        if current.busy and not current.ready():
-            return .01
+        if current.busy:
+            if not current.ready():
+                return .01
+            if ready_at is None:
+                ready_at = time.monotonic()
+            elif time.monotonic() - ready_at > 2:
+                return None
         try:
             area.tag_redraw()
         except ReferenceError:
             return None
-        # Request presentation across the buffered window draws. Never leave
-        # an idle timer running and never resubmit a render for a redraw.
-        redraws += 1
-        return .05 if redraws < 6 else None
+        return .05 if current.busy else next(delays, None)
     bpy.app.timers.register(poll, first_interval=.01)
 
 
