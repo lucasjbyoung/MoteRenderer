@@ -1122,6 +1122,10 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         sys.exit(0)
     if "--usd" not in sys.argv:
         if "openpbr=1" in command("info"):
+            from stock import exercise as stock_tests
+            stock_tests(work,command)
+            if "--stock" in sys.argv:
+                sys.exit(0)
             from footprints import exercise as footprint_tests
             footprint_tests(work,command)
             if "--footprints" in sys.argv:

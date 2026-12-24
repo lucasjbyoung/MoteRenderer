@@ -1,0 +1,51 @@
+<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <texcoord name="uv" type="vector2"/>
+  <extract name="u" type="float">
+    <input name="in" type="vector2" nodename="uv"/>
+    <input name="index" type="integer" value="0"/>
+  </extract>
+  <extract name="v" type="float">
+    <input name="in" type="vector2" nodename="uv"/>
+    <input name="index" type="integer" value="1"/>
+  </extract>
+  <open_pbr_anisotropy name="widths" type="vector2">
+    <input name="roughness" type="float" nodename="u"/>
+    <input name="anisotropy" type="float" nodename="v"/>
+  </open_pbr_anisotropy>
+  <extract name="widthX" type="float">
+    <input name="in" type="vector2" nodename="widths"/>
+    <input name="index" type="integer" value="0"/>
+  </extract>
+  <extract name="widthY" type="float">
+    <input name="in" type="vector2" nodename="widths"/>
+    <input name="index" type="integer" value="1"/>
+  </extract>
+  <UsdTransform2d name="placement" type="vector2">
+    <input name="in" type="vector2" nodename="uv"/>
+    <input name="scale" type="vector2" value="8, 10"/>
+    <input name="rotation" type="float" value="90"/>
+    <input name="translation" type="vector2" value="0.25, 0.125"/>
+  </UsdTransform2d>
+  <image name="bands" type="float">
+    <input name="file" type="filename" value="bands.exr" colorspace="raw"/>
+    <input name="texcoord" type="vector2" nodename="placement"/>
+  </image>
+  <combine3 name="channels" type="color3">
+    <input name="in1" type="float" nodename="widthX"/>
+    <input name="in2" type="float" nodename="widthY"/>
+    <input name="in3" type="float" nodename="bands"/>
+  </combine3>
+  <!-- Axis widths can exceed one. Keep the tint within range and restore the scale with emission. -->
+  <multiply name="encoded" type="color3">
+    <input name="in1" type="color3" nodename="channels"/>
+    <input name="in2" type="float" value="0.5"/>
+  </multiply>
+  <surface_unlit name="display" type="surfaceshader">
+    <input name="emission_color" type="color3" nodename="encoded"/>
+    <input name="emission" type="float" value="2"/>
+  </surface_unlit>
+  <surfacematerial name="axes" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="display"/>
+  </surfacematerial>
+</materialx>

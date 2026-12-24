@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -28,7 +29,13 @@ COLOUR_TRANSFORMS=frozenset(space+"_to_lin_rec709" for space in (
 ).split())
 COMPOUNDS=COLOUR_TRANSFORMS | frozenset("unifiednoise2d unifiednoise3d facingratio overlay switch place2d saturate hsvadjust colorcorrect range safepower distance trianglewave "
                     "reflect refract mincomponent maxcomponent checkerboard circle line cloverleaf "
-                    "hexagon grid crosshatch tiledcircles tiledcloverleafs tiledhexagons".split())
+                    "hexagon grid crosshatch tiledcircles tiledcloverleafs tiledhexagons "
+                    "UsdTransform2d open_pbr_anisotropy randomfloat randomcolor".split())
+
+
+def single(value):
+    # Use binary32 for uniform seed arithmetic, as on the device.
+    return struct.unpack("f",struct.pack("f",value))[0]
 
 
 def literal(text, kind):
@@ -440,6 +447,21 @@ def translate(text, library, terminal=None, bindings=None, textures=None, scalar
         if depth>12 or len(nodes)>=256 or len(key)>128:
             raise ValueError("Expanded MaterialX graph exceeds Mote limits")
         kind,op=nd.getType(),nd.getNodeString()
+        # The stock random graphs convert uniform integers to floats.
+        # Their per-channel seed offsets return to integer via ceil. Fold
+        # this path here so no integer register or identity convert is needed.
+        if op=="constant" and kind=="integer":
+            return args.get("value",int(nd.getActiveInput("value").getValueString()))
+        if op=="convert" and kind=="float" and nd.getActiveInput("in").getType()=="integer":
+            value=args.get("in",0)
+            if type(value)!=int or abs(value)>2**24:
+                raise ValueError("Expected a uniform integer within the exact float range")
+            return float(value)
+        if op=="ceil" and kind=="integer":
+            value=args.get("in",0.)
+            if type(value)!=float or abs(value)>2**24:
+                raise ValueError("Expected a uniform float within the exact integer range")
+            return math.ceil(single(value))
         if op=="constant" and kind=="matrix33":
             return args.get("value",literal(nd.getActiveInput("value").getValueString(),"matrix33"))
         if op=="dot":
@@ -462,6 +484,13 @@ def translate(text, library, terminal=None, bindings=None, textures=None, scalar
                 return ref
             return lower(key,lib.getNodeDef("ND_add_vector2"),dict(in1=ref,in2=mat[6:8]),depth+1)
         if op in COMPOUNDS:
+            if op=="randomfloat":
+                # The stock float overload scales its input by 4096 before
+                # the cell lookup. Avoid aliasing distinct literal IDs.
+                value=args.get("in",0)
+                scale=4096 if nd.getActiveInput("in").getType()=="float" else 1
+                if not isinstance(value,dict) and abs(value)*scale>spec["noise_coordinate_limits"]["cell"]:
+                    raise ValueError("Random input exceeds the cell coordinate range")
             impl=nd.getImplementation()
             if not isinstance(impl,mx.NodeGraph) or len(impl.getOutputs())!=1:
                 raise ValueError(f"Expected a standard library node graph for {op}")
@@ -500,6 +529,23 @@ def translate(text, library, terminal=None, bindings=None, textures=None, scalar
                     raise ValueError(f"Unresolved library node in {op}")
                 dest=key if port==impl.getOutputs()[0] else key+f"__{depth}_"+str(list(impl.getNodes()).index(ref))
                 args2={v.getName():child(v) for v in ref.getInputs()}
+                if op=="randomcolor" and ref.getCategory()=="add" and all(
+                        type(args2.get(k))==float for k in ("in1","in2")):
+                    values[cache_key]=single(single(args2["in1"])+single(args2["in2"]))
+                    return values[cache_key]
+                # The pinned random graphs remap a cell value in [0,1].
+                # Drop identity ranges, even when clamped. A nonidentity
+                # range with clamping keeps the full stock implementation.
+                if (op in ("randomfloat","randomcolor") and ref.getCategory()=="range" and
+                        set(args2)<={"in","outlow","outhigh","doclamp"} and
+                        isinstance(args2.get("in"),dict) and nodes[args2["in"]["node"]]["op"]=="cellnoise2d"):
+                    if args2.get("outlow",0)==0 and args2.get("outhigh",1)==1:
+                        values[cache_key]=args2["in"]
+                        return values[cache_key]
+                    if not args2.get("doclamp",False):
+                        args2.pop("doclamp",None)
+                        values[cache_key]=lower(dest,lib.getNodeDef("ND_remap_float"),args2,depth+1)
+                        return values[cache_key]
                 if ref.getCategory() in ("separate2","separate3"):
                     typ=ref.getInput("in").getType()
                     letters="rgb" if typ=="color3" else "xyz"

@@ -106,6 +106,8 @@ Launch `python3 tools/mote_mcp.py --environment SKY.exr` to populate `mote_info.
 
 See [OpenPBR and MaterialX](MATERIALS.md) for the optional open_pbr_surface material variant, all 41 parameters, typed patterns, HDR texture import, Blender panel and XML interchange. The CLI info line reports openpbr=1 when compiled. The same revision, validation, cancellation, output and replay protocol applies. A mesh with surface emission can light a scene by itself. The baseline material constraints below still apply to their original kinds.
 
+For [stock XML graphs](MATERIALS.md#stock-graphs), send `mote_materialx` with `action` set to `library` and `category` set to `randomcolor`, `randomfloat`, `UsdTransform2d` or `open_pbr_anisotropy`. Use `inspect` for source XML, then `apply` with `dry_run` to validate against a particular revision. For the axes probe supply `bindings` of `[{"node":"bands","index":0}]` with a raw texture in that slot. The swatch probe needs a UV mesh and no images. Reapply edited source XML to change the original seed or bounds. Use `mote_inspect` on the resulting revision to see the lowered nodes. Export preserves the evaluated graph and can fold away the original controls.
+
 ### Surface attributes and textures
 
 For OpenPBR shaders, `mote_describe` section `openpbr` lists `texture_derivatives` and `looks.filename_tokens.variant_scope`. Both `mote_validate` and completed `mote_status` can return [footprint_stats](MATERIALS.md#texture-derivatives) alongside `refinement_stats`. Check `fallback` after editing a coordinate graph, or after applying XML. A supported material can include a lookup that still uses the mesh footprint. Change `/textures/0/filter` with `mote_edit` to compare linear and mipmapped reconstruction.

@@ -60,15 +60,41 @@ The following is one material in a v1 scene. Select a mesh UV set with `uv_set` 
 - Use linear Rec.709 RGB, metres for interior distances, micrometres for thin film and Y-up world axes. Treat emission luminance relative to the renderer's light units. The camera has no calibrated photometric exposure.
 - Inspect `openpbr.sockets` in the schema for exact authoring bounds, types, descriptions and defaults. Numeric inputs accept matching typed connections. Thin-walled topology is a uniform boolean. Values computed by graphs are bounded at stores. A literal outside the bounds fails validation.
 - The graph is acyclic. Each node has one output. Use registered op and type names, a dictionary of inputs and single-key node references. All named nodes must be reachable. Supply the listed native operands explicitly. Omit texture coordinates to use the primary UV. The native defaults for normal and height scale and invert amount are one. Extract defaults to channel zero. Author image slots as zero-based texture indices. Geometry nodes use world space. Positive rotate2d turns clockwise in UV space.
-- The [native registry](../src/pbr_controls.h) lists 73 operations. The XML bridge expands 41 additional standard graph categories through the installed SDK. This includes checkerboard, shape patterns, range, colour correction and HSV adjustment. Use `library` to list names, then query a category for upstream definitions, default geometry and port types. The SDK can describe unsupported overloads. Use a dry run for executable validation.
+- The [native registry](../src/pbr_controls.h) lists 73 operations. The XML bridge expands 45 additional standard graph categories through the installed SDK. This includes checkerboard, shape patterns, range, colour correction and HSV adjustment. Use `library` to list names, then query a category for upstream definitions, default geometry and port types. The SDK can describe unsupported overloads. Use a dry run for executable validation.
 - One material may contain 256 named nodes with 63 simultaneously live values. The compiler recycles registers after the last use. Only floats, color3, vector2 and vector3 travel through the pattern program. The snapshot also carries discrete parameters such as component indices. Avoid undefined mathematical domains. Near-zero divisors use zero reciprocal. Negative fractional powers and negative square roots return zero. No four-component, array or matrix pattern values.
 - The image node reads a colour triple, a raw vector or a raw red scalar. Extract separates components. Normal maps decode from [0,1] in the local UV frame. Height-to-normal estimates the slope of a direct scalar image with neighbouring samples. Scale, resolution and UV filtering affect the result. See [texture derivatives](#texture-derivatives) for primary mip selection. All graphs use the existing filtered CPU and GPU atlas.
 
 ### Procedural patterns and filtering
 
-Noise2d and noise3d expose amplitude and pivot. Fractal2d and fractal3d expose amplitude, one to eight octaves, lacunarity in [0,4] and diminish in [0,1]. These four categories support scalar, vector3 and color3 results. Cellnoise and Worley use scalar outputs. Worley has jitter in [0,1] and style 0 (distance) or 1 (solid). Use lowercase category names, such as `worleynoise2d`. Pass texcoord in 2D or position in 3D. An omitted coordinate uses the selected UV set or mesh-local position respectively. Coordinates are bounded to ±10,000 before noise evaluation. Noise is point sampled. Use [patina](../fixtures/patina.mtlx) for a connected example.
+Noise2d and noise3d expose amplitude and pivot. Fractal2d and fractal3d expose amplitude, one to eight octaves, lacunarity in [0,4] and diminish in [0,1]. These four categories support scalar, vector3 and color3 results. Cellnoise and Worley use scalar outputs. Worley has jitter in [0,1] and style 0 (distance) or 1 (solid). Use lowercase category names, such as `worleynoise2d`. Pass texcoord in 2D or position in 3D. An omitted coordinate uses the selected UV set or mesh-local position respectively. Cell noise coordinates are bounded to ±16,777,216. Other noise coordinates retain the ±10,000 bound before octave scaling. Noise is point sampled. Use [patina](../fixtures/patina.mtlx) for a connected example.
 
 Use `/textures/0/filter` to choose `anisotropic2`, `anisotropic4`, `anisotropic8` or `anisotropic16` on the first slot. The default stays trilinear. This is a Mote resource setting. Rebind the same snapshot texture on XML import to preserve filtering and bias. [The filtering benchmark](../bench/filtering.py) measures error against an elongated, analytically averaged test pattern. [The patina benchmark](../bench/patina.py) applies a graph via MCP and combines it with an eight-tap UDIM texture before verifying a separate CLI render.
+
+### Stock graphs
+
+Use the same pinned MaterialX 1.39.6 environment as for other XML imports. Query the source signatures from the CLI or `mote_materialx` with action `library` and the exact category name. The four categories below use the existing native graph operations. They do not add new OpenPBR surface sockets.
+
+| Category | Inputs and behaviour |
+|---|---|
+| `open_pbr_anisotropy` | Roughness and anisotropy are floats, both default to zero. Returns two microfacet widths. The [axes probe](../fixtures/axes.mtlx) puts them in R and G. |
+| `UsdTransform2d` | A vector2 input, per-axis scale, rotation in degrees and translation. Defaults to identity with an input of (0,0). Connect texcoord explicitly for mesh UVs. The axes probe rotates +90° and reads a raw image in B. |
+| `randomfloat` | A float or uniform integer input, integer seed, minimum and maximum. Defaults to seed zero and output range [0,1]. |
+| `randomcolor` | A float or uniform integer input, integer seed and low and high bounds for hue, saturation and brightness. The [swatches](../fixtures/swatches.mtlx) use IDs 4 through 35. |
+
+Integer inputs and seeds are uniform. The float randomfloat path multiplies its input by 4096 for cell lookup. Both randomcolor signatures use this path internally. Keep those IDs within ±4096. The integer randomfloat path accepts IDs up to ±16,777,216. Use seeds that also leave room for the colour graph's per-channel offsets. Out-of-range literal cell indices and unrepresentable integer conversions fail on import. Linked coordinates outside the runtime bound clamp, so distinct inputs can coincide. No uniqueness guarantee applies to random outputs.
+
+```sh
+P=build/pbr/env/bin/python
+$P tools/materialx_io.py library --category randomcolor
+$P tools/materialx_io.py inspect fixtures/axes.mtlx
+python3 bench/stock.py --print-scene > build/plane.mote
+$P tools/materialx_io.py apply fixtures/swatches.mtlx --scene build/plane.mote > build/swatches.mote
+build/mote-render render build/swatches.mote --spp 1 --output build/swatches
+python3 tests/interfaces.py --stock
+python3 bench/stock.py
+```
+
+The benchmark constructs a UV plane and a 2 × 1 trilinear raw texture, binds `bands=0` for the axes probe and checks both charts. An arbitrary mesh needs UVs for these fixtures. [Results and limits](RESULTS.md#stock-materialx-graphs) cover XML conversion, seeded cell lookups and actual renders. The separate USD material parser has its own supported subset.
 
 ### Texture derivatives
 

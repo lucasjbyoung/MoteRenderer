@@ -245,6 +245,7 @@ inline NSDictionary *controls() {
 #ifdef MOTE_PBR
         schema[@"anyOf"]=[schema[@"anyOf"] arrayByAddingObject:@{@"properties":@{@"materials":@{@"contains":@{@"properties":@{@"kind":@{@"const":@"open_pbr_surface"}}}}}}];
         result[@"openpbr"]=@{@"displacement":graph[@"displacement"],@"definition":@"1.1.2",@"bsdf":@"1.1.1",@"sockets":sockets,@"patterns":pbrPatterns(),
+                             @"noise_coordinate_limits":@{@"cell":@16777216,@"other":@10000},
                              @"texture_derivatives":@{@"depth":@"primary",@"secondary":@"Ideal native dielectric chains with flat or interpolated normals. Active normal maps and rough events stop propagation.",
                                @"enabled":@"Mipmapped image and height reads",
                                @"nonlinear":@[@"add",@"subtract",@"multiply",@"divide",@"dotproduct",@"crossproduct",

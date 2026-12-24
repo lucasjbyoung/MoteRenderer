@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<materialx version="1.39" colorspace="lin_rec709">
+  <!-- 32 swatches with integer-valued float IDs 4 through 35. -->
+  <texcoord name="uv" type="vector2"/>
+  <multiply name="grid" type="vector2">
+    <input name="in1" type="vector2" nodename="uv"/>
+    <input name="in2" type="vector2" value="8, 4"/>
+  </multiply>
+  <floor name="tile" type="vector2">
+    <input name="in" type="vector2" nodename="grid"/>
+  </floor>
+  <dotproduct name="index" type="float">
+    <input name="in1" type="vector2" nodename="tile"/>
+    <input name="in2" type="vector2" value="1, 8"/>
+  </dotproduct>
+  <add name="identifier" type="float">
+    <input name="in1" type="float" nodename="index"/>
+    <input name="in2" type="float" value="4"/>
+  </add>
+  <randomcolor name="palette" type="color3">
+    <input name="in" type="float" nodename="identifier"/>
+    <input name="saturationlow" type="float" value="0.35"/>
+    <input name="brightnesslow" type="float" value="0.4"/>
+    <input name="seed" type="integer" value="42"/>
+  </randomcolor>
+  <surface_unlit name="display" type="surfaceshader">
+    <input name="emission_color" type="color3" nodename="palette"/>
+  </surface_unlit>
+  <surfacematerial name="swatches" type="material">
+    <input name="surfaceshader" type="surfaceshader" nodename="display"/>
+  </surfacematerial>
+</materialx>

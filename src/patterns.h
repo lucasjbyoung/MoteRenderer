@@ -67,9 +67,12 @@ inline float3 pattern(Tables data,Instruction ins,LOCAL const float3 *regs,LOCAL
         bool fractal=ins.op==Fractal2D || ins.op==Fractal3D;
         bool perlin=ins.op==Noise2D || ins.op==Noise3D;
         uint coord=fractal?ins.e:perlin?ins.c:ins.a;
-        // Limit the largest lattice coordinate before conversion to a signed
-        // integer, including seven octave steps at maximum lacunarity.
-        auto p=bounded(coord?regs[coord]:flat?f.fp.uv:(atVertex?objectP:localPosition(data,hit)),-1.e4f,1.e4f);
+        // Cell noise only floors one position. Allow the consecutive integer
+        // range of float for MaterialX IDs and seeds. Fractals need headroom
+        // for seven more octave steps at maximum lacunarity.
+        bool cell=ins.op==Cell2D || ins.op==Cell3D;
+        float limit=cell?16777216.f:1.e4f;
+        auto p=bounded(coord?regs[coord]:flat?f.fp.uv:(atVertex?objectP:localPosition(data,hit)),-limit,limit);
         mote_noise::vec2 uv(p.x,p.y);
         auto xyz=toBSDF(p);
         if (fractal) {
@@ -85,7 +88,7 @@ inline float3 pattern(Tables data,Instruction ins,LOCAL const float3 *regs,LOCAL
             if (ins.value.x==1) return a*vec(flat?mx_perlin_noise_float(uv):mx_perlin_noise_float(xyz))+b;
             return a*fromBSDF(flat?mx_perlin_noise_vec3(uv):mx_perlin_noise_vec3(xyz))+b;
         }
-        if (ins.op==Cell2D || ins.op==Cell3D)
+        if (cell)
             return vec(flat?mx_cell_noise_float(uv):mx_cell_noise_float(xyz));
         float jitter=bound(b.x,0,1);
         return vec(flat?mx_worley_noise_float(uv,jitter,int(ins.extra),0)
