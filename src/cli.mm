@@ -327,9 +327,12 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             @"displacement_ms":@(gpu.displacementMs),@"displacement_commands":@(gpu.displacementCommands),
             @"beauty_ms":@(gpu.beautyMs),@"beauty_commands":@(gpu.beautyCommands),
             @"geometry_ms":@(gpu.geometryMs),@"geometry_commands":@(gpu.geometryCommands)} mutableCopy];
-        if (gpu.specialization>=0) device[@"layered"]=@{
-            @"procedural":@(bool(gpu.specialization&1)),@"anisotropic":@(bool(gpu.specialization&2)),
-            @"glass_footprints":@(bool(gpu.specialization&4))};
+        if (gpu.specialization>=0) {
+            NSMutableDictionary *flags=[@{@"anisotropic":@(bool(gpu.specialization&2)),
+                @"glass_footprints":@(bool(gpu.specialization&4))} mutableCopy];
+            if (gpu.layered) flags[@"procedural"]=@(bool(gpu.specialization&1));
+            device[gpu.layered?@"layered":@"mapped"]=flags;
+        }
         performance[@"metal"]=device;
     }
     options[@"performance"]=performance;

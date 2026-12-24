@@ -92,7 +92,7 @@ inline NSDictionary *controls() {
             @"space":option(@[@"linear",@"srgb",@"raw",@"hdr"],@"Linear Rec.709, encoded sRGB, untransformed data, or linear HDR (graph only, up to 65504)."),
             @"wrap":option(@[@"repeat",@"clamp",@"udim"],@"Address outside the unit square."),
             @"filter":option(@[@"trilinear",@"linear",@"nearest",@"anisotropic2",@"anisotropic4",@"anisotropic8",@"anisotropic16"],
-                              @"Primary and flat specular glass footprint mip filtering, bilinear, point or major-axis filtering with a 2, 4, 8 or 16 tap limit."),
+                              @"Mip filtering for primary rays and ideal glass with flat or interpolated normals, bilinear, point or major-axis filtering with a 2, 4, 8 or 16 tap limit."),
             @"bias":@{@"type":@"number",@"minimum":@(-16),@"maximum":@16,@"default":@0,@"description":@"Trilinear and anisotropic mip level bias in stops."},
             @"missing":@{@"type":@"array",@"items":rgb[@"items"],@"minItems":@3,@"maxItems":@3,@"default":@[@0,@0,@0],
                          @"description":@"Missing UDIM fallback, already linear or raw."}});
@@ -240,11 +240,12 @@ inline NSDictionary *controls() {
                 @"beauty_commands":@"Count of integration command buffers.",
                 @"geometry_ms":@"Independent pixel-centre geometry pass.",
                 @"geometry_commands":@"Count of geometry command buffers.",
+                @"mapped":@"Base Metal pipeline with sample tracking. Reports anisotropic and glass_footprints.",
                 @"layered":@"Only on layered Metal renders. Pipeline switches for procedural, anisotropic and glass_footprints."}};
 #ifdef MOTE_PBR
         schema[@"anyOf"]=[schema[@"anyOf"] arrayByAddingObject:@{@"properties":@{@"materials":@{@"contains":@{@"properties":@{@"kind":@{@"const":@"open_pbr_surface"}}}}}}];
         result[@"openpbr"]=@{@"displacement":graph[@"displacement"],@"definition":@"1.1.2",@"bsdf":@"1.1.1",@"sockets":sockets,@"patterns":pbrPatterns(),
-                             @"texture_derivatives":@{@"depth":@"primary",@"secondary":@"Chains of flat, ideal native dielectric interfaces",
+                             @"texture_derivatives":@{@"depth":@"primary",@"secondary":@"Ideal native dielectric chains with flat or interpolated normals. Active normal maps and rough events stop propagation.",
                                @"enabled":@"Mipmapped image and height reads",
                                @"nonlinear":@[@"add",@"subtract",@"multiply",@"divide",@"dotproduct",@"crossproduct",
                                  @"mix",@"power",@"sin",@"cos",@"exp",@"absval",@"fract",@"sqrt",@"magnitude",@"normalize",@"atan2",

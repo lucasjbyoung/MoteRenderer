@@ -55,7 +55,7 @@ inline float3 isotropic(Tables data,uint id,Footprint fp) {
     if (lod==float(k)) return p;
     return p+(lod-float(k))*(filteredLevel(data,tex,uv,k+1,col,row)-p);
 }
-#if defined(__METAL_VERSION__) && defined(MOTE_PBR)
+#ifdef __METAL_VERSION__
 constant bool enableProceduralNoise [[function_constant(0)]];
 constant bool enableAnisotropicFiltering [[function_constant(1)]];
 constant bool enableGlassFootprints [[function_constant(2)]];
@@ -65,7 +65,7 @@ constant bool enableGlassFootprints [[function_constant(2)]];
 // path exactly for existing scenes. A rank-one footprint is well-defined.
 inline float3 lookup(Tables data,uint id,Footprint fp) {
     TextureInfo tex=data.images[id-1];
-#if defined(__METAL_VERSION__) && defined(MOTE_PBR)
+#ifdef __METAL_VERSION__
     if (!enableAnisotropicFiltering) return isotropic(data,id,fp);
 #endif
     if (tex.filter<Anisotropic2 || tex.levels==1) return isotropic(data,id,fp);
@@ -101,29 +101,74 @@ inline float3 uvSlope(float3 step,float3 ray,float3 n,float3 du,float3 dv,float3
     return du*dot(dp,gu)+dv*dot(dp,gv);
 }
 // Ray origin and unit direction derivatives, in world units per pixel.
-// Carried only across a chain of smooth, flat dielectric interfaces.
+// Carried across ideal dielectric interfaces with flat or interpolated normals.
 struct RaySpread { float3 ox,oy,dx,dy; };
+inline float spreadMagnitudeSquared(LOCAL const RaySpread &spread) {
+    return length_squared(spread.ox)+length_squared(spread.oy)+
+           length_squared(spread.dx)+length_squared(spread.dy);
+}
 inline bool glassFootprints() {
-#if defined(__METAL_VERSION__) && defined(MOTE_PBR)
+#ifdef __METAL_VERSION__
     return enableGlassFootprints;
 #else
     return true;
 #endif
 }
+// Face-space dual vectors and changes of the unit shading normal per
+// barycentric coordinate. The zero gradient is also the flat-face case.
+struct NormalGradient { float3 gu,gv,du,dv; };
+inline float3 cofactorNormal(Instance a,float3 v) {
+    return v.x*cross(a.y,a.z)+v.y*cross(a.z,a.x)+v.z*cross(a.x,a.y);
+}
+inline bool glassGradient(Tables data,SurfaceSlot slot,Contact hit,float3 face,float3 n,
+                          LOCAL NormalGradient &gradient) {
+    if (slot.normalMap && slot.strength>0) return false;
+    if (!(slot.flags&HasNormal)) return true;
+    Instance a=data.objects[hit.object];
+    uint i=slot.first+3*hit.primitive;
+    float3 base=data.corners[i].normal;
+    float3 du=data.corners[i+1].normal-base,dv=data.corners[i+2].normal-base;
+    // Recover the signed normalization factor against the already oriented
+    // normal. This handles mirrored instances and rays leaving the material.
+    float3 raw=cofactorNormal(a,base+hit.u*du+hit.v*dv);
+    float scale=dot(n,raw);
+    if (!(fabs(scale)>1.e-12f && length_squared(raw)<1.e38f)) return false;
+    du=cofactorNormal(a,du);
+    dv=cofactorNormal(a,dv);
+    gradient.du=(du-n*dot(n,du))/scale;
+    gradient.dv=(dv-n*dot(n,dv))/scale;
+    MeshRange mesh=data.meshes[a.mesh];
+    uint j=mesh.index+3*hit.primitive;
+    float3 p=data.positions[mesh.firstVertex+data.indices[j]];
+    float3 e=linearPart(a,data.positions[mesh.firstVertex+data.indices[j+1]]-p);
+    float3 f=linearPart(a,data.positions[mesh.firstVertex+data.indices[j+2]]-p);
+    float area=dot(cross(e,f),face);
+    if (area==0) return false;
+    gradient.gu=cross(f,face)/area;
+    gradient.gv=cross(face,e)/area;
+    return true;
+}
 inline void advanceAxis(LOCAL float3 &origin,LOCAL float3 &direction,float distance,
-                        float3 ray,float3 n,float3 outgoing,float eta) {
-    // Project the incident differential onto the surface. At an unperturbed
-    // plane dN is zero. Snell scales the two tangential components by 1/eta.
-    // Unit length fixes the remaining component along the surface normal.
+                        float3 ray,float3 face,float3 n,float3 outgoing,float eta,
+                        LOCAL const NormalGradient &gradient) {
+    // Hit position changes on the actual triangle plane, even if the
+    // interpolated normal steers the outgoing ray in a different direction.
     float3 step=origin+distance*direction;
-    origin=step-ray*(dot(step,n)/dot(ray,n));
+    origin=step-ray*(dot(step,face)/dot(ray,face));
+    float3 dn=gradient.du*dot(origin,gradient.gu)+gradient.dv*dot(origin,gradient.gv);
     float side=dot(outgoing,n);
-    direction=side>0?direction-2*dot(direction,n)*n:
-                     (direction-n*(dot(direction,outgoing)/side))/eta;
+    if (side>0) {
+        direction-=2*((dot(direction,n)+dot(ray,dn))*n+dot(ray,n)*dn);
+    } else {
+        // eta*outgoing = ray + c*n. The unit-length constraint fixes dc.
+        float3 change=direction+(eta*side-dot(ray,n))*dn;
+        direction=(change-n*(dot(change,outgoing)/side))/eta;
+    }
 }
 inline void throughGlass(LOCAL RaySpread &spread,LOCAL const Settings &s,uint depth,float distance,
-                         float3 ray,float3 n,float3 outgoing,float eta) {
-    if (fabs(dot(ray,n))<1.e-6f || fabs(dot(outgoing,n))<1.e-6f) {
+                         float3 ray,float3 face,float3 n,float3 outgoing,float eta,
+                         LOCAL const NormalGradient &gradient) {
+    if (fabs(dot(ray,face))<1.e-6f || fabs(dot(ray,n))<1.e-6f || fabs(dot(outgoing,n))<1.e-6f) {
         spread=RaySpread{};
         return;
     }
@@ -134,10 +179,9 @@ inline void throughGlass(LOCAL RaySpread &spread,LOCAL const Settings &s,uint de
         spread.dx=(right-ray*dot(right,ray))*(span/s.width);
         spread.dy=(up-ray*dot(up,ray))*(span/s.height);
     }
-    advanceAxis(spread.ox,spread.dx,distance,ray,n,outgoing,eta);
-    advanceAxis(spread.oy,spread.dy,distance,ray,n,outgoing,eta);
-    float magnitude=length_squared(spread.ox)+length_squared(spread.oy)+
-                    length_squared(spread.dx)+length_squared(spread.dy);
+    advanceAxis(spread.ox,spread.dx,distance,ray,face,n,outgoing,eta,gradient);
+    advanceAxis(spread.oy,spread.dy,distance,ray,face,n,outgoing,eta,gradient);
+    float magnitude=spreadMagnitudeSquared(spread);
     if (!(magnitude<1.e30f)) spread=RaySpread{};
 }
 struct SurfaceFrame { Footprint fp; float3 t,b; };
@@ -150,9 +194,8 @@ inline float3 surfaceFrame(Tables data,SurfaceSlot slot,Contact hit,float3 gn,fl
     float3 n=gn;
     if (slot.flags&HasNormal) {
         float3 local=b.normal+hit.u*(c.normal-b.normal)+hit.v*(d.normal-b.normal);
-        float3 nx=cross(a.y,a.z),ny=cross(a.z,a.x),nz=cross(a.x,a.y);
-        float3 transformed=local.x*nx+local.y*ny+local.z*nz;
-        n=safeUnit(dot(a.x,nx)<0?-transformed:transformed,gn);
+        float3 transformed=cofactorNormal(a,local);
+        n=safeUnit(dot(a.x,cross(a.y,a.z))<0?-transformed:transformed,gn);
         if (dot(n,gn)<0) n=-n;
     }
     frame.t=tangentFor(n);
@@ -166,7 +209,7 @@ inline float3 surfaceFrame(Tables data,SurfaceSlot slot,Contact hit,float3 gn,fl
     float3 du=c.uv-b.uv,dv=d.uv-b.uv;
     Footprint fp={b.uv+hit.u*du+hit.v*dv,vec(0),vec(0)};
     if (!depth || (glassFootprints() && fabs(dot(gn,ray))>1.e-6f &&
-                   (length_squared(spread.dx)+length_squared(spread.dy)>0))) {
+                   spreadMagnitudeSquared(spread)>0)) {
         float area=dot(cross(e,f),gn);
         float3 gu=cross(f,gn)/area,gv=cross(gn,e)/area;
         float span=2*hit.t*dot(ray,s.camera.forward);

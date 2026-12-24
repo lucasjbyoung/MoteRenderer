@@ -18,6 +18,17 @@ inline uint sampleLimit(SamplingPolicy policy,Moment pilot) {
     if (target<policy.minimum) target=policy.minimum;
     return target<policy.ceiling?target:policy.ceiling;
 }
+// Keep the mapped Metal path outside the two sampling loops. Inlining
+// this path produced intermittent incomplete batches and RGB differences
+// on M5 Max when tracing glass. Preserve the layered and CPU compilation.
+#if defined(__METAL_VERSION__) && !defined(MOTE_PBR)
+__attribute__((noinline))
+#else
+inline
+#endif
+float3 measuredSample(WORLD world,Tables data,LOCAL const Settings &s,uint pixel,uint sampleId) {
+    return path<true>(world,data,s,pixel,sampleId);
+}
 inline void measuredPath(WORLD world,Tables data,LOCAL const Settings &s,SamplingPolicy policy,uint i,
                          LOCAL Moment &record,LOCAL float3 &sum) {
     if (!s.first) {
@@ -26,12 +37,12 @@ inline void measuredPath(WORLD world,Tables data,LOCAL const Settings &s,Samplin
             Settings probe=s;
             probe.independent=1;
             Moment pilot{};
-            for (uint j=0;j<policy.pilot;++j) observe(pilot,path<true>(world,data,probe,i,65536+j));
+            for (uint j=0;j<policy.pilot;++j) observe(pilot,measuredSample(world,data,probe,i,65536+j));
             record.target=sampleLimit(policy,pilot);
         }
     }
     for (uint j=s.first;j<s.first+s.count && j<record.target;++j) {
-        float3 color=path<true>(world,data,s,i,j);
+        float3 color=measuredSample(world,data,s,i,j);
         sum+=color;
         observe(record,color);
     }

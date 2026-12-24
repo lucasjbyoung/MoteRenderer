@@ -78,18 +78,87 @@ void glassChecks() {
     for (bool transmit:{false,true}) {
         RaySpread d{};
         auto target=probe(0,0,transmit);
-        throughGlass(d,s,0,length(target.o-ray.o),ray.d,n,target.d,1.55f);
+        throughGlass(d,s,0,length(target.o-ray.o),ray.d,n,n,target.d,1.55f,NormalGradient{});
         auto left=probe(-1,0,transmit),right=probe(1,0,transmit);
         auto up=probe(0,1,transmit),down=probe(0,-1,transmit);
         expect(d.ox,.5f*(right.o-left.o),"Glass origin dx");
         expect(d.oy,.5f*(up.o-down.o),"Glass origin dy");
         expect(d.dx,.5f*(right.d-left.d),"Glass direction dx");
         expect(d.dy,.5f*(up.d-down.d),"Glass direction dy");
-        throughGlass(d,s,1,2,vec(1,0,0),vec(0,0,1),target.d,1.55f);
+        throughGlass(d,s,1,2,vec(1,0,0),vec(0,0,1),n,target.d,1.55f,NormalGradient{});
         expect(d.dx,vec(0),"Grazing fallback");
         expect(d.oy,vec(0),"Grazing origin fallback");
     }
     puts("Tilted glass fixed-lens differential and grazing fallback PASS");
+}
+void smoothGlassChecks() {
+    float3 positions[]={vec(0),vec(1,0,0),vec(0,1,0)};
+    uint ix[]={0,1,2};
+    MeshRange mesh{0,3,0,1};
+    Instance a=identity();
+    a.x=vec(-2,0,0); a.y=vec(0,3,0); a.z=vec(0,0,.5f);
+    Corner corners[]={{vec(0),normalize(vec(-.4f,.1f,1))},
+                      {vec(1,0,0),normalize(vec(.6f,-.3f,1))},
+                      {vec(0,1,0),normalize(vec(-.1f,.5f,1))}};
+    Tables data{};
+    data.positions=positions; data.indices=ix; data.meshes=&mesh; data.objects=&a; data.corners=corners;
+    SurfaceSlot slot{HasNormal,0,0,0,0,1};
+    Settings s{};
+    s.width=1024; s.height=768;
+    for (float side:{-1.f,1.f}) {
+        float3 face=vec(0,0,side);
+        float eta=side>0?1.5f:1.f/1.5f;
+        s.camera={vec(-.6f,.8f,2*side),-face,vec(.9f,0,0),vec(0,.7f,0),0,0,0,0};
+        s.camera.radius=.08f; s.camera.focus=3.5f;
+        auto ray=[&](float x,float y) {
+            return primary(s.camera,.02f+2*x/s.width,.03f+2*y/s.height,.63f,.54f);
+        };
+        auto hit=[](CameraRay r) { return r.o-r.d*(r.o.z/r.d.z); };
+        auto normal=[&](float3 p) {
+            float u=-p.x/2,v=p.y/3;
+            auto n=corners[0].normal*(1-u-v)+corners[1].normal*u+corners[2].normal*v;
+            return side*normalize(vec(-n.x/2,n.y/3,n.z*2));
+        };
+        auto r=ray(0,0);
+        auto p=hit(r),n=normal(p);
+        Contact contact{length(p-r.o),-p.x/2,p.y/3,0,0};
+        NormalGradient gradient{};
+        check(glassGradient(data,slot,contact,face,n,gradient),"Smooth gradient unavailable");
+        for (bool transmit:{false,true}) {
+            auto probe=[&](float x,float y) {
+                auto sample=ray(x,y);
+                auto q=hit(sample),m=normal(q);
+                auto tangent=sample.d-dot(sample.d,m)*m;
+                auto outgoing=tangent-dot(sample.d,m)*m;
+                if (transmit) {
+                    tangent/=eta;
+                    outgoing=tangent-m*sqrt(1-length_squared(tangent));
+                }
+                return CameraRay{q,outgoing};
+            };
+            RaySpread d{};
+            throughGlass(d,s,0,contact.t,r.d,face,n,probe(0,0).d,eta,gradient);
+            auto left=probe(-1,0),right=probe(1,0),up=probe(0,1),down=probe(0,-1);
+            expect(d.ox,.5f*(right.o-left.o),"Mirrored glass origin dx");
+            expect(d.oy,.5f*(up.o-down.o),"Mirrored glass origin dy");
+            expect(d.dx,.5f*(right.d-left.d),"Mirrored glass direction dx");
+            expect(d.dy,.5f*(up.d-down.d),"Mirrored glass direction dy");
+        }
+    }
+    // A collimated bundle has parallel rays with distinct origins.
+    slot.flags=HasUV;
+    RaySpread parallel{vec(-.02f,0,0),vec(0,.06f,0),vec(0),vec(0)};
+    Material mat{};
+    SurfaceFrame frame{};
+    surfaceFrame(data,slot,Contact{1,.25f,.25f,0,0},vec(0,0,1),vec(0,0,-1),s,1,mat,frame,parallel);
+    expect(frame.fp.dx,vec(.01f,0,0),"Parallel glass footprint dx");
+    expect(frame.fp.dy,vec(0,.02f,0),"Parallel glass footprint dy");
+    slot.flags=HasNormal;
+    corners[1].normal=-corners[0].normal;
+    NormalGradient singular{};
+    check(!glassGradient(data,slot,Contact{1,.5f,0,0,0},vec(0,0,1),vec(0,0,1),singular),
+          "Cancelling normals should discard derivatives");
+    puts("Mirrored smooth glass both sides, parallel rays and singular fallback PASS");
 }
 void frameChecks() {
     float3 positions[]={vec(0),vec(1,0,0),vec(0,1,0)};
@@ -159,6 +228,7 @@ void furnace() {
 int main() {
     imageChecks();
     glassChecks();
+    smoothGlassChecks();
     frameChecks();
     furnace();
     puts("Surface attributes, mirrors, UDIM, mip levels, grazing transport PASS");

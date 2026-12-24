@@ -154,6 +154,7 @@ struct GpuProfile {
     size_t accelerationBytes=0,scratchBytes=0,textureBytes=0;
     uint beautyCommands=0,geometryCommands=0,displacementCommands=0;
     bool reused=false;
+    bool layered=false;
     int specialization=-1;
 };
 

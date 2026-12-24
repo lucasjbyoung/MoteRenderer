@@ -70,7 +70,7 @@ struct MetalCache::Impl {
         return pipe;
     }
 #endif
-    Pipeline pipeline,measuredPipeline=nil,compactPipeline=nil,geometryPipeline=nil;
+    Pipeline pipeline,measuredPipeline[4]={},compactPipeline=nil,geometryPipeline=nil;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):
         base([NSString stringWithUTF8String:dir]),
@@ -90,9 +90,7 @@ class MetalRenderer final:public Renderer {
     std::shared_ptr<StaticGeometry> geometry;
     Buffer objects,materials,previous,next,lights;
     Buffer program=nil;
-#ifdef MOTE_PBR
     uint variant=0;
-#endif
     Buffer slots,corners,images,offsets,texels,skyBuffer;
     Buffer current,updated,activeCount,activePixels;
     bool extended() const { return program || !attributes.corners.empty() || !sky.empty() || scene.policy.ceiling; }
@@ -149,17 +147,24 @@ class MetalRenderer final:public Renderer {
         else
 #endif
         if (scene.policy.ceiling) {
-            if (!context->measuredPipeline) context->measuredPipeline=context->device.pipeline(@"integrateMeasured");
-            pipe=context->measuredPipeline;
+            // The base library uses only bits one and two (anisotropy and
+            // glass). Keep all four pipelines distinct in preview sessions.
+            auto &cached=context->measuredPipeline[variant>>1];
+            if (!cached) cached=context->device.pipeline(@"integrateMeasured",context->device.library,int(variant));
+            pipe=cached;
         } else check(!extended(),"Mapped Metal scenes require sample tracking");
         dispatch(enc,pipe,size);
         double gpu=finish(cmd);
         if (scene.policy.ceiling) {
             const auto *records=static_cast<const Moment *>(updated.contents);
             for (size_t i=0;i<size;i++) {
-                check(records[i].target>0 && records[i].target<=scene.policy.ceiling &&
-                      records[i].count==std::min(records[i].target,s.first+s.count),
-                      "Incomplete Metal sampling batch");
+                const auto &r=records[i];
+                if (!r.target || r.target>scene.policy.ceiling || r.count!=std::min(r.target,s.first+s.count)) {
+                    fprintf(stderr,"Mote Metal incomplete pixel=%zu samples=[%u,%u) count=%u target=%u "
+                                   "ceiling=%u variant=%u layered=%d\n",i,s.first,s.first+s.count,
+                            r.count,r.target,scene.policy.ceiling,variant,program!=nil);
+                    throw std::runtime_error("Incomplete Metal sampling batch");
+                }
             }
         }
         ++gpuProfile.beautyCommands;
@@ -198,24 +203,31 @@ public:
             if (pack) printf("Metal adaptive work queue %zu pixels\n",size);
             printf("Metal sampling statistics buffers=%zu bytes\n",size_t(current.allocatedSize+updated.allocatedSize));
         }
+        // Specialize both measured libraries from the immutable snapshot.
+        // Normals alone must not pull the glass differential into the kernel.
+        bool mips=false;
+        for (const auto &image:atlas.images) {
+            if (image.filter>=Anisotropic2) variant|=2;
+            mips|=image.levels>1;
+        }
+        if (mips) for (const auto &mat:scene.materials)
+            if (mat.kind==Dielectric) variant|=4;
 #ifdef MOTE_PBR
         if (!scene.surfaces.program.empty()) {
-            // Decide from the immutable scene, independent of the active rays.
             for (const auto &instruction:scene.surfaces.program)
                 if (instruction.op>=Noise2D && instruction.op<=Worley3D) variant|=1;
-            for (const auto &image:atlas.images)
-                if (image.filter>=Anisotropic2) variant|=2;
-            bool mips=false;
-            for (const auto &image:atlas.images) mips|=image.levels>1;
-            if (mips) for (const auto &mat:scene.materials)
-                if (mat.kind==Dielectric) variant|=4;
-            gpuProfile.specialization=int(variant);
+            gpuProfile.layered=true;
             program=upload(scene.surfaces.program);
             printf("Mote layered specialization procedural=%u anisotropic=%u glass_footprints=%u\n",
                    variant&1,(variant>>1)&1,variant>>2);
             printf("Mote Metal OpenPBR instructions=%zu bytes=%lu\n",scene.surfaces.program.size(),program.length);
         }
 #endif
+        if (scene.policy.ceiling) {
+            gpuProfile.specialization=int(variant);
+            if (!program) printf("Mote mapped specialization anisotropic=%u glass_footprints=%u\n",
+                                 (variant>>1)&1,variant>>2);
+        }
         skyBuffer=upload(sky);
         slots=upload(attributes.slots);
         corners=upload(attributes.corners);

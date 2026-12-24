@@ -175,6 +175,139 @@ def reference(mode,u,v,scale=1):
     return value+lod*(.5-value),lod
 
 
+def smooth_chart(reflect,scale=1,white=False):
+    # Equal-length corner normals interpolate to a radial field. The base
+    # triangle stays planar so shading curvature is the only change.
+    doc=chart("reflection",scale)
+    surface=doc["meshes"][1]
+    surface["normals"]=dict(values=[[.22*x,.22*y,1] for x,y,_ in surface["vertices"]],
+                            indices=surface["indices"])
+    if reflect:
+        doc["instances"][0]["transform"]=[[5.5,0,0],[0,5.5,0],[0,0,-1],[0,0,2]]
+    else:
+        del doc["instances"][0]["transform"]
+    doc["materials"][0]["nodes"]["warp"]["inputs"]["in1"]=25 if reflect else 16
+    if white:
+        doc["textures"][0]["tiles"][0]["pixels"]=[[1]*3]*2
+    return doc
+
+
+def smooth_reference(reflect,u,v,scale=1):
+    # Solve the independent two-dimensional optical problem in the plane
+    # containing the ray and Z axis. Receiver radius is in half-widths.
+    def radius(t):
+        theta=math.atan(t)
+        tilt=math.atan(.11*t)
+        if reflect:
+            return (.5*t+1.5*math.tan(theta+2*tilt))/5.5
+        return .5*(t+math.tan(math.asin(math.sin(theta+tilt)/1.5)-tilt))
+
+    x,y=2*u-1,2*v-1
+    r=math.hypot(x,y)
+    lo,hi=0.,1.42
+    for _ in range(34):
+        t=.5*(lo+hi)
+        if radius(t)<r:
+            lo=t
+        else:
+            hi=t
+    # Radial and azimuthal scales of the ray bundle. A central difference
+    # avoids reusing the renderer's vector differentiation rule.
+    dr=(radius(t+1.e-5)-radius(t-1.e-5))/2.e-5
+    azimuth=r/t if r>1.e-8 else dr
+    c,s=(x/r,y/r) if r else (1.,0.)
+    warp=25 if reflect else 16
+    du=dr*c*c+azimuth*s*s
+    dv=(dr-azimuth)*c*s
+    rho=2*warp*max(abs(du)/19,abs(dv)/13)
+    lod=min(1,math.log2(max(1,rho)))
+    phase=(scale*warp*u-.25)%1
+    return .5*lod+(1-lod)*(1-abs(2*phase-1)),lod
+
+
+def smooth_errors(reflect,film,white,scale=1):
+    assert len(film)==len(white)==19*13*16*scale*scale
+    errors=[]
+    blends=0
+    for pixel,control in zip(struct.iter_unpack("<4f",film),struct.iter_unpack("<4f",white)):
+        r,g,b,_=pixel
+        # The shading-normal correction and eta factor multiply all channels.
+        # Observe their common product with a unit blue texture at the same seed.
+        weight=control[2]
+        assert pixel[:2]==control[:2]
+        if weight==0:
+            assert r==g==b==0
+            continue
+        expected,lod=smooth_reference(reflect,r/weight,g/weight,scale)
+        blends+=0<lod<1
+        errors.append(abs(b/weight-expected))
+    return errors,blends
+
+
+def smooth_tests(work,command):
+    scene=work/"smooth.mote"
+    for reflect in (False,True):
+        for backend in ("cpu","metal"):
+            def trace(doc,label):
+                scene.write_text(json.dumps(doc))
+                dest=work/f"smooth-{reflect}-{backend}-{label}"
+                log=command("render",scene,"--backend",backend,"--depth","2","--spp","1","--format","raw","--output",dest)
+                if backend=="metal":
+                    mipmapped=doc["textures"][0]["filter"]=="trilinear"
+                    assert "Mote Metal samples=" in log and f"glass_footprints={int(mipmapped)}" in log
+                return (dest/"frame.rgba").read_bytes()
+            film=trace(smooth_chart(reflect),"ramp")
+            white=trace(smooth_chart(reflect,white=True),"white")
+            err,blends=smooth_errors(reflect,film,white)
+            assert blends>=(10 if reflect else 200) and max(err)<5.e-5
+            print(f"Smooth {'reflection' if reflect else 'transmission'} {backend} max {max(err):.9g} "
+                  f"over {len(err)} samples with {blends} blends")
+            if not reflect:
+                # A neutral normal map isolates the unsupported-derivative
+                # fallback. Disabling the map must restore the smooth result.
+                doc=smooth_chart(False)
+                doc["meshes"][1]["uv_sets"]=doc["meshes"][0]["uv_sets"]
+                doc["textures"].append(dict(width=1,height=1,space="raw",
+                                            tiles=[dict(number=1001,pixels=[[.5,.5,1]])]))
+                maps=doc["materials"][1]["maps"]=dict(normal=1,strength=0)
+                assert trace(doc,"disabled")==film
+                maps["strength"]=1
+                mapped=trace(doc,"mapped")
+                doc["textures"][0]["filter"]="linear"
+                assert mapped!=film and mapped==trace(doc,"mapped-linear")
+    scene.write_text(json.dumps(smooth_chart(False)))
+    return scene
+
+
+def smooth_mcp(c,work):
+    schema=c.call("describe",section="snapshot")["snapshot"]["properties"]
+    assert "normals" in schema["meshes"]["items"]["properties"]
+    assert schema["textures"]["items"]["properties"]["filter"]["default"]=="trilinear"
+    normals=smooth_chart(False)["meshes"][1]["normals"]["values"]
+    path="/meshes/1/normals/values"
+    def edit(rev,values,error=False):
+        return c.call("edit",scene="smooth",revision=rev,error=error,
+                      changes=[dict(op="replace",path=path,value=values)])
+    edit(0,[[0]*3]*4,error=True)
+    flat=[[0,0,1]]*4
+    changed=edit(0,flat)["revision"]
+    assert json.loads(c.snapshot("smooth",changed))["meshes"][1]["normals"]["values"]==flat
+    restored=edit(changed,normals)["revision"]
+    for backend in ("cpu","metal"):
+        def render(rev):
+            job=c.call("render",scene="smooth",revision=rev,spp=1,depth=2,backend=backend,format="raw")["job"]
+            status=c.wait(job)
+            assert status["state"]=="complete"
+            if backend=="metal":
+                assert status["performance"]["metal"]["layered"]["glass_footprints"]
+            return job
+        start,other,replay=map(render,(0,changed,restored))
+        assert c.read(start,"rgba")==c.read(replay,"rgba")==(work/f"smooth-False-{backend}-ramp"/"frame.rgba").read_bytes()
+        assert c.call("compare",reference=start,candidate=other)["different_pixels"]>200
+        assert c.call("compare",reference=start,candidate=replay)["different_pixels"]==0
+    print("Smooth glass CLI/MCP normal edit, comparison and exact replay PASS")
+
+
 def exercise(work,command):
     source=work/"curve.mote"
     for mode in ("curve","polar","quotient","power","rotate","inverse","ranges","normal","height","fallback"):
@@ -217,10 +350,12 @@ def exercise(work,command):
                     err.append(abs(expected-b))
             print(f"Glass {mode} {backend} max {max(err,default=-1):.9g} over {len(err)} filtered samples")
             assert len(err)>=(120 if mode=="slab" else 6) and max(err)<5.e-5
+    smooth=smooth_tests(work,command)
     source.write_text(json.dumps(chart("curve")))
     glass=work/"glass.mote"
     glass.write_text(json.dumps(chart("slab")))
-    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",source,"--scene",glass],cwd=work,text=True,
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",source,"--scene",glass,
+                           "--scene",smooth],cwd=work,text=True,
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
         try:
             c=Client(p)
@@ -238,7 +373,8 @@ def exercise(work,command):
                 return c.read(job,"rgba")
 
             desc=c.call("describe",section="openpbr")["openpbr"]["texture_derivatives"]
-            assert "dielectric" in desc["secondary"]
+            assert "dielectric" in desc["secondary"] and "interpolated" in desc["secondary"]
+            smooth_mcp(c,work)
             def slab(rev):
                 job=c.call("render",scene="glass",revision=rev,spp=1,depth=2,backend="metal",format="raw")["job"]
                 assert c.wait(job)["state"]=="complete"

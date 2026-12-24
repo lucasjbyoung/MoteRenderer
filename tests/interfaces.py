@@ -86,17 +86,98 @@ def minification_test():
         ix=shape["indices"]
         frame["meshes"].append(dict(vertices=plane,indices=ix[::-1] if reverse else ix))
         frame["instances"].append(dict(mesh=len(frame["meshes"])-1,material=1))
-    for backend in ("cpu","metal"):
-        results=[]
-        for method,pixels in (("trilinear",checker),("linear",[[.5]*3]*4),("nearest",checker)):
-            frame["textures"]=[makers["texture"](2,2,pixels,filtering=method)]
-            source.write_text(json.dumps(frame))
-            out=work/f"through-glass-{backend}-{method}"
-            log=command("render",source,"--backend",backend,"--format","raw","--depth","3","--spp","8","--output",out)
-            assert ("Mote Metal samples=" in log)==(backend=="metal")
-            results.append((out/"frame.rgba").read_bytes())
-        assert results[0]==results[1] and results[0]!=results[2] and max(array("f",results[0])[::4])>0
-    print("Checker behind flat glass equals a constant on each native backend PASS")
+    for surface in ("flat","smooth"):
+        if surface=="smooth":
+            for sheet in frame["meshes"][1:]:
+                sheet["normals"]=dict(indices=sheet["indices"],
+                                      values=[[.11*x,.19*y,1] for x,y,_ in sheet["vertices"]])
+        for backend in ("cpu","metal"):
+            results=[]
+            for method,pixels in (("trilinear",checker),("linear",[[.5]*3]*4),("nearest",checker)):
+                frame["textures"]=[makers["texture"](2,2,pixels,filtering=method)]
+                source.write_text(json.dumps(frame))
+                out=work/f"through-glass-{surface}-{backend}-{method}"
+                log=command("render",source,"--backend",backend,"--format","raw","--depth","3","--spp","8","--output",out)
+                assert ("Mote Metal samples=" in log)==(backend=="metal")
+                if backend=="metal":
+                    gpu=json.loads((out/"result.json").read_text())["performance"]["metal"]
+                    assert "layered" not in gpu
+                    assert gpu["mapped"]==dict(anisotropic=False,glass_footprints=method=="trilinear")
+                results.append((out/"frame.rgba").read_bytes())
+            assert results[0]==results[1] and results[0]!=results[2] and max(array("f",results[0])[::4])>0
+        print(f"Checker behind {surface} glass equals a constant on each native backend PASS")
+
+    # A complete sample count alone cannot detect a missing RGB contribution.
+    # Stress the two mapped glass variants in fresh processes, with and without
+    # statistics. The final mip is constant even along the minor axis.
+    frame.update(width=192,height=96)
+    repeats=32 if "--stress" in sys.argv else 4
+    def draw(method,iteration):
+        pixels=[[.5]*3]*4 if method=="linear" else checker
+        frame["textures"]=[makers["texture"](2,2,pixels,filtering=method)]
+        source.write_text(json.dumps(frame))
+        out=work/f"glass-repeat-{method}-{iteration}"
+        log=command("render",source,"--backend","metal","--format","raw","--depth","3","--spp","32",
+                    "--aovs","sampling" if iteration%2 else "none","--output",out)
+        gpu=json.loads((out/"result.json").read_text())["performance"]["metal"]
+        assert "Mote Metal samples=" in log and gpu["beauty_commands"]==1
+        assert gpu["mapped"]==dict(anisotropic=method=="anisotropic4",glass_footprints=method!="linear")
+        return (out/"frame.rgba").read_bytes()
+    reference=draw("linear",0)
+    assert len(reference)==192*96*16 and max(array("f",reference)[::4])>0
+    for i in range(repeats):
+        for method in ("trilinear","anisotropic4"):
+            assert draw(method,i)==reference,(method,i)
+    print(f"Smooth glass 192x96 Metal trilinear and anisotropic4 each matched the raw constant frame {repeats} times PASS")
+    filter_preview(work,frame,makers["texture"],checker)
+
+
+def filter_preview(work,frame,texture,checker):
+    # Changing only material and texture settings must choose the new
+    # pipeline, even when the session can reuse the acceleration structure.
+    folder=work/"filter-preview"
+    folder.mkdir()
+    # The default preview depth of ten can revisit the chart after a
+    # diffuse bounce, where the camera footprint has ended. Use a fresh
+    # process at that same depth as the control for each pipeline switch.
+    frame["lights"]=[frame.pop("light"),dict(center=[.55,.25,3.9],u=[.1,0,0],v=[0,-.1,0],emission=[6]*3)]
+    controls={}
+    glass=frame["materials"][1]
+    matte=dict(kind="diffuse",color=[.6]*3)
+    with subprocess.Popen([CLI,"--preview-session"],cwd=folder,text=True,
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
+        try:
+            for i,(uses_glass,method) in enumerate((
+                    (False,"linear"),(True,"linear"),(True,"anisotropic4"),
+                    (False,"anisotropic4"),(True,"trilinear"),(True,"nearest"),(True,"anisotropic4"))):
+                frame["materials"][1]=glass if uses_glass else matte
+                pixels=[[.5]*3]*4 if method=="linear" else checker
+                frame["textures"]=[texture(2,2,pixels,filtering=method)]
+                (folder/"scene.mote").write_text(json.dumps(frame))
+                proc.stdin.write("8 42 none\n")
+                proc.stdin.flush()
+                for line in proc.stdout:
+                    if line.startswith("complete "):
+                        break
+                dest=folder/f"draw-{i}"
+                (folder/"out").rename(dest)
+                gpu=json.loads((dest/"result.json").read_text())["performance"]["metal"]
+                assert gpu["acceleration_reused"]==bool(i)
+                assert gpu["mapped"]==dict(anisotropic=method=="anisotropic4",
+                    glass_footprints=uses_glass and method in ("trilinear","anisotropic4"))
+                raw=(dest/"frame.rgba").read_bytes()
+                key=uses_glass,method
+                if key not in controls:
+                    fresh=folder/f"reference-{i}"
+                    command("render",folder/"scene.mote","--backend","metal","--format","raw",
+                            "--spp","8","--seed","42","--output",fresh)
+                    controls[key]=(fresh/"frame.rgba").read_bytes()
+                assert raw==controls[key] and max(array("f",raw)[::4])>0,key
+            assert controls[True,"nearest"]!=controls[True,"trilinear"]
+        finally:
+            proc.stdin.close()
+            assert proc.wait(timeout=10)==0
+    print("Mapped Metal preview pipeline changes, geometry reuse and raw replay PASS")
 
 
 def geometry_test():
@@ -720,7 +801,10 @@ def controls_test(c, tools):
         log = command("render", source, "--output", output, "--backend", backend, "--format", "raw")
         assert ("Metal mapped corners=6 images=3" in log) == (backend=="metal")
         job = c.call("render", scene="studio", revision=fabric, backend=backend, format="raw")["job"]
-        assert c.wait(job)["state"]=="complete"
+        status=c.wait(job)
+        assert status["state"]=="complete"
+        if backend=="metal":
+            assert status["performance"]["metal"]["mapped"]==dict(anisotropic=False,glass_footprints=False)
         film = c.read(job,"rgba")
         assert film == (output / "frame.rgba").read_bytes()
         films.append([v for i,v in enumerate(array("f",film)) if i%4!=3])

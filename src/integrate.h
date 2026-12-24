@@ -237,8 +237,10 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             weight/=survival;
         }
         if (Mapped && glassFootprints()) {
-            if (m.kind==Dielectric && m.alpha==0 && !perturbed)
-                throughGlass(spread,s,depth,hit.t,d,n,next.direction,eta);
+            NormalGradient gradient{};
+            if (m.kind==Dielectric && m.alpha==0 &&
+                glassGradient(data,data.slots[hit.object],hit,n,ns,gradient))
+                throughGlass(spread,s,depth,hit.t,d,n,ns,next.direction,eta,gradient);
             else spread=RaySpread{};
         }
         lastPdf=next.pdf;

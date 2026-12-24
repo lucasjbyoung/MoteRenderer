@@ -759,7 +759,7 @@ For the layered test the camera at Z=1 sees the emitting UV chart through air an
 | Parallel slab | 224 | 5.74e-6 | 5.74e-6 |
 | Reflection | 15 | 6.51e-7 | 8.13e-7 |
 
-MCP selected linear then restored trilinear on the slab. The first edit changed beauty and the second reproduced the CLI raw output exactly. The Metal log and performance report select the glass pipeline only for the eligible chart. [Propagation limits](DESIGN.md#specular-ray-differentials) include smooth normals, rough and OpenPBR scattering, grazing paths, and neglect of the numerical spawn offset.
+MCP selected linear then restored trilinear on the slab. The first edit changed beauty and the second reproduced the CLI raw output exactly. The Metal log and performance report select the glass pipeline only for the eligible chart. At this milestone propagation stopped at smooth normals. The [subsequent controls](#smooth-glass-texture-filtering) extend coverage to that case. [Current limits](DESIGN.md#specular-ray-differentials) include rough and OpenPBR scattering, grazing paths and neglect of the numerical spawn offset.
 
 The 304 × 208 chart, 1 spp and 16× frequency, yielded 57,378 nonblack samples. One warm-up and five alternating runs for each filter. Bilinear at level zero gave blue RMS 0.077375 against the analytic trilinear prediction. Propagating derivatives gave 0.00002704, maximum 0.00006195. The scaled control uses independent gates of 0.00003 RMS and 0.0002 peak to cover float phase, coordinate inversion and origin offset at two interfaces. The smaller chart retains 0.00005 absolute. These measurements isolate reconstruction on the visible paths, without a claim about convergence of the Fresnel estimator.
 
@@ -808,3 +808,62 @@ On 2026-12-24, `make -j5 test` passed in the layered working tree and an isolate
 The upstream 26.05 runs used `make -j4 test-record` including test-usd, then `make -j4 test-viewer` and `make -j4 test-cli-usd`. CLI half vs usdrecord float linear L2 was 0.00021261. Metal command logs confirmed the viewport render. Both `make -j4 test-blender` and `make -j4 test-blender-ui` passed under the isolated factory launchers in Blender 5.3.1. These integration checks cover the existing fixture suites. The new analytic derivative and scoped variant controls were evaluated in the native CLI and MCP. No commercial host validation was performed.
 
 A final `python3 bench/footprints.py` using structured command timestamps at depth 2 repeated the larger curve and slab errors above. Median GPU times were 5.690 ms mesh vs 3.332 ms local for the curve and 0.656 ms bilinear vs 0.561 ms trilinear through glass. Timing order changed across runs, so there is no stable speedup claim for such short GPU work. Use larger production scenes and matched settings for performance decisions.
+
+### Smooth glass texture filtering
+
+2026-12-24 · Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21, Python 3.13, layered build as above. Run `make -j5 test` and `python3 tests/interfaces.py --footprints`. [The optical chart](../tests/footprints.py) measures the blue texture value on an emitting OpenPBR surface. Reflection and transmission are at a **native ideal dielectric**, IOR 1.5, Z=0.5. Corner normals proportional to (0.22x, 0.22y, 1) give a smooth radial field over two flat triangles. The pinhole camera is at Z=1. Transmission sees a square of half-width 1 at Z=0. Reflection sees a square of half-width 5.5 at Z=2. The two-texel ramp repeats 16 and 25 times respectively. Use 19 × 13, 1 spp, depth 2, seed 42.
+
+A white texture control at the same seed measures the common path weight including index and shading-normal factors. Divide by it to recover receiver UV in red and green and the filtered lookup in blue. Skip only zero-weight paths. The independent reference inverts the radial mapping using angles and Snell's law and evaluates a central difference with slope step 1e-5. This checks the local mip choice conditional on reaching the chart. It does not measure the accuracy of Fresnel branch probabilities or total path energy.
+
+| Path | Reached / blending | Previous CPU max | Previous Metal max | CPU max | Metal max |
+|---|---:|---:|---:|---:|---:|
+| Transmission | 230 / 230 | 0.207519 | 0.207519 | 1.47e−6 | 1.50e−6 |
+| Reflection | 17 / 12 | 0.418335 | 0.418343 | 1.17e−6 | 1.29e−6 |
+
+The previous build discarded the footprint at an interpolated normal. The new results retain the 5e−5 absolute gate. With a neutral tangent map at positive strength the trilinear result exactly matched level-zero bilinear. Zero strength restored the filtered result. MCP rejected zero normals, read back the edit to flat normals and reported more than 200 changed pixels. Restoring the original corner data reproduced the raw CLI film byte for byte on both backends.
+
+[Finite differences](../tests/surface.cpp) also cover a mirrored instance scaled by (−2, 3, 0.5), a fixed pupil sample at radius 0.08 with focus 3.5, both axes of a 1024 × 768 camera and both sides of the interface. Origin and direction errors for reflection and refraction passed the existing 2e−6 vector tolerance. Parallel rays with distinct origins retained a nonzero footprint. Cancelling normals discarded the derivative. See [the local approximation and its limits](DESIGN.md#specular-ray-differentials).
+
+Run [the smooth glass benchmark](../bench/smooth_glass.py) with `python3 bench/smooth_glass.py`. At 304 × 208, 16× ramp frequency, 1 spp, seed 42 and depth 2, each method repeated exactly across a warm-up and five timed runs in alternating order. The scaled test uses the existing slab limits of 3e−5 RMS and 2e−4 peak to allow for FP32 phase error and coordinate inversion. Metal command medians exclude startup and output.
+
+| Path | Samples | Blue RMS at level zero | Blue RMS filtered | Filtered peak | Level zero / filtered ms |
+|---|---:|---:|---:|---:|---:|
+| Transmission | 59,936 | 0.084257 | 0.00000572 | 0.00002045 | 0.873 / 0.927 |
+| Reflection | 3,296 | 0.195982 | 0.00000694 | 0.00002972 | 0.517 / 0.537 |
+
+The same script puts the [bands fixture](../fixtures/bands.py) behind the smooth interface and compares **every pixel**, including Fresnel misses. Use 192 × 96, depth 2, 8 spp and seeds 42, 7919 and 15838. The reference uses level-zero bilinear at 1,024 spp and seed 2026, with 371.498 ms of GPU work. The CLI compares raw linear films. Pool mean squared errors across the three seeds before taking square roots. Times are median Metal beauty command totals.
+
+| Method | RGB RMS | Red RMS | Green RMS | Blue RMS | GPU ms |
+|---|---:|---:|---:|---:|---:|
+| Bilinear | 0.029408 | 0.043147 | 0.021157 | 0.016889 | 1.656 |
+| Trilinear | 0.112875 | 0.016337 | 0.184269 | 0.063247 | 2.256 |
+| Anisotropic 16 | 0.018309 | 0.016516 | 0.021157 | 0.016889 | 2.019 |
+
+On this elongated footprint, trilinear suppressed the narrow red columns but blurred the green bands across the short axis. Anisotropic 16 reduced total RMS by 37.7% versus level-zero bilinear while preserving the green detail. A repeat produced the same errors with different timing order. This finite-sample comparison uses the same renderer for the reference. It establishes neither general speedup nor a reason to change the default filter.
+
+### Metal sampling repeatability
+
+The first smooth-normal build failed the 160 × 120, 32 spp upstream primvar test in 12 of 12 fresh processes. The guard rejected incomplete batches before film publication. The same scene has corner normals and no textures. In isolated shader comparisons the previous implementation and a build excluding the new differential from the base kernel each passed eight of eight. Specializing the base Metal pipeline for both anisotropy and glass kept the unused code out of this scene. That change alone passed 16 primvar runs.
+
+A larger two-interface test still found incomplete batches with anisotropy enabled. In a separate trial two constant trilinear frames returned complete counts but differed from a level-zero constant by 64 and 219 float components. The final mapped Metal implementation also keeps the per-sample path outside the pilot and beauty loops using a noinline function. The sample-count guard remains mandatory and logs the first invalid pixel, actual and target counts, sample interval and pipeline on failure. The compiler or hardware mechanism remains unconfirmed. This is a workaround tested on one machine. Sample counts alone cannot guarantee correct colour.
+
+Repeat the headless check from the repository root after building `make test-record`. Use an isolated working tree for concurrent runs because these commands write the same files.
+
+```sh
+for i in $(seq 1 20); do
+    PXR_PLUGINPATH_NAME="$PWD/build/hdMote" ./build/mote-usd --check-primvars || exit 1
+done
+python3 tests/interfaces.py --minify --stress
+```
+
+All twenty headless runs passed, including actual colour, combined outputs, settings, edits and teardown. The [checker control](../tests/interfaces.py) uses a 2 × 2 black and white texture repeated 256 times per axis, two glass interfaces at Z=3.55 and 3.1, IOR 1.5, a diffuse receiver at Z=0 and seed 42. At 32 × 16, 8 spp, depth 3, trilinear matched a constant 0.5 film exactly on CPU and Metal, for both flat and smooth glass. Nearest differed. At 192 × 96, 32 spp, depth 3, the smooth test alternates sampling AOVs on and off. The full raw frame matched the independent level-zero constant for 32 fresh processes per filter, trilinear and anisotropic4. The ordinary suite runs four repeats per filter.
+
+A persistent preview session selected all four base measured pipeline combinations over seven draws, reusing the acceleration structures after the first draw. A fresh CLI process at the preview's default depth of ten matched each raw frame exactly. At that depth a path can revisit the texture after diffuse scattering, so the three-event constant-colour expectation only applies to the shallower test. The CLI and MCP both reported the selected switches in the new `performance.metal.mapped` field. Layered jobs retained their existing `layered` field.
+
+The full layered `make -j5 test` and a clean standalone checkout of the staged sources without local SDKs both passed. The standalone run included the final persistent preview control, also checked separately with the layered build. Inspected both sphere and room PNGs and checked the half RGB EXRs. Relative linear CPU/Metal L2 in the layered build was 0.00005036 for the sphere control, 0.00000104 for the room, 0.00000030 for the thin lens and 0.00000040 for fog. All 41 OpenPBR socket edits and 14 render controls passed. Upstream OpenUSD 26.05 passed `make -j4 test-record` including test-usd, `make -j4 test-viewer` and `make -j4 test-cli-usd`. The final recorded CLI half vs usdrecord float RGB L2 was 0.00021261. Checked Metal commands and viewport edits. Houdini and Maya remain untested.
+
+Additional checks on the same device and build
+
+- `python3 bench/footprints.py` repeated the earlier nonlinear curve and slab errors. `python3 bench/geometry.py` reproduced six exact raw beauty pairs with and without the geometry pass. Median GPU time for the pass was 0.079 ms. In `python3 bench/lights.py` the 64-light, 1,000:1 radiance chart at 512 spp gave relative L2 0.2246364 uniform and 0.0054560 power-weighted.
+- `python3 bench/atelier.py --glaze` at 320 × 200 vs 8,192 spp gave relative L2 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp. Median GPU beauty times were 158.187, 502.828 and 2,199.339 ms. Four fresh 720 × 450, 64 spp, seed 42 films matched exactly, including the statistics run. Total times ranged from 1.765 to 1.928 s.
+- These absolute times were slower than the historical run. To compare directly, use `python3 fixtures/glaze.py > build/glaze.mote`. In separate builds of [the original public tree](https://github.com/lucasjbyoung/MoteRenderer/commit/484dfe7dc825faab382a7d9ee4c6eed9ab8b0e9f) and this revision, render with `--backend metal --width 320 --height 200 --spp 128 --seed 42 --format raw`. Alternate order, discard a warm-up pair and measure six pairs. Each executable must load its own shader sources and preprocessed model. All fourteen raw films matched exactly. Median GPU times were 518.594 ms (456.383–560.835) before and 522.663 ms (487.617–574.807) after. The ranges overlap and both selected the layered pipeline with all three optional features disabled.
