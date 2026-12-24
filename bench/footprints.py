@@ -17,10 +17,11 @@ def render(folder,label,repeat,mode,scale):
     if label=="linear":
         doc["textures"][0]["filter"]="linear"
     if label=="mesh":
-        # floor(u) is exactly zero inside the open unit square. This path
-        # has the same phase but selects the original mesh footprint.
+        # Object-space Z is exactly zero on this plane. This path has
+        # the same phase but selects the original mesh footprint.
         nodes=doc["materials"][0]["nodes"]
-        nodes["zero"]=dict(op="floor",type="float",inputs={"in":{"node":"u"}})
+        nodes["object"]=dict(op="objectposition",type="vector3",inputs={})
+        nodes["zero"]=dict(op="extract",type="float",inputs={"in":{"node":"object"},"index":2})
         nodes["same"]=dict(op="add",type="float",inputs=dict(in1={"node":"scaleX"},in2={"node":"zero"}))
         nodes["coords"]["inputs"]["in1"]={"node":"same"}
     source=folder/"chart.mote"
@@ -43,6 +44,7 @@ def render(folder,label,repeat,mode,scale):
 
 
 def compare(folder,mode,scale,methods):
+    print(f"{mode} {19*scale}x{13*scale}, 1 spp, seed 42")
     groups={label:[] for label in methods}
     frames={}
     for i in range(6):
@@ -74,3 +76,6 @@ def compare(folder,mode,scale,methods):
 with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
     compare(folder,"curve",32,("mesh","local"))
     compare(folder,"slab",16,("linear","glass"))
+    for mode in ("ease","ramps","branches"):
+        with tempfile.TemporaryDirectory(dir=ROOT/"build") as study:
+            compare(study,mode,16,("mesh","local"))

@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #include "scene.h"
 #include "controls.h"
+#include <array>
 #include <filesystem>
 
 namespace mote {

@@ -1,5 +1,6 @@
 """Read primary UV in RG and test a separate transformed trilinear lookup in B."""
 from array import array
+from contextlib import contextmanager
 import json
 import math
 from pathlib import Path
@@ -8,6 +9,7 @@ import subprocess
 import sys
 
 from mcp_client import Client
+import piecewise
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -25,7 +27,9 @@ def chart(mode,scale=1):
     uv=node("uv","texcoord","vector2")
     u,v=[node(name,"extract",**{"in":uv,"index":i}) for i,name in enumerate(("u","v"))]
     q=0
-    if mode=="curve":
+    if mode in piecewise.CASES:
+        p,q=piecewise.coordinates(mode,node,u,v,uv)
+    elif mode=="curve":
         a=times("warp",8,times("square",u,u))
         b=times("roll",4,unary("wave","cos",times("phase",v,3)))
         p=node("p","add",in1=a,in2=b)
@@ -67,7 +71,8 @@ def chart(mode,scale=1):
     elif mode=="height":
         p=unary("ramp","fract",times("warp",8,times("square",u,u)))
     elif mode=="fallback":
-        p=times("warp",12,unary("integer","floor",u))
+        position=node("position","objectposition","vector3")
+        p=times("warp",12,node("depth","extract",**{"in":position,"index":2}))
     if scale!=1:
         p=times("scaleX",scale,p)
         q=times("scaleY",scale,q)
@@ -106,7 +111,9 @@ def chart(mode,scale=1):
 def reference(mode,u,v,scale=1):
     # Analytic Jacobian in texel units per pixel. Full-frame chart,
     # two texels in X, one in Y. The first mip is a constant 0.5.
-    if mode=="curve":
+    if mode in piecewise.CASES:
+        x,du,dv,eu,ev=piecewise.slopes(mode,u,v)
+    elif mode=="curve":
         x=8*u*u+4*math.cos(3*v)
         du,dv=16*u,-12*math.sin(3*v)
         eu,ev=7*v*math.cos(7*u),math.sin(7*u)
@@ -308,9 +315,24 @@ def smooth_mcp(c,work):
     print("Smooth glass CLI/MCP normal edit, comparison and exact replay PASS")
 
 
+@contextmanager
+def server(work,*scenes):
+    args=[arg for scene in scenes for arg in ("--scene",scene)]
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py",*args],cwd=work,text=True,
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
+        try:
+            c=Client(p)
+            c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},clientInfo=dict(name="footprints",version="1")))
+            c.send("notifications/initialized",notify=True)
+            yield c
+        finally:
+            p.stdin.close()
+            assert p.wait(timeout=10)==0
+
+
 def exercise(work,command):
     source=work/"curve.mote"
-    for mode in ("curve","polar","quotient","power","rotate","inverse","ranges","normal","height","fallback"):
+    for mode in ("curve","polar","quotient","power","rotate","inverse","ranges","normal","height","fallback",*piecewise.CASES):
         doc=chart(mode)
         source.write_text(json.dumps(doc))
         for backend in ("cpu","metal"):
@@ -354,57 +376,51 @@ def exercise(work,command):
     source.write_text(json.dumps(chart("curve")))
     glass=work/"glass.mote"
     glass.write_text(json.dumps(chart("slab")))
-    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",source,"--scene",glass,
-                           "--scene",smooth],cwd=work,text=True,
-                          stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
-        try:
-            c=Client(p)
-            c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},clientInfo=dict(name="footprints",version="1")))
-            c.send("notifications/initialized",notify=True)
-            def call(name,rev=0,**args):
-                return c.call(name,scene="curve",revision=rev,**args)
-            def frame(rev,backend):
-                job=call("render",rev,backend=backend,format="raw",spp=1)["job"]
-                status=c.wait(job)
-                assert status["state"]=="complete"
-                if backend=="metal":
-                    assert not status["performance"]["metal"]["layered"]["glass_footprints"]
-                assert status.get("footprint_stats")==call("validate",rev).get("footprint_stats")
-                return c.read(job,"rgba")
+    for backend in ("cpu","metal"):
+        with server(work,source) as c:
+            piecewise.exercise(c,work,chart,backend)
+    with server(work,source,glass,smooth) as c:
+        def call(name,rev=0,**args):
+            return c.call(name,scene="curve",revision=rev,**args)
+        def frame(rev,backend):
+            job=call("render",rev,backend=backend,format="raw",spp=1)["job"]
+            status=c.wait(job)
+            assert status["state"]=="complete"
+            if backend=="metal":
+                assert not status["performance"]["metal"]["layered"]["glass_footprints"]
+            assert status.get("footprint_stats")==call("validate",rev).get("footprint_stats")
+            return c.read(job,"rgba")
 
-            desc=c.call("describe",section="openpbr")["openpbr"]["texture_derivatives"]
-            assert "dielectric" in desc["secondary"] and "interpolated" in desc["secondary"]
-            smooth_mcp(c,work)
-            def slab(rev):
-                job=c.call("render",scene="glass",revision=rev,spp=1,depth=2,backend="metal",format="raw")["job"]
-                assert c.wait(job)["state"]=="complete"
-                return c.read(job,"rgba")
-            original=slab(0)
-            assert original==(work/"uv-slab-metal"/"frame.rgba").read_bytes()
-            path="/textures/0/filter"
-            def change(rev,value):
-                return c.call("edit",scene="glass",revision=rev,
-                              changes=[dict(op="replace",path=path,value=value)])["revision"]
-            linear=change(0,"linear")
-            assert original!=slab(linear) and original==slab(change(linear,"trilinear"))
-            assert desc["depth"]=="primary" and "multiply" in desc["nonlinear"]
-            assert call("validate")["footprint_stats"]["nonlinear"]==1
-            both=call("edit",changes=[dict(op="add",path="/meshes/0/refinement",value={"levels":1})])["revision"]
-            check=call("validate",both)
-            assert check["footprint_stats"]["nonlinear"]==1 and check["refinement_stats"]["triangles"]==8
-            op=dict(op="replace",path="/textures/0/filter",value="linear")
-            call("edit",changes=[dict(op,value="invalid")],error=True)
-            alt=call("edit",changes=[op])["revision"]
-            assert "footprint_stats" not in call("validate",alt)
-            back=call("edit",alt,changes=[dict(op,value="trilinear")])["revision"]
-            xml=call("materialx",action="export")
-            replay=call("materialx",action="apply",xml=xml["xml"],bindings=xml["bindings"])["revision"]
-            for backend in ("cpu","metal"):
-                first=frame(0,backend)
-                assert first==(work/f"uv-curve-{backend}"/"frame.rgba").read_bytes()==frame(back,backend)==frame(replay,backend)
-                delta=max(abs(a-b) for a,b in zip(array("f",first)[2::4],array("f",frame(alt,backend))[2::4]))
-                assert delta>.1
-            print("Nonlinear footprint MCP diagnostics, filter changes and MaterialX replay PASS")
-        finally:
-            p.stdin.close()
-            assert p.wait(timeout=10)==0
+        desc=c.call("describe",section="openpbr")["openpbr"]["texture_derivatives"]
+        assert "dielectric" in desc["secondary"] and "interpolated" in desc["secondary"]
+        smooth_mcp(c,work)
+        def slab(rev):
+            job=c.call("render",scene="glass",revision=rev,spp=1,depth=2,backend="metal",format="raw")["job"]
+            assert c.wait(job)["state"]=="complete"
+            return c.read(job,"rgba")
+        original=slab(0)
+        assert original==(work/"uv-slab-metal"/"frame.rgba").read_bytes()
+        path="/textures/0/filter"
+        def change(rev,value):
+            return c.call("edit",scene="glass",revision=rev,
+                          changes=[dict(op="replace",path=path,value=value)])["revision"]
+        linear=change(0,"linear")
+        assert original!=slab(linear) and original==slab(change(linear,"trilinear"))
+        assert desc["depth"]=="primary" and "multiply" in desc["nonlinear"]
+        assert call("validate")["footprint_stats"]["nonlinear"]==1
+        both=call("edit",changes=[dict(op="add",path="/meshes/0/refinement",value={"levels":1})])["revision"]
+        check=call("validate",both)
+        assert check["footprint_stats"]["nonlinear"]==1 and check["refinement_stats"]["triangles"]==8
+        op=dict(op="replace",path="/textures/0/filter",value="linear")
+        call("edit",changes=[dict(op,value="invalid")],error=True)
+        alt=call("edit",changes=[op])["revision"]
+        assert "footprint_stats" not in call("validate",alt)
+        back=call("edit",alt,changes=[dict(op,value="trilinear")])["revision"]
+        xml=call("materialx",action="export")
+        replay=call("materialx",action="apply",xml=xml["xml"],bindings=xml["bindings"])["revision"]
+        for backend in ("cpu","metal"):
+            first=frame(0,backend)
+            assert first==(work/f"uv-curve-{backend}"/"frame.rgba").read_bytes()==frame(back,backend)==frame(replay,backend)
+            delta=max(abs(a-b) for a,b in zip(array("f",first)[2::4],array("f",frame(alt,backend))[2::4]))
+            assert delta>.1
+        print("Nonlinear footprint MCP diagnostics, filter changes and MaterialX replay PASS")

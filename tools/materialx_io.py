@@ -599,6 +599,7 @@ def export_material(scene, index, library):
     nodes=material.get("nodes",{})
     bindings={}
     names=set(nodes)
+    types={name:node["type"] for name,node in nodes.items()}
 
     def fresh(stem):
         while stem in names:
@@ -610,7 +611,7 @@ def export_material(scene, index, library):
         if isinstance(value,dict):
             ref=value["node"]
             attrs["nodename"]=ref
-            kind=kind or nodes[ref]["type"]
+            kind=kind or types[ref]
         else:
             if kind is None:
                 if isinstance(value,list):
@@ -623,6 +624,26 @@ def export_material(scene, index, library):
                 str(value).lower() if isinstance(value,bool) else str(value))
         ET.SubElement(parent,"input",name=name,type=kind,**attrs)
 
+    def helper(stem,op,kind,inputs):
+        name=fresh(stem)
+        types[name]=kind
+        out=ET.SubElement(root,op,name=name,type=kind)
+        for arg,value in inputs.items():
+            port(out,arg,value,"integer" if arg=="index" else None)
+        return {"node":name}
+
+    def scalar(value):
+        if isinstance(value,dict):
+            return types[value["node"]]=="float"
+        return not isinstance(value,list)
+
+    def component(value,index,stem):
+        if scalar(value):
+            return value
+        if isinstance(value,list):
+            return value[index]
+        return helper(stem,"extract","float",{"in":value,"index":index})
+
     uv=material.get("uv_set")
     default_uv=None
     for key,node in nodes.items():
@@ -630,16 +651,33 @@ def export_material(scene, index, library):
         args=dict(node["inputs"])
         if op=="texcoord" and uv:
             op,args="geompropvalue",{"geomprop":uv}
-        if op=="step" and kind=="float":
-            op,args="ifgreatereq",dict(value1=args["in"],value2=args["threshold"],in1=1.,in2=0.)
+        width=2 if kind=="vector2" else 3
+        if kind!="float" and op in ("clamp","smoothstep","contrast","remap"):
+            # Standard definitions accept either all scalar parameters or
+            # all matching the result. Mote broadcasts each independently.
+            params={name:val for name,val in args.items() if name!="in"}
+            if not all(map(scalar,params.values())):
+                for name,val in params.items():
+                    if scalar(val):
+                        args[name]=helper(key+"__"+name,"convert",kind,{"in":val}) if isinstance(val,dict) else [val]*width
+        if op=="step":
+            if kind=="float":
+                op,args="ifgreatereq",dict(value1=args["in"],value2=args["threshold"],in1=1.,in2=0.)
+            else:
+                parts={}
+                for i in range(width):
+                    stem=f"{key}__step{i}"
+                    x=component(args["in"],i,stem+"_x")
+                    y=component(args["threshold"],i,stem+"_edge")
+                    parts[f"in{i+1}"]=helper(stem,"ifgreatereq","float",dict(value1=x,value2=y,in1=1.,in2=0.))
+                op,args=f"combine{width}",parts
         if op=="gamma":
-            # MaterialX has no standalone gamma operation. Preserve the
-            # expression via the equivalent positive-domain range exponent.
-            name=fresh(key+"__exponent")
-            exponent=ET.SubElement(root,"divide",name=name,type="float")
-            port(exponent,"in1",1.)
-            port(exponent,"in2",args["gamma"])
-            op,args="power",{"in1":args["in"],"in2":{"node":name}}
+            # Preserve the nonnegative base even for integral exponents.
+            power="float" if scalar(args["gamma"]) else kind
+            one=1. if power=="float" else [1.]*width
+            base=helper(key+"__base","max",kind,dict(in1=args["in"],in2=0.))
+            exponent=helper(key+"__exponent","divide",power,dict(in1=one,in2=args["gamma"]))
+            op,args="power",dict(in1=base,in2=exponent)
         if op=="objectposition":
             ET.SubElement(root,"position",name=key,type="vector3")
             continue
@@ -674,8 +712,6 @@ def export_material(scene, index, library):
                 explicit="color3" if kind=="vector3" else "vector3"
             if op=="normalmap" and name=="scale" and isinstance(val,list):
                 explicit="vector2"
-            if op=="power" and name=="in2" and isinstance(val,dict) and val["node"] not in nodes:
-                explicit="float"
             port(out,name,val,explicit)
     surface=fresh("mote_surface")
     shader=ET.SubElement(root,SURFACE,name=surface,type="surfaceshader")

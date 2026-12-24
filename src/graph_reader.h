@@ -99,6 +99,10 @@ struct GraphReader {
     std::vector<uint> definition{0};
     std::map<uint,bool> supported;
     std::map<std::pair<uint,uint>,uint> columns;
+    // Share literal slopes and common factors between U and V for one
+    // lookup. Keeping temporaries across unrelated reads extends live ranges.
+    std::map<std::array<float,3>,uint> constants;
+    std::map<std::array<uint,5>,uint> operations;
     bool differentiable(uint id) {
         if (derivatives[id].known) return true;
         auto found=supported.find(id);
@@ -109,17 +113,19 @@ struct GraphReader {
         case Convert: case Extract: case Sine: case Cosine: case Fraction: case Absolute:
         case SquareRoot: case ExpOp: case Magnitude: case Normalize:
         case TanOp: case AsinOp: case AcosOp: case LogOp:
+        case FloorOp: case Ceiling: case RoundOp: case SignOp:
             ok=differentiable(x.a); break;
-        case Power:
-            ok=differentiable(x.a) && derivatives[x.b].uniform(); break;
         case Add: case Subtract: case Invert: case Multiply: case Divide: case DotProduct:
         case CrossProduct: case Pair: case Atan2Op: case Rotate:
+        case Minimum: case Maximum: case Modulo: case StepOp: case Gamma: case Power:
+        case InsideMask: case OutsideMask: case Luma:
             ok=differentiable(x.a) && differentiable(x.b); break;
-        case Combine: case Mix: case Contrast:
-            ok=differentiable(x.a) && differentiable(x.b) && differentiable(x.c); break;
-        case Remap:
-            ok=differentiable(x.a) && derivatives[x.b].uniform() && derivatives[x.c].uniform() &&
-               derivatives[x.d].uniform() && derivatives[x.e].uniform(); break;
+        case Combine: case Mix: case Contrast: case Clamp: case Smooth:
+        case BlendDifference: case BlendScreen: case RampX: case RampY:
+            ok=differentiable(x.a) && differentiable(x.b) && (!x.c || differentiable(x.c)); break;
+        case IfGreater: case IfGreaterEqual: case IfEqual: case Remap: case Ramp:
+            ok=differentiable(x.a) && differentiable(x.b) && differentiable(x.c) &&
+               differentiable(x.d) && (!x.e || differentiable(x.e)); break;
         default: break;
         }
         return supported[id]=ok;
@@ -133,30 +139,59 @@ struct GraphReader {
         auto constant=[&](float3 value) -> uint {
             if (!simd_any(value!=0)) return 0;
             check(finite3(value),"Nonfinite texture derivative");
-            return emit({value,Literal,0,0,0,0,0,0,0});
+            std::array<float,3> key{value.x,value.y,value.z};
+            auto &reg=constants[key];
+            if (!reg) reg=emit({value,Literal,0,0,0,0,0,0,0});
+            return reg;
         };
         auto op=[&](uint kind,uint a,uint b=0,uint c=0,uint extra=0) -> uint {
             if (!b && (kind==Add || kind==Subtract)) return a;
             if (!a && kind==Add) return b;
             if ((kind==Multiply || kind==CrossProduct || kind==DotProduct) && (!a || !b)) return 0;
             if (kind==Divide && !a) return 0;
+            if (kind==Subtract && a==b) return 0;
+            if (kind==Mix && a==b) return a;
+            if (kind==Extract && derivatives[a].uniform())
+                return constant(vec(derivatives[a].offset[extra]));
             if ((kind==Pair || kind==Combine || kind==Mix || kind==Extract) && !a && !b &&
                 (kind==Mix || !c)) return 0;
             if (kind==Multiply) {
                 if (derivatives[a].uniform() && !simd_any(derivatives[a].offset!=1)) return b;
                 if (derivatives[b].uniform() && !simd_any(derivatives[b].offset!=1)) return a;
             }
-            return emit({vec(3),kind,a,b,c,0,0,extra,0});
+            auto &reg=operations[{kind,a,b,c,extra}];
+            if (!reg) reg=emit({vec(3),kind,a,b,c,0,0,extra,0});
+            return reg;
         };
         auto affine=derivatives[id];
         if (affine.known) return columns[key]=constant(axis?affine.dv:affine.du);
         // Copy the instruction before recursion. Emitting an instruction may
         // reallocate the stream. The two inputs to binary ops are not assumed uniform.
         auto x=code[definition[id]];
+        // Work on the sampled branch. No delta impulse is approximated at
+        // a discontinuity. Avoid emitting unused derivatives of selectors.
+        switch (x.op) {
+        case FloorOp: case Ceiling: case RoundOp: case SignOp: case StepOp:
+            return columns[key]=0;
+        case IfGreater: case IfGreaterEqual: case IfEqual: {
+            uint yes=column(x.c,axis),no=column(x.d,axis);
+            return columns[key]=yes==no?yes:emit({x.value,x.op,x.a,x.b,yes,no,0,0,0});
+        }
+        default: break;
+        }
         uint a=x.a,b=x.b,da=column(a,axis);
         auto db=[&]() { return column(b,axis); };
         auto mul=[&](uint l,uint r) { return op(Multiply,l,r); };
         auto difference=[&](uint l,uint r) { return op(Subtract,l,r); };
+        // min and max operate per component. At equality prefer the
+        // first input, including the nested min(max()) used for clamp.
+        auto choose=[&](uint left,uint right,uint dl,uint dr) {
+            if (dl==dr) return dl;
+            // Multiplying by complementary masks avoids cancellation
+            // when one slope is much larger than the selected one.
+            uint mask=op(StepOp,left,right);
+            return op(Add,mul(mask,dl),dr?mul(difference(constant(vec(1)),mask),dr):0);
+        };
         auto derivative=[&]() -> uint {
             if (!da && !b && !x.c) return 0;
             switch (x.op) {
@@ -168,9 +203,44 @@ struct GraphReader {
                 return op(Combine,da,dy,dz);
             }
             case Invert: return difference(db(),da);
-            case Multiply: case DotProduct: case CrossProduct: {
-                uint left=op(x.op,da,b);
-                return op(Add,left,op(x.op,a,db()));
+            case Multiply: case DotProduct: case CrossProduct: case Luma: case InsideMask: {
+                uint kind=x.op==Luma?DotProduct:x.op==InsideMask?Multiply:x.op;
+                uint left=op(kind,da,b);
+                return op(Add,left,op(kind,a,db()));
+            }
+            case OutsideMask: {
+                uint left=da?mul(da,difference(constant(vec(1)),b)):0;
+                return difference(left,mul(a,db()));
+            }
+            case Minimum: return choose(b,a,da,db());
+            case Maximum: return choose(a,b,da,db());
+            case Clamp: {
+                uint low=choose(a,b,da,db()),high=column(x.c,axis);
+                return low==high?low:choose(x.c,op(Maximum,a,b),low,high);
+            }
+            case Modulo: {
+                uint step=db();
+                return step?difference(da,mul(step,op(FloorOp,op(Divide,a,b)))):da;
+            }
+            case Gamma: case Power: {
+                if (x.op==Power && derivatives[b].uniform()) {
+                    if (!da || !simd_any(derivatives[b].offset!=1)) return da;
+                    uint exponent=constant(derivatives[b].offset-vec(1));
+                    return mul(mul(b,op(Power,a,exponent)),da);
+                }
+                // On the positive domain, dy = y (b da/a + log(a) db).
+                // Match the reciprocal in the MaterialX lowering of gamma.
+                uint dy=db();
+                if (!da && !dy) return 0;
+                uint base=a,exponent=b;
+                if (x.op==Gamma) {
+                    base=op(Maximum,a,0);
+                    exponent=op(Divide,constant(vec(1)),b);
+                    if (dy) dy=op(Divide,difference(0,mul(exponent,dy)),b);
+                }
+                uint change=mul(exponent,op(Divide,da,base));
+                if (dy) change=op(Add,change,mul(op(LogOp,base),dy));
+                return mul(id,change);
             }
             case Divide: return op(Divide,difference(da,mul(id,db())),b);
             case Contrast: {
@@ -178,12 +248,64 @@ struct GraphReader {
                 uint base=op(Add,mul(difference(da,dz),b),dz);
                 return dy?op(Add,base,mul(difference(a,x.c),dy)):base;
             }
-            case Remap: {
-                const auto &g=derivatives;
-                float3 span=g[x.c].offset-g[b].offset;
-                float3 scale=g[x.e].offset-g[x.d].offset;
-                for (uint i=0;i<3;++i) scale[i]=fabs(span[i])<1.e-16f?0:scale[i]/span[i];
-                return da?mul(da,constant(scale)):0;
+            case Smooth: case Remap: {
+                if (x.op==Remap && derivatives[b].uniform() && derivatives[x.c].uniform() &&
+                    derivatives[x.d].uniform() && derivatives[x.e].uniform()) {
+                    float3 span=derivatives[x.c].offset-derivatives[b].offset;
+                    float3 scale=derivatives[x.e].offset-derivatives[x.d].offset;
+                    for (uint i=0;i<3;++i) scale[i]=fabs(span[i])<1.e-16f?0:scale[i]/span[i];
+                    return da?mul(da,constant(scale)):0;
+                }
+                // Differentiate the normalized coordinate, including
+                // movement of the lower and upper bounds.
+                uint dl=db(),dh=column(x.c,axis);
+                uint lo=x.d?column(x.d,axis):0,hi=x.e?column(x.e,axis):0;
+                if (!da && !dl && !dh && !lo && !hi) return 0;
+                uint span=difference(x.c,b),t=op(Divide,difference(a,b),span);
+                uint dt=op(Divide,difference(difference(da,dl),mul(t,difference(dh,dl))),span);
+                if (x.op==Remap) return op(Add,op(Mix,lo,hi,t),mul(dt,difference(x.e,x.d)));
+                uint one=constant(vec(1)),s=op(Clamp,t,0,one);
+                return mul(mul(constant(vec(6)),mul(s,difference(one,s))),dt);
+            }
+            case BlendScreen: case BlendDifference: {
+                uint dy=db(),weight=column(x.c,axis);
+                if (!da && !dy && !weight) return 0;
+                uint delta,change;
+                if (x.op==BlendScreen) {
+                    uint inverse=difference(constant(vec(1)),b);
+                    delta=weight?mul(a,inverse):0;
+                    change=difference(mul(da,inverse),mul(a,dy));
+                } else {
+                    uint gap=difference(a,b);
+                    delta=weight?difference(op(Absolute,gap),b):0;
+                    change=difference(mul(op(SignOp,gap),difference(da,dy)),dy);
+                }
+                return op(Add,dy,op(Add,mul(x.c,change),mul(weight,delta)));
+            }
+            case RampX: case RampY: case Ramp: {
+                // Interpolate the corner tangents and add the coordinate
+                // terms. With no texcoord input the ramp uses the mesh UV.
+                uint coord=x.op==Ramp?x.e:x.c;
+                uint dt=coord?column(coord,axis):0;
+                uint dy=db(),dc=x.op==Ramp?column(x.c,axis):0,dd=x.op==Ramp?column(x.d,axis):0;
+                uint base=0;
+                if (da || dy || dc || dd)
+                    base=emit({x.value,x.op,da,dy,x.op==Ramp?dc:coord,dd,x.e,0,0});
+                bool horizontal=x.op!=RampY && (coord || !axis);
+                bool vertical=x.op!=RampX && (coord || axis);
+                if ((coord && !dt) || (!horizontal && !vertical)) return base;
+                uint uv=coord?coord:op(Coordinates,0);
+                uint inside=mul(op(StepOp,uv,0),op(StepOp,constant(vec(1)),uv));
+                uint velocity=coord?mul(dt,inside):inside;
+                if (horizontal) {
+                    uint dx=x.op==RampX?difference(b,a):op(RampY,difference(b,a),difference(x.d,x.c),coord);
+                    base=op(Add,base,mul(dx,op(Extract,velocity,0,0,0)));
+                }
+                if (vertical) {
+                    uint dySlope=x.op==RampY?difference(a,b):op(RampX,difference(a,x.c),difference(b,x.d),coord);
+                    base=op(Add,base,mul(dySlope,op(Extract,velocity,0,0,1)));
+                }
+                return base;
             }
             case Mix: {
                 uint base=op(Mix,da,db(),x.c);
@@ -196,12 +318,6 @@ struct GraphReader {
                 if (!angle) return base;
                 uint tangent=op(Rotate,id,constant(vec(90)));
                 return op(Add,base,mul(tangent,mul(angle,constant(vec(piM/180)))));
-            }
-            case Power: {
-                if (!da || !simd_any(derivatives[b].offset!=1)) return da;
-                uint exponent=constant(derivatives[b].offset-vec(1));
-                uint scale=op(Power,a,exponent);
-                return mul(mul(b,scale),da);
             }
             case Sine: return mul(op(Cosine,a),da);
             case Cosine: return op(Subtract,0,mul(op(Sine,a),da));
@@ -251,6 +367,8 @@ struct GraphReader {
                     ++stats.mesh;
                 else if (differentiable(coord)) {
                     uint start=next;
+                    constants.clear();
+                    operations.clear();
                     inst.d=column(coord,0);
                     inst.e=column(coord,1);
                     // A zero first operand is reserved for untransformed
@@ -291,9 +409,10 @@ struct GraphReader {
             }
             if (x.result) {
                 check(!freeSlots.empty(),"More than 63 simultaneously live values");
+                bool live=last[x.result]!=0;
                 slot[x.result]=freeSlots.back();
                 x.result=freeSlots.back();
-                freeSlots.pop_back();
+                if (live) freeSlots.pop_back();
             }
         }
     }

@@ -737,9 +737,9 @@ This measures shader-specific substitution, binding and displacement of an origi
 | Normalize, cross and dot | 22 | 3.71e-6 | 3.02e-6 |
 | Fractional quadratic height | 4 | 1.12e-7 | 1.01e-7 |
 
-Every row includes a fractional mip blend. The fixed absolute tolerance is 0.00005. The first curve implementation emitted 50 instructions. Removing zero tangents and identity products left the same measured errors. The MCP regression rejects an invalid filter, observes a change to linear sampling, checks simultaneous mesh and texture reports, restores trilinear and replays the MaterialX export exactly. A separate floor node reports a fallback with zero extra instructions.
+Every row includes a fractional mip blend. The fixed absolute tolerance is 0.00005. The first curve implementation emitted 50 instructions. Removing zero tangents and identity products left the same measured errors. The MCP regression rejects an invalid filter, observes a change to linear sampling, checks simultaneous mesh and texture reports, restores trilinear and replays the MaterialX export exactly. A separate floor node originally reported a fallback. The [piecewise update](#piecewise-texture-coordinates) now treats its slope as zero.
 
-The [larger comparison](../bench/footprints.py) scales the curved coordinates and both film axes by 32 to 608 × 416. One warm-up then five alternating repetitions per method, 1 spp. Adding floor(u), zero inside this panel, selects the fallback at unchanged phase. Each method repeated exactly.
+The [larger comparison](../bench/footprints.py) scales the curved coordinates and both film axes by 32 to 608 × 416. One warm-up then five alternating repetitions per method, 1 spp. The original test added floor(u), zero inside this panel, to select the fallback at unchanged phase. The current benchmark uses the zero object-space Z coordinate instead. Each method repeated exactly.
 
 | Footprint | Blue RMS | Max absolute | Metal command median |
 |---|---:|---:|---:|
@@ -881,3 +881,38 @@ Six consecutive factory launches passed. Each submitted exactly four viewport re
 2026-12-24 on the same M5 Max. Compared the committed licence texts byte for byte with the [Apache](https://www.apache.org/licenses/LICENSE-2.0.txt) and [GNU](https://www.gnu.org/licenses/gpl-3.0.txt) originals. `python3 tests/licensing.py` matched the five GPL-3.0-or-later markers to the direct Blender API imports and the [README inventory](../README.md#licensing). This static check covers ordinary import statements in the project's Python source directories. It cannot establish third-party distribution rights or detect dynamic imports.
 
 `make -j5 test` passed on an isolated checkout of the staged sources without local SDKs. Inspected the sphere and room previews and verified their RGB half EXR headers. The layered `make -j4 test-blender` and `make -j4 test-blender-ui` passed in isolated Blender 5.3.1 factory sessions. Batch and final frames were identical. All four viewport edits appeared on screen.
+
+### Piecewise texture coordinates
+
+2026-12-24 · Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21, arm64, C++17, -O2, floating-point contraction disabled, Python 3.13.12 and the local MaterialX 1.39.6 build. Run `python3 tests/interfaces.py --footprints` and `python3 bench/footprints.py` after building the layered CLI. The expanded registry covers 53 operations in UV chains, 22 more than before. Remap and power also accept varying ranges and exponents respectively. No new filter setting is required.
+
+The [ten charts](../tests/piecewise.py) use the existing [19 × 13 primary probe](#nonlinear-uv-filtering), seed 42 and one sample per pixel. Raw RG records the actual UVs. Python evaluates a separate formula at those coordinates and at ±0.000001 on each axis. The central differences predict the mip blend for a repeating black and white 2 × 1 texture in B. Every chart includes a fractional blend and at least one other mip regime. All 247 samples per chart per backend passed the existing absolute limit of 0.00005. Before this change the executable at `615e9fb` reported one mesh fallback on each graph. The new executable reported one nonlinear read and no fallback.
+
+| Chart | Previous Metal max error | CPU max error | Metal max error | Extra instructions |
+|---|---:|---:|---:|---:|
+| Moving min, max and clamp | 0.33568 | 1.103e-6 | 8.345e-7 | 29 |
+| Smoothstep and moving remap endpoints | 0.43161 | 2.171e-6 | 2.131e-6 | 38 |
+| Three comparisons including equality | 0.33135 | 4.768e-7 | 4.768e-7 | 12 |
+| Inside, outside, screen and difference | 0.49805 | 2.858e-7 | 2.560e-7 | 33 |
+| Implicit and transformed ramps | 0.48244 | 1.276e-6 | 1.269e-6 | 60 |
+| Varying period and five quantizers | 0.07812 | 8.535e-7 | 8.392e-7 | 9 |
+| Varying luminance weights and gamma | 0.49078 | 2.045e-6 | 2.484e-6 | 29 |
+| Per-axis limits | 0.30967 | 5.722e-7 | 5.722e-7 | 31 |
+| Linked scalar and vector bounds | 0.30922 | 3.381e-6 | 2.947e-6 | 50 |
+| Per-channel gamma and step | 0.48487 | 6.917e-7 | 6.321e-7 | 31 |
+
+The initial implementation emitted 126 extra instructions for the nested ramps and 59 for smoothstep and remap. Sharing repeated factors and skipping inactive ramp axes reduced those counts to 60 and 38. The tests cap the authored graphs at those counts. XML can expand the program. The MCP checks cover discovery, validated revisions, snapshot readback, cycle rejection, changing the upper endpoint offset from 0.75 to 0.55 and restoring it. For both backends all ten raw films matched their respective CLI render byte for byte, including after MaterialX export, explicit texture rebinding and reapplication.
+
+For 304 × 208, multiply both film axes and texture frequencies by 16. The mesh control adds the plane's zero object-space Z to the lookup to force fallback without changing phase. Compare all 63,232 blue values before the display transform. One warm-up per method, then five alternating runs, exact repeats. Timings are median Metal beauty commands, excluding compilation and transfers.
+
+| Chart | Mesh RMS | Local RMS | Local max | Mesh ms | Local ms |
+|---|---:|---:|---:|---:|---:|
+| Smoothstep and remap | 0.17725 | 4.582e-6 | 4.321e-5 | 0.761 | 0.819 |
+| Nested ramps | 0.19353 | 6.051e-6 | 3.365e-5 | 0.738 | 0.890 |
+| Branches | 0.13053 | 2.823e-6 | 7.629e-6 | 0.714 | 0.735 |
+
+These measurements test local trilinear reconstruction. Extra shading cost depends on graph structure. The derivatives do not integrate across a discontinuity or evaluate noise gradients. Near a singularity the interpreter's bounded arithmetic can depart from the mathematical derivative. General texture-driven coordinates, object-space projections and propagation through active normal maps still need separate controls.
+
+Both the layered and isolated baseline `make -j5 test` passed. Inspected both previews and checked half RGB EXRs. `python3 bench/smooth_glass.py` gave 0.018309 RMS on the 16-tap glass bands. `python3 bench/patina.py` reproduced the MCP film exactly from the CLI at 960 × 600, 512 spp. `python3 bench/atelier.py --glaze` gave relative linear RGB L2 of 0.23272, 0.11731 and 0.05951 at 32, 128 and 512 spp versus 8,192 spp, and all four 720 × 450 repeats matched at 64 spp.
+
+Upstream OpenUSD 26.05 passed `make -j4 test-record`, `make -j4 test-viewer` and `make -j4 test-cli-usd`. The CLI half vs usdrecord float relative L2 was 0.00021261. Metal command logs and viewport edits were present. Blender 5.3.1 passed `make -j4 test-blender` and `make -j4 test-blender-ui` with matching final and batch frames and four visible viewport states. These are host regression checks. The new charts ran through the standalone interfaces.
