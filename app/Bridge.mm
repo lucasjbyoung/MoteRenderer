@@ -170,6 +170,7 @@ static void report(NSError **error,const std::exception &e) {
     try { return presetDocument(document); }
     catch (const std::exception &e) { report(error,e); return nil; }
 }
++ (NSUInteger)snapshotLimit { return snapshotBytes; }
 + (NSDictionary *)sceneOptions { return controls()[@"import_scene"]; }
 + (NSDictionary *)sceneSource:(NSString *)path job:(MRJob *)job error:(NSError **)error {
     try { return exchange::sceneSource(path, ^bool(){ return job.cancelled; }); }

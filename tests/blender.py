@@ -228,7 +228,12 @@ if MODE == "exchange":
     image.file_format = "OPEN_EXR"
     image.save()
     image.pack()
-    bpy.data.meshes["Floor"].uv_layers.new()
+    ground = bpy.data.meshes["Floor"]
+    bpy.data.objects["Floor"].scale = (-2,1,1)
+    for face in ground.polygons:
+        face.use_smooth = True
+    ground.normals_split_custom_set([(.6,0,.8)]*3+[(-.6,0,.8)]*3)
+    ground.uv_layers.new()
     floor = bpy.data.materials["Floor"].node_tree
     tex = floor.nodes.new("ShaderNodeTexImage")
     tex.image = image

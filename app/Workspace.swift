@@ -314,7 +314,7 @@ final class Workspace: ObservableObject {
 
     static func read(_ url: URL) throws -> Record {
         let fm = FileManager.default
-        let limit = 128*1024*1024
+        let limit = Int(MREngine.snapshotLimit)
         var file = url
         var temp: URL?
         defer { if let temp { try? fm.removeItem(at:temp) } }
@@ -338,7 +338,7 @@ final class Workspace: ObservableObject {
             }
         }
         let info = try file.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey])
-        guard info.isRegularFile == true, (info.fileSize ?? 0) <= limit else { throw AppError("Choose a scene file up to 128 MiB.") }
+        guard info.isRegularFile == true, (info.fileSize ?? 0) <= limit else { throw AppError("Choose a scene file up to 256 MiB.") }
         let data = try Data(contentsOf:file)
         guard data.count <= limit, let doc = try JSONSerialization.jsonObject(with:data) as? Record else {
             throw AppError("This file does not contain a Mote scene.")
@@ -722,7 +722,7 @@ final class Workspace: ObservableObject {
         if type == .mote {
             try MREngine.validate(doc)
             let data = try JSONSerialization.data(withJSONObject:doc,options:[.sortedKeys])
-            guard data.count <= 128*1024*1024 else { throw AppError("Scene exceeds the 128 MiB snapshot limit.") }
+            guard data.count <= Int(MREngine.snapshotLimit) else { throw AppError("Scene exceeds the 256 MiB snapshot limit.") }
             try data.write(to:url,options:.atomic)
             return
         }

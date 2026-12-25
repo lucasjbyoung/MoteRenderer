@@ -871,6 +871,19 @@ def packed_mesh_array(values, dtype):
     return info
 
 
+def packed_corners(values, indices):
+    # Keep splits and UV seams. Only bit-identical vectors can share an
+    # index. First-use numbering also keeps forward differences compact.
+    values = np.ascontiguousarray(values,dtype="<f4")
+    rows = values.view(np.dtype((np.void,values.strides[0]))).reshape(-1)
+    _,first,remap = np.unique(rows,return_index=True,return_inverse=True)
+    order = np.argsort(first)
+    reverse = np.empty(len(order),dtype=np.uint32)
+    reverse[order] = np.arange(len(order),dtype=np.uint32)
+    return dict(values=packed_mesh_array(values[first[order]],"<f4"),
+                indices=packed_mesh_array(reverse[remap[indices]],"<u4"))
+
+
 def exchange_glass(mat):
     """Translate only an active, fully transmitting constant dielectric.
 
@@ -1158,8 +1171,21 @@ def exchange_file(source, destination):
             cross = np.cross(b-a,c-a)
             valid[start:start+len(block)] = np.einsum("ij,ij->i",cross,cross)>1e-24
         dropped += int((~valid).sum())
-        uv = mesh.uv_layers.active
-        corners = coords = None
+        uv = next((layer for layer in mesh.uv_layers if layer.active_render),mesh.uv_layers.active)
+        corners = coords = shading = None
+        mirrored = np.linalg.det(transform)<0
+        if mirrored:
+            idx = idx[:,::-1]
+        if mesh.has_custom_normals or mesh.normals_domain!="FACE":
+            try:
+                inverse = np.linalg.inv(transform.T)
+                raw = read(mesh.corner_normals,"vector",3,np.float32)
+                shading = raw @ inverse
+                lengths = np.linalg.norm(shading,axis=1)
+                require(len(raw)==len(mesh.loops) and np.isfinite(lengths).all(),"Invalid corner normals")
+                shading = (shading/np.maximum(lengths[:,None],1e-30)).astype(np.float32)
+            except np.linalg.LinAlgError:
+                skipped["SINGULAR NORMAL TRANSFORM"] = skipped.get("SINGULAR NORMAL TRANSFORM",0)+1
         for key in np.unique(slot[valid]):
             use = valid & (slot == key)
             mat = ob.material_slots[key].material if key < len(ob.material_slots) else None
@@ -1178,13 +1204,22 @@ def exchange_file(source, destination):
             hi = np.maximum(hi,positions.max(axis=0))
             faces += len(refs)//3
             node = dict(vertices=packed_mesh_array(positions,"<f4"),indices=packed_mesh_array(refs,"<u4"))
-            if "maps" in materials[material]:
+            mapped = "maps" in materials[material]
+            if mapped or shading is not None:
                 if corners is None:
                     corners = read(tris,"loops",3,np.int32)
-                    coords = read(uv.uv,"vector",2,np.float32)
+                    if mirrored:
+                        corners = corners[:,::-1]
                 values,indices = np.unique(corners[use].reshape(-1),return_inverse=True)
-                node["uv_sets"] = [dict(name="st",values=packed_mesh_array(coords[values],"<f4"),
-                                        indices=packed_mesh_array(indices,"<u4"))]
+                if shading is not None:
+                    if np.all(lengths[values]>1e-20):
+                        node["normals"] = packed_corners(shading[values],indices)
+                    else:
+                        skipped["INVALID NORMAL SET"] = skipped.get("INVALID NORMAL SET",0)+1
+                if mapped:
+                    if coords is None:
+                        coords = read(uv.uv,"vector",2,np.float32)
+                    node["uv_sets"] = [dict(name="st",**packed_corners(coords[values],indices))]
             objects.append(ob.name)
             instances.append(dict(mesh=len(meshes),material=material))
             meshes.append(node)
@@ -1225,7 +1260,7 @@ def exchange_file(source, destination):
     doc = dict(version=1,meshes=meshes,materials=materials,instances=instances)
     if textures:
         doc["textures"] = textures
-    notes = ["Static evaluated meshes with face normals. Curves, animation and volumes are omitted.",
+    notes = ["Static evaluated meshes with source corner normals. Curves, animation and volumes are omitted.",
              "Simplified materials. Clear glass preserves IOR, roughness and supported shadow overrides. No glass tint or nested interiors.",
              "Packed UV previews cover one repeating tile, 128 px for colour and 512 px for emission. View and object inputs can differ."]
     if missed:
@@ -1237,6 +1272,7 @@ def exchange_file(source, destination):
     report = dict(format=source.suffix[1:].upper(),blender=bpy.app.version_string,objects=objects,materials=names,
                   views=views,active=active,source_lights=lights,bounds=[lo.tolist(),hi.tolist()],meshes=len(meshes),
                   triangles=faces,discarded=dropped,packed_maps=len(textures),warnings=notes,
+                  normal_parts=sum('normals' in m for m in meshes),
                   emission_maps=sum(t["space"]=="hdr" for t in textures),
                   glass_parts=sum(materials[i["material"]]["kind"]=="dielectric" for i in instances),
                   shadow_bypasses=sum("visibility" in i for i in instances))

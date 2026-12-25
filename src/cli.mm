@@ -31,7 +31,7 @@ mote-render preset NAME [--preset BUILTIN_OR_FILE] [--scene-size] [render option
 mote-render preset-check FILE.motepreset
     Write a validated version 1 preset to stdout. Explicit settings override the preset.
 mote-render import-scene TRUSTED_MODEL [--view camera|fit] [--camera N] [--lighting preview|source]
-    [--shading mapped|solid|clay] [--report]
+    [--normals source|flat] [--shading mapped|solid|clay] [--report]
     Runs a separate installed Blender on trusted BLEND, FBX, OBJ, USD, USDZ, PLY, STL or ABC.
     Camera zero uses the active or first perspective view. See --report for numbered views.
 mote-render import-obj MODEL.obj [--units m|cm|mm|in|ft] [--up-axis y|z] [--normals authored|smooth|flat]
@@ -159,7 +159,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             result=@{@"settings":opts,@"camera":cameraRecord(scene.settings.camera)};
         }
         NSData *json=[NSJSONSerialization dataWithJSONObject:result options:NSJSONWritingSortedKeys error:nullptr];
-        check(json && json.length<=128ull*1024*1024,"Conversion exceeds the snapshot limit");
+        check(json && json.length<=snapshotBytes,"Conversion exceeds the snapshot limit");
         check(fwrite(json.bytes,1,json.length,stdout)==json.length,"Conversion output failed");
         return 0;
     }

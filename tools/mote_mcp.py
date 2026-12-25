@@ -254,8 +254,10 @@ class Server:
     def __init__(self, folder, sources, max_pixels=1048576, textures=(), environments=(), presets=(), preset_store=None,
                  blender_scenes=(), max_scene_mib=8):
         self.folder = folder
-        if not 1 <= max_scene_mib <= 128:
-            raise ValueError("Expected a scene limit of 1 to 128 MiB")
+        self.schema = json.loads(cli("schema"))
+        maximum = self.schema["max_scene_bytes"]//(1024*1024)
+        if not 1 <= max_scene_mib <= maximum:
+            raise ValueError(f"Expected a scene limit of 1 to {maximum} MiB")
         self.scene_bytes = max_scene_mib * 1024 * 1024
         self.scenes = {}
         self.validated_sources = set()
@@ -357,7 +359,6 @@ class Server:
             if len(encoded) > scene_edits.MAX_SCENE:
                 raise ValueError("Converted environment exceeds session snapshot limit")
             self.environments[label] = encoded
-        self.schema = json.loads(cli("schema"))
         if self.schema["version"] != 1 or not 1 <= max_pixels <= self.schema["max_pixels"]:
             raise ValueError("Unsupported control version or pixel limit")
         self.limits = dict(max_pixels=max_pixels, scene_bytes=self.scene_bytes, jobs=32,
@@ -640,7 +641,7 @@ if __name__ == "__main__":
                         help="Freeze a .mote file, trusted 3DS/OBJ/glTF/GLB model with local dependencies or trusted USD stage by filename stem")
     parser.add_argument("--blender-scene", type=Path, action="append", default=[],
                         help="Evaluate a trusted scene once using installed Blender at startup")
-    parser.add_argument("--max-scene-mib", type=int, default=8, help="Snapshot and revision size cap, 1 to 128 MiB")
+    parser.add_argument("--max-scene-mib", type=int, default=8, help="Snapshot and revision size cap in MiB, up to the native limit (default 8)")
     parser.add_argument("--texture", action="append", nargs=2, metavar=("SPACE","IMAGE"), default=[],
                         help="Freeze a PNG (srgb, linear or raw) or EXR (hdr) for mote_edit")
     parser.add_argument("--environment", action="append", type=Path, metavar="EXR", default=[],

@@ -55,8 +55,33 @@ def exercise(work, command):
     result = json.loads(frozen.read_text())
     report = result["report"]
     assert (report["glass_parts"],report["shadow_bypasses"],report["emission_maps"]) == (1,1,1)
+    assert report["normal_parts"]>=1 and report["settings"]["normals"]=="source"
     assert "environment" not in result["snapshot"] and len(result["snapshot"]["lights"]) == 1
     daylight = json.loads(command("import-scene",frozen,"--lighting","source"))
+    flat = json.loads(command("import-scene",frozen,"--lighting","source","--normals","flat"))
+    assert all("normals" not in mesh for mesh in flat["meshes"])
+    command("import-scene",frozen,"--normals","unavailable",fail=True)
+    floor = daylight["meshes"][report["objects"].index("Floor")]
+    def unpack(field,code):
+        data = zlib.decompress(base64.b64decode(field["zlib"]))
+        parts = list(struct.iter_unpack("<"+code,data))
+        if field.get("delta"):
+            value=0
+            for i,(step,) in enumerate(parts):
+                value=(value+step) & 0xffffffff
+                parts[i]=value
+        return parts
+    ns = floor["normals"]
+    normals = unpack(ns["values"],"3f")
+    # The same vertex has two normals. Inverse transpose of scale (-2,1,1)
+    # produces directions proportional to (-.3,.8,0) and (+.3,.8,0).
+    for i,index in enumerate(unpack(ns["indices"],"I")):
+        x,y,z = normals[index]
+        assert abs(x/y-(-.375 if i<3 else .375))<.001 and y>0 and abs(z)<.001, (i,x,y,z)
+    vertices = unpack(floor["vertices"],"3f")
+    for index in (0,3):
+        a,b,c = [vertices[j] for j in unpack(floor["indices"],"I")[index:index+3]]
+        assert (b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2])>0
     lamps = {v.get("kind","rectangle"):v for v in daylight["lights"]}
     assert len(lamps)==3 and lamps["sun"]["direction"]==[0,1,0]
     assert lamps["sun"]["irradiance"]==[2]*3 and abs(lamps["sun"]["angle"]-.1)<1e-6
@@ -86,6 +111,12 @@ def exercise(work, command):
     assert "Mote Metal samples=" in log
     linear = (work/"daylight/frame.rgba").read_bytes()
     assert max(pixel[2] for pixel in struct.iter_unpack("<4f",linear))>=12
+    scene.write_text(json.dumps(flat))
+    command("render",scene,"--output",work/"flat","--spp","8","--width","96","--height","72",
+            "--format","raw","--aovs","geometry")
+    assert (work/"flat/frame.rgba").read_bytes()!=linear
+    assert (work/"flat/frame.geom").read_bytes()==(work/"daylight/frame.geom").read_bytes()
+    print("Mirrored split corner normals, nonuniform scale, flat override and geometric passes PASS")
     print("Packed HDR chart, glass, shadow override, source sun, point and World PASS")
     blend = work/"studio.blend"
     args = ["--camera","2","--shading","clay","--lighting","source"]
@@ -113,6 +144,9 @@ def exercise(work, command):
             source = c.call("import_scene",scene="sunroom",lighting="source")
             assert "pixels" not in source["report"]["source_environment"]
             variant = source["revision"]
+            c.call("import_scene",scene="sunroom",normals="unknown",error=True)
+            faceted = c.call("import_scene",scene="sunroom",lighting="source",normals="flat")
+            assert json.loads(c.snapshot("sunroom",faceted["revision"]))==flat
             assert json.loads(c.snapshot("sunroom",variant))==daylight
             job = c.call("render",scene="sunroom",revision=variant,spp=8,width=96,height=72,aovs="geometry")["job"]
             assert c.wait(job)["state"]=="complete" and c.read(job,"rgba")==linear

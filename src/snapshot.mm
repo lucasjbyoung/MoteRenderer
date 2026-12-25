@@ -173,7 +173,7 @@ Material compileSurface(Snapshot &scene,const SurfaceNetwork &network) { @autore
 Snapshot decodeSnapshot(id root);
 Snapshot loadSnapshot(const char *path) { @autoreleasepool {
     namespace fs=std::filesystem;
-    check(fs::is_regular_file(path) && fs::file_size(path)<=128ull*1024*1024,"Expected scene file up to 128 MiB");
+    check(fs::is_regular_file(path) && fs::file_size(path)<=snapshotBytes,"Expected scene file up to 256 MiB");
     NSData *bytes=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path]];
     check(bytes!=nil,"Cannot read scene");
     NSError *error=nil;
@@ -493,7 +493,7 @@ void writeSnapshot(const Snapshot &s) { @autoreleasepool {
         root[@"textures"]=images;
     }
     NSData *data=[NSJSONSerialization dataWithJSONObject:root options:NSJSONWritingSortedKeys error:nullptr];
-    check(data!=nil && data.length<=128ull*1024*1024,"Snapshot encoding failed or above 128 MiB");
+    check(data!=nil && data.length<=snapshotBytes,"Snapshot encoding failed or above 256 MiB");
     check(fwrite(data.bytes,1,data.length,stdout)==data.length,"Snapshot output failed");
 }}
 #endif

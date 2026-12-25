@@ -7,6 +7,7 @@
 // Host-free interchange vocabulary. Both the CLI and the stdio adapter consume
 // this registry. Geometry and cross-field constraints stay in native validation.
 namespace mote {
+constexpr size_t snapshotBytes=256ull*1024*1024;
 inline NSDictionary *controls() {
     static NSDictionary *const registry=[]() {
         auto integer=[](uint lo,uint hi,NSNumber *initial,NSString *description) {
@@ -249,7 +250,7 @@ inline NSDictionary *controls() {
         schema[@"anyOf"]=@[@{@"required":@[@"light"]},@{@"required":@[@"lights"]},@{@"required":@[@"environment"]},
             @{@"properties":@{@"materials":@{@"contains":@{@"required":@[@"emission"]}}}}];
         schema[@"not"]=@{@"required":@[@"light",@"lights"]};
-        NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432} mutableCopy];
+        NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432,@"max_scene_bytes":@(snapshotBytes)} mutableCopy];
         result[@"comparison"]=@{
             @"region":@{@"type":@"array",@"items":integer(0,16384,nil,@"Pixel coordinate or extent"),
                          @"minItems":@4,@"maxItems":@4,
@@ -332,6 +333,7 @@ inline NSDictionary *controls() {
         result[@"import_scene"]=@{
             @"camera":integer(0,4096,@0,@"Zero selects the active or first perspective camera, or a fitted view. Positive indices select named cameras."),
             @"view":option(@[@"camera",@"fit"],@"Use a scene camera or frame the entire model."),
+            @"normals":option(@[@"source",@"flat"],@"Use evaluated split and smooth corner normals, or force geometric face normals."),
             @"lighting":option(@[@"preview",@"source"],@"Soft inspection light or supported source rectangles, points, suns and World."),
             @"shading":option(@[@"mapped",@"solid",@"clay"],@"Use packed colour and emission previews, material constants only or neutral clay.")
         };

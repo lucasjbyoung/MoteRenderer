@@ -318,6 +318,7 @@ struct ImportSheet: View {
                 Rule()
                 choice("lighting","Lighting",["Preview","Source"])
                 choice("shading","Materials",["Mapped","Solid","Clay"])
+                choice("normals","Normals",["Source","Flat"])
                 Rule()
                 Label(String(report["packed_maps"] as? Int ?? 0)+" texture maps",systemImage:"photo")
                 Label(String(max(0,views.count-1))+" perspective cameras",systemImage:"camera")

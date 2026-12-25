@@ -11,7 +11,7 @@ inline NSDictionary *sceneSource(NSString *path,bool (^cancelled)()=nil) {
     auto file=fs::absolute(path.fileSystemRepresentation);
     check(fs::is_regular_file(file),"Expected a local scene file");
     if ([ext isEqual:@"moteimport"]) {
-        NSData *bytes=dataFor(file,128*MiB);
+        NSData *bytes=dataFor(file,snapshotBytes);
         return [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
     }
     check([@[@"blend",@"fbx",@"obj",@"abc",@"ply",@"stl",@"usd",@"usda",@"usdc",@"usdz"] containsObject:ext],
@@ -57,7 +57,7 @@ inline NSDictionary *sceneSource(NSString *path,bool (^cancelled)()=nil) {
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
     }
     check(task.terminationStatus==0,"Blender could not convert the file. Check the file, referenced assets and supported mesh types.");
-    NSData *bytes=dataFor(result.fileSystemRepresentation,128*MiB);
+    NSData *bytes=dataFor(result.fileSystemRepresentation,snapshotBytes);
     return [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
 }
 
@@ -115,6 +115,17 @@ inline NSDictionary *sceneVariant(NSDictionary *source,NSDictionary *args) {
         }
         doc[@"materials"]=materials;
         [doc removeObjectForKey:@"textures"];
+    }
+    if ([options[@"normals"] isEqual:@"flat"]) {
+        check([doc[@"meshes"] isKindOfClass:NSArray.class],"Missing meshes");
+        NSMutableArray *meshes=[NSMutableArray array];
+        for (id item in doc[@"meshes"]) {
+            check([item isKindOfClass:NSDictionary.class],"Invalid imported mesh");
+            auto mesh=[item mutableCopy];
+            [mesh removeObjectForKey:@"normals"];
+            [meshes addObject:mesh];
+        }
+        doc[@"meshes"]=meshes;
     }
     report[@"settings"]=options;
     report[@"selected"]=@(index);
