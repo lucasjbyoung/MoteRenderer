@@ -1,0 +1,102 @@
+"""Deliver a finished private Mac preview to the enrolled Taildrop peer."""
+import argparse
+import ipaddress
+import json
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+SETTING = "mote.taildropNode"
+
+
+def run(*args):
+    result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+    if result.returncode:
+        # Keep private device, signing and account details out of logs.
+        if args[0] == "git" and "--get" in args and result.returncode == 1:
+            raise ValueError("Pair this checkout with --pair before using Taildrop")
+        raise ValueError(f"{args[0]} {args[1]} failed ({result.returncode})")
+    return result.stdout + result.stderr if args[0] == "spctl" else result.stdout
+
+
+def peer(status, targets, *, node=None, name=None):
+    owner = status.get("Self", {}).get("UserID")
+    if status.get("BackendState") != "Running" or not owner:
+        raise ValueError("Sign in to Tailscale on this Mac")
+    if bool(name) == bool(node):
+        raise ValueError("Specify one peer name or a previously paired node")
+    peers = (status.get("Peer") or {}).values()
+    if name:
+        matches = [p for p in peers if p.get("DNSName", "").split(".")[0].casefold() == name.casefold()]
+    else:
+        matches = [p for p in peers if p.get("ID") == node]
+    if len(matches) != 1:
+        raise ValueError("No unique match for the selected Mac. Check the destination before pairing again")
+    target = matches[0]
+    if not target.get("ID") or target.get("UserID") != owner or target.get("OS") != "macOS":
+        raise ValueError("Select a Mac on the same Tailscale account")
+    if not target.get("Online"):
+        raise ValueError("The selected Mac is offline. Retry after it reconnects")
+    eligible = {line.split()[0] for line in targets.splitlines() if line.strip()}
+    for address in target.get("TailscaleIPs", []):
+        if address in eligible and ipaddress.ip_address(address).version == 4:
+            return target["ID"], address + ":"
+    raise ValueError("The selected Mac has no available IPv4 Taildrop target")
+
+
+def verify(archive, folder):
+    run("ditto", "-xk", archive, folder)
+    apps = [a for a in folder.rglob("Mote.app") if a.is_dir()]
+    if len(apps) != 1:
+        raise ValueError("Expected one Mote.app in the preview ZIP")
+    app = apps[0]
+    info = plistlib.loads((app/"Contents/Info.plist").read_bytes())
+    if info.get("CFBundleIdentifier") != "com.moterenderer.Mote.PrivateAir":
+        raise ValueError("Expected the private preview bundle identifier")
+    run("codesign", "--verify", "--deep", "--strict", app)
+    run("xcrun", "stapler", "validate", app)
+    if "Notarized Developer ID" not in run("spctl", "--assess", "--type", "execute", "-vv", app):
+        raise ValueError("Gatekeeper did not confirm notarisation")
+
+
+def deliver(source, check=False):
+    if not source.is_file() or source.suffix.lower() != ".zip":
+        raise ValueError("Select the finished private preview ZIP")
+    node = run("git", "config", "--local", "--get", SETTING).strip()
+    with tempfile.TemporaryDirectory(prefix="mote-delivery-") as tmp:
+        # Verify a stable copy and send those same bytes under the original name.
+        archive = Path(tmp)/source.name
+        shutil.copyfile(source, archive)
+        verify(archive, Path(tmp)/"extracted")
+        _, target = destination(node=node)
+        if check:
+            print("Verified private preview and paired Mac. No transfer requested.")
+            return
+        run("tailscale", "file", "cp", "--update-interval=0", archive, target)
+        print(f"Taildrop completed for {archive.name} ({archive.stat().st_size} bytes)")
+
+
+def destination(**selector):
+    return peer(json.loads(run("tailscale", "status", "--json")),
+                run("tailscale", "file", "cp", "--targets"), **selector)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--pair", metavar="MAC", help="Save the exact Tailscale machine name's device ID locally")
+    mode.add_argument("--check", type=Path, metavar="ZIP", help="Check a trusted local preview without sending")
+    mode.add_argument("--send", type=Path, metavar="ZIP", help="Verify and transfer a trusted local preview")
+    args = parser.parse_args()
+    try:
+        if args.pair:
+            identity, _ = destination(name=args.pair)
+            run("git", "config", "--local", SETTING, identity)
+            print("Paired this checkout with the selected Mac.")
+        else:
+            deliver(args.check or args.send, check=bool(args.check))
+    except (OSError, ValueError, plistlib.InvalidFileException) as error:
+        parser.exit(1, f"Preview delivery failed. {error}\n")

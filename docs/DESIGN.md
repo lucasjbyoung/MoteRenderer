@@ -109,6 +109,8 @@ The [installation harness](../tests/private_upgrade.py) adds a Swift test driver
 
 The [private motion preview](RESULTS.md#private-motion-archive) has a separate application identifier and omits Sparkle and document registrations. Submit only the signed app for notarisation. Attach the ticket before adding the locally authored test scenes and their reference film to the delivery ZIP. After extraction, verify the signature, ticket and Gatekeeper decision and exercise the extracted executable against the matching portable CLI and MCP build.
 
+The optional [Taildrop delivery step](MAC.md#private-preview-delivery) runs only on the packaging Mac after private preview verification. Resolve the locally paired device ID against the current account and file targets immediately before transfer. A change of name or address cannot redirect a preview to a different device.
+
 ### Presets and material edits
 
 The [preset schema](../src/controls.h) derives the required keys and built-ins from the render controls. [Preset validation](../src/preset.h) checks each complete document against the build and rejects half-size overrides before merging. Apply the job in one undo step. Only a resolution change modifies the authored scene. The [Mac library](../app/Presets.swift) and [operator-enabled MCP store](../tools/render_presets.py) use generated filenames, atomic replacement and a content check before modifying an existing file. Export sets use a staging folder and a single completed frame, including optional auxiliary buffers, actual settings and optionally that frame’s original scene. The active shot can differ.

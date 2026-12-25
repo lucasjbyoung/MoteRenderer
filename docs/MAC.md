@@ -58,6 +58,22 @@ spctl --assess --type execute -vv "$APP"
 
 Run the last two checks on a notarised candidate. The development app is signed ad hoc and can link libraries in its original build environment.
 
+## Private preview delivery
+
+The [delivery helper](../tools/deliver_preview.py) uses the installed Tailscale CLI on the packaging Mac. It is independent of the renderer and Sparkle. Use it for finished private app previews only. Regular compiles, test runs and public builds never start a transfer.
+
+With the owner's authorisation, run `python3 tools/deliver_preview.py --pair "$MACHINE"` once using the exact Tailscale machine name. The helper saves the device ID in this checkout's local Git configuration. To remove the pairing, run `git config --local --unset mote.taildropNode`.
+
+For each subsequent private build, set `ZIP` to the finished preview archive. After checking the extracted app, run
+
+```sh
+python3 tools/deliver_preview.py --send "$ZIP"
+```
+
+Use `--check` in place of `--send` for a dry run. The helper verifies the private app identifier, signature, stapled ticket and Gatekeeper decision on a temporary copy. It sends that same ZIP to the paired Mac on the same account using its current eligible Taildrop IPv4 address. If the Mac is unavailable, keep the verified archive and retry when it reconnects. A replacement machine needs a new pairing. A completed transfer still needs a launch and render check on the receiving Mac.
+
+The offline tests in `make test` use simulated peers and require no Tailscale installation. Run them separately with `python3 tests/deliver_preview.py`.
+
 ## Remaining release evidence
 
 1. On a clean Apple Silicon Mac without this checkout, Homebrew or developer SDKs, check launch from the delivered archive with the normal download attributes. Record OS, GPU and display size. Disconnect networking and render Studio with both backends. Reopen a saved snapshot and fixed-size preset. Compare linear beauty and geometry to the same build, settings and hardware reference. Exercise cancellation, a missing map, file relinking, Explore and export.

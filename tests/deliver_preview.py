@@ -1,0 +1,89 @@
+"""Exercise preview delivery without a Tailscale account or a network connection."""
+import json
+from pathlib import Path
+import plistlib
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools import deliver_preview as delivery
+
+MAC = dict(ID="test-node", DNSName="laptop.example.", UserID=3, OS="macOS",
+           TailscaleIPs=["100.80.9.8"], Online=True)
+STATUS = dict(BackendState="Running", Self=dict(UserID=3), Peer={"one": MAC})
+TARGETS = "100.80.9.8 laptop\n"
+
+
+class TaildropTests(unittest.TestCase):
+    def test_pair_and_follow_id(self):
+        node, address = delivery.peer(STATUS, TARGETS, name="Laptop")
+        self.assertEqual((node, address), ("test-node", "100.80.9.8:"))
+        moved = dict(MAC, DNSName="renamed.example.", TailscaleIPs=["100.80.9.9"])
+        other = dict(MAC, ID="replacement")
+        state = dict(STATUS, Peer={"one": moved, "two": other})
+        self.assertEqual(delivery.peer(state, TARGETS+"100.80.9.9 renamed\n", node=node),
+                         ("test-node", "100.80.9.9:"))
+
+    def test_no_fallback(self):
+        for change in (dict(ID="replacement"), dict(UserID=4), dict(Online=False),
+                       dict(OS="iOS"), dict(TailscaleIPs=["100.80.9.10"])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                delivery.peer(dict(STATUS, Peer={"one": dict(MAC, **change)}), TARGETS, node="test-node")
+        with self.assertRaises(ValueError):
+            delivery.peer(dict(STATUS, Peer={"one":MAC, "two":MAC}), TARGETS, name="laptop")
+        with self.assertRaises(ValueError):
+            delivery.peer(STATUS, "", node="test-node")
+
+    def test_verify_private_app_only(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(delivery, "run") as run:
+            extracted = Path(folder)/"extracted"
+            app = extracted/"Kit/Mote.app"
+            info = app/"Contents/Info.plist"
+            info.parent.mkdir(parents=True)
+            info.write_bytes(plistlib.dumps(dict(CFBundleIdentifier="com.example.public")))
+            with self.assertRaisesRegex(ValueError, "identifier"):
+                delivery.verify("mock.zip", extracted)
+            info.write_bytes(plistlib.dumps(dict(CFBundleIdentifier="com.moterenderer.Mote.PrivateAir")))
+            run.return_value = "accepted"
+            with self.assertRaisesRegex(ValueError, "Gatekeeper"):
+                delivery.verify("mock.zip", extracted)
+            run.reset_mock()
+            run.return_value = "source=Notarized Developer ID"
+            delivery.verify("mock.zip", extracted)
+            self.assertEqual([call.args[0] for call in run.call_args_list],
+                             ["ditto", "codesign", "xcrun", "spctl"])
+            (extracted/"Mote.app").mkdir()
+            with self.assertRaisesRegex(ValueError, "one Mote.app"):
+                delivery.verify("mock.zip", extracted)
+
+    @patch("builtins.print")
+    def test_dispatch(self, _print):
+        transfers = []
+        def run(*args):
+            if args[:3] == ("git", "config", "--local"):
+                return "test-node\n"
+            if args == ("tailscale", "status", "--json"):
+                return json.dumps(STATUS)
+            if args == ("tailscale", "file", "cp", "--targets"):
+                return TARGETS
+            self.assertEqual(args[:4], ("tailscale", "file", "cp", "--update-interval=0"))
+            transfers.append((args[4].name, args[4].read_bytes(), args[5]))
+        with tempfile.TemporaryDirectory() as folder, patch.object(delivery, "run", run), \
+             patch.object(delivery, "verify") as verify:
+            source = Path(folder)/"Motion kit.zip"
+            source.write_bytes(b"original")
+            delivery.deliver(source, check=True)
+            self.assertFalse(transfers)
+            verify.side_effect = ValueError("rejected")
+            with self.assertRaises(ValueError):
+                delivery.deliver(source)
+            self.assertFalse(transfers)
+            verify.side_effect = lambda *_: source.write_bytes(b"changed")
+            delivery.deliver(source)
+            self.assertEqual(transfers, [(source.name, b"original", "100.80.9.8:")])
+
+
+if __name__ == "__main__":
+    unittest.main()

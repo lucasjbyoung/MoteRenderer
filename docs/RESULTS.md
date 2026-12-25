@@ -1631,3 +1631,11 @@ The first extended run pointed the portable harness at a development MCP executa
 - Ran the [Mac harness](../tests/mac_app.py) with its bundle path set to the extracted app and `--meridian` pointing to the extracted Meridian Motion shot. The matching portable CLI and MCP checks passed. Frame 41 took 206.43 ms and 2.5 took 201.28 ms at 480 × 288, 32 spp, four shutter slices. The fractional colour, geometry and motion files matched the CLI exactly. Peak child RSS was 537.1 MiB across the harness. These are individual observations with other tests active.
 - Rendered the extracted scenes with the portable CLI. Meridian frames 39–43 paused after two frames, resumed with two reused frames and finished all five. RGBA, geometry and PNG matched the pre-package results on every frame. Silk at frame 17.5 also matched the prior motion vectors. The reference movie decoded as 96 frames at 960 × 576 and 24 fps. The 8 GiB Air and macOS 15 runtime checks remain open.
 - The repository check `make -j5 test` passed, including CLI and MCP replay. Inspected the sphere and room previews and verified the 320 × 200 and 160 × 120 half EXR windows on the full build.
+
+### Private preview delivery
+
+2026-12-25 · On the M5 Max, macOS 27.4, Tailscale CLI 1.107.296. Rechecked the SHA-256 of the 10,757,813-byte preview 5 archive against the tested copy. One `tailscale file cp` transfer to the selected Mac completed successfully. The receiving Mac still needs a launch and render check.
+
+The [delivery helper](MAC.md#private-preview-delivery) then passed `python3 tools/deliver_preview.py --check "$ZIP"` on a staged copy and the live pairing without sending another file. The four offline tests in `python3 tests/deliver_preview.py` cover changes of address and name, replacement or unavailable peers, app verification, dry runs and dispatch of the same bytes that passed verification.
+
+After adding these tests to `make -j5 test`, the full run passed including CLI and MCP. Inspected both previews and half EXR windows. The 160 × 120 room at 32 spp measured 0.00000104 CPU/Metal relative linear L2.
