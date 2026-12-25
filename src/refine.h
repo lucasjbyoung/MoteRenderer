@@ -227,9 +227,9 @@ inline float displace(Mesh &m,const Refinement &r,const Snapshot &s,Instance a,c
 // The first pass charges the base cost of every prototype. Every marked
 // incident corner adds exactly one child face, including transition faces.
 struct Budget {
-    uint64_t faces=0,instanced=0,attributes=0,vertices=0;
+    uint64_t faces=0,instanced=0,segments=0,attributes=0,vertices=0;
     void charge(uint64_t count,size_t copies,size_t unique,size_t charts) {
-        check(count<=(Refinement::instanceLimit-instanced)/copies,"Too many instanced triangles after refinement");
+        check(count<=(Refinement::instanceLimit-instanced-segments)/copies,"Too many instanced triangles after refinement");
         instanced+=count*copies;
         faces+=count*unique;
         attributes+=count*unique*(1+charts);
@@ -455,6 +455,10 @@ inline void realizeGeometry(Snapshot &s,Eval eval) {
         r.validate();
         auto range=source.meshes[id];
         if (range.shape) {
+            if (range.shape==LinearStrands) {
+                budget.segments+=uint64_t(range.count/3)*instances.size();
+                check(budget.instanced+budget.segments<=Refinement::instanceLimit,"Too many instanced segments");
+            }
             for (uint i:instances)
                 check(!s.displacements.count(source.instances[i].material),"Analytic shapes do not support displacement");
             continue;
@@ -494,7 +498,8 @@ inline void realizeGeometry(Snapshot &s,Eval eval) {
     for (auto &[id,instances]:groups) {
         auto range=source.meshes[id];
         if (range.shape) {
-            auto mesh=out.addPrimitive(range.shape);
+            auto mesh=range.shape==LinearStrands?out.addStrands(source.vertices.data()+range.firstVertex,range.count):
+                                                out.addPrimitive(range.shape);
             for (uint i:instances) out.instances[i].mesh=mesh;
             continue;
         }
@@ -538,7 +543,8 @@ inline void realizeGeometry(Snapshot &s,Eval eval) {
     s.surfaces.meshes=std::move(data);
     s.refinements.clear();
     s.displacements.clear();
-    stats.vertices=s.geometry.vertices.size();
+    stats.vertices=0;
+    for (auto m:s.geometry.meshes) if (!m.shape) stats.vertices+=m.count;
     stats.triangles=budget.faces;
     stats.instanced=budget.instanced;
     stats.displaced=displaced;
@@ -546,7 +552,7 @@ inline void realizeGeometry(Snapshot &s,Eval eval) {
     stats.prepareMs=milliseconds(start);
     printf("Mote geometry vertices=%zu triangles=%llu instanced=%llu displaced=%zu peak=%.9g m prepare=%.3f ms maxLevels=%u"
            " adaptive=%llu transitions=%llu capped=%llu probes=%llu tessellate=%.3f ms displace=%.3f ms\n",
-           s.geometry.vertices.size(),budget.faces,budget.instanced,displaced,peak,stats.prepareMs,stats.maxLevels,
+           size_t(stats.vertices),budget.faces,budget.instanced,displaced,peak,stats.prepareMs,stats.maxLevels,
            stats.adaptive,stats.transitions,stats.capped,stats.probes,stats.tessellateMs,stats.displaceMs);
 }
 inline Snapshot prepareCPU(Snapshot s) {

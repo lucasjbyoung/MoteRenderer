@@ -54,3 +54,4 @@ particles["meshes"][1]={"primitive":"sphere"}
 particles["meshes"].append({"primitive":"disc"})
 particles["animation"]["points"]["prototypes"][2]["mesh"]=2
 generate("Particles",particles)
+generate("Plume",fixture("plume"))

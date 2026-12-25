@@ -60,7 +60,7 @@ struct MetalCache::Impl {
     }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
-    Pipeline layeredMeasured[32]={};
+    Pipeline layeredMeasured[64]={};
     Pipeline displacement=nil;
     void loadLayered(ShaderSetup &setup) {
         if (!layeredLibrary) {
@@ -99,7 +99,7 @@ struct MetalCache::Impl {
         return pipe;
     }
 #endif
-    Pipeline basic[4]={},measuredPipeline[16]={},compactPipeline=nil,geometryPipeline[4]={};
+    Pipeline basic[8]={},measuredPipeline[32]={},compactPipeline=nil,geometryPipeline[8]={};
     Geometry sourceGeometry;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
@@ -151,7 +151,7 @@ class MetalRenderer final:public Renderer {
     }
     void geometryPass(GeometryFilm &out) override { @autoreleasepool {
         auto &pipe=context->geometryPipeline[variant>>3];
-        if (!pipe) pipe=context->pipeline(gpuProfile.shaders,@"geometryAovs",nil,int(variant&24));
+        if (!pipe) pipe=context->pipeline(gpuProfile.shaders,@"geometryAovs",nil,int(variant&56));
         Buffer output=context->device.allocate(size*sizeof(GeometrySample));
         auto cmd=[context->device.queue commandBuffer];
         auto enc=[cmd computeCommandEncoder];
@@ -190,7 +190,7 @@ class MetalRenderer final:public Renderer {
         } else {
             check(!extended(),"Mapped Metal scenes require sample tracking");
             auto &cached=context->basic[variant>>3];
-            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&24));
+            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&56));
             pipe=cached;
         }
         dispatch(enc,pipe,size);
@@ -227,9 +227,11 @@ public:
         const auto &atlas=scene.surfaces.atlas;
         for (auto mesh:scene.geometry.meshes) if (mesh.shape) {
             variant|=16;
-            puts("Mote Metal analytic shapes");
-            break;
+            // Keep the sweep solver out of sphere and disc pipelines.
+            if (mesh.shape==LinearStrands) { variant|=32; break; }
         }
+        if (variant&16) puts("Mote Metal analytic shapes");
+        if (variant&32) puts("Mote Metal tapered strands");
         if (scene.stableHits) {
             variant|=8;
             puts("Mote Metal stable hit order");

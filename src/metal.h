@@ -66,6 +66,8 @@ struct Device {
             [options setConstantValue:&stable type:MTLDataTypeBool atIndex:3];
             bool analytic=(specialization&16)!=0;
             [options setConstantValue:&analytic type:MTLDataTypeBool atIndex:4];
+            bool strands=(specialization&32)!=0;
+            [options setConstantValue:&strands type:MTLDataTypeBool atIndex:5];
             fn=[(source ?: library) newFunctionWithName:name constantValues:options error:&err];
         } else fn=[(source ?: library) newFunctionWithName:name];
         if (!fn) throw std::runtime_error(err?err.localizedDescription.UTF8String:"Missing compute kernel");
@@ -153,10 +155,24 @@ struct Acceleration {
             auto mesh=[MTLPrimitiveAccelerationStructureDescriptor descriptor];
             if (m.shape) {
                 auto bounds=[MTLAccelerationStructureBoundingBoxGeometryDescriptor descriptor];
-                float dz=m.shape==UnitSphere?1.f:1.e-5f;
-                bounds.boundingBoxBuffer=d.upload(std::vector<float>{-1,-1,-dz,1,1,dz});
+                if (m.shape==LinearStrands) {
+                    std::vector<float> boxes;
+                    boxes.reserve(2ull*m.count);
+                    for (uint j=0;j<m.count;j+=3) {
+                        const auto *p=g.vertices.data()+m.firstVertex+j;
+                        auto lo=simd_min(p[0]-p[2].x,p[1]-p[2].y);
+                        auto hi=simd_max(p[0]+p[2].x,p[1]+p[2].y);
+                        for (uint k=0;k<3;++k) boxes.push_back(std::nextafter(lo[k],-INFINITY));
+                        for (uint k=0;k<3;++k) boxes.push_back(std::nextafter(hi[k],INFINITY));
+                    }
+                    bounds.boundingBoxBuffer=d.upload(boxes);
+                    bounds.boundingBoxCount=m.count/3;
+                } else {
+                    float dz=m.shape==UnitSphere?1.f:1.e-5f;
+                    bounds.boundingBoxBuffer=d.upload(std::vector<float>{-1,-1,-dz,1,1,dz});
+                    bounds.boundingBoxCount=1;
+                }
                 bounds.boundingBoxStride=6*sizeof(float);
-                bounds.boundingBoxCount=1;
                 mesh.geometryDescriptors=@[bounds];
             } else mesh.geometryDescriptors=@[tri];
             auto sizes=[d.gpu accelerationStructureSizesWithDescriptor:mesh];
@@ -191,7 +207,8 @@ struct Acceleration {
         instances.reserve(g.instances.size());
         for (auto a:g.instances) {
             MTLAccelerationStructureUserIDInstanceDescriptor entry{};
-            entry.userID=g.meshes[a.mesh].shape;
+            auto m=g.meshes[a.mesh];
+            entry.userID=m.shape==LinearStrands?LinearStrands+m.firstVertex:m.shape;
             float3 cols[]={a.x,a.y,a.z,a.p};
             for (int j=0;j<4;++j) {
                 auto v=cols[j];

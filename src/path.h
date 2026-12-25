@@ -17,9 +17,21 @@ inline SurfacePoint surfacePoint(Tables data,Contact hit) {
     if (m.shape) {
         float3 local=vec(hit.u,hit.v,hit.w);
         float3 normal=m.shape==UnitSphere?local:vec(0,0,1);
+        float3 scale=vec(1);
+#ifdef __METAL_VERSION__
+        if (strandShapes && m.shape==LinearStrands) {
+#else
+        if (m.shape==LinearStrands) {
+#endif
+            uint j=m.firstVertex+3*hit.primitive;
+            float3 p=data.positions[j],q=data.positions[j+1],r=data.positions[j+2];
+            normal=strandNormal(p,q,r,local);
+            local+=p;
+            scale=magnitude3(p)+magnitude3(q-p)+fmax(r.x,r.y);
+        }
         float3 n=normalize(cofactorNormal(a,normal));
         if (dot(a.x,cross(a.y,a.z))<0) n=-n;
-        float3 bound=magnitude3(a.p)+magnitude3(a.x)+magnitude3(a.y)+magnitude3(a.z);
+        float3 bound=magnitude3(a.p)+scale.x*magnitude3(a.x)+scale.y*magnitude3(a.y)+scale.z*magnitude3(a.z);
         return {point(a,local),n,0x1p-20f*dot(magnitude3(n),bound)};
     }
     uint j=m.index+hit.primitive*3;
@@ -123,7 +135,7 @@ inline Contact closest(WORLD world,Tables data,float3 o,float3 d,uint mask,float
         float candidate=emitterHit(data.lights[i],o,d);
         if (candidate>=nearT && candidate<t) { t=candidate; emitter=i; }
     }
-    return traceMesh(world,Query{o,d,nearT,t,mask,0});
+    return traceScene(world,data,Query{o,d,nearT,t,mask,0});
 }
 // One pinhole sample at pixel center, top row first. Keep integer IDs
 // lossless even in scenes exceeding exact FP32 integer precision.
@@ -146,7 +158,7 @@ inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float nearT,flo
     for (uint n=0;n<4;++n) {
         float3 direction=r.d;
         direction[n<2?i:j]+=(n&1)?0x1p-20f:-0x1p-20f;
-        Contact h=traceMesh(world,Query{r.o,direction,nearT,farT,CameraRayMask,0});
+        Contact h=traceScene(world,data,Query{r.o,direction,nearT,farT,CameraRayMask,0});
         if (h.t<0) continue;
         Instance a=data.objects[h.object];
         MeshRange m=data.meshes[a.mesh];

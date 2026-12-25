@@ -27,3 +27,11 @@ struct Tables {
     const LightDistribution *distribution;
 #endif
 };
+inline Contact traceScene(WORLD world,Tables data,Query q) {
+#ifdef __METAL_VERSION__
+    return traceMesh(world,q,data.positions);
+#else
+    (void)data;
+    return traceMesh(world,q);
+#endif
+}

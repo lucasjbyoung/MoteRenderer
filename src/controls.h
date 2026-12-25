@@ -211,7 +211,17 @@ inline NSDictionary *controls() {
         material[@"oneOf"]=variants;
 #endif
         NSMutableDictionary *mesh=[record(@"",@{
-            @"primitive":option(@[@"sphere",@"disc"],@"Analytic unit sphere or local XY disc. Use instead of a vertex mesh."),
+            @"primitive":@{@"type":@"string",@"enum":@[@"sphere",@"disc"],
+                           @"description":@"Analytic unit sphere or local XY disc. Use instead of a vertex mesh."},
+            @"strands":record(@"counts points widths",@{
+                @"counts":list(integer(2,Geometry::strandLimit+1,nil,@"Control point count for one open linear strand."),
+                               @"Contiguous polylines. At most 1048576 segments per group."),
+                @"points":list(vector(@"Local centre in metres."),@"Root to tip, in strand order. Adjacent centres at least 1e-7 m apart."),
+                @"widths":list(@{@"type":@"number",@"minimum":@1e-7,@"maximum":@1e5},
+                               @"Diameter in metres. One shared value or one per point. Linear taper with round ends."),
+                @"width_scale":@{@"type":@"number",@"minimum":@0.01,@"maximum":@10,@"default":@1,
+                                 @"description":@"Multiplier for every diameter in this shared strand group."}
+            }),
             @"refinement":record(@"",@{
                 @"levels":integer(0,7,@0,@"Maximum subdivision passes before displacement. Zero keeps original vertices."),
                 @"scheme":option(@[@"linear",@"loop"],@"Linear edge midpoints or Loop subdivision with smoothed control points."),
@@ -233,8 +243,9 @@ inline NSDictionary *controls() {
             @"vertices":meshArray(@{@"type":@"array",@"items":vector(@"Local position in metres."),@"minItems":@3},@"Float32 triples."),
             @"indices":meshArray(@{@"type":@"array",@"items":index,@"minItems":@3,@"description":@"Flat triples of local vertex indices."},@"UInt32 indices.")
         }) mutableCopy];
-        mesh[@"oneOf"]=@[@{@"required":@[@"vertices",@"indices"],@"properties":@{@"primitive":@NO}},
-                           @{@"required":@[@"primitive"],@"maxProperties":@1}];
+        mesh[@"oneOf"]=@[@{@"required":@[@"vertices",@"indices"],@"properties":@{@"primitive":@NO,@"strands":@NO}},
+                           @{@"required":@[@"primitive"],@"maxProperties":@1},
+                           @{@"required":@[@"strands"],@"maxProperties":@1}];
         NSDictionary *instance=record(@"mesh material",@{
             @"id":@{@"type":@"string",@"minLength":@1,@"maxLength":@128,
                     @"description":@"Unique shot identity. Use /instances/@ID for reorder-safe animation targets."},

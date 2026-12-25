@@ -717,7 +717,7 @@ def controls_test(c, tools):
                   environment="width height pixels rotation intensity sampling",
                   medium="extinction albedo g", materials="kind color alpha ior absorption maps emission",
                   textures="width height tiles space wrap filter bias missing",
-                  meshes="vertices indices uv_sets normals refinement primitive", instances="id mesh material transform mask visibility")
+                  meshes="vertices indices uv_sets normals refinement primitive strands", instances="id mesh material transform mask visibility")
     if "openpbr" in native:
         assert native["openpbr"]==schema["openpbr"]==c.call("describe",section="openpbr")["openpbr"]
         groups["materials"]+=" inputs nodes uv_set displacement"
@@ -909,11 +909,12 @@ def controls_test(c, tools):
     # daylight exercises the other mutually exclusive emitter shapes and
     # the diffuse radiance map independently from the conductor swatch.
     from particles import PRIMITIVES
+    from strands import GROUP
     from daylight import edited_lights, glowing_material
     daylight = dict(light=edited_lights(),materials=[glowing_material()])
     for key, names in groups.items():
         covered = set()
-        for doc in (expected, full, weave, refined, layered, daylight, dict(meshes=PRIMITIVES)):
+        for doc in (expected, full, weave, refined, layered, daylight, dict(meshes=PRIMITIVES+[dict(strands=GROUP)])):
             rows = doc.get(key, {})
             covered.update(set().union(*rows) if isinstance(rows, list) else set(rows))
         assert set(names.split()) == covered, (key, set(names.split()) ^ covered)
@@ -1288,6 +1289,10 @@ def mcp():
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
+    if "--strands" in sys.argv:
+        import strands
+        strands.test(work,command)
+        sys.exit(0)
     if "--usd" not in sys.argv:
         if "--daylight" in sys.argv or len(sys.argv) == 1:
             from daylight import exercise
@@ -1441,6 +1446,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         deformation.test(work, command)
         import analytic_points
         analytic_points.test(work, command)
+        import strands
+        strands.test(work, command)
         import particles
         particles.test(work, command)
         import exposure

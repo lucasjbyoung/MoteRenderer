@@ -100,6 +100,15 @@ def window(work):
         for fmt in ("rgba","geom","motion"):
             assert (out/f"frame.{fmt}").read_bytes()==(work/"pennant-set"/f"frame.{fmt}").read_bytes(), fmt
         print("Mac fractional frame matches CLI", deformation.name, "PASS")
+        plume = bundle/"Contents/Resources/Examples/Plume.mote"
+        direct(work,"plume",plume,backend="metal",spp=32,seed=42,aovs="geometry")
+        assert (work/"plume.geom").read_bytes()==(work/"plume-cli/frame.geom").read_bytes()
+        thicker = json.loads(plume.read_bytes())
+        thicker["meshes"][1]["strands"]["width_scale"]=1.65
+        assert json.loads((work/"thicker.mote").read_bytes())==thicker
+        direct(work,"thicker",work/"thicker.mote",backend="metal",spp=32,seed=42,aovs="geometry")
+        settings = dict(backend="metal",spp=32,seed=42,aovs="geometry")
+        replay(work,[("plume",plume,settings),("thicker",plume,settings)])
     if "--exchange" in sys.argv:
         checks = ("CHECK ExternalRender","RENDER External fast","RENDER External stable",
                   "Mote Metal stable hit order","Mote Metal samples=")
@@ -152,6 +161,10 @@ def replay(work, cases):
             client.send("notifications/initialized", notify=True)
             for name, scene, settings in cases:
                 revision = 0
+                if name == "thicker":
+                    edits = [dict(op="add",path="/meshes/1/strands/width_scale",value=1.65)]
+                    revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"thicker.mote").read_bytes())
                 if name.endswith("-surface"):
                     # Make the same edits on the frozen source via MCP paths.
                     linked = scene.stem == "Cards"
@@ -169,7 +182,7 @@ def replay(work, cases):
                 job = client.call("render", scene=scene.stem, revision=revision, format="raw", **settings)["job"]
                 result = client.wait(job)
                 assert result["state"] == "complete", result
-                for ext in (["rgba", "geom"] if name == "baseline" else ["rgba"]):
+                for ext in (["rgba", "geom"] if name in ("baseline","plume") else ["rgba"]):
                     assert client.read(job, ext) == (work/(name+"."+ext)).read_bytes(), (name, ext)
                 print(name, "app equals MCP PASS")
         finally:

@@ -336,10 +336,10 @@ struct Clip {
         Snapshot s=decodeSnapshot(sample(frame));
         if (points.size()) {
             uint64_t faces=0;
-            for (const auto &a:s.geometry.instances) faces+=s.geometry.meshes.at(a.mesh).triangles;
+            for (const auto &a:s.geometry.instances) faces+=Geometry::primitiveCount(s.geometry.meshes.at(a.mesh));
             for (const auto &p:points.particles)
-                faces+=s.geometry.meshes.at(points.prototypes[p.prototype].mesh).triangles;
-            check(faces<=Refinement::instanceLimit,"Too many instanced triangles with points");
+                faces+=Geometry::primitiveCount(s.geometry.meshes.at(points.prototypes[p.prototype].mesh));
+            check(faces<=Refinement::instanceLimit,"Too many instanced triangles or strand segments with points");
             points.apply(s.geometry,baseCount,frame);
         }
         return s;

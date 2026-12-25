@@ -469,6 +469,21 @@ struct Inspector: View {
             }
         case .object(let i):
             let item = shot.instances[i], index = item["material"] as! Int
+            if let mesh = item["mesh"] as? Int, let meshes = shot.scene["meshes"] as? NSArray,
+               let group = (meshes[mesh] as? Record)?["strands"] as? Record,
+               let counts = group["counts"] as? NSArray, let points = group["points"] as? NSArray {
+                InspectorGroup(title:"Strands",icon:"scribble.variable") {
+                    let segments = points.count-counts.count
+                    let strands = counts.count == 1 ? "1 strand" : "\(counts.count.formatted()) strands"
+                    let spans = segments == 1 ? "1 segment" : "\(segments.formatted()) segments"
+                    Text("\(strands)   ·   \(spans)")
+                        .font(Theme.label.monospacedDigit()).foregroundStyle(Theme.muted)
+                    SettingRow(title:"Width scale") {
+                        ValueField(title:"Strand width scale",value:group["width_scale"] as? Double ?? 1,
+                                   digits:3,range:0.01...10) { model.editStrandWidth(mesh,$0) }.frame(width:92)
+                    }.help("Scales diameters across every instance of this strand group.")
+                }
+            }
             InspectorGroup(title:model.objectName(i),icon:"cube") {
                 SettingRow(title:"Material") {
                     Choices(label:"Material",selected:model.materialName(index),names:shot.materials.indices.map(model.materialName)) { v in

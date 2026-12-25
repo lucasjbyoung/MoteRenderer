@@ -332,6 +332,40 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     }
     for (id item in array(d[@"meshes"])) {
         auto mesh=object(item,@"meshes");
+        if (mesh[@"strands"]) {
+            check(mesh.count==1,"Use strands without triangle or other primitive fields");
+            auto group=object(mesh[@"strands"],@"meshes.strands");
+            auto counts=array(group[@"counts"]),points=array(group[@"points"]),widths=array(group[@"widths"]);
+            check(counts.count && counts.count<=Geometry::strandLimit && points.count>counts.count &&
+                  points.count-counts.count<=Geometry::strandLimit && (widths.count==1 || widths.count==points.count),
+                  "Expected a strand group with one diameter or one per point");
+            double scale=scalar(group[@"width_scale"] ?: @1);
+            check(scale>=.01 && scale<=10,"Strand width scale must be between 0.01 and 10");
+            std::vector<float3> segments;
+            segments.reserve(3*(points.count-counts.count));
+            size_t cursor=0;
+            for (uint i=0;i<counts.count;++i) {
+                uint n=indexValue(counts[i]);
+                check(n>=2 && cursor+n<=points.count,"Invalid strand point count");
+                float3 last=vec(0);
+                float radius=0;
+                for (uint j=0;j<n;++j,++cursor) {
+                    float3 p=vector3(points[cursor]);
+                    double width=scalar(widths[widths.count==1?0:cursor]);
+                    check(width>=1.e-7 && width<=1.e5 && simd_reduce_max(simd_abs(p))<=1.e6f,
+                          "Invalid strand width or position");
+                    float r=float(.5*width*scale);
+                    if (j) {
+                        segments.push_back(last); segments.push_back(p);
+                        segments.push_back(vec(radius,r,float(i)));
+                    }
+                    last=p; radius=r;
+                }
+            }
+            check(cursor==points.count,"Strand counts must consume all points");
+            s.geometry.addStrands(segments.data(),segments.size());
+            continue;
+        }
         if (NSString *primitive=mesh[@"primitive"]) {
             check(mesh.count==1 && ([primitive isEqual:@"sphere"] || [primitive isEqual:@"disc"]),
                   "Use a sphere or disc without mesh fields");
@@ -405,8 +439,8 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             tr.x=vector3(t[0]); tr.y=vector3(t[1]); tr.z=vector3(t[2]); tr.p=vector3(t[3]);
         }
         check(tr.mesh<s.geometry.meshes.size(),"Unknown mesh");
-        faces+=s.geometry.meshes[tr.mesh].triangles;
-        check(faces<=Refinement::instanceLimit,"Too many instanced triangles");
+        faces+=Geometry::primitiveCount(s.geometry.meshes[tr.mesh]);
+        check(faces<=Refinement::instanceLimit,"Too many instanced triangles or strand segments");
         s.geometry.instances.push_back(tr);
     }
     return s;
@@ -467,6 +501,23 @@ void writeSnapshot(const Snapshot &s) { @autoreleasepool {
     }
     check(r.medium.extinction==0,"Cannot export USD volumes");
     for (auto &m:s.geometry.meshes) {
+        if (m.shape==LinearStrands) {
+            auto counts=[NSMutableArray array],points=[NSMutableArray array],widths=[NSMutableArray array];
+            uint n=0;
+            for (uint j=0;j<m.count;j+=3) {
+                const auto *p=s.geometry.vertices.data()+m.firstVertex+j;
+                if (!j || uint(p[2].z)!=counts.count) {
+                    if (n) [counts addObject:@(n)];
+                    [points addObject:xyz(p[0])]; [widths addObject:@(double(p[2].x)*2)];
+                    n=1;
+                }
+                [points addObject:xyz(p[1])]; [widths addObject:@(double(p[2].y)*2)];
+                ++n;
+            }
+            [counts addObject:@(n)];
+            [meshes addObject:@{@"strands":@{@"counts":counts,@"points":points,@"widths":widths}}];
+            continue;
+        }
         if (m.shape) {
             [meshes addObject:@{@"primitive":m.shape==UnitSphere?@"sphere":@"disc"}];
             continue;

@@ -11,5 +11,6 @@ kernel void probeMesh(primitive_acceleration_structure accel [[buffer(0)]],
 kernel void probeInstances(instance_acceleration_structure accel [[buffer(0)]],
                            device const Query *rays [[buffer(1)]],
                            device Contact *out [[buffer(2)]], uint i [[thread_position_in_grid]]) {
-    out[i]=traceMesh(accel,rays[i]);
+    // This traversal probe specializes the triangle-only pipeline.
+    out[i]=traceMesh(accel,rays[i],nullptr);
 }

@@ -52,7 +52,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         if (separate && (emitter<data.distribution->count ||
                          (((Mapped && data.distribution->skyWidth) || data.distribution->hasSun) && fog.extinction==0))) {
             Query q={o,d,0x1p-126f,t,ShadowRayMask,0};
-            Contact blocker=traceMesh(world,q);
+            Contact blocker=traceScene(world,data,q);
 #ifdef MOTE_LAYERED
             blocker=covered(world,data,q,blocker,s,depth,key,0,spread);
 #endif
@@ -195,9 +195,9 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                         Query shadow={start,distant?l:segment/reach,0x1p-126f,reach*(1-0x1p-24f),ShadowRayMask,0};
                         if (!blockedByLight(data,selected,start,shadow.d,shadow.nearT,shadow.farT) &&
 #ifdef MOTE_LAYERED
-                            covered(world,data,shadow,traceMesh(world,shadow),s,depth,key,1,RaySpread{}).t<0) {
+                            covered(world,data,shadow,traceScene(world,data,shadow),s,depth,key,1,RaySpread{}).t<0) {
 #else
-                            traceMesh(world,shadow).t<0) {
+                            traceScene(world,data,shadow).t<0) {
 #endif
                             float3 sigma=outgoingAbsorption(m,absorption,eta,n,l);
 #ifdef MOTE_LAYERED
@@ -229,9 +229,9 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                 Query shadow={start,l,0x1p-126f,1.e20f,ShadowRayMask,0};
                 if (!blockedByLight(data,data.distribution->count,start,l,shadow.nearT,shadow.farT) &&
 #ifdef MOTE_LAYERED
-                    covered(world,data,shadow,traceMesh(world,shadow),s,depth,key,2,RaySpread{}).t<0)
+                    covered(world,data,shadow,traceScene(world,data,shadow),s,depth,key,2,RaySpread{}).t<0)
 #else
-                    traceMesh(world,shadow).t<0)
+                    traceScene(world,data,shadow).t<0)
 #endif
                     result+=weight*sky.value*e.value*(powerWeight(sky.pdf,e.pdf)/sky.pdf);
             }

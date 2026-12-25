@@ -36,6 +36,22 @@ struct Geometry {
         indices.push_back(0);
         return uint(meshes.size()-1);
     }
+    // Each independent box indexes three consecutive float3s: endpoint
+    // centres, then their radii and the zero-based source strand number.
+    static constexpr size_t strandLimit=1048576;
+    uint addStrands(const float3 *first,size_t count) {
+        check(count && count%3==0 && count/3<=strandLimit && vertices.size()+count<UINT_MAX-LinearStrands &&
+              indices.size()<UINT_MAX,"Invalid strand table");
+        meshes.push_back({uint(vertices.size()),uint(count),uint(indices.size()),0,LinearStrands});
+        vertices.insert(vertices.end(),first,first+count);
+        indices.push_back(0);
+        return uint(meshes.size()-1);
+    }
+    static uint primitiveCount(MeshRange m) { return m.shape==LinearStrands?m.count/3:m.triangles; }
+    static float3 radialSpan(Instance a) {
+        auto s=a.x*a.x+a.y*a.y+a.z*a.z;
+        return vec(sqrt(s.x),sqrt(s.y),sqrt(s.z));
+    }
     // Positive absorption relies on entry/exit pairs. Require a consistently
     // oriented indexed shell. Topology alone cannot establish containment.
     void checkBoundary(uint mesh) const {
@@ -61,6 +77,17 @@ struct Geometry {
     void validate() const {
         check(!instances.empty() && instances.size()<=UINT_MAX && meshes.size()<=UINT_MAX,"Invalid instance count");
         for (auto m:meshes) {
+            if (m.shape==LinearStrands) {
+                check(!m.triangles && m.count && m.count%3==0 && m.count/3<=strandLimit &&
+                      size_t(m.firstVertex)+m.count<=vertices.size(),"Invalid strand bounds");
+                for (uint j=0;j<m.count;j+=3) {
+                    const auto *p=vertices.data()+m.firstVertex+j;
+                    float d2=length_squared(p[1]-p[0]);
+                    check(d2>=1.e-14f && std::isfinite(d2) && p[2].x>0 && p[2].y>0,
+                          "Strand segments require distinct centres and positive widths");
+                }
+                continue;
+            }
             if (m.shape) {
                 check(m.shape<=UnitDisc && m.triangles==0 && m.count==2 && size_t(m.firstVertex)+2<=vertices.size(),
                       "Invalid analytic shape");
@@ -76,6 +103,10 @@ struct Geometry {
             check(a.mesh<meshes.size() && std::isfinite(det) && std::abs(det)>1e-12f &&
                   finite3(a.p) && a.mask<=255 && a.hidden<=AllRayMask,"Invalid instance");
             auto m=meshes[a.mesh];
+            if (m.shape==LinearStrands) {
+                check(finite3(radialSpan(a)),"Invalid strand basis");
+                continue;
+            }
             for (uint i=0;i<m.triangles;i++) {
                 auto at=[&](uint j){return vertices[m.firstVertex+indices[m.index+3*i+j]];};
                 float3 p=at(0),q=at(1),r=at(2);
@@ -169,6 +200,9 @@ struct Snapshot {
             const auto &m=materials[a.material];
             check(geometry.meshes[a.mesh].shape!=UnitDisc || m.kind!=Dielectric,"Use a closed surface for solid glass");
             bool interior=m.kind==OpenPBR && m.pad<surfaces.program.size() && surfaces.program[m.pad].b;
+            if (geometry.meshes[a.mesh].shape==LinearStrands)
+                check(m.kind!=Dielectric && !interior && !(m.kind==OpenPBR && (m.pad>=surfaces.program.size() || surfaces.program[m.pad].c)),
+                      "Strands do not support solid glass, interior media or opacity inputs");
             check(!a.mask || !(a.hidden&SecondaryRayMask) || (a.hidden&CameraRayMask) ||
                   (!interior && m.kind!=Dielectric),"A camera-visible solid dielectric needs secondary visibility for exit rays");
             if (!checked[a.mesh] && (interior || simd_reduce_max(m.absorption)>0)) {

@@ -4,7 +4,7 @@ Use the project root on an Apple Silicon Mac. The core works without Blender, US
 
 ## macOS app
 
-Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mote.app" fixtures/studio.mote` to open an existing document through macOS. The app has one workspace. The document menu lists recent files and seven bundled examples. Drag a supported file from Finder onto the image. A border and filename identify the first file Mote will open. Move out of the window to cancel. Finish any export or open sheet before dropping another scene. The same import and unsaved-edit prompts apply as with ⌘O. A malformed snapshot leaves the previous scene and completed image available.
+Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mote.app" fixtures/studio.mote` to open an existing document through macOS. The app has one workspace. The document menu lists recent files and eight bundled examples. Drag a supported file from Finder onto the image. A border and filename identify the first file Mote will open. Move out of the window to cancel. Finish any export or open sheet before dropping another scene. The same import and unsaved-edit prompts apply as with ⌘O. A malformed snapshot leaves the previous scene and completed image available.
 
 | Action | Shortcut |
 | --- | --- |
@@ -281,6 +281,33 @@ With the optional USD helper, start `python3 tools/mote_mcp.py --scene fixtures/
 A mesh record can consist solely of `{"primitive":"sphere"}` or `{"primitive":"disc"}`. Both have local radius 1 and centre at the origin. The disc lies in XY with normal +Z. An ordinary instance transform or point prototype basis can orient, mirror and scale it. For ellipsoids use nonuniform scales. Discs cannot enclose media or use solid glass. Generated UVs, vertex attributes, subdivision and displacement are unavailable on these shapes. The primitive ID pass reports 1 on either shape.
 
 In the app, **Particles** shows moving spheres and a tilted disc. Pick one and change **Shared shape** to edit all uses of its analytic mesh. Undo restores the previous geometry. In MCP inspect `meshes.items.properties.primitive` under the snapshot properties. Replace the entire `/meshes/1` on the particle fixture with `{"primitive":"sphere"}`, read back the revision and render it. Repeat with `disc`. The original meshed fixture still renders without edits. These records also work directly with `mote-render render` and `sequence`.
+
+### Tapered strands
+
+Open **Plume** on the Mac. The feather has 411 strands and 4,172 segments across four meshes. Pick a group on the image or select **Lagoon** in the outline. Set **Width scale** to 1.65, render and undo with ⌘Z. The scale applies to all instances of that group. The status bar shows the instanced segment count and the tooltip includes triangles. Save a scene to keep the edit.
+
+```sh
+python3 fixtures/plume.py > build/Plume.mote
+build/mote-render render build/Plume.mote --spp 32 --aovs geometry --format all --output build/feather
+python3 tools/mote_mcp.py --scene fixtures/whiskers.mote
+```
+
+A strand mesh contains only `strands`. Each count consumes at least two consecutive local XYZ centres in metres, root to tip. Every pair of neighbours within one polyline makes one round-ended segment. Counts must consume the entire array. Supply one diameter for the group or one per point. For example, the second strand below has a constant diameter of 0.01 m.
+
+```json
+{"strands":{"counts":[3,2],"points":[[0,0,0],[0,1,0],[0.2,2,0],[1,0,0],[1,1,0]],
+            "widths":[0.04,0.025,0.002,0.01,0.01],"width_scale":1}}
+```
+
+Diameters range from 1e-7 to 1e5 m before the optional multiplier (0.01 to 10, default 1). Coordinates have magnitude at most 1e6 per component. Consecutive centres must be at least 1e-7 m apart in FP32. Use a local origin near fine geometry. The limits are 1,048,576 segments per group and 16,000,000 instanced triangles and segments combined. The MCP session size limit applies independently.
+
+Use `mote_describe` with `section=snapshot` and follow `properties.meshes.items.properties.strands`. On [Whiskers](../fixtures/whiskers.mote) inspect `/meshes/0/strands` with `mote_inspect` and `view=resolved` for defaults. Pass the following arguments to `mote_edit`. Read the returned revision with `mote_inspect` and give the same revision to `mote_render` with `aovs=geometry`. Replace points, counts and widths together when their lengths change.
+
+```json
+{"scene":"whiskers","changes":[{"op":"add","path":"/meshes/0/strands/width_scale","value":1.65}]}
+```
+
+The geometry pass identifies the instance and the one-based segment within the whole mesh in source order. IDs are local to this snapshot. Use diffuse, conductor or a compatible layered surface. Solid glass, interiors, explicit OpenPBR opacity inputs, mesh UVs, subdivision and displacement are unsupported. Individual segments overlap at bends. A near plane or a ray starting inside a joint can expose an internal surface. No spline basis, imported groom, dedicated hair scattering, animated control points or minimum pixel width yet. See [measurement limits](RESULTS.md#tapered-strands).
 
 ### Shutter and reconstruction
 

@@ -58,7 +58,10 @@ See the [five-renderer review](docs/FEATURES.md) and [shot specification](docs/S
 - [x] [Native point prototypes](docs/INTERFACES.md#point-prototypes), stable IDs, velocity, spin, time gates, Mac picking and MCP edits. Verify Meridian’s 280 particles and a million-point grid.
 - [x] [One-level USD point instancing](docs/USD.md#point-instancers) on direct mesh prototypes, including live Hydra visibility edits.
 - [x] [Analytic spheres and oriented discs](docs/INTERFACES.md#analytic-shapes), USD Points diameters and Blender evaluated point cloud radii. Measured at [a million points](docs/RESULTS.md#analytic-points).
-- [ ] Add coverage control, trails, timed host streams, grooms and streamed cloth caches with authored widths, material attributes, scattering and time samples.
+- [x] [Tapered linear strands](docs/RESULTS.md#tapered-strands) on CPU and Metal. Grouped acceleration, round ends, independent depth and normal tests, MCP edits, Mac selection and width control.
+- [ ] Transfer nonperiodic linear USD BasisCurves and evaluated Blender strands. Validate widths, units, root attributes, identity and unsupported bases. Add cubic bases and deformation samples with motion vectors.
+- [ ] Add normalized fibre scattering, controls, energy checks, sampling tests and backlit groom comparisons.
+- [ ] Add coverage control, trails, timed host streams and streamed cloth caches with authored attributes and time samples.
 - [ ] Track nested interiors and local media before enabling glass in fog. Add sparse grids and velocity. Test a separate bounded caustics estimator for focused light.
 - [ ] Compare temporal errors, artist controls, compositing and memory at matched quality. Keep each vendor, hardware configuration and engine mode separate.
 
@@ -68,7 +71,7 @@ The [Mac workspace](docs/INTERFACES.md#macos-app) uses the [existing renderer an
 
 ### Open a scene and render
 
-- [x] Native window with light and dark appearances, Finder document opening, file drops, recents, seven bundled scenes, collapsible panels, a neutral image canvas, native menus and keyboard shortcuts.
+- [x] Native window with light and dark appearances, Finder document opening, file drops, recents, eight bundled scenes, collapsible panels, a neutral image canvas, native menus and keyboard shortcuts.
 - [x] Open `.mote` snapshots and expose the existing optional OpenUSD loader for trusted `.usd`, `.usda` and `.usdc` stages. Adjust the camera, lights, object placement, visibility, basic materials, resolution and sampling. Undo, redo and reset.
 - [x] Show progressive images, separate loading, preparation, sampling and saving, and report the actual backend, elapsed time and sample budget. Estimate remaining time for longer fixed-sample jobs. Cancel and restart while retaining the last completed image.
 - [x] Inspect linear pixels, switch between beauty and geometry passes, pick objects and compare two frames with an A/B wipe. Save a reusable scene, export PNG, linear RGBA32F and optional OpenEXR. Reveal the output in Finder.
@@ -77,7 +80,7 @@ The [Mac workspace](docs/INTERFACES.md#macos-app) uses the [existing renderer an
 - [x] Measure [instanced framing](docs/RESULTS.md#large-scene-framing), cache visible bounds and allow confirmed render interruption for Explore.
 - [x] Reuse [prepared geometry, material buffers and film allocations](docs/RESULTS.md#camera-only-restarts) across camera moves. Compare raw colour, moments and picking with independent renders.
 - [ ] Frame displaced surfaces, measure motion under memory pressure and expand the material inspector to graph connections and map replacement.
-- [ ] Verify full-screen interaction, keyboard-only editing, VoiceOver, Finder drops, colour appearance across monitors and large-scene memory pressure. Test the distribution package separately.
+- [ ] Verify full-screen interaction, keyboard-only editing, VoiceOver, colour appearance across monitors and large-scene memory pressure. Test the distribution package separately.
 
 ### Bring in other scene formats
 
@@ -120,7 +123,8 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 - [x] [Notarise the private motion preview](docs/RESULTS.md#private-motion-archive), verify the stapled app after extraction and replay the packaged Meridian and Silk scenes on the development Mac.
 - [x] [Deliver private previews through Taildrop](docs/MAC.md#private-preview-delivery) using a checkout-local device pairing. Keep the recipient separate from the public update feed.
 - [x] [Test the motion preview on the 8 GiB M2 Air](docs/RESULTS.md#macbook-air-motion-check). Meridian Motion took 4.64 s and 4.48 s. The tester reported success for range controls, Silk and Particles.
-- [ ] Repeat the Finder drag from Particles to Meridian on the Air. Confirm the filename appears on hover, frame 41 opens on release and dragging away leaves Particles open.
+- [x] [Air Finder retest](docs/RESULTS.md#private-preview-6). The tester confirmed the fix for dropping Meridian Motion onto Particles.
+- [ ] Measure [Plume](docs/INTERFACES.md#tapered-strands) at 640 × 400 and 32 spp on the 8 GiB Air. Check the width edit and undo.
 - [x] [Batch Metal mesh builds and reuse unchanged meshes](docs/RESULTS.md#metal-mesh-builds) when moving objects or changing visibility. Verify fresh versus cached colour and picking.
 - [x] Compare [all four presets on Atelier](docs/RESULTS.md#atelier-render-presets) at 960 × 600. Measure pilot cost, total render time, raw replay and error against an independent seed.
 - [ ] Measure error near glass and on the surrounding floor at equal render time. Compare adaptive allocation to fixed budgets across multiple seeds before changing defaults.
@@ -140,7 +144,7 @@ Target a dependable static still-image workflow. Judge it on three tasks.
 
 ## Next handover
 
-Use the [shot plan](docs/SHOTS.md) in parallel with the engineering items below. The initial native frame, shutter, point, host transfer and [fixed-topology cloth](docs/RESULTS.md#deforming-cloth) paths are in place. The [8 GiB Air test](docs/RESULTS.md#macbook-air-motion-check) found a scene-opening issue on drop. Keep the desktop pasteboard test and confirm the Finder gesture on the Air. Keep machine-specific signing details and generated scenes out of Git. Next independent geometry work covers tapered strand intersection, groom interchange and fibre transport. Preserve the pinned cloth and particle references. Follow with nested media, focused-light transport and compositing. See the [remaining capability gaps](docs/FEATURES.md#mote-evidence-for-these-workflows).
+Use the [shot plan](docs/SHOTS.md) in parallel with the engineering items below. The initial native frame, shutter, point, host transfer and [fixed-topology cloth](docs/RESULTS.md#deforming-cloth) paths are in place. The [Air retest](docs/RESULTS.md#private-preview-6) confirmed the Finder drop fix. Keep the desktop pasteboard test. Keep signing details and generated scenes out of Git. Build on [native strand geometry](docs/DESIGN.md#tapered-strands) with nonperiodic linear BasisCurves. Compare a direct .mote reference, headless USD, live Hydra edits and the app. Follow with Blender exchange and fibre transport. Retain the Plume joint comparison separately from object coverage. Preserve the pinned cloth and particle references. Follow with nested media, focused-light transport and compositing. See the [remaining capability gaps](docs/FEATURES.md#mote-evidence-for-these-workflows).
 
 Use the [material and texture comparison](docs/RESULTS.md#source-images-and-principled-materials) to investigate high energy samples, missing normal maps, transformed UVs, material groups and selected lighting differences. Keep Mapped as the default. Extend display views and colour-only denoising with guides and compare detail retention over several seeds. Reduce first-view setup and memory in Explore. Preserve the [camera-only restart tests](docs/RESULTS.md#camera-only-restarts), including the forced rebuild for adaptive geometry. Measure texture and geometry memory across import, final film and Explore. Keep the [format matrix](docs/INTERFACES.md#blender-scene-import), native readers and [render set replay](docs/RESULTS.md#render-presets-and-material-editing) intact. Keep all downloaded geometry, maps, conversions and private renders outside public commits.
 

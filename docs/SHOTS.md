@@ -41,6 +41,8 @@ The first [point prototype implementation](INTERFACES.md#point-prototypes) inclu
 
 ## 4. Hair, fur and fabric
 
+**First geometry pass.** [Linear strands](INTERFACES.md#tapered-strands) use an analytic sweep on both backends. The [Plume and Whiskers checks](RESULTS.md#tapered-strands) cover ordinary surfaces, taper, selection and editing. Upcoming exchange tests should compare native and translated diameters in metres, including a mirrored nonuniform instance, and reject unsupported bases explicitly.
+
 **Grooms.** Support [BasisCurves](https://openusd.org/release/api/class_usd_geom_basis_curves.html) and evaluated Blender hair with linear, Bézier, B-spline and Catmull–Rom bases, basis-specific endpoints, periodicity, taper, normals, ribbon twist, root UVs, strand ID and motion. Start with CPU swept-radius tests and a verified Metal curve path. Label any tessellated fallback with its resolution error and cost. Accelerate in strand groups with conservative bounds. Preserve widths under nonuniform transforms.
 
 **Scattering.** Start with a normalized fibre model for reflection, transmission and internal reflection. Expose pigment or absorption, redness, dye, IOR, cuticle tilt, longitudinal and azimuthal roughness, glints, per-strand variation and multiple scattering. Separate physical quantities from groom-level art controls. Validate sampling densities and energy under white light. Test dark and pale grooms in rim light, a moving silhouette, thin whiskers against glass, memory per strand and temporal sparkle.

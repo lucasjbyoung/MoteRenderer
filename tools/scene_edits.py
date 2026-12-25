@@ -23,6 +23,8 @@ def resolve(doc, schema):
             if group=="instances":
                 row.setdefault("visibility",{})
             nested={"meshes":"refinement","materials":"displacement","instances":"visibility"}.get(group)
+            if group=="meshes" and "strands" in row:
+                nested="strands"
             if nested and nested in row:
                 for name,prop in spec["properties"][nested]["properties"].items():
                     if "default" in prop:

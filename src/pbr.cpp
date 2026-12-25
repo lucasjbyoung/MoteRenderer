@@ -52,7 +52,7 @@ inline Contact covered(WORLD world,Tables data,Query q,Contact hit,LOCAL const S
         auto p=resolveSurface(data,m,hit,surface.p,surface.n,q.d,s,depth+(technique?1:0),spread);
         if (dimension(key,1024+192*depth+64*technique+i)<p.geometry_opacity) break;
         q.nearT=nextafter(hit.t,1.e30f);
-        hit=traceMesh(world,q);
+        hit=traceScene(world,data,q);
     }
     return hit;
 }

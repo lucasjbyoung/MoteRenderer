@@ -249,7 +249,12 @@ private struct Status: View {
             if model.source != nil {
                 Text("\(shot.width) × \(shot.height)").fixedSize()
                 VerticalRule().frame(height:14)
-                Text("\(model.triangleCount) triangles").help("Instanced triangles before refinement")
+                if model.segmentCount > 0 {
+                    Text(model.segmentCount == 1 ? "1 segment" : "\(model.segmentCount.formatted()) segments")
+                        .help("\(model.segmentCount) strand segments and \(model.triangleCount) triangles before refinement")
+                } else {
+                    Text("\(model.triangleCount) triangles").help("Instanced triangles before refinement")
+                }
                 VerticalRule().frame(height:14)
             }
             Label(shot.backend == "metal" ? model.deviceName + "  ·  Metal" : "CPU",systemImage:"cpu")

@@ -749,6 +749,25 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             try await wait("Deformation export") { !model.saving }
             try require(model.lastExport == set,"Deformation export")
         }
+        model.open(Workspace.example("Plume"))
+        let feather = try await finished("Plume")
+        try require(model.exampleName == "Plume" && model.shot.spp == 32 &&
+                    model.segmentCount == 4172 && model.triangleCount == 2,"Strand example")
+        try await save("plume",.rgba)
+        try feather.geometry!.write(to:folder.appendingPathComponent("plume.geom"))
+        model.pick(2)
+        try require(model.selection == .object(1),"Strand picking")
+        try await mark("Plume")
+        model.editStrandWidth(1,1.65)
+        model.render()
+        let thick = try await finished("Plume width")
+        try require(thick.rgba != feather.rgba && thick.geometry != feather.geometry,"Strand width did not change the image")
+        try await save("thicker",.mote)
+        try await save("thicker",.rgba)
+        model.undo()
+        model.render()
+        let undoWidth = try await finished("Plume undo")
+        try require(undoWidth.rgba == feather.rgba && undoWidth.geometry == feather.geometry,"Strand undo")
         let layered = folder.appendingPathComponent("glaze.mote")
         if FileManager.default.fileExists(atPath:layered.path) {
             model.open(layered)

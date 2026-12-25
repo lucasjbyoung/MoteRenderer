@@ -1660,4 +1660,53 @@ With Particles open, dragging Meridian Motion onto the app failed to load it. Fi
 
 The portable CLI replayed Meridian Motion at frame 41 and Silk at 17.5, 32 spp, seed 42, Metal, geometry and motion respectively. Linear RGBA, geometry and PNG were byte identical to the earlier portable reference for each scene. Silk motion bytes also matched.
 
-The extracted app passed the Mac harness with the matching portable CLI and MCP. The simulated drop opened frame 41 in a render measured at 256.00 ms, followed by 269.82 ms at frame 2.5. Both raw comparisons passed. Peak child RSS was 528.0 MiB during the full harness. `python3 tools/deliver_preview.py --check "$ZIP"` passed and one `--send` transfer completed to the paired Mac. A physical Finder drag and the preview 6 launch on the Air remain unverified.
+The extracted app passed the Mac harness with the matching portable CLI and MCP. The simulated drop opened frame 41 in a render measured at 256.00 ms, followed by 269.82 ms at frame 2.5. Both raw comparisons passed. Peak child RSS was 528.0 MiB during the full harness. `python3 tools/deliver_preview.py --check "$ZIP"` passed and one `--send` transfer completed to the paired Mac. The tester subsequently confirmed that the Finder drop fix worked on the 8 GiB M2 Air. No new timings or separate hover and cancellation observations were supplied.
+
+## Tapered strands
+
+2026-12-25 · Apple M5 Max, 128 GiB, macOS 27.4, Xcode 27.3, Python 3.13.12. [Scene format and controls](INTERFACES.md#tapered-strands) · [derivation and layout](DESIGN.md#tapered-strands). All comparisons below use raw linear data before display. No external groom assets or additional dependencies.
+
+### Intersection controls
+
+`python3 tests/interfaces.py --strands` uses an [independent reference](../tests/strands.py) at 69 × 55. Minimise squared distance minus squared radius over the family of balls and bisect the camera ray for the first valid boundary. Each backend matched all hit and miss decisions and IDs. The error combines axial depth in metres and three normal components using Euclidean distance.
+
+| Case | Hits | Worst CPU | Worst Metal |
+| --- | ---: | ---: | ---: |
+| Constant diameter | 515 | 1.33e-6 | 1.05e-6 |
+| Linear taper | 420 | 2.89e-6 | 2.97e-6 |
+| Widening with mirrored nonuniform scale | 410 | 1.38e-5 | 1.40e-5 |
+| Near plane through the sweep | 442 | 3.35e-6 | 2.69e-6 |
+
+Axial and contained-tip probes, duplicate segment ordering, mixed linear triangle refinement and transformed selection bounds passed. The layered build also exercised OpenPBR and rejected explicit opacity, solid transmission and subsurface inputs. The [Whiskers fixture](../fixtures/whiskers.mote) at 160 × 100, 32 spp, seed 42 had zero ID differences and CPU/Metal relative RGB L2 of 1.75e-6. MCP exposed all four strand fields and the default multiplier. Invalid topology and widths failed. Independent edits to counts, centres, diameters and scale changed both buffers. Two MCP draws of each revision matched the corresponding CLI colour and geometry byte for byte.
+
+### Feather and grid
+
+[Plume](../fixtures/plume.py) uses seed 5729 to generate a gold shaft and 410 barbs in four groups with 4,172 total segments, three area lights and a two-triangle background. At 320 × 200, 8 spp and render seed 42, the first solver had relative RGB L2 of 0.01487 with four adjacent segment differences and one coverage difference. A fused ray residual and contacts relative to the first endpoint reduced the error to 0.005582. The remaining three differences in 64,000 centre rays were between adjacent segments on the same strand. Instance, material and light IDs all agreed. The colour error includes discontinuous secondary paths in a densely overlapping scene. Keep the exact Whiskers checks and report these differences separately.
+
+Rendered the full feather using `build/mote-render render build/Plume.mote --width 1280 --height 800 --spp 256 --seed 42 --aovs geometry --format all --output build/plume-final` after generating the scene as in the interface guide. One Metal run took 7.945 s through render, including 7.748 s GPU beauty, with other checks active. Inspected the PNG. The RGB half EXR and four float plus four unsigned geometry channels passed readback for all 1,024,000 pixels.
+
+### Strand timing and regressions
+
+Ran `make app` then `python3 bench/strands.py --before "$BEFORE/build/mote-render"` with the saved c16b497 executable and its original sibling source and shader files. Without `--before` only the strand tests run. Final pass after the desktop suites, Metal, geometry enabled, raw output, seed 42. Each row is a fresh process. Acceleration storage excludes the position table, temporary buffers and film. RSS is the peak process measurement from `/usr/bin/time -l`.
+
+| Scene | Film and spp | Load ms | Acceleration wall ms | Acceleration bytes | Beauty GPU ms | Render ms | RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Plume | 320 × 200 × 8 | 2.61 | 11.33 | 379,008 | 17.04 | 80.82 | 33.30 |
+| 10,000 strands | 160 × 100 × 4 | 30.17 | 11.54 | 803,520 | 2.07 | 97.92 | 31.41 |
+| 100,000 strands | 160 × 100 × 4 | 88.16 | 14.52 | 8,012,480 | 0.80 | 162.56 | 78.80 |
+
+The Plume CPU reference took 1,376.94 ms to render with 17.28 MiB peak RSS. Each grid has one group of two-point strands. The 10,000 and 100,000 grids covered 2,818 and 2,769 centre rays respectively and replayed exactly on Metal. Repeated beauty command times were 4.10 and 1.70 ms. This small fixed film measures sparse coverage and setup cost. It cannot establish throughput for a dense production groom. A separate 100,000-strand run with `MTL_DEBUG_LAYER=1` and `--hit-order stable` matched the Fast colour and geometry exactly.
+
+The original combined analytic pipeline raised the Particles GPU median from 30.22 to 38.92 ms under concurrent tests. Added a separate strand specialization. Two subsequent series each alternated ten launches per executable at 256 spp. Studio at 160 × 120 measured 14.53 → 13.96 and 12.68 → 13.46 ms, Particles at 240 × 144 measured 26.91 → 27.48 and 19.48 → 19.32 ms. All four series matched the old linear and geometry buffers exactly. Timings varied with concurrent load. No sustained speedup established.
+
+- `make -j6 test` passed, as did `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app` in a separate tree without the layered SDK. Repeated the final `--strands` suite there. Two copies of a tapered segment, one moving and one statically sheared, passed a four-slice midpoint shutter at 64 × 40, 8 spp on both backends. Centre geometry matched the instantaneous shot and motion vectors matched projected translation. Sheared animation keys remain invalid. Inspected the sphere and room PNGs and EXR windows at 320 × 200 and 160 × 120. Sphere, room, lens and fog relative linear L2 were 0.00005036, 0.00000104, 0.00000030 and 0.00000040. No existing thresholds changed.
+- `python3 tests/interfaces.py --minify --stress` passed including 32 replays per smooth-glass filter. Ran `build/boundaries` and `build/traversal` with `MTL_DEBUG_LAYER=1`.
+- Upstream OpenUSD 26.05 passed `make -j5 test-record` including headless primvars, `make test-viewer` and `make test-cli-usd`. Verified actual 597 × 540 Metal viewport edits and CLI half versus usdrecord float linear RGB relative L2 of 0.00021261 on Swarm. Isolated Blender 5.3.1 passed `make test-blender` and `make test-blender-ui`, including point clouds, cloth, multilayer passes and viewport edits. These are existing host paths. No new groom import was tested.
+- `MOTE_CAPTURE=Plume make -j5 test-app`, `make -j5 app-usd` and `python3 -u tests/mac_app.py --meridian "$DIR/Meridian Motion.mote"` passed. Inspected the selection panel and segment count. Opening Plume and setting Lagoon to 1.65 matched the respective CLI and MCP linear results. Base geometry matched too. The saved scene equalled the MCP edit. Undo restored both original buffers. The Meridian replacement at 41 and fractional frame at 2.5 matched the CLI.
+- Remaining gaps include subpixel coverage, joint interiors seen from inside the sweep, single-precision geometry far from its origin, stable per-strand passes, control-point motion, groom translation and a dedicated fibre model. The feather uses conductor and diffuse materials.
+
+### Private preview 7
+
+2026-12-25 · The portable arm64 app targets macOS 15.0, with system libraries only. The private Developer ID build passed the signed window suite. Apple accepted the single app in 20.59 s with zero issues. Stapled and verified the ticket. The 10,919,753-byte ZIP passed `unzip -tq`, extraction, signature, staple and Gatekeeper checks. Meridian Motion frame 41 and Silk frame 17.5 at 32 spp and seed 42 still matched their previous portable reference in RGBA, geometry and PNG, plus motion for Silk.
+
+The extracted app passed the full portable window harness on the M5 Max. Plume at 640 × 400 and 32 spp took 207.59 ms, followed by 290.02 ms for the width edit and 287.49 ms on undo. Peak child RSS was 533.0 MiB across the harness. These observations include concurrent work. The archive contains the previous motion examples plus Whiskers and the bundled Plume scene. The paired Mac check and one Taildrop transfer completed. Launch, timing and interaction on the receiving Air are pending.

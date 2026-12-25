@@ -50,18 +50,26 @@ struct Shot {
         defaults["format"] = "all"
         return defaults
     }
-    var triangles: Int {
+    var geometryCounts: (triangles:Int, segments:Int) {
         let meshes = scene["meshes"] as? [Record] ?? []
         let counts = meshes.map { mesh in
-            (mesh["indices"] as? NSArray)?.count ?? (mesh["indices"] as? Record)?["count"] as? Int ?? 0
+            let indices = (mesh["indices"] as? NSArray)?.count ?? (mesh["indices"] as? Record)?["count"] as? Int ?? 0
+            let group = mesh["strands"] as? Record
+            let segments = ((group?["points"] as? NSArray)?.count ?? 0) - ((group?["counts"] as? NSArray)?.count ?? 0)
+            return (indices / 3,segments)
         }
-        var count = instances.reduce(0) { $0 + counts[$1["mesh"] as! Int] / 3 }
+        var triangles = 0, segments = 0
+        func add(_ count:(Int,Int)) {
+            triangles += count.0
+            segments += count.1
+        }
+        for instance in instances { add(counts[instance["mesh"] as! Int]) }
         if let particles, let indices = particles["indices"] as? [Int],
            let prototypes = particles["prototypes"] as? [Record] {
-            let triangles = prototypes.map { counts[$0["mesh"] as! Int] / 3 }
-            for i in indices { count += triangles[i] }
+            let sizes = prototypes.map { counts[$0["mesh"] as! Int] }
+            for i in indices { add(sizes[i]) }
         }
-        return count
+        return (triangles,segments)
     }
 }
 
@@ -92,7 +100,7 @@ struct AppError: LocalizedError {
 
 // The model is owned by the main thread. Workers only receive immutable values.
 final class Workspace: ObservableObject {
-    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles"]
+    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume"]
     static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
     static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
@@ -123,6 +131,7 @@ final class Workspace: ObservableObject {
     @Published var dropURL: URL?
     @Published private(set) var shot = Shot(scene:[:],options:Shot.defaults)
     @Published private(set) var triangleCount = 0
+    @Published private(set) var segmentCount = 0
     @Published var finishing: FinishSession?
     var canFinish: Bool { completed != nil && !saving && !loading && !rendering && finishing == nil }
     func finishRender() {
@@ -170,6 +179,14 @@ final class Workspace: ObservableObject {
         guard var meshes = shot.scene["meshes"] as? [Record], meshes.indices.contains(index),
               meshes[index]["primitive"] != nil, ["sphere","disc"].contains(shape) else { return }
         meshes[index]["primitive"] = shape
+        edit { $0.scene["meshes"] = meshes }
+    }
+    func editStrandWidth(_ index:Int,_ scale:Double) {
+        guard (0.01...10).contains(scale), var meshes = shot.scene["meshes"] as? [Record],
+              meshes.indices.contains(index), var group = meshes[index]["strands"] as? Record,
+              (group["width_scale"] as? Double ?? 1) != scale else { return }
+        group["width_scale"] = scale
+        meshes[index]["strands"] = group
         edit { $0.scene["meshes"] = meshes }
     }
     private var objectLabels: [String] = []
@@ -227,6 +244,7 @@ final class Workspace: ObservableObject {
 
     func objectName(_ i: Int) -> String {
         if objectLabels.indices.contains(i) { return objectLabels[i] }
+        if exampleName == "Plume", let name = shot.instances[i]["id"] as? String { return name }
         if isAtelier {
             return ["Backdrop","Left plinth","Left trim","Right plinth","Right trim","Fluted vase","Glass bowl","Brass sphere","Clay sphere","Small sphere"][i]
         }
@@ -331,18 +349,19 @@ final class Workspace: ObservableObject {
                 var next = Shot(scene:doc,options:Shot.defaults)
                 let title = url.deletingPathExtension().lastPathComponent
                 let demo = Self.examples.contains(title) && url == Self.example(title)
-                if demo { next.options["spp"] = ["Studio","Motion","Particles"].contains(title) ? 128 : 1024 }
+                if demo && title != "Plume" { next.options["spp"] = ["Studio","Motion","Particles"].contains(title) ? 128 : 1024 }
                 // Bridge label arrays once, away from the outline and the main thread.
                 let objects = converted?.report["objects"] as? [String] ?? []
                 let materials = converted?.report["materials"] as? [String] ?? []
-                let triangles = next.triangles
+                let counts = next.geometryCounts
                 let ids = next.particles?["ids"] as? [Int] ?? []
                 let order = ids.indices.sorted { ids[$0] < ids[$1] }
                 DispatchQueue.main.async { [self, next] in
                     guard generation == token else { return }
                     pointOrder = order; objectLabels = objects; materialLabels = materials
                     selection = nil; panel = .render; importReport = converted?.report
-                    shot = next; original = next; triangleCount = triangles
+                    shot = next; original = next
+                    triangleCount = counts.triangles; segmentCount = counts.segments
                     basis = CGSize(width:next.width,height:next.height)
                     savedRevision = 0; modified = false; source = url
                     loading = false; completed = nil; previous = nil; lastExport = nil

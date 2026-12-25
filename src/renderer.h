@@ -10,6 +10,8 @@ struct Triangle { float3 a,b,c; uint object,primitive,mask,shape=Triangles; };
 struct CpuWorld {
     std::vector<Triangle> tris;
     std::vector<Instance> shapes;
+    struct Segment { float3 a,b,r; uint primitive; };
+    std::vector<Segment> segments;
     // Depth first, stackless. An internal node's escape skips both children.
     // Leaves index the original array so equal float distances retain draw order.
     struct Node {
@@ -61,9 +63,25 @@ struct CpuWorld {
         tree[id].escape=uint(tree.size());
     }
     explicit CpuWorld(const Geometry &g,bool accelerate=true) {
+        std::map<uint,uint> strandOffsets;
         for (uint i=0;i<g.instances.size();i++) {
             auto a=g.instances[i];
             auto m=g.meshes[a.mesh];
+            if (m.shape==LinearStrands) {
+                auto [base,fresh]=strandOffsets.emplace(a.mesh,uint(segments.size()));
+                auto span=Geometry::radialSpan(a);
+                uint shape=uint(shapes.size());
+                shapes.push_back(a);
+                for (uint j=0;j<m.count;j+=3) {
+                    auto p=g.vertices.data()+m.firstVertex+j;
+                    if (fresh) segments.push_back({p[0],p[1],p[2],j/3});
+                    auto x=point(a,p[0]),y=point(a,p[1]);
+                    auto lo=simd_min(x-span*p[2].x,y-span*p[2].y);
+                    auto hi=simd_max(x+span*p[2].x,y+span*p[2].y);
+                    tris.push_back({lo,hi,(lo+hi)*.5f,i,shape,a.mask,LinearStrands+base->second+j/3});
+                }
+                continue;
+            }
             if (m.shape) {
                 auto span=simd_abs(a.x)+simd_abs(a.y);
                 if (m.shape==UnitSphere) span+=simd_abs(a.z);
@@ -108,7 +126,12 @@ inline Contact traceMesh(const CpuWorld &world,Query q) {
             auto x=cross(a.y,a.z),y=cross(a.z,a.x),z=cross(a.x,a.y);
             float det=dot(a.x,x);
             auto local=[&](float3 v) { return vec(dot(x,v),dot(y,v),dot(z,v))/det; };
-            auto h=traceAnalytic(tr.shape,local(q.o-a.p),local(q.d),q.nearT,tr.object);
+            auto o=local(q.o-a.p),d=local(q.d);
+            Contact h;
+            if (tr.shape>=LinearStrands) {
+                const auto &s=world.segments[tr.shape-LinearStrands];
+                h=traceStrand(s.a,s.b,s.r,o,d,q.nearT,tr.object,s.primitive);
+            } else h=traceAnalytic(tr.shape,o,d,q.nearT,tr.object);
             if (h.t>=q.nearT && (h.t<q.farT || (h.t==q.farT && winner!=~0u && index<winner))) {
                 winner=index;
                 q.farT=h.t;

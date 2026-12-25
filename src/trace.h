@@ -23,6 +23,8 @@ using std::sqrt;
 using std::sin;
 using std::cos;
 using std::fmax;
+using std::fmin;
+using std::fabs;
 using uint = unsigned;
 #define LOCAL
 #endif

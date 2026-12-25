@@ -8,6 +8,8 @@ Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two sta
 
 Try [Particles](docs/INTERFACES.md#point-prototypes) to pick moving instances or **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery. Enable **Shutter** for whole-scene temporal sampling and choose **Motion** under Passes for projected vectors. See [limits and controls](docs/INTERFACES.md#shutter-and-reconstruction). Generate the four-second native film with `python3 bench/meridian.py --native-movie` using local Blender and FFmpeg.
 
+Open **Plume** to try [tapered strands](docs/INTERFACES.md#tapered-strands). Select **Lagoon** in the outline, change **Width scale** to 1.65 and render again. The 411 strands use existing metal and diffuse surfaces. [Groom import and fibre scattering](docs/SHOTS.md#4-hair-fur-and-fabric) are planned.
+
 The [cloth study](docs/INTERFACES.md#deforming-surfaces) captures evaluated Blender meshes for native animation with deformation blur, motion vectors and CLI or MCP replay.
 
 The Particles shelf uses [analytic spheres and discs](docs/INTERFACES.md#analytic-shapes). These work in mixed triangle scenes on CPU and Metal. The Blender render engine reads evaluated point clouds and the USD build can open [Beads](fixtures/beads.usda).
@@ -25,7 +27,7 @@ make -j4 app
 open build/Mote.app
 ```
 
-Mote opens **Atelier** and starts rendering. Click the elapsed time in the status bar to [inspect and copy the timings](docs/INTERFACES.md#performance-and-linear-comparison) for the finished frame. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. The scene outline, inspector and seven example scenes each collapse to leave more room for the image.
+Mote opens **Atelier** and starts rendering. Click the elapsed time in the status bar to [inspect and copy the timings](docs/INTERFACES.md#performance-and-linear-comparison) for the finished frame. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. The scene outline, inspector and eight example scenes each collapse to leave more room for the image.
 
 For repeatable renders of overlapping surfaces, set **Render → Hit order → Stable**. This spends extra GPU time resolving equal-distance intersections. The default is **Fast**. The same [setting](docs/INTERFACES.md#hit-order) works in presets, on the CLI and through MCP.
 
@@ -146,7 +148,7 @@ Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-
 
 ## Regression tests
 
-The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. [8 GiB MacBook Air M2 checks](docs/RESULTS.md#macbook-air-repeat-launches) on macOS 27.4 covered the standalone Studio render, Metal replay, laptop layout and Atelier completion on earlier builds. The [notarised motion preview](docs/RESULTS.md#private-motion-archive) passed its extracted-app tests on the M5 Max and [private delivery](docs/MAC.md#private-preview-delivery) completed. [Air preview 5](docs/RESULTS.md#macbook-air-motion-check) rendered Meridian Motion in 4.64 s and 4.48 s. A Finder drop from Particles needs a repeat on the Air with the new window handler. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
+The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. [8 GiB MacBook Air M2 checks](docs/RESULTS.md#macbook-air-repeat-launches) on macOS 27.4 covered the standalone Studio render, Metal replay, laptop layout and Atelier completion on earlier builds. The [notarised motion preview](docs/RESULTS.md#private-motion-archive) passed its extracted-app tests on the M5 Max and [private delivery](docs/MAC.md#private-preview-delivery) completed. [Air preview 5](docs/RESULTS.md#macbook-air-motion-check) rendered Meridian Motion in 4.64 s and 4.48 s. The tester confirmed the [preview 6 Finder drop fix](docs/RESULTS.md#private-preview-6) on the Air. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
 
 ```sh
 make test
