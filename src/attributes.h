@@ -23,7 +23,7 @@ struct Attributes {
     std::map<std::string,Primvar> uv;
 };
 struct Mapping {
-    SurfaceSlot slot{0,0,0,0,0,1};
+    SurfaceSlot slot{0,0,0,0,0,1,0};
     std::string uv="st";
 };
 struct Tile {
@@ -119,13 +119,13 @@ struct SurfaceData {
             check(id<materials.size(),"Unknown material mapping");
             auto s=bind.slot;
             auto kind=materials[id].kind;
-            check((kind==OpenPBR || s.colorMap || s.roughnessMap || s.normalMap) && !bind.uv.empty() &&
-                  (!s.colorMap || kind!=Dielectric) && (!s.roughnessMap || kind!=Diffuse) &&
+            check((kind==OpenPBR || s.colorMap || s.roughnessMap || s.normalMap || s.emissionMap) && !bind.uv.empty() &&
+                  (!s.emissionMap || kind==Diffuse) && (!s.colorMap || kind!=Dielectric) && (!s.roughnessMap || kind!=Diffuse) &&
                   s.strength>=0 && s.strength<=8,"Invalid material map");
             check(!(s.flags&~uint(FlipGreen|RoughGreen|RoughBlue)) && (!(s.flags&FlipGreen) || s.normalMap) &&
                   (!(s.flags&(RoughGreen|RoughBlue)) || s.roughnessMap) &&
                   (s.flags&(RoughGreen|RoughBlue))!=(RoughGreen|RoughBlue),"Invalid channel selectors");
-            for (auto m:{s.colorMap,s.normalMap,s.roughnessMap})
+            for (auto m:{s.colorMap,s.normalMap,s.roughnessMap,s.emissionMap})
                 check(m<=atlas.images.size(),"Unknown texture");
             check(!s.colorMap || atlas.images[s.colorMap-1].role!=HDR,"HDR textures require graph evaluation");
             for (auto m:{s.normalMap,s.roughnessMap})

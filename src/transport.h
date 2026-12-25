@@ -6,10 +6,19 @@ struct Material {
     float alpha,ior;
     uint kind,pad;
     float3 absorption={}; // RGB inverse metres inside a closed dielectric
+    float3 emission={};   // two-sided RGB radiance on diffuse meshes
 };
 struct Evaluation { float3 value; float pdf; };
 struct Scatter { float3 direction,weight; float pdf,etaScale; };
-struct AreaLight { float3 center,u,v,emission; }; // orthogonal half edges, front = u cross v
+// Rectangles retain their original four fields. For a point, emission is
+// radiant intensity and size is sphere radius. For a sun, center points
+// towards the source, emission is normal irradiance and size is angular diameter.
+enum EmitterKind : uint { RectangleEmitter, PointEmitter, SunEmitter };
+struct AreaLight {
+    float3 center,u,v,emission;
+    uint kind=RectangleEmitter;
+    float size=0;
+};
 // Exact 24-bit selection intervals shared by traversal and explicit sampling.
 struct SkyCell { float3 value; float end,pdf,high,low; };
 struct LightDistribution {
@@ -17,9 +26,9 @@ struct LightDistribution {
     float end[64],probability[64];
     uint skyWidth,skyHeight,sampleSky;
     float skyRotation;
-    uint splitVisibility;
+    uint splitVisibility,hasSun;
 };
-static_assert(sizeof(LightDistribution)==536 && sizeof(SkyCell)==32);
+static_assert(sizeof(LightDistribution)==540 && sizeof(SkyCell)==32);
 struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0; }; // right/up span half the image
 struct Medium { float extinction,albedo,g,pad; };
 // A zero ceiling leaves the default fixed-budget pipeline untouched.
@@ -37,7 +46,7 @@ struct Settings {
     uint width,height,seed,depth,roulette,first,count,independent;
     Medium medium;
 };
-static_assert(sizeof(Material)==48 && sizeof(Camera)==96 && sizeof(Settings)==144 && sizeof(AreaLight)==64);
+static_assert(sizeof(Material)==64 && sizeof(Camera)==96 && sizeof(Settings)==144 && sizeof(AreaLight)==80);
 
 // Uniform pupil, constant exposure. Focus is measured along the optical axis.
 struct CameraRay { float3 o,d; };
@@ -181,7 +190,23 @@ inline float areaPdf(AreaLight light,float3 delta) {
     float dist2=dot(delta,delta),proj=-dot(area,delta);
     return proj>0?dist2*sqrt(dist2)/proj:0.f;
 }
+// Stable solid angle for a small cap. Subtracting cos(theta) from one
+// directly loses narrow sun disks and distant spherical lights in FP32.
+inline float capHeight(float sin2) { return sin2/(1+sqrt(fmax(0.f,1-sin2))); }
+inline float3 capDirection(float3 axis,float height,float u,float w) {
+    float z=u*height;
+    return normalize(axis*(1-z)+sqrt(z*(2-z))*azimuth(axis,2*piM*w));
+}
 inline float emitterHit(AreaLight light,float3 o,float3 d) {
+    if (light.kind!=RectangleEmitter) {
+        if (light.kind!=PointEmitter || light.size==0) return -1;
+        float3 delta=light.center-o;
+        float b=dot(delta,d),r2=light.size*light.size;
+        float disc=r2-length_squared(delta-b*d);
+        if (disc<0 || b<=0) return -1;
+        // Outside-facing sphere. Only its near, emitting face is visible.
+        return (dot(delta,delta)-r2)/(b+sqrt(disc));
+    }
     float3 n=cross(light.u,light.v);
     float den=dot(n,d);
     if (den==0) return -1;

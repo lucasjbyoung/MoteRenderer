@@ -45,6 +45,60 @@ inline bool blockedByLight(Tables data,uint exclude,float3 p,float3 l,float near
     }
     return false;
 }
+// A point or directional delta has probability mass only. A finite
+// emitter has solid-angle density and competes with BSDF/phase sampling.
+struct LightSample { float3 delta,radiance; float pdf; };
+inline LightSample sampleEmitter(AreaLight a,float3 p,float u,float w) {
+    if (a.kind==RectangleEmitter) {
+        float3 delta=a.center-p+(2*u-1)*a.u+(2*w-1)*a.v;
+        return {delta,a.emission,areaPdf(a,delta)};
+    }
+    bool sun=a.kind==SunEmitter;
+    float3 delta=sun?a.center:a.center-p;
+    float d2=sun?1.f:dot(delta,delta);
+    if (!(d2>0)) return {vec(0),vec(0),0};
+    if (a.size==0) return {delta,a.emission/d2,1};
+    float r=sun?sin(.5f*a.size):a.size;
+    if (!sun && d2<=r*r) return {vec(0),vec(0),0};
+    float sin2=r*r/d2;
+    float height=capHeight(sin2);
+    if (height<=0) return {vec(0),vec(0),0};
+    float3 axis=sun?delta:normalize(delta);
+    float3 dir=capDirection(axis,height,u,w);
+    if (!sun) {
+        // Distance to the sampled point on the near hemisphere.
+        float z=u*height;
+        float reach=(d2-r*r)/(sqrt(d2)*(1-z)+sqrt(fmax(0.f,r*r-d2*z*(2-z))));
+        dir*=reach;
+    }
+    return {dir,a.emission/(piM*r*r),1/(2*piM*height)};
+}
+inline float3 finiteEndpoint(AreaLight a,float3 delta,float mass,float previousPdf) {
+    float pdf;
+    float3 radiance=a.emission;
+    if (a.kind==PointEmitter) {
+        float r2=a.size*a.size;
+        // The sampled direction ends at the near surface, so its length
+        // alone does not give the distance to the sphere centre.
+        pdf=1/(2*piM*capHeight(r2/dot(delta,delta)));
+        radiance/=piM*r2;
+    } else pdf=areaPdf(a,delta);
+    if (pdf<=0) return vec(0);
+    return radiance*(previousPdf>0?powerWeight(previousPdf,pdf*mass):1.f);
+}
+inline float3 sunlight(Tables data,float3 d,float previousPdf) {
+    float3 sum=vec(0);
+    for (uint i=0;i<data.distribution->count;i++) {
+        AreaLight a=data.lights[i];
+        if (a.kind!=SunEmitter || a.size==0 || dot(a.center,d)<=0) continue;
+        float r=sin(.5f*a.size);
+        float3 perpendicular=cross(a.center,d);
+        if (dot(perpendicular,perpendicular)>r*r) continue;
+        float pdf=data.distribution->probability[i]/(2*piM*capHeight(r*r));
+        sum+=(a.emission/(piM*r*r))*(previousPdf>0?powerWeight(previousPdf,pdf):1.f);
+    }
+    return sum;
+}
 // Lens rays share an axial plane, not a spherical distance. Keep origins at
 // the pupil for depths, texture footprints and participating media.
 inline float cameraMinimum(Camera c,float3 direction) {
@@ -122,7 +176,7 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
     }
     if (emitter<data.distribution->count) {
         AreaLight light=data.lights[emitter];
-        float3 n=normalize(cross(light.u,light.v));
+        float3 n=light.kind==PointEmitter?normalize(ray0.o+t*ray0.d-light.center):normalize(cross(light.u,light.v));
         return {t*axial,n.x,n.y,n.z,0,0,0,emitter+1};
     }
     return {};

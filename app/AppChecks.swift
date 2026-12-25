@@ -541,9 +541,23 @@ import AppKit
             try await wait("restore camera") { !session.busy }
             try require(session.converted?.image.rgba == first.image.rgba,"Reset external view")
         }
+        let lamps = first.report["source_lights"] as? [Record] ?? []
+        let sun = lamps.firstIndex { $0["kind"] as? String == "sun" }
+        if sun != nil {
+            session.set("lighting","source")
+            try await wait("source daylight") { !session.busy }
+            try require(session.error == nil && session.converted?.image.rgba != first.image.rgba,"No daylight change")
+            try await mark("Daylight")
+        }
         model.live = false
         model.accept(session)
         _ = try await finished("External fast")
+        if let i = sun {
+            try require(model.shot.lights.count == lamps.count && model.shot.lights[i]["kind"] as? String == "sun",
+                        "Lost source emitters")
+            model.select(.light(i))
+            try await mark("Sun")
+        }
         model.edit(scene:false) { $0.options["hit_order"] = "stable" }
         model.render()
         let image = try await finished("External stable")

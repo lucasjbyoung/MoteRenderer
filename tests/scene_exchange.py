@@ -1,5 +1,8 @@
 """Use original data through separately installed Blender. Never touch a user session."""
+import base64
 import json
+import struct
+import zlib
 import os
 from pathlib import Path
 import subprocess
@@ -46,6 +49,44 @@ def exercise(work, command):
         assert len(set(originals[ext][0::16])) > 2
         print("Exchange %s %.2f ms, %s PASS" % (ext,elapsed,log.splitlines()[-1].split("output=")[0]))
     assert originals["usdc"] == originals["usdz"] == originals["usd"]
+    sunroom = work/"sunroom.blend"
+    frozen = work/"sunroom.moteimport"
+    frozen.write_text(command("import-scene",sunroom,"--report"))
+    result = json.loads(frozen.read_text())
+    report = result["report"]
+    assert (report["glass_parts"],report["shadow_bypasses"],report["emission_maps"]) == (1,1,1)
+    assert "environment" not in result["snapshot"] and len(result["snapshot"]["lights"]) == 1
+    daylight = json.loads(command("import-scene",frozen,"--lighting","source"))
+    lamps = {v.get("kind","rectangle"):v for v in daylight["lights"]}
+    assert len(lamps)==3 and lamps["sun"]["direction"]==[0,1,0]
+    assert lamps["sun"]["irradiance"]==[2]*3 and abs(lamps["sun"]["angle"]-.1)<1e-6
+    assert lamps["point"]["center"]==[0,3,1] and abs(lamps["point"]["radius"]-.2)<1e-6
+    assert max(abs(c-1) for c in lamps["point"]["intensity"])<1e-6
+    assert daylight["environment"]["intensity"]==.5
+    glass = next(i for i in daylight["instances"] if "visibility" in i)
+    mat = daylight["materials"][glass["material"]]
+    assert mat["kind"]=="dielectric" and abs(mat["ior"]-1.52)<1e-6 and mat["alpha"]==.0625
+    assert glass["visibility"]=={"shadow":False}
+    glow = next(m for m in daylight["materials"] if "emission" in m)
+    assert glow["emission"]==[3]*3
+    tile = daylight["textures"][glow["maps"]["emission"]]
+    pixels = zlib.decompress(base64.b64decode(tile["tiles"][0]["pixels"]["zlib"]))
+    rgb = struct.unpack_from("<3f",pixels,len(pixels)//2+tile['width']//2*12)
+    # Use the centre of the chart, away from both rasterized tile edges.
+    # Allow 0.005% relative RGB for the external image and colour round trip.
+    assert max(abs(a/b-1) for a,b in zip(rgb,(.5,1,4)))<5e-5,rgb
+    solid = json.loads(command("import-scene",frozen,"--shading","solid","--lighting","source"))
+    assert "textures" not in solid and not any("emission" in m for m in solid["materials"])
+    clay = json.loads(command("import-scene",frozen,"--shading","clay","--lighting","source"))
+    assert "textures" not in clay and all("visibility" not in i for i in clay["instances"])
+    scene = work/"daylight.mote"
+    scene.write_text(json.dumps(daylight))
+    log = command("render",scene,"--output",work/"daylight","--spp","8","--width","96","--height","72",
+                  "--format","raw","--aovs","geometry")
+    assert "Mote Metal samples=" in log
+    linear = (work/"daylight/frame.rgba").read_bytes()
+    assert max(pixel[2] for pixel in struct.iter_unpack("<4f",linear))>=12
+    print("Packed HDR chart, glass, shadow override, source sun, point and World PASS")
     blend = work/"studio.blend"
     args = ["--camera","2","--shading","clay","--lighting","source"]
     edit = json.loads(command("import-scene",blend,*args))
@@ -55,7 +96,7 @@ def exercise(work, command):
     scene.write_text(json.dumps(edit))
     command("import-scene",blend,"--camera","5000",fail=True)
     command("import-scene",scene,fail=True)
-    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--blender-scene",blend],
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--blender-scene",blend,"--blender-scene",sunroom],
                           cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
         try:
             c = Client(p)
@@ -67,6 +108,14 @@ def exercise(work, command):
             assert {k:props[k] for k in schema} == schema
             assert c.call("info")["origins"]["studio"] == "blender_snapshot"
             blend.unlink()  # No source access from now on.
+            frozen.unlink()
+            sunroom.unlink()
+            source = c.call("import_scene",scene="sunroom",lighting="source")
+            assert "pixels" not in source["report"]["source_environment"]
+            variant = source["revision"]
+            assert json.loads(c.snapshot("sunroom",variant))==daylight
+            job = c.call("render",scene="sunroom",revision=variant,spp=8,width=96,height=72,aovs="geometry")["job"]
+            assert c.wait(job)["state"]=="complete" and c.read(job,"rgba")==linear
             def convert(**kwargs):
                 return c.call("import_scene",scene="studio",**kwargs)
             assert convert(dry_run=True)["report"]["selected"] == 1

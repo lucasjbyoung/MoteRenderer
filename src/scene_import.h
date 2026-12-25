@@ -79,9 +79,14 @@ inline NSDictionary *sceneVariant(NSDictionary *source,NSDictionary *args) {
     for (NSString *key in @[@"width",@"height",@"camera"]) doc[key]=view[key];
     if ([options[@"lighting"] isEqual:@"source"]) {
         NSArray *lamps=report[@"source_lights"];
-        check([lamps isKindOfClass:NSArray.class] && lamps.count,"No supported source rectangles. Use preview lighting.");
-        doc[@"lights"]=lamps;
+        NSDictionary *sky=report[@"source_environment"];
+        check([lamps isKindOfClass:NSArray.class] && (lamps.count || sky),"No supported source lights or World. Use preview lighting.");
+        if (lamps.count) doc[@"lights"]=lamps;
+        else [doc removeObjectForKey:@"lights"];
+        if (sky) doc[@"environment"]=sky;
+        else [doc removeObjectForKey:@"environment"];
     } else {
+        [doc removeObjectForKey:@"environment"];
         check(view[@"light"]!=nil,"Missing preview light");
         doc[@"lights"]=@[view[@"light"]];
     }
@@ -90,9 +95,23 @@ inline NSDictionary *sceneVariant(NSDictionary *source,NSDictionary *args) {
         for (id surface in doc[@"materials"]) {
             check([surface isKindOfClass:NSDictionary.class],"Invalid imported surface");
             NSMutableDictionary *item=[surface mutableCopy];
+            // A map gain alone is not a constant light source.
+            if ([item[@"maps"] isKindOfClass:NSDictionary.class] && item[@"maps"][@"emission"])
+                [item removeObjectForKey:@"emission"];
             [item removeObjectForKey:@"maps"];
             if ([options[@"shading"] isEqual:@"clay"]) [materials addObject:@{@"kind":@"diffuse",@"color":@[@.55,@.55,@.55]}];
             else [materials addObject:item];
+        }
+        if ([options[@"shading"] isEqual:@"clay"]) {
+            // Glass-specific transparent shadows must not leak into clay.
+            NSMutableArray *instances=[NSMutableArray array];
+            for (id item in doc[@"instances"]) {
+                check([item isKindOfClass:NSDictionary.class],"Invalid imported instance");
+                NSMutableDictionary *copy=[item mutableCopy];
+                [copy removeObjectForKey:@"visibility"];
+                [instances addObject:copy];
+            }
+            doc[@"instances"]=instances;
         }
         doc[@"materials"]=materials;
         [doc removeObjectForKey:@"textures"];

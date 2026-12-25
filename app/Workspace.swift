@@ -200,7 +200,12 @@ final class Workspace: ObservableObject {
         return k == "open_pbr_surface" ? "OpenPBR" : k.capitalized
     }
     func lightName(_ i: Int) -> String {
-        isAtelier ? ["Key light","Rim light","Top light"][i] : "Area light \(i+1)"
+        if isAtelier { return ["Key light","Rim light","Top light"][i] }
+        switch shot.lights[i]["kind"] as? String {
+        case "sun": return "Sun \(i+1)"
+        case "point": return "Point light \(i+1)"
+        default: return "Area light \(i+1)"
+        }
     }
 
     func zoomPixels() { zoom = pixelZoom; pan = .zero }

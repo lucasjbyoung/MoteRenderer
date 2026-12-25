@@ -3,6 +3,7 @@
 struct SurfaceSlot {
     uint flags,first,colorMap,roughnessMap,normalMap;
     float strength;
+    uint emissionMap;
 };
 struct Corner { float3 uv,normal; };
 enum AttributeBits : uint { HasUV=1, HasNormal=2, FlipGreen=4, RoughGreen=8, RoughBlue=16 };
@@ -15,4 +16,4 @@ struct TextureInfo {
     uint address,filter,role;
     float bias;
 };
-static_assert(sizeof(Corner)==32 && sizeof(SurfaceSlot)==24 && sizeof(TextureInfo)==48);
+static_assert(sizeof(Corner)==32 && sizeof(SurfaceSlot)==28 && sizeof(TextureInfo)==48);

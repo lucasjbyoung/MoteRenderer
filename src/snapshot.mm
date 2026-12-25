@@ -57,7 +57,9 @@ struct MeshReader {
     template<class T> std::vector<T> unpack(NSDictionary *d,unsigned width) {
         uint n=indexValue(d[@"count"]);
         id encoded=d[@"zlib"];
-        check(d.count==2 && n && n<=remaining/(sizeof(T)*width) && [encoded isKindOfClass:NSString.class],
+        id delta=d[@"delta"];
+        check(!delta || (width==1 && CFGetTypeID((__bridge CFTypeRef)delta)==CFBooleanGetTypeID()),"Invalid index encoding");
+        check(d.count==2u+bool(delta) && n && n<=remaining/(sizeof(T)*width) && [encoded isKindOfClass:NSString.class],
               "Invalid or oversized packed mesh");
         std::vector<T> raw(size_t(n)*width);
         uLongf bytes=raw.size()*sizeof(T);
@@ -70,7 +72,12 @@ struct MeshReader {
         return raw;
     }
     std::vector<uint> indices(id values) {
-        if ([values isKindOfClass:NSDictionary.class]) return unpack<uint>(values,1);
+        if ([values isKindOfClass:NSDictionary.class]) {
+            auto ix=unpack<uint>(values,1);
+            if ([values[@"delta"] boolValue])
+                for (size_t j=1;j<ix.size();++j) ix[j]+=ix[j-1];
+            return ix;
+        }
         std::vector<uint> ix;
         for (id x in array(values)) ix.push_back(indexValue(x));
         return ix;
@@ -100,7 +107,7 @@ struct MeshReader {
 #ifdef MOTE_PBR
 #include "graph_reader.h"
 #endif
-void readTextures(Snapshot &s,id textures) {
+void readTextures(Snapshot &s,id textures,MeshReader &reader) {
     if (!textures) return;
     check(array(textures).count>0,"Empty texture list");
     NSDictionary *spec=controls()[@"snapshot"][@"properties"][@"textures"][@"items"][@"properties"];
@@ -122,7 +129,7 @@ void readTextures(Snapshot &s,id textures) {
         for (id input in array(d[@"tiles"])) {
             auto tile=object(input,@"textures.tiles");
             Tile t{indexValue(tile[@"number"]),{}};
-            for (id p in array(tile[@"pixels"])) t.pixels.push_back(vector3(p));
+            t.pixels=reader.vectors(tile[@"pixels"],3);
             tiles.push_back(std::move(t));
         }
         s.surfaces.atlas.add(tex,std::move(tiles));
@@ -205,16 +212,36 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     }
     check(!d[@"light"] || !d[@"lights"],"Specify only one of light or lights");
     NSArray *lights=d[@"light"] ? @[d[@"light"]] : array(d[@"lights"] ?: @[]);
-    check(!d[@"lights"] || lights.count,"Empty rectangle list");
+    check(!d[@"lights"] || lights.count,"Empty light list");
     for (id item in lights) {
         auto l=object(item,@"light");
-        s.lights.push_back({vector3(l[@"center"]),vector3(l[@"u"]),vector3(l[@"v"]),vector3(l[@"emission"])});
+        id kind=l[@"kind"] ?: @"rectangle";
+        NSArray *shapes=controls()[@"snapshot"][@"properties"][@"light"][@"oneOf"];
+        auto shape=[shapes indexOfObjectPassingTest:^BOOL(NSDictionary *item,NSUInteger,BOOL *) {
+            return [item[@"properties"][@"kind"][@"const"] isEqual:kind];
+        }];
+        check(shape!=NSNotFound,"Unknown light kind");
+        for (NSString *name in l) check(shapes[shape][@"properties"][name]!=nil,"Unexpected field for light kind");
+        AreaLight a{};
+        if ([kind isEqual:@"rectangle"]) {
+            a={vector3(l[@"center"]),vector3(l[@"u"]),vector3(l[@"v"]),vector3(l[@"emission"])};
+        } else {
+            bool sun=[kind isEqual:@"sun"];
+            a.kind=sun?SunEmitter:PointEmitter;
+            a.center=vector3(l[sun?@"direction":@"center"]);
+            a.emission=vector3(l[sun?@"irradiance":@"intensity"]);
+            double size=scalar(l[sun?@"angle":@"radius"] ?: @0);
+            check(size==0 || (size>=1e-6 && size<=(sun?M_PI:1.e6)),"Invalid light size");
+            a.size=float(size);
+        }
+        s.lights.push_back(a);
     }
     if (d[@"medium"]) {
         auto m=object(d[@"medium"],@"medium");
         r.medium={float(scalar(m[@"extinction"])),float(scalar(m[@"albedo"])),float(scalar(m[@"g"])),0};
     }
-    readTextures(s,d[@"textures"]);
+    MeshReader reader;
+    readTextures(s,d[@"textures"],reader);
     for (id item in array(d[@"materials"])) {
         auto m=object(item,@"materials");
         NSArray *kinds=controls()[@"snapshot"][@"properties"][@"materials"][@"items"][@"properties"][@"kind"][@"enum"];
@@ -240,6 +267,8 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             auto &binding=s.surfaces.mappings[uint(s.materials.size())];
             if (maps[@"uv_set"]) binding.uv=attributeName(maps[@"uv_set"]);
             binding.slot.colorMap=ref(@"color");
+            binding.slot.emissionMap=ref(@"emission");
+            check(!binding.slot.emissionMap || m[@"emission"],"Emission texture requires mesh radiance");
             binding.slot.roughnessMap=ref(@"roughness");
             binding.slot.normalMap=ref(@"normal");
             auto selection=[&](NSString *name){
@@ -263,11 +292,12 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
                 binding.slot.strength=scalar(maps[@"strength"]);
             }
         }
+        check(kind==Diffuse || !m[@"emission"],"Only diffuse surfaces take mesh radiance");
         s.materials.push_back({vector3(m[@"color"]),float(scalar(m[@"alpha"] ?: @0)),
                                float(scalar(m[@"ior"] ?: @1)),uint(kind),0,
-                               m[@"absorption"]?vector3(m[@"absorption"]):vec(0)});
+                               m[@"absorption"]?vector3(m[@"absorption"]):vec(0),
+                               m[@"emission"]?vector3(m[@"emission"]):vec(0)});
     }
-    MeshReader reader;
     for (id item in array(d[@"meshes"])) {
         auto mesh=object(item,@"meshes");
         auto v=reader.vectors(mesh[@"vertices"],3);
@@ -353,8 +383,13 @@ void writeSnapshot(const Snapshot &s) { @autoreleasepool {
         @"shift":@[@(double(c.shiftX)),@(double(c.shiftY))]};
     auto lights=[NSMutableArray array],materials=[NSMutableArray array];
     auto meshes=[NSMutableArray array],instances=[NSMutableArray array];
-    for (auto &l:s.lights)
-        [lights addObject:@{@"center":xyz(l.center),@"u":xyz(l.u),@"v":xyz(l.v),@"emission":xyz(l.emission)}];
+    for (auto &l:s.lights) {
+        if (l.kind==PointEmitter)
+            [lights addObject:@{@"kind":@"point",@"center":xyz(l.center),@"intensity":xyz(l.emission),@"radius":@(l.size?std::max(1.e-6,double(l.size)):0)}];
+        else if (l.kind==SunEmitter)
+            [lights addObject:@{@"kind":@"sun",@"direction":xyz(l.center),@"irradiance":xyz(l.emission),@"angle":@(l.size?std::clamp(double(l.size),1.e-6,M_PI):0)}];
+        else [lights addObject:@{@"center":xyz(l.center),@"u":xyz(l.u),@"v":xyz(l.v),@"emission":xyz(l.emission)}];
+    }
     for (auto &m:s.materials) {
 #ifdef MOTE_PBR
         if (m.kind==OpenPBR) {
@@ -365,12 +400,17 @@ void writeSnapshot(const Snapshot &s) { @autoreleasepool {
         check(m.kind==Diffuse || m.kind==Conductor,"Cannot export this USD material");
         NSMutableDictionary *item=[@{@"kind":m.kind==Diffuse?@"diffuse":@"conductor",
                                       @"color":xyz(m.color)} mutableCopy];
+        if (simd_reduce_max(m.emission)>0) item[@"emission"]=xyz(m.emission);
         if (m.kind==Conductor) item[@"alpha"]=@(double(m.alpha));
         auto maps=s.surfaces.mappings.find(uint(materials.count));
         if (maps!=s.surfaces.mappings.end()) {
             auto &b=maps->second;
             NSMutableDictionary *inputs=[@{@"uv_set":[NSString stringWithUTF8String:b.uv.c_str()]} mutableCopy];
             if (b.slot.colorMap) inputs[@"color"]=@(b.slot.colorMap-1);
+            if (b.slot.emissionMap) {
+                item[@"emission"]=xyz(m.emission);
+                inputs[@"emission"]=@(b.slot.emissionMap-1);
+            }
             if (b.slot.roughnessMap) inputs[@"roughness"]=@(b.slot.roughnessMap-1);
             if (b.slot.flags&RoughGreen) inputs[@"roughness_channel"]=@"green";
             if (b.slot.flags&RoughBlue) inputs[@"roughness_channel"]=@"blue";

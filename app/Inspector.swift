@@ -339,6 +339,11 @@ struct Inspector: View {
                     }),supportsOpacity:false).labelsHidden()
                 }
             }
+            if kind == "Diffuse" {
+                axis("Emission  ·  Linear RGB",m["emission"] as? [Double] ?? [0,0,0]) { next in
+                    material(i,"emission",next.map { max(0,$0) })
+                }
+            }
             if let a = m["alpha"] as? Double, kind == "Conductor" {
                 SettingRow(title:"Roughness α") {
                     ValueField(title:"Alpha",value:a,digits:3,range:0.02...1) { material(i,"alpha",$0) }.frame(width:90)
@@ -365,9 +370,33 @@ struct Inspector: View {
         switch model.selection {
         case .light(let i):
             let lamp = shot.lights[i]
-            InspectorGroup(title:model.lightName(i),icon:"lightbulb") {
-                axis("Position  ·  X, Y, Z",lamp["center"] as! [Double]) { setLamp(i,"center",$0) }
-                axis("Emission  ·  R, G, B",lamp["emission"] as! [Double]) { setLamp(i,"emission",$0.map { max(0,$0) }) }
+            let kind = lamp["kind"] as? String ?? "rectangle"
+            let sun = kind == "sun"
+            let point = kind == "point"
+            InspectorGroup(title:model.lightName(i),icon:sun ? "sun.max" : "lightbulb") {
+                let power = sun ? "irradiance" : (point ? "intensity" : "emission")
+                if sun {
+                    axis("Towards sun  ·  X, Y, Z",lamp["direction"] as! [Double]) { xyz in
+                        let length = sqrt(xyz.reduce(0){ $0+$1*$1 })
+                        if length > 0 { setLamp(i,"direction",xyz.map { $0/length }) }
+                    }
+                } else {
+                    axis("Position  ·  X, Y, Z",lamp["center"] as! [Double]) { setLamp(i,"center",$0) }
+                }
+                let label = sun ? "Irradiance  ·  W/m²" : (point ? "Intensity  ·  W/sr" : "Emission  ·  R, G, B")
+                axis(label,lamp[power] as! [Double]) { setLamp(i,power,$0.map { max(0,$0) }) }
+                if sun || point {
+                    let key = sun ? "angle" : "radius"
+                    let factor = sun ? 180/Double.pi : 1
+                    let name = sun ? "Diameter (°)" : "Radius (m)"
+                    SettingRow(title:name) {
+                        ValueField(title:name,value:(lamp[key] as? Double ?? 0)*factor,digits:5,
+                                   range:0...(sun ? 180 : 1e6)) { value in
+                            setLamp(i,key,value == 0 ? 0 : max(1e-6,value/factor))
+                        }.frame(width:98)
+                    }
+                    Text("Set to zero for sharp shadows.").font(.caption).foregroundStyle(Theme.muted)
+                }
             }
         case .object(let i):
             let item = shot.instances[i], index = item["material"] as! Int
@@ -410,7 +439,7 @@ struct Inspector: View {
             }.foregroundStyle(Theme.muted).padding(25)
         }
     }
-    func setLamp(_ i:Int,_ key:String,_ value:[Double]) {
+    func setLamp(_ i:Int,_ key:String,_ value:Any) {
         model.edit { shot in
             var lamps = shot.lights; lamps[i][key] = value
             if shot.scene["light"] != nil { shot.scene["light"] = lamps[0] }

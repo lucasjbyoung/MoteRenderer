@@ -150,7 +150,11 @@ struct Snapshot {
         auto fog=settings.medium;
         check(std::isfinite(fog.extinction) && fog.extinction>=0 && fog.albedo>=0 && fog.albedo<=1 &&
               std::abs(fog.g)<=.95f,"Invalid medium");
+        bool emissive=false;
         for (auto m:materials) {
+            check(finite3(m.emission) && simd_reduce_min(m.emission)>=0 && simd_reduce_max(m.emission)<=1.e20f &&
+                  (m.kind==Diffuse || simd_reduce_max(m.emission)==0),"Invalid mesh radiance");
+            emissive|=simd_reduce_max(m.emission)>0;
             if (m.kind==OpenPBR) {
                 check(m.pad<surfaces.program.size() && surfaces.program[m.pad].a<surfaces.program.size()-m.pad,
                       "Invalid surface program");
@@ -182,11 +186,19 @@ struct Snapshot {
               (!policy.noise || (policy.minimum>0 && policy.minimum<=policy.ceiling &&
                 policy.pilot>=4 && policy.pilot<=256)),"Invalid adaptive sampling settings");
         environment.validate();
-        check((!lights.empty() || environment.width || !surfaces.program.empty()) && lights.size()<=64,"Expected rectangles or an environment");
+        check((emissive || !lights.empty() || environment.width || !surfaces.program.empty()) && lights.size()<=64,"Expected up to 64 emitters or an environment");
         for (auto r:lights) {
-            float area=4*length(cross(r.u,r.v));
-            check(finite3(r.center) && orthogonal(r.u,r.v) && std::isfinite(area) && area>0 &&
-                  finite3(r.emission) && simd_reduce_min(r.emission)>=0,"Invalid light");
+            check(finite3(r.center) && finite3(r.emission) && simd_reduce_min(r.emission)>=0,"Invalid light");
+            if (r.kind==RectangleEmitter) {
+                float area=4*length(cross(r.u,r.v));
+                check(orthogonal(r.u,r.v) && std::isfinite(area) && area>0,"Invalid rectangle");
+            } else {
+                check(r.kind==PointEmitter || r.kind==SunEmitter,"Unknown emitter");
+                if (r.kind==SunEmitter) check(std::abs(length(r.center)-1)<1e-5f,"Expected a unit direction towards the sun");
+                check(r.size==0 || (r.size>=1.e-6f && r.size<=(r.kind==SunEmitter?piM:1.e6f)),
+                      "Light size must be zero or at least 1e-6, up to pi radians or 1e6 metres");
+                check(simd_reduce_max(r.emission)<=1.e20f,"Excessive light strength");
+            }
         }
     }
 };
@@ -207,7 +219,11 @@ inline LightDistribution lightDistribution(const Snapshot &scene) {
     for (uint i=0;i<out.count;++i) {
         auto r=scene.lights[i];
         auto c=r.emission;
-        weights[i]=length(cross(r.u,r.v))*(.2126*c.x+.7152*c.y+.0722*c.z);
+        // Total flux divided by 4 pi for finite emitters. For an infinite
+        // source use irradiance over a unit-radius sphere as a power proxy.
+        if (r.kind==SunEmitter && r.size>0) out.hasSun=1;
+        double factor=r.kind==PointEmitter?1.0:r.kind==SunEmitter?.25:length(cross(r.u,r.v));
+        weights[i]=factor*(.2126*c.x+.7152*c.y+.0722*c.z);
         total+=weights[i];
     }
     double sum=0;

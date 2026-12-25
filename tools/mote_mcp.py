@@ -439,6 +439,11 @@ class Server:
                 self.write_conversion(destination, model["snapshot"], checked=kind=="scene")
                 if not dry:
                     self.revisions[new] = record
+                # Environment pixels are available through paged snapshot
+                # inspection. Keep large images out of import summaries.
+                sky = model["report"].get("source_environment")
+                if kind=="scene" and isinstance(sky,dict):
+                    sky.pop("pixels",None)
                 return content(dict(record, valid=True, dry_run=dry, report=model["report"],
                                     relink=args.get("relink", []),relink_packed=args.get("relink_packed", [])))
             if name == "mote_inspect":

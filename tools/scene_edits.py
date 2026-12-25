@@ -9,6 +9,12 @@ PAGE_BYTES = 48 * 1024
 def resolve(doc, schema):
     """Expand optional defaults on a freshly decoded snapshot for inspection only."""
     fields = schema["properties"]
+    light = fields["light"]["properties"]
+    for row in ([doc["light"]] if "light" in doc else doc.get("lights",[])):
+        kind = row.setdefault("kind",light["kind"]["default"])
+        size = {"sun":"angle","point":"radius"}.get(kind)
+        if size:
+            row.setdefault(size,light[size]["default"])
     for group, rows in (("environment", [doc["environment"]] if "environment" in doc else []),
                         ("camera", [doc["camera"]]), ("meshes",doc["meshes"]), ("instances", doc["instances"]),
                         ("materials", doc["materials"]), ("textures", doc.get("textures", []))):
@@ -36,10 +42,13 @@ def resolve(doc, schema):
                         needed = {"strength":"normal", "normal_y":"normal", "roughness_channel":"roughness"}.get(key)
                         if "default" in prop and (not needed or needed in maps):
                             maps.setdefault(key, prop["default"])
-                if row["kind"] != "dielectric":
+                if row["kind"] == "conductor":
                     continue
                 branch = next(item["properties"] for item in spec["oneOf"]
                               if item["properties"]["kind"]["const"] == row["kind"])
+                if row["kind"] == "diffuse":
+                    row.setdefault("emission",branch["emission"]["default"])
+                    continue
                 row.setdefault("alpha", branch["alpha"]["default"])
             for name, prop in spec["properties"].items():
                 if "default" in prop and not (group=="materials" and name in ("nodes","inputs","uv_set")):
@@ -54,7 +63,7 @@ def inactive(doc, settings):
     if settings.get("backend") == "cpu":
         notes["hit_order"] = "CPU already breaks equal-distance ties by instance and primitive ID."
     if len(doc.get("lights", [])) <= 1:
-        notes["light_sampling"] = "At most one rectangle to select."
+        notes["light_sampling"] = "At most one emitter to select."
     if "environment" in doc:
         sky = doc["environment"]
         if not sky.get("intensity", 1) or doc.get("medium", {}).get("extinction", 0):

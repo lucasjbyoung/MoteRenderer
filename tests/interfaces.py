@@ -654,9 +654,9 @@ def controls_test(c, tools):
     fields = schema["snapshot"]["properties"]
     assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment".split())
     assert fields["lights"]["items"] == fields["light"]
-    groups = dict(camera="eye forward right up shift radius focus near_clip", light="center u v emission",
+    groups = dict(camera="eye forward right up shift radius focus near_clip", light="kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
-                  medium="extinction albedo g", materials="kind color alpha ior absorption maps",
+                  medium="extinction albedo g", materials="kind color alpha ior absorption maps emission",
                   textures="width height tiles space wrap filter bias missing",
                   meshes="vertices indices uv_sets normals refinement", instances="mesh material transform mask visibility")
     if "openpbr" in native:
@@ -684,7 +684,9 @@ def controls_test(c, tools):
     assert c.call("inspect", scene="studio")["value"] == original
     resolved = c.call("inspect", scene="studio", view="resolved")["value"]
     assert resolved["camera"] == dict(original["camera"], shift=[0,0], radius=0, focus=0, near_clip=0)
-    assert resolved["instances"][0]["mask"] == 255 and resolved["materials"] == original["materials"]
+    assert resolved["instances"][0]["mask"] == 255
+    assert resolved["materials"] == [dict(m,emission=[0]*3) if m["kind"]=="diffuse" else m
+                                     for m in original["materials"]]
     assert "mask" not in c.call("inspect", scene="studio", path="/instances/0")["value"]
     assert set(c.call("validate", scene="studio", depth=1)["inactive"]) == {"light_sampling", "roulette","min_spp","pilot_spp"}
     page = c.call("inspect", scene="studio", path="/meshes/1/vertices", limit=2)
@@ -828,14 +830,18 @@ def controls_test(c, tools):
         layered.update(materials=[dict(kind="open_pbr_surface",uv_set="UVMap",displacement=dict(value=.01),nodes={
             "paint":dict(op="image",type="color3",inputs=dict(texture=0))},
             inputs=dict(base_color={"node":"paint"},coat_weight=.5))])
+    # daylight exercises the other mutually exclusive emitter shapes and
+    # the diffuse radiance map independently from the conductor swatch.
+    from daylight import edited_lights, glowing_material
+    daylight = dict(light=edited_lights(),materials=[glowing_material()])
     for key, names in groups.items():
         covered = set()
-        for doc in (expected, full, weave, refined, layered):
+        for doc in (expected, full, weave, refined, layered, daylight):
             rows = doc.get(key, {})
             covered.update(set().union(*rows) if isinstance(rows, list) else set(rows))
         assert set(names.split()) == covered
     for key, sub, row in (("instances","visibility",full["instances"][0]["visibility"]),
-                          ("materials","maps",weave["materials"][0]["maps"]),
+                          ("materials","maps",weave["materials"][0]["maps"] | glowing_material()["maps"]),
                           ("meshes","uv_sets",weave["meshes"][0]["uv_sets"][0]),
                           ("meshes","normals",weave["meshes"][0]["normals"]),
                           ("textures","tiles",weave["textures"][0]["tiles"][0])):
@@ -1204,6 +1210,11 @@ def mcp():
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
     if "--usd" not in sys.argv:
+        if "--daylight" in sys.argv or len(sys.argv) == 1:
+            from daylight import exercise
+            exercise(work,command)
+            if "--daylight" in sys.argv:
+                sys.exit(0)
         if "--hits" in sys.argv or len(sys.argv) == 1:
             hit_order_test()
             if "--hits" in sys.argv:

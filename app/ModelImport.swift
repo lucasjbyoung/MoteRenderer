@@ -37,6 +37,7 @@ final class ModelImport: ObservableObject, Identifiable {
     private let engine = MREngine()
     private var generation = 0
     private var work: DispatchWorkItem?
+    private var conversionTime: TimeInterval?
     init(url: URL, external:Bool = false) {
         self.url = url
         self.external = external
@@ -105,7 +106,9 @@ final class ModelImport: ObservableObject, Identifiable {
                 guard let scene = output["snapshot"] as? Record, let report = output["report"] as? Record else {
                     throw AppError("The model could not be converted.")
                 }
-                let elapsed = -start.timeIntervalSinceNow
+                // Subsequent variants reuse the same frozen conversion.
+                let elapsed = self.conversionTime ?? -start.timeIntervalSinceNow
+                if self.external { self.conversionTime = elapsed }
                 var settings = Shot.defaults
                 let aspect = Double(scene["width"] as? Int ?? 960) / Double(scene["height"] as? Int ?? 600)
                 settings["width"] = max(1,Int(min(480,300*aspect).rounded()))
@@ -316,9 +319,16 @@ struct ImportSheet: View {
                 choice("lighting","Lighting",["Preview","Source"])
                 choice("shading","Materials",["Mapped","Solid","Clay"])
                 Rule()
-                Label(String(report["packed_maps"] as? Int ?? 0)+" colour maps",systemImage:"photo")
+                Label(String(report["packed_maps"] as? Int ?? 0)+" texture maps",systemImage:"photo")
                 Label(String(max(0,views.count-1))+" perspective cameras",systemImage:"camera")
-                Text("Preview lighting adds a soft light behind the near plane. Source uses supported rectangles only.")
+                let count = (report["source_lights"] as? [Record])?.count ?? 0
+                let sky = report["source_environment"] != nil
+                Label("\(count) source lights" + (sky ? " + World" : ""),systemImage:"sun.max")
+                if let glass = report["glass_parts"] as? Int, glass > 0 {
+                    Label("\(glass) glass parts",systemImage:"square.on.square")
+                }
+                Text(session.settings["lighting"] == "source" ?
+                     "Using supported lights from the scene." : "A soft preview light illuminates this view. Choose Source to use the scene lighting.")
                     .font(.callout).foregroundStyle(Theme.subtle)
             } else if session.busy {
                 Text("Evaluating the scene and preparing a Metal preview…").foregroundStyle(Theme.subtle)

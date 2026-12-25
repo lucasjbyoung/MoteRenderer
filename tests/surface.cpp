@@ -102,7 +102,7 @@ void smoothGlassChecks() {
                       {vec(0,1,0),normalize(vec(-.1f,.5f,1))}};
     Tables data{};
     data.positions=positions; data.indices=ix; data.meshes=&mesh; data.objects=&a; data.corners=corners;
-    SurfaceSlot slot{HasNormal,0,0,0,0,1};
+    SurfaceSlot slot{HasNormal,0,0,0,0,1,0};
     Settings s{};
     s.width=1024; s.height=768;
     for (float side:{-1.f,1.f}) {
@@ -174,7 +174,7 @@ void frameChecks() {
     Settings config{};
     config.width=config.height=16;
     config.camera={vec(0,0,1),vec(0,0,-1),vec(1,0,0),vec(0,1,0),0,0,0,0};
-    SurfaceSlot slot{HasNormal,0,0,0,0,1};
+    SurfaceSlot slot{HasNormal,0,0,0,0,1,0};
     auto normal=[&]() {
         return mappedSurface(data,slot,Contact{1,.25f,.25f,0,0},vec(0,0,1),vec(0,0,-1),config,0,material,RaySpread{});
     };

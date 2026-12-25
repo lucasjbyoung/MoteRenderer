@@ -201,6 +201,47 @@ if MODE == "exchange":
                         ("obj",bpy.ops.wm.obj_export)):
         options = {"start":1,"end":1,"as_background_job":False} if ext == "abc" else {}
         assert 'FINISHED' in writer(filepath=str(OUT/("studio."+ext)),**options)
+    # Save a separate lighting fixture. The ten format controls stay unchanged.
+    sun = bpy.data.lights.new("Sun",'SUN')
+    sun.energy,sun.angle,sun.normalize = 2,.1,True
+    add("Sun",sun,(0,0,4))
+    bulb = bpy.data.lights.new("Bulb",'POINT')
+    bulb.energy,bulb.shadow_soft_size,bulb.normalize = 4*math.pi,.2,True
+    add("Bulb",bulb,(0,-1,3))
+    scene.world = bpy.data.worlds.new("Sky")
+    sky = scene.world.node_tree.nodes["Background"]
+    sky.inputs["Color"].default_value = (.4,.3,.2,1)
+    sky.inputs["Strength"].default_value = .5
+    glass = bpy.data.materials["Clay"].node_tree
+    bsdf = glass.nodes["Principled BSDF"]
+    bsdf.inputs["Transmission Weight"].default_value = 1
+    bsdf.inputs["Roughness"].default_value = .25
+    bsdf.inputs["IOR"].default_value = 1.52
+    mix = glass.nodes.new("ShaderNodeMixShader")
+    glass.links.new(glass.nodes.new("ShaderNodeLightPath").outputs["Is Shadow Ray"],mix.inputs[0])
+    glass.links.new(bsdf.outputs[0],mix.inputs[1])
+    glass.links.new(glass.nodes.new("ShaderNodeBsdfTransparent").outputs[0],mix.inputs[2])
+    glass.links.new(mix.outputs[0],glass.nodes["Material Output"].inputs["Surface"])
+    image = bpy.data.images.new("Glow",width=4,height=4,float_buffer=True)
+    image.pixels.foreach_set([.25,.5,2,1]*16)
+    image.filepath_raw = str(OUT/"glow.exr")
+    image.file_format = "OPEN_EXR"
+    image.save()
+    image.pack()
+    bpy.data.meshes["Floor"].uv_layers.new()
+    floor = bpy.data.materials["Floor"].node_tree
+    tex = floor.nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    scale = floor.nodes.new("ShaderNodeVectorMath")
+    scale.operation = "SCALE"
+    scale.inputs["Scale"].default_value = 2
+    floor.links.new(tex.outputs["Color"],scale.inputs[0])
+    shader = floor.nodes["Principled BSDF"]
+    floor.links.new(scale.outputs[0],shader.inputs["Emission Color"])
+    shader.inputs["Emission Strength"].default_value = 3
+    bpy.context.view_layer.update()
+    assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"sunroom.blend"))
+    (OUT/"glow.exr").unlink()
     print("Scene exchange fixtures PASS")
 elif MODE == "world":
     mote_engine.register()

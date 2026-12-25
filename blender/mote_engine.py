@@ -158,9 +158,10 @@ def surface(material, scale, active_uv, textures, resources):
 
 
 def emitter(lamp, matrix, scale):
-    require(lamp.type == 'AREA' and lamp.shape in {'SQUARE', 'RECTANGLE'} and
-            not lamp.use_temperature and lamp.spread >= math.pi - 1e-5,
-            "Use a plain square or rectangular area light with full spread")
+    require(lamp.type in {"SUN","POINT"} or (lamp.type == 'AREA' and
+            lamp.shape in {'SQUARE', 'RECTANGLE'} and lamp.spread >= math.pi - 1e-5),
+            "Use a sun, point or rectangular area light with full spread")
+    require(lamp.use_shadow and lamp.energy>=0,"Expected a nonnegative, shadow-casting light")
     tint = [1, 1, 1]
     if lamp.node_tree:
         output = next((n for n in lamp.node_tree.nodes if n.type == 'OUTPUT_LIGHT' and n.is_active_output), None)
@@ -169,6 +170,20 @@ def emitter(lamp, matrix, scale):
         require(shader.type == 'EMISSION' and not any(i.is_linked for i in shader.inputs),
                 "Only constant light emission is supported")
         tint = [c * shader.inputs['Strength'].default_value for c in shader.inputs['Color'].default_value[:3]]
+    power = lamp.energy * 2**lamp.exposure
+    if lamp.use_temperature:
+        tint = [x*y for x,y in zip(tint,lamp.temperature_color)]
+    rgb = [c*t for c,t in zip(lamp.color,tint)]
+    require(min(rgb)>=0,"Negative light colour")
+    if lamp.type in {"POINT","SUN"}:
+        require(lamp.normalize,"Use normalized point or sun lighting")
+        if lamp.type == "SUN":
+            angle = lamp.angle
+            require(0 <= angle <= math.pi, "Sun diameter exceeds a hemisphere")
+            return dict(kind="sun", direction=world(matrix.to_3x3().col[2].normalized()),
+                        irradiance=[c*power for c in rgb], angle=angle)
+        return dict(kind="point", center=world(matrix.translation*scale),
+                    intensity=[c*power/(4*math.pi) for c in rgb], radius=lamp.shadow_soft_size*scale)
     u, v, z = matrix.to_3x3().col
     u = u * (.5 * lamp.size * scale)
     v = v * (-.5 * (lamp.size if lamp.shape == 'SQUARE' else lamp.size_y) * scale)
@@ -176,9 +191,9 @@ def emitter(lamp, matrix, scale):
         v.negate()
     area = 4 * u.cross(v).length
     require(area > 0, "Invalid emitter area")
-    radiance = lamp.energy * 2**lamp.exposure / (math.pi * (area if lamp.normalize else 1))
+    radiance = power / (math.pi * (area if lamp.normalize else 1))
     return dict(center=world(matrix.translation * scale), u=world(u), v=world(v),
-                emission=[c * t * radiance for c, t in zip(lamp.color, tint)])
+                emission=[c*radiance for c in rgb])
 
 
 def environment(world_data):
@@ -279,7 +294,7 @@ def snapshot(graph):
     emission = any(m["kind"]=="open_pbr_surface" and m.get("inputs",{}).get("emission_luminance")
                    for m in materials)
     require(len(lights) <= 64 and (lights or sky or emission) and instances,
-            "Mote needs mesh faces and rectangles, a World or a mesh emitter")
+            "Mote needs mesh faces and up to 64 lights, a World or a mesh emitter")
     data = dict(version=1, meshes=meshes, materials=materials, instances=instances)
     if lights:
         data["lights"] = lights
@@ -759,7 +774,7 @@ class MOTE_PT_sampling(bpy.types.Panel):
             self.layout.prop(context.scene, "mote_pilot_spp")
         self.layout.prop(context.scene, "mote_geometry_passes")
         self.layout.prop(context.scene, "mote_sampling_passes")
-        self.layout.label(text="Area lights and World background")
+        self.layout.label(text="Area, sun, point and World lighting")
 
 
 def refresh_passes(scene, context):
@@ -846,49 +861,209 @@ def packed_mesh_array(values, dtype):
     data = np.ascontiguousarray(values, dtype=dtype)
     # Transforms and camera records remain editable JSON. Only dense arrays
     # are packed, without reducing precision or quantizing positions.
-    return dict(count=len(data), zlib=base64.b64encode(zlib.compress(data, 1)).decode("ascii"))
+    info = dict(count=len(data))
+    if dtype=="<u4":
+        # UV corner indices often advance by one for whole surfaces.
+        # Unsigned differences preserve every bit across backward jumps.
+        data = np.diff(data.reshape(-1),prepend=np.uint32(0))
+        info["delta"] = True
+    info["zlib"] = base64.b64encode(zlib.compress(data,1)).decode("ascii")
+    return info
 
 
-def preview_material(mat, uv, textures, images):
-    # Preserve constants and simple packed base-colour maps. Never evaluate
-    # an arbitrary graph to bake or recover an unsupported shader.
+def exchange_glass(mat):
+    """Translate only an active, fully transmitting constant dielectric.
+
+    A common shadow override mixes that shader with a white Transparent
+    shader using Is Shadow Ray. Keep the override on this material slot.
+    """
     tree = mat.node_tree if mat else None
-    shader = next((n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if tree else None
+    if not tree:
+        return None,False
+    def source(socket):
+        return socket.links[0].from_node if socket.is_linked else None
+    output = next((n for n in tree.nodes if n.type=="OUTPUT_MATERIAL" and n.is_active_output),None)
+    if not output or output.inputs["Volume"].is_linked:
+        return None,False
+    node = source(output.inputs["Surface"])
+    bypass = False
+    if node and node.type=="MIX_SHADER" and not node.mute:
+        selector,main,shadow = node.inputs[:3]
+        path,clear = source(selector),source(shadow)
+        if (path and path.type=="LIGHT_PATH" and selector.links[0].from_socket.name=="Is Shadow Ray"
+                and clear and clear.type=="BSDF_TRANSPARENT" and not clear.mute
+                and not clear.inputs["Color"].is_linked
+                and all(c==1 for c in clear.inputs["Color"].default_value[:3])):
+            node,bypass = source(main),True
+    if not node or node.mute or node.type not in {"BSDF_PRINCIPLED","BSDF_GLASS"}:
+        return None,False
+    inputs = node.inputs
+    if node.type=="BSDF_PRINCIPLED":
+        for name,wanted in (("Transmission Weight",1),("Metallic",0),("Alpha",1)):
+            if inputs[name].is_linked or inputs[name].default_value!=wanted:
+                return None,False
+    if inputs["IOR"].is_linked or inputs["Roughness"].is_linked:
+        return None,False
+    eta = inputs["IOR"].default_value
+    if not 1.01<=eta<=3:
+        return None,False
+    roughness = inputs["Roughness"].default_value
+    return dict(kind="dielectric",color=[1,1,1],ior=eta,
+                alpha=max(.02,roughness**2) if roughness else 0),bypass
+
+
+def active_principled(mat):
+    tree = mat.node_tree if mat else None
+    output = next((n for n in tree.nodes if n.type=='OUTPUT_MATERIAL' and n.is_active_output),None) if tree else None
+    if not output or not output.inputs["Surface"].is_linked:
+        return None
+    node = output.inputs["Surface"].links[0].from_node
+    return node if node.type=='BSDF_PRINCIPLED' and not node.mute else None
+
+
+def packed_branch(socket):
+    # Only consider graphs with packed image inputs. Never inspect group
+    # implementations. Blender evaluates the artist's linked sockets.
+    pending = [link.from_node for link in socket.links]
+    visited = set()
+    found = False
+    while pending:
+        node = pending.pop()
+        if node in visited:
+            continue
+        visited.add(node)
+        if node.type=='TEX_IMAGE':
+            image = node.image
+            if not image or not image.packed_file or image.source!='FILE' or node.projection!='FLAT':
+                return False
+            w,h = image.size
+            if min(w,h)<=0 or w*h>32*1024*1024:
+                return False
+            found = True
+        elif node.type in {'TEX_COORD','NEW_GEOMETRY','OBJECT_INFO','CAMERA','LIGHT_PATH','SCRIPT'}:
+            return False
+        pending.extend(link.from_node for pin in node.inputs for link in pin.links)
+    return found
+
+
+def uv_tiles(jobs, size):
+    # Render a temporary orthographic UV chart. This approximates one tile
+    # of colour, not a BSDF or a lighting bake. The source is never saved.
+    if not jobs:
+        return {}
+    scene = bpy.data.scenes.new("Mote UV chart")
+    scene.render.engine = 'CYCLES'
+    scene.cycles.samples = 1
+    scene.cycles.use_denoising = False
+    scene.cycles.use_adaptive_sampling = False
+    scene.cycles.filter_width = .01
+    scene.cycles.device = 'CPU'
+    scene.render.use_compositing = False
+    scene.render.use_sequencer = False
+    scene.render.resolution_percentage = 100
+    side = math.ceil(math.sqrt(len(jobs)))
+    n = side*size
+    scene.render.resolution_x = scene.render.resolution_y = n
+    cam = bpy.data.cameras.new("UV")
+    cam.type, cam.ortho_scale = 'ORTHO', side
+    obj = bpy.data.objects.new("UV camera",cam)
+    scene.collection.objects.link(obj)
+    obj.location = (side*.5,side*.5,2)
+    scene.camera = obj
+    for i,(mat,key) in enumerate(jobs):
+        duplicate = mat.copy()
+        tree = duplicate.node_tree
+        pin = active_principled(duplicate).inputs[key]
+        socket = pin.links[0].from_socket
+        emit = tree.nodes.new("ShaderNodeEmission")
+        tree.links.new(socket,emit.inputs["Color"])
+        output = next(t for t in tree.nodes if t.type=='OUTPUT_MATERIAL' and t.is_active_output)
+        tree.links.new(emit.outputs[0],output.inputs["Surface"])
+        for k in ("Volume","Displacement"):
+            for link in list(output.inputs[k].links):
+                tree.links.remove(link)
+        mesh = bpy.data.meshes.new("Unit tile")
+        corners = [(0,0),(1,0),(1,1),(0,1)]
+        mesh.from_pydata([(x,y,0) for x,y in corners],[],[(0,1,2,3)])
+        uv = mesh.uv_layers.new(name="st")
+        for loop in mesh.loops:
+            uv.uv[loop.index].vector = corners[loop.vertex_index]
+        mesh.materials.append(duplicate)
+        tile = bpy.data.objects.new("UV tile",mesh)
+        scene.collection.objects.link(tile)
+        tile.location = (i%side,i//side,0)
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    scene.render.image_settings.color_depth = "32"
+    with tempfile.TemporaryDirectory() as folder:
+        scene.render.filepath = str(Path(folder)/"tiles.exr")
+        require('FINISHED' in bpy.ops.render.render(scene=scene.name,write_still=True),"UV preview failed")
+        image = bpy.data.images.load(scene.render.filepath,check_existing=False)
+        data = np.empty(n*n*4,dtype=np.float32)
+        image.pixels.foreach_get(data)
+        chart = data.reshape(n,n,4)
+    result = {}
+    for i,job in enumerate(jobs):
+        x,y = (i%side)*size,(i//side)*size
+        pixels = chart[y:y+size,x:x+size,:3].reshape(-1,3)
+        if np.isfinite(pixels).all():
+            result[job] = np.clip(pixels,0,65504 if job[1]=="Emission Color" else 1)
+    return result
+
+
+def exchange_tiles():
+    base,glow = [],[]
+    for mat in sorted(bpy.data.materials,key=lambda item:item.name):
+        shader = active_principled(mat)
+        if not shader:
+            continue
+        vals = shader.inputs
+        if not vals["Emission Strength"].is_linked and vals["Emission Strength"].default_value>0 and packed_branch(vals["Emission Color"]):
+            glow.append((mat,"Emission Color"))
+        if packed_branch(vals["Base Color"]):
+            base.append((mat,"Base Color"))
+    charts = {}
+    for jobs,size in ((glow[:4],512),(base[:60],128)):
+        try:
+            charts.update(uv_tiles(jobs,size))
+        except (OSError,RuntimeError,ValueError):
+            # A missing Cycles engine or failed chart leaves geometry usable.
+            continue
+    return charts,len(glow)+len(base)-len(charts)
+
+
+def preview_material(mat, uv, textures, tiles):
+    shader = active_principled(mat)
     if not shader:
-        return dict(kind="diffuse", color=list(mat.diffuse_color[:3]) if mat else [.55]*3)
+        return dict(kind="diffuse",color=np.clip(mat.diffuse_color[:3],0,1).tolist() if mat else [.55]*3)
     socket = shader.inputs["Base Color"]
     tint = list(socket.default_value[:3])
     texture = socket.links[0].from_node if socket.is_linked else None
-    if texture and texture.type == 'RGB':
+    if texture and texture.type=='RGB':
         tint = list(texture.outputs[0].default_value[:3])
-    desc = dict(kind="diffuse", color=np.clip(tint, 0, 1).tolist())
-    if shader.inputs["Metallic"].default_value >= .5:
-        desc.update(kind="conductor", alpha=max(.02, shader.inputs["Roughness"].default_value**2))
-    if not uv or not texture or texture.type != 'TEX_IMAGE':
-        return desc
-    image = texture.image
-    if (not image or not image.packed_file or image.source != 'FILE' or
-            texture.projection != 'FLAT'):
-        return desc
-    if image not in images:
-        w,h = image.size
-        if w*h == 0 or w*h > 16777216 or len(images) == 64:
-            return desc
-        # The isolated converter owns its in-memory datablocks. Never save
-        # this downsampled preview back to the source or the image file.
-        factor = min(128/max(w,h), 1)
-        w,h = max(1,round(w*factor)),max(1,round(h*factor))
-        if factor < 1:
-            image.scale(w,h)
-        rgba = np.empty(w*h*4,dtype=np.float32)
-        image.pixels.foreach_get(rgba)
-        pixels = rgba.reshape(-1,4)
-        if not np.isfinite(pixels).all() or not np.all(pixels[:,3] == 1):
-            return desc
-        images[image] = len(textures)
-        textures.append(dict(width=w, height=h, space="linear", wrap="repeat", filter="trilinear",
-                             tiles=[dict(number=1001,pixels=pixels[:,:3].clip(0,1).astype(float).round(6).tolist())]))
-    desc.update(color=[1,1,1], maps=dict(color=images[image],uv_set="st"))
+    desc = dict(kind="diffuse",color=np.clip(tint,0,1).tolist())
+    if shader.inputs["Metallic"].default_value>=.5:
+        desc.update(kind="conductor",alpha=max(.02,shader.inputs["Roughness"].default_value**2))
+    def attach(key,socket,scale):
+        pixels = tiles.get((mat.original,socket))
+        if not uv or pixels is None:
+            return False
+        size = math.isqrt(len(pixels))
+        maps = desc.setdefault("maps",dict(uv_set="st"))
+        maps[key] = len(textures)
+        desc[key] = [scale]*3
+        textures.append(dict(width=size,height=size,space="hdr" if key=="emission" else "linear",
+                             wrap="repeat",filter="trilinear",
+                             tiles=[dict(number=1001,pixels=packed_mesh_array(pixels,"<f4"))]))
+        return True
+    attach("color","Base Color",1)
+    strength = shader.inputs["Emission Strength"]
+    emission = shader.inputs["Emission Color"]
+    if desc["kind"]=="diffuse" and not strength.is_linked and strength.default_value>0:
+        value = strength.default_value
+        if not emission.is_linked:
+            desc["emission"] = [c*value for c in emission.default_value[:3]]
+        else:
+            attach("emission","Emission Color",value)
     return desc
 
 
@@ -933,11 +1108,13 @@ def scene_views(graph, lo, hi):
 def exchange_file(source, destination):
     require(bpy.app.background and bpy.app.online_access is False, "Start a private offline background process")
     require('FINISHED' in read_exchange(source), "Blender could not open the scene")
+    tiles,missed = exchange_tiles()
     graph = bpy.context.evaluated_depsgraph_get()
     scale = graph.scene_eval.unit_settings.scale_length
     meshes, materials, instances, textures = [], [], [], []
     objects, names, lights = [], [], []
-    slots, images, skipped = {}, {}, {}
+    slots, skipped = {}, {}
+    shadow_bypass = set()
     lo,hi = np.full(3,np.inf),np.full(3,-np.inf)
     faces = dropped = 0
 
@@ -990,7 +1167,10 @@ def exchange_file(source, destination):
             if binding not in slots:
                 slots[binding] = len(materials)
                 names.append(mat.name if mat else "Default")
-                materials.append(preview_material(mat,uv is not None,textures,images))
+                glass,bypass = exchange_glass(mat)
+                if bypass:
+                    shadow_bypass.add(slots[binding])
+                materials.append(glass or preview_material(mat,uv is not None,textures,tiles))
             material = slots[binding]
             unique,refs = np.unique(idx[use].reshape(-1),return_inverse=True)
             positions = points[unique]
@@ -1024,27 +1204,44 @@ def exchange_file(source, destination):
     materials = [materials[m] for m in material_ids]
     names = [names[m] for m in material_ids]
     instances = [dict(mesh=i,material=material_ids[m]) for i,m in enumerate(bindings)]
+    for item,m in zip(instances,bindings):
+        if m in shadow_bypass:
+            item["visibility"] = dict(shadow=False)
     image_ids = {}
     for material in materials:
         if "maps" in material:
             maps = material["maps"]
-            maps["color"] = image_ids.setdefault(maps["color"],len(image_ids))
+            for field in ("color","emission"):
+                if field in maps:
+                    maps[field] = image_ids.setdefault(maps[field],len(image_ids))
     textures = [textures[i] for i in image_ids]
-    lights.sort(key=lambda light: (light["center"],light["u"],light["v"],light["emission"]))
+    lights.sort(key=lambda light: json.dumps(light,sort_keys=True))
+    try:
+        sky = environment(graph.scene_eval.world)
+    except ValueError:
+        skipped["WORLD"] = 1
+        sky = None
     views,active = scene_views(graph,lo,hi)
     doc = dict(version=1,meshes=meshes,materials=materials,instances=instances)
     if textures:
         doc["textures"] = textures
     notes = ["Static evaluated meshes with face normals. Curves, animation and volumes are omitted.",
-             "Opaque preview materials approximate shader graphs. Packed base colour previews use the active UVs at up to 128 px. Coordinate nodes are skipped.",
-             "Preview uses a soft camera light. Source lighting supports plain rectangular emitters only."]
+             "Simplified materials. Clear glass preserves IOR, roughness and supported shadow overrides. No glass tint or nested interiors.",
+             "Packed UV previews cover one repeating tile, 128 px for colour and 512 px for emission. View and object inputs can differ."]
+    if missed:
+        notes.append(f"{missed} packed inputs exceeded the preview budget or failed chart evaluation.")
     if dropped:
         notes.append(f"Discarded {dropped} collapsed or sub-threshold triangles.")
     if skipped:
         notes.append("Skipped " + ", ".join(f"{n} {kind.lower()}" for kind,n in sorted(skipped.items())) + ".")
     report = dict(format=source.suffix[1:].upper(),blender=bpy.app.version_string,objects=objects,materials=names,
                   views=views,active=active,source_lights=lights,bounds=[lo.tolist(),hi.tolist()],meshes=len(meshes),
-                  triangles=faces,discarded=dropped,packed_maps=len(textures),warnings=notes)
+                  triangles=faces,discarded=dropped,packed_maps=len(textures),warnings=notes,
+                  emission_maps=sum(t["space"]=="hdr" for t in textures),
+                  glass_parts=sum(materials[i["material"]]["kind"]=="dielectric" for i in instances),
+                  shadow_bypasses=sum("visibility" in i for i in instances))
+    if sky:
+        report["source_environment"] = sky
     with destination.open("x") as stream:
         json.dump(dict(snapshot=doc,report=report),stream,allow_nan=False,separators=(",",":"))
 

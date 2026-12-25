@@ -132,7 +132,8 @@ struct Outline: View {
                                 if include(model.lightName(i)) {
                                     OutlineRow(label:model.lightName(i),selected:model.selection == .light(i),
                                                action:{ model.select(.light(i)) }) {
-                                        Image(systemName:"lightbulb").foregroundStyle(Theme.gold)
+                                        Image(systemName:lamps[i]["kind"] as? String == "sun" ? "sun.max" : "lightbulb")
+                                            .foregroundStyle(Theme.gold)
                                     } trailing: { }
                                 }
                             }

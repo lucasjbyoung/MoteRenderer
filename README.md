@@ -28,16 +28,16 @@ python3 fixtures/interchange.py build/models
 open -a "$PWD/build/Mote.app" build/models/Galleria.glb
 ```
 
-For larger scenes, [import via Blender](docs/INTERFACES.md#blender-scene-import). Mote can preview **BLEND, FBX, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ** using a separately installed Blender. Choose **Load Preview** only for trusted sources. Select the camera, materials and lighting, then click **Import Scene**. This path evaluates a static mesh snapshot. It approximates complex shaders and lighting. Its output is a normal Mote scene, ready to render without Blender.
+For larger scenes, [import via Blender](docs/INTERFACES.md#blender-scene-import). Mote can preview **BLEND, FBX, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ** using a separately installed Blender. Choose **Load Preview** only for trusted sources. Select the camera, materials and lighting, then click **Import Scene**. **Preview** supplies a soft light. Choose **Source** to render supported area, sun and point lights and the World. Check the counts and warnings. [Window glass and packed emission](docs/RESULTS.md#source-daylight-and-glazing) can now bring daylight and a photographed backdrop into an interior. This path evaluates a static mesh snapshot. It approximates complex shaders and lighting. Its output is a normal Mote scene, ready to render without Blender.
 
 ```sh
-build/mote-render import-scene "/path/to/room.blend" >build/room.mote
+build/mote-render import-scene "/path/to/room.blend" --lighting source >build/room.mote
 build/mote-render render build/room.mote --preset Balanced --output build/room-render
 ```
 
 The Galleria fixture command also generates `Arcade.obj` and its material library. For a 3DS example, run `python3 fixtures/knot.py build/models` and open `build/models/Knot.3ds`.
 
-The app, CLI and MCP share [import controls and reports](docs/INTERFACES.md#obj-and-gltf-import). The model importers supply two studio lights. OBJ and 3DS use diffuse materials. For glTF, you can use the first perspective camera. A [layered build](docs/MATERIALS.md) maps base colour, metalness and roughness to OpenPBR. The baseline approximates glTF materials with diffuse or conductor shading. Animation and source lighting remain unsupported.
+The app, CLI and MCP share [import controls and reports](docs/INTERFACES.md#obj-and-gltf-import). The model importers supply two studio lights. OBJ and 3DS use diffuse materials. For glTF, you can use the first perspective camera. A [layered build](docs/MATERIALS.md) maps base colour, metalness and roughness to OpenPBR. The baseline approximates glTF materials with diffuse or conductor shading. The native 3DS, OBJ and glTF importers omit animation and source lighting.
 
 In the **Render** inspector, choose **Draft**, **Balanced**, **Adaptive** or **Final**. Click **+** to save your settings, or open **Manage Presets** to exchange [`.motepreset` files](docs/INTERFACES.md#render-presets) with the CLI and MCP. Use **Export → Render Set** to save a finished frame with the settings that produced it. Tick the scene option for a self-contained replay with embedded assets.
 
@@ -45,7 +45,7 @@ With the layered build, select a material in the outline to edit [OpenPBR inputs
 
 Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when built with it. With the [standalone OpenUSD SDK](docs/USD.md), `make app-usd` adds trusted USD stage import. See the [keyboard shortcuts and limitations](docs/INTERFACES.md#macos-app) and [render comparisons](docs/RESULTS.md#native-macos-workspace).
 
-Local development builds update by rebuilding from source. The [Mac release plan](ROADMAP.md#mac-releases-and-updates) includes manual checks, optional automatic installation and Release or Beta channels for downloadable builds. The updater is still planned.
+Local development builds update by rebuilding from source. The [Mac release plan](ROADMAP.md#mac-releases-and-updates) includes manual checks, optional automatic installation and Release or Beta channels for downloadable builds. Sparkle 2 is selected for this work. Integration is pending.
 
 ## Licensing
 
@@ -149,7 +149,7 @@ open build/preview.png
 - `build/mote --cpu`, `--metal` or `--check` preserves the original sphere regression (build/mote.*). This legacy scene truncates conductor paths.
 - `build/mesh` accepts the same backend switches for the indexed room (build/room.*). `make build/mesh && ./build/mesh --cpu` needs no GPU dispatch. Preview modes render 640 × 480 at 256 samples per pixel on Metal into separate preview, lens and fog files. Sources compile at runtime.
 - PNG is per-channel Reinhard followed by sRGB. When pkg-config finds OpenEXR, each save also writes and verifies a linear RGB half EXR, sRGB primaries. PNG-only runs leave existing EXRs untouched. Use `make -B test` after dependency changes.
-- Up to 64 rectangular emitters and one [HDR environment](docs/INTERFACES.md#environment-lighting), flat or smooth shading normals, RGB single-scatter GGX surfaces, bounded paths. Noise, grazing-ray sensitivity, incomplete color management and limitations on glass and media remain. See [design](docs/DESIGN.md).
+- Up to 64 [rectangles, points and suns](docs/INTERFACES.md#analytic-lights-and-mesh-emission), diffuse mesh emission and one [HDR environment](docs/INTERFACES.md#environment-lighting), flat or smooth shading normals, RGB single-scatter GGX surfaces, bounded paths. Noise, grazing-ray sensitivity, incomplete color management and limitations on glass and media remain. See [design](docs/DESIGN.md).
 
 ## Optional OpenUSD
 

@@ -26,7 +26,7 @@ inline NSDictionary *controls() {
             @"height":integer(1,16384,nil,@"Film height in pixels. Overrides preserve the authored frustum."),
             @"format":option(@[@"images",@"raw",@"all"],@"Images include PNG and optional OpenEXR. Raw gives linear binary data."),
             @"hit_order":option(@[@"fast",@"stable"],@"Stable Metal breaks equal-distance triangle ties by instance then primitive ID at extra cost. CPU always uses this order."),
-            @"light_sampling":option(@[@"power",@"uniform"],@"Area times luminance with 1/8 uniform support, or equal light probabilities."),
+            @"light_sampling":option(@[@"power",@"uniform"],@"Flux-weighted selection with 1/8 uniform support and a unit-sphere proxy for suns, or equal probabilities."),
             @"aovs":option(@[@"none",@"geometry",@"sampling",@"all"],@"Geometry adds pinhole depth, normals and snapshot IDs. Sampling adds counts and luminance statistics. All enables both."),
             @"noise_permille":integer(0,1000,@0,@"Pilot estimate of target luminance standard error in thousandths of max(mean, 0.01). Zero disables adaptation."),
             @"min_spp":integer(1,65536,@4,@"Minimum beauty samples per pixel when adaptive. Must not exceed spp when enabled."),
@@ -56,12 +56,32 @@ inline NSDictionary *controls() {
                            @"description":@"Primary visibility starts at this axial distance in metres. Zero disables clipping."},
             @"focus":@{@"type":@"number",@"default":@0,@"description":@"Axial metres. Must be positive with nonzero radius."}
         });
-        NSDictionary *light=record(@"center u v emission",@{
-            @"center":vector(@"Rectangle centre in metres."),@"u":vector(@"First half-edge in metres."),
+        auto strength=[](NSString *desc) {
+            return @{@"type":@"array",@"minItems":@3,@"maxItems":@3,
+                     @"items":@{@"type":@"number",@"minimum":@0},@"description":desc};
+        };
+        NSDictionary *lightFields=@{
+            @"kind":option(@[@"rectangle",@"point",@"sun"],@"Emitter shape. Rectangle when omitted."),
+            @"center":vector(@"Rectangle or point centre in metres."),@"u":vector(@"First half-edge in metres."),
             @"v":vector(@"Orthogonal second half-edge. Emission faces u cross v."),
-            @"emission":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
-                          @"items":@{@"type":@"number",@"minimum":@0},@"description":@"Linear RGB radiance."}
-        });
+            @"emission":strength(@"Linear RGB radiance."),
+            @"intensity":strength(@"Linear RGB point intensity in W/sr, up to 1e20."),
+            @"radius":@{@"type":@"number",@"minimum":@0,@"maximum":@1e6,@"default":@0,
+                        @"description":@"Sphere radius in metres. Zero is an ideal point. Positive minimum 1e-6."},
+            @"direction":vector(@"Unit vector from the scene towards the sun."),
+            @"irradiance":strength(@"Linear RGB solar irradiance on a facing surface in W/m², up to 1e20."),
+            @"angle":@{@"type":@"number",@"minimum":@0,@"maximum":@(M_PI),@"default":@0,
+                       @"description":@"Full angular diameter in radians. Zero is directional. Positive minimum 1e-6."}};
+        auto shape=[&](NSString *kind,NSString *required,NSString *extra) {
+            NSMutableDictionary *fields=[@{@"kind":@{@"const":kind}} mutableCopy];
+            for (NSString *key in [[required stringByAppendingFormat:@" %@",extra] componentsSeparatedByString:@" "])
+                if (key.length && ![key isEqual:@"kind"]) fields[key]=lightFields[key];
+            return record(required,fields);
+        };
+        NSMutableDictionary *light=[record(@"",lightFields) mutableCopy];
+        light[@"oneOf"]=@[shape(@"rectangle",@"center u v emission",@""),
+                          shape(@"point",@"kind center intensity",@"radius"),
+                          shape(@"sun",@"kind direction irradiance",@"angle")];
         NSDictionary *medium=record(@"extinction albedo g",@{
             @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Nonzero fog excludes dielectric materials."},
             @"albedo":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"description":@"Grey scattering albedo."},
@@ -72,8 +92,11 @@ inline NSDictionary *controls() {
         };
         auto name=@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"description":@"UV primvar name, up to 128 UTF-8 bytes."};
         auto meshArray=[&](NSDictionary *plain,NSString *layout) {
-            auto packed=record(@"count zlib",@{@"count":integer(1,134217728,nil,@"Number of scalar indices or vectors."),
-                @"zlib":@{@"type":@"string",@"contentEncoding":@"base64",@"description":layout}});
+            NSMutableDictionary *fields=[@{@"count":integer(1,134217728,nil,@"Number of scalar indices or vectors."),
+                @"zlib":@{@"type":@"string",@"contentEncoding":@"base64",@"description":layout}} mutableCopy];
+            if ([layout hasPrefix:@"UInt32"]) fields[@"delta"]=@{@"type":@"boolean",@"default":@NO,
+                @"description":@"Store differences modulo 2^32, starting from zero, before compression."};
+            auto packed=record(@"count zlib",fields);
             return @{@"oneOf":@[plain,packed],@"description":@"JSON or base64 zlib data. Little endian, 512 MiB aggregate unpacked budget."};
         };
         auto uv=record(@"name values indices",@{
@@ -92,12 +115,12 @@ inline NSDictionary *controls() {
             @"sampling":option(@[@"luminance",@"uniform",@"bsdf"],@"Sample by luminance and solid angle, solid angle alone, or scattering only.")
         });
         auto tile=record(@"number pixels",@{@"number":integer(1001,1999,nil,@"1001 + column + 10 times row. Use 1001 for a single image."),
-                           @"pixels":list(light[@"properties"][@"emission"],@"Bottom row first. [0,1] unless space is hdr.")});
+                           @"pixels":meshArray(list(light[@"properties"][@"emission"],@"Bottom row first. [0,1] unless space is hdr."),@"Float32 RGB pixels, bottom row first.")});
         auto texture=record(@"width height tiles",@{
             @"width":integer(1,16384,nil,@"Width of every tile in pixels."),
             @"height":integer(1,16384,nil,@"Height of every tile in pixels."),
             @"tiles":list(tile,@"Equal-sized image tiles. Multiple tiles require udim addressing."),
-            @"space":option(@[@"linear",@"srgb",@"raw",@"hdr"],@"Linear Rec.709, encoded sRGB, untransformed data, or linear HDR (graph only, up to 65504)."),
+            @"space":option(@[@"linear",@"srgb",@"raw",@"hdr"],@"Linear Rec.709, encoded sRGB, untransformed data, or linear HDR (graphs and emission, up to 65504)."),
             @"wrap":option(@[@"repeat",@"clamp",@"udim"],@"Address outside the unit square."),
             @"filter":option(@[@"trilinear",@"linear",@"nearest",@"anisotropic2",@"anisotropic4",@"anisotropic8",@"anisotropic16"],
                               @"Mip filtering for primary rays and ideal glass with flat or interpolated normals, bilinear, point or major-axis filtering with a 2, 4, 8 or 16 tap limit."),
@@ -106,16 +129,18 @@ inline NSDictionary *controls() {
                          @"description":@"Missing UDIM fallback, already linear or raw."}});
         auto maps=@{@"type":@"object",@"additionalProperties":@NO,
                     @"dependentRequired":@{@"normal_y":@[@"normal"],@"strength":@[@"normal"],@"roughness_channel":@[@"roughness"]},
-                    @"anyOf":@[@{@"required":@[@"color"]},@{@"required":@[@"normal"]},@{@"required":@[@"roughness"]}],
+                    @"anyOf":@[@{@"required":@[@"color"]},@{@"required":@[@"emission"]},@{@"required":@[@"normal"]},@{@"required":@[@"roughness"]}],
                     @"properties":@{
             @"uv_set":@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"default":@"st",@"description":@"Named mesh UV set shared by maps."},
             @"color":integer(0,UINT_MAX-1,nil,@"Texture index. Multiplies diffuse or conductor RGB."),
+            @"emission":integer(0,UINT_MAX-1,nil,@"Texture index. Multiplies diffuse mesh radiance, including HDR."),
             @"roughness":integer(0,UINT_MAX-1,nil,@"Raw texture index. Selected channel supplies perceptual roughness on metal or glass, squared to GGX alpha."),
             @"roughness_channel":option(@[@"red",@"green",@"blue"],@"Raw component for roughness. Requires roughness map."),
             @"normal":integer(0,UINT_MAX-1,nil,@"Raw tangent-space RGB normal texture index."),
             @"normal_y":option(@[@"positive",@"negative"],@"Positive green points along increasing V. Negative reverses it before normalization. Requires normal map."),
             @"strength":@{@"type":@"number",@"minimum":@0,@"maximum":@8,@"default":@1,@"description":@"Normal XY scale. Zero disables the map."}}};
         NSMutableDictionary *material=[record(@"kind color",@{
+            @"emission":strength(@"Two-sided diffuse mesh radiance. Defaults to black. Up to 1e20."),
             @"maps":maps,@"kind":@{@"type":@"string",@"enum":@[@"diffuse",@"conductor",@"dielectric"]},
             @"color":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1},
                        @"description":@"Linear RGB albedo or conductor F0. Required but inactive on glass."},
@@ -126,10 +151,10 @@ inline NSDictionary *controls() {
                             @"default":@[@0,@0,@0],@"description":@"Glass only. RGB inverse metres. Nonzero requires a closed, consistently wound mesh."}
         }) mutableCopy];
         material[@"oneOf"]=@[
-            @{@"properties":@{@"kind":@{@"const":@"diffuse"},@"ior":@NO,@"absorption":@NO,@"alpha":@NO}},
-            @{@"properties":@{@"kind":@{@"const":@"conductor"},@"ior":@NO,@"absorption":@NO,
+            @{@"properties":@{@"kind":@{@"const":@"diffuse"},@"emission":@{@"default":@[@0,@0,@0]},@"ior":@NO,@"absorption":@NO,@"alpha":@NO}},
+            @{@"properties":@{@"kind":@{@"const":@"conductor"},@"emission":@NO,@"ior":@NO,@"absorption":@NO,
                               @"alpha":@{@"minimum":@.02}},@"required":@[@"alpha"]},
-            @{@"properties":@{@"kind":@{@"const":@"dielectric"},@"alpha":@{@"default":@0}},@"required":@[@"ior"]}
+            @{@"properties":@{@"kind":@{@"const":@"dielectric"},@"emission":@NO,@"alpha":@{@"default":@0}},@"required":@[@"ior"]}
         ];
 #ifdef MOTE_PBR
         auto sockets=pbrSockets();
@@ -172,7 +197,7 @@ inline NSDictionary *controls() {
             NSArray *needed=item[@"required"] ?: @[];
             [variants addObject:@{@"properties":params,@"required":[needed arrayByAddingObject:@"color"]}];
         }
-        [variants addObject:@{@"properties":@{@"kind":@{@"const":@"open_pbr_surface"},@"color":@NO,@"alpha":@NO,
+        [variants addObject:@{@"properties":@{@"kind":@{@"const":@"open_pbr_surface"},@"emission":@NO,@"color":@NO,@"alpha":@NO,
                                               @"ior":@NO,@"absorption":@NO,@"maps":@NO}}];
         material[@"oneOf"]=variants;
 #endif
@@ -203,7 +228,7 @@ inline NSDictionary *controls() {
             @"mask":integer(0,255,@255,@"Zero hides the whole instance. Any nonzero value enables its visibility controls."),
             @"visibility":record(@"",@{
                 @"camera":@{@"type":@"boolean",@"default":@YES,@"description":@"Visible to the primary camera and geometry outputs."},
-                @"shadow":@{@"type":@"boolean",@"default":@YES,@"description":@"Block sampled rectangle and sky connections, including both direct-light sampling strategies."},
+                @"shadow":@{@"type":@"boolean",@"default":@YES,@"description":@"Block sampled light and sky connections, including both direct-light sampling strategies."},
                 @"secondary":@{@"type":@"boolean",@"default":@YES,@"description":@"Visible to bounced, volume and ideal specular rays. Required for camera-visible solid glass."}
             }),
             @"transform":@{@"type":@"array",@"minItems":@4,@"maxItems":@4,@"items":vector(@"Affine column."),
@@ -221,7 +246,8 @@ inline NSDictionary *controls() {
             @"instances":@{@"type":@"array",@"minItems":@1,@"items":instance}
         });
         NSMutableDictionary *schema=[snapshot mutableCopy];
-        schema[@"anyOf"]=@[@{@"required":@[@"light"]},@{@"required":@[@"lights"]},@{@"required":@[@"environment"]}];
+        schema[@"anyOf"]=@[@{@"required":@[@"light"]},@{@"required":@[@"lights"]},@{@"required":@[@"environment"]},
+            @{@"properties":@{@"materials":@{@"contains":@{@"required":@[@"emission"]}}}}];
         schema[@"not"]=@{@"required":@[@"light",@"lights"]};
         NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432} mutableCopy];
         result[@"comparison"]=@{
@@ -306,8 +332,8 @@ inline NSDictionary *controls() {
         result[@"import_scene"]=@{
             @"camera":integer(0,4096,@0,@"Zero selects the active or first perspective camera, or a fitted view. Positive indices select named cameras."),
             @"view":option(@[@"camera",@"fit"],@"Use a scene camera or frame the entire model."),
-            @"lighting":option(@[@"preview",@"source"],@"Soft inspection light or translated rectangular emitters."),
-            @"shading":option(@[@"mapped",@"solid",@"clay"],@"Use supported packed colour maps, material colours only or neutral clay.")
+            @"lighting":option(@[@"preview",@"source"],@"Soft inspection light or supported source rectangles, points, suns and World."),
+            @"shading":option(@[@"mapped",@"solid",@"clay"],@"Use packed colour and emission previews, material constants only or neutral clay.")
         };
         result[@"import_3ds"]=@{
             @"units":option(@[@"m",@"cm",@"mm",@"in",@"ft"],@"Metres, centimetres, millimetres, inches or feet per source unit."),

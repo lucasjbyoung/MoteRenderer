@@ -220,6 +220,7 @@ inline float3 surfaceFrame(Tables data,SurfaceSlot slot,Contact hit,float3 gn,fl
     }
     frame.fp=fp;
     if (slot.colorMap) mat.color*=lookup(data,slot.colorMap,fp);
+    if (slot.emissionMap) mat.emission*=lookup(data,slot.emissionMap,fp);
     if (slot.roughnessMap) {
         auto channels=lookup(data,slot.roughnessMap,fp);
         float rough=(slot.flags&RoughBlue)?channels.z:(slot.flags&RoughGreen)?channels.y:channels.x;
