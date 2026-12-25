@@ -240,6 +240,7 @@ struct ImportSheet: View {
                         if let modes = session.registry["shading"]?["enum"] as? [String] {
                             choice("shading","Shading",modes.map { $0 == "openpbr" ? "OpenPBR" : $0.capitalized })
                             choice("view","Camera",["Perspective","Front","Top","From scene"])
+                            choice("uv_transform","UV transform",["Source","Identity"])
                         } else {
                             choice("view","Camera",["Perspective","Front","Top"])
                         }

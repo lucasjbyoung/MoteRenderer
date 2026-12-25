@@ -22,6 +22,13 @@ def window(work):
     subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
     for fixture in ("fold", "knot", "interchange"):
         subprocess.run([sys.executable, root/f"fixtures/{fixture}.py", work], check=True)
+    # Test the import sheet with an authored glTF atlas transform.
+    cards = work/"Cards.gltf"
+    scene = json.loads(cards.read_bytes())
+    scene["extensionsUsed"] = ["KHR_texture_transform"]
+    texture = scene["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]
+    texture["extensions"] = {"KHR_texture_transform":dict(scale=[-.75,.8],offset=[.8,.15],rotation=.15)}
+    cards.write_text(json.dumps(scene))
     shutil.copyfile(root / "fixtures/studio.usda", work / "studio.usda")
     if "openpbr=1" in subprocess.check_output([cli, "info"], text=True):
         glaze = json.loads(subprocess.check_output([sys.executable, root/"fixtures/glaze.py"]))

@@ -124,13 +124,20 @@ struct Document {
         auto asset=record(root[@"asset"]);
         check([str(asset[@"version"]) isEqual:@"2.0"] && [str(asset[@"minVersion"]?:@"2.0") isEqual:@"2.0"],
               "Expected glTF 2.0");
-        check(!list(root[@"extensionsRequired"]?:@[]).count,"Required glTF extensions are unsupported");
+        auto required=list(root[@"extensionsRequired"]?:@[]);
         auto used=list(root[@"extensionsUsed"]?:@[]);
-        if (used.count) {
-            check(used.count<=256,"Excessive glTF extensions");
-            for (id name:used) check(str(name).length<256,"Invalid glTF extension name");
-            m.skipped[@"extensions"]=used;
-            [m.warnings addObject:@"Optional extensions are ignored. Core glTF fallback data is used."];
+        check(used.count<=256 && required.count<=256,"Excessive glTF extensions");
+        for (id name:required)
+            check([str(name) isEqual:@"KHR_texture_transform"] && [used containsObject:name],
+                  "Unsupported or undeclared required glTF extension");
+        auto ignored=[NSMutableArray array];
+        for (id name:used) {
+            check(str(name).length<256,"Invalid glTF extension name");
+            if (![name isEqual:@"KHR_texture_transform"]) [ignored addObject:name];
+        }
+        if (ignored.count) {
+            m.skipped[@"extensions"]=ignored;
+            [m.warnings addObject:@"Unrecognised optional extensions use core glTF fallback data."];
         }
         auto specs=list(root[@"buffers"]);
         check(specs.count && specs.count<=512,"Missing or excessive glTF buffers");

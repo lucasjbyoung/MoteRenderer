@@ -363,6 +363,7 @@ inline NSDictionary *controls() {
         obj[@"colour_space"]=option(@[@"linear",@"srgb"],@"Treat MTL Kd values as linear RGB or decode them from sRGB. Colour maps use sRGB.");
         result[@"import_obj"]=obj;
         auto gltf=commonImport();
+        gltf[@"uv_transform"]=option(@[@"source",@"identity"],@"Use KHR_texture_transform per map or inspect the selected UV set before placement.");
         gltf[@"view"]=option(@[@"perspective",@"front",@"top",@"camera"],@"Use a fitted view or the first perspective camera in the selected scene.");
         gltf[@"shading"]=option(@[
 #ifdef MOTE_PBR

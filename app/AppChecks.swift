@@ -219,6 +219,13 @@ import AppKit
             session.set("normals","smooth")
             session.set("colour_space","srgb")
         case "gltf":
+            try require(session.settings["uv_transform"] == "source","Incorrect placement default")
+            session.set("uv_transform","identity")
+            try await wait("Identity placement") { !session.busy }
+            try require(session.converted != nil && session.converted?.image.rgba != result.image.rgba,"Missing placement effect")
+            session.set("uv_transform","source")
+            try await wait("Source placement") { !session.busy }
+            try require(session.converted?.image.rgba == result.image.rgba,"Failed to restore placement")
             session.relink(0,to:folder.appendingPathComponent("maps/info.png"))
         default:
             session.set("view","camera")

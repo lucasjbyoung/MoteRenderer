@@ -48,12 +48,17 @@ struct Reader {
         auto attributes=record(p[@"attributes"]);
         auto pos=doc.accessor(attributes[@"POSITION"],3);
         auto ids=p[@"indices"]?doc.accessor(p[@"indices"],1):Accessor{};
-        auto uv=attributes[@"TEXCOORD_0"]?doc.accessor(attributes[@"TEXCOORD_0"],2):Accessor{};
+        auto mat=materials.resolve(p);
+        const auto &placement=materials.charts.at(mat);
+        NSString *coord=[NSString stringWithFormat:@"TEXCOORD_%u",placement.set];
+        auto uv=attributes[coord]?doc.accessor(attributes[coord],2):Accessor{};
+        NSDictionary *surface=model.materials[mat];
+        check(uv.count || (!surface[@"maps"] && !surface[@"nodes"]),"Missing selected glTF texture coordinates");
         auto norm=attributes[@"NORMAL"]?doc.accessor(attributes[@"NORMAL"],3):Accessor{};
         check((!uv.count || uv.count==pos.count) && (!norm.count || norm.count==pos.count),"Mismatched glTF attribute counts");
         for (NSString *key in attributes)
-            if (![@[@"POSITION",@"NORMAL",@"TEXCOORD_0"] containsObject:key])
-                [model.warnings addObject:@"Only position, normal and the first UV set are imported."];
+            if (![@[@"POSITION",@"NORMAL",coord] containsObject:key])
+                [model.warnings addObject:@"Only position, normal and the selected UV set are imported."];
         size_t count=ids.count?:pos.count;
         check(count>=3 && (mode!=4 || count%3==0),"Incomplete glTF triangle list");
         model.reserveGeometry(pos.count,mode==4?count/3:count-2);
@@ -67,7 +72,7 @@ struct Reader {
                 check(length(n)>1e-10,"Zero glTF normal");
                 [normals addObject:components3(normalize(n))];
             }
-            if (uv.count) [coords addObject:@[@(uv.get(i)),@(1.-uv.get(i,1))]];
+            if (uv.count) [coords addObject:placement.coordinates(uv.get(i),uv.get(i,1))];
         }
         auto vertex=[&](size_t i) {
             unsigned n=ids.count?unsigned(ids.get(i)):unsigned(i);
@@ -89,7 +94,7 @@ struct Reader {
         NSMutableDictionary *mesh=[@{@"vertices":vertices,@"indices":ix} mutableCopy];
         if (norm.count) mesh[@"normals"]=@{@"values":normals,@"indices":ix};
         if (uv.count) mesh[@"uv_sets"]=@[@{@"name":@"st",@"values":coords,@"indices":ix}];
-        Primitive prim{unsigned(model.meshes.count),materials.resolve(p,uv.count>0),unsigned(ix.count/3),{}};
+        Primitive prim{unsigned(model.meshes.count),mat,unsigned(ix.count/3),{}};
         for (unsigned i=0;i<pos.count;++i) if (referenced[i]) prim.points.push_back(positions[i]);
         [model.meshes addObject:mesh];
         return prim;

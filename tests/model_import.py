@@ -144,6 +144,76 @@ def exercise(work,command):
         command("import-gltf",broken,fail=True)
     test=folder/"bad.gltf"
     source=json.loads(cards.read_text())
+    # Rotate a non-square cutout by a quarter turn about the upper left.
+    # A manual bottom-origin oracle avoids using the importer for its transform.
+    placed=folder/"Placed.gltf"
+    positioned=deepcopy(source)
+    extension="KHR_texture_transform"
+    positioned.update(extensionsUsed=[extension],extensionsRequired=[extension])
+    attrs=positioned["meshes"][0]["primitives"][0]["attributes"]
+    attrs["TEXCOORD_1"]=attrs.pop("TEXCOORD_0")
+    paint=positioned["materials"][0]["pbrMetallicRoughness"]
+    move=dict(texCoord=1,offset=[.875,.25],scale=[.5,.75],rotation=math.pi/2)
+    paint["baseColorTexture"]["extensions"]={extension:move}
+    paint["metallicRoughnessTexture"]["texCoord"]=1
+    placed.write_text(json.dumps(positioned))
+    def oracle_uv(scene):
+        mesh=scene["meshes"][0]["uv_sets"][0]
+        mesh["values"]=[[.125+.75*v,.75-.5*u] for u,v in mesh["values"]]
+        return scene
+    plain=convert(placed,"--uv-transform","identity")["snapshot"]
+    actual=convert(placed)
+    assert plain==originals[cards]["snapshot"]
+    assert actual["report"]["maps"][0]["placement"]==dict(move,applied=True)
+    assert actual["report"]["settings"]["uv_transform"]=="source"
+    diffuse=convert(placed,"--shading","diffuse")["snapshot"]
+    assert diffuse==oracle_uv(convert(cards,"--shading","diffuse")["snapshot"])
+    def oracle_graph(scene,key):
+        # Changing mesh UVs can rotate the tangent basis. Hold those UVs
+        # fixed and evaluate the quarter-turn as explicit scalar equations.
+        if not layered:
+            return oracle_uv(scene)
+        nodes=scene["materials"][0]["nodes"]
+        def node(name,op,kind="float",**pins):
+            nodes[name]=dict(op=op,type=kind,inputs=pins)
+            return dict(node=name)
+        uv=node("uv","texcoord","vector2")
+        u,v=(node(name,"extract",**{"in":uv,"index":i}) for i,name in enumerate(("u","v")))
+        x=node("x","add",in1=.125,in2=node("sx","multiply",in1=v,in2=.75))
+        y=node("y","subtract",in1=.75,in2=node("sy","multiply",in1=u,in2=.5))
+        nodes[key]["inputs"]["texcoord"]=node("xy","combine2","vector2",in1=x,in2=y)
+        return scene
+    def compare_uv(value,oracle,tag):
+        x,y=array("f",value),array("f",oracle)
+        delta=math.sqrt(sum((a-b)**2 for a,b in zip(x,y))/sum(a*a for i,a in enumerate(y) if i%4!=3))
+        assert delta<1e-5,(tag,delta)
+        print(tag,"vs analytic placement linear RGB L2",delta)
+    for backend in ("cpu","metal"):
+        result=film(placed,"placed-"+backend,backend)
+        assert result!=film(plain,"unplaced-"+backend,backend)
+        compare_uv(result,film(oracle_graph(deepcopy(plain),"albedo"),"oracle-"+backend,backend),"Placement "+backend)
+        if backend=="metal":
+            placed_frame=result
+    if layered:
+        # Use a spatially varying packed image and a constant base.
+        packed=deepcopy(positioned)
+        pbr=packed["materials"][0]["pbrMetallicRoughness"]
+        del pbr["baseColorTexture"]
+        pbr["metallicRoughnessTexture"]=dict(index=0,extensions={extension:move})
+        test.write_text(json.dumps(packed))
+        unplaced=convert(test,"--uv-transform","identity")["snapshot"]
+        expected=oracle_graph(deepcopy(unplaced),"packed")
+        compare_uv(film(test,"placed-packed"),film(expected,"expected-packed"),"Packed placement")
+        assert film(unplaced,"original-packed")!=film(expected,"changed-packed")
+        pbr["baseColorTexture"]=dict(index=1)
+        test.write_text(json.dumps(packed))
+        command("import-gltf",test,fail=True)
+    for bad in (dict(rotation=True),dict(offset=[1]),dict(scale=[0,"s"]),dict(texCoord=4),dict(texCoord=-1)):
+        broken=deepcopy(positioned)
+        broken["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["extensions"][extension].update(bad)
+        test.write_text(json.dumps(broken))
+        command("import-gltf",test,fail=True)
+    command("import-gltf",placed,"--uv-transform","broken",fail=True)
     # Parent scales by 2 and 3, then rotates 90 degrees about Z and translates.
     doc=deepcopy(source)
     doc["nodes"][0].update(rotation=[0,0,2**-.5,2**-.5],scale=[2,3,1])
@@ -201,14 +271,14 @@ def exercise(work,command):
     grid.unlink()
     grid.write_bytes(backup)
     other={"obj":dict(normals="flat",units="ft",up_axis="z",colour_space="srgb",view="top",textures="ignore"),
-           "gltf":dict(shading="diffuse",units="cm",up_axis="z",view="top",textures="ignore")}
+           "gltf":dict(shading="diffuse",uv_transform="identity",units="cm",up_axis="z",view="top",textures="ignore")}
     replay={}
     for kind,path in (("obj",paper),("gltf",cards)):
         flags=[a for key,value in other[kind].items() for a in ("--"+key.replace("_","-"),value)]
         result=convert(path,*flags)
         replay[kind]=film(result["snapshot"],"replay-"+kind)
         assert replay[kind]!=original[path.stem]
-    launch=[sys.executable,ROOT/"tools/mote_mcp.py","--scene",paper,"--scene",cards,"--scene",bound,
+    launch=[sys.executable,ROOT/"tools/mote_mcp.py","--scene",paper,"--scene",cards,"--scene",bound,"--scene",placed,
             "--texture","srgb",folder/"maps/info.png","--texture","raw",grid]
     with subprocess.Popen(launch,cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
         try:
@@ -217,7 +287,7 @@ def exercise(work,command):
             client.send("notifications/initialized",notify=True)
             tools={t["name"]:t for t in client.send("tools/list")["tools"]}
             assert "mote_import_3ds" not in tools
-            assert client.call("info")["origins"]==dict(Paper="obj_snapshot",Cards="gltf_snapshot",Bound="gltf_snapshot")
+            assert client.call("info")["origins"]==dict(Paper="obj_snapshot",Cards="gltf_snapshot",Bound="gltf_snapshot",Placed="gltf_snapshot")
             shutil.rmtree(folder)
             def render(label,revision):
                 job=client.call("render",scene=label,revision=revision,width=160,height=100,spp=32,format="raw")["job"]
@@ -245,6 +315,13 @@ def exercise(work,command):
                     assert result["report"]["maps"][1]["status"]=="relinked"
                     assert render(label,result["revision"])!=original[label]
                 assert render(label,0)==original[label]
+            assert render("Placed",0)==placed_frame
+            client.call("import_gltf",scene="Placed",uv_transform="bogus",error=True)
+            reset=client.call("import_gltf",scene="Placed",uv_transform="identity")
+            assert reset["report"]["settings"]["uv_transform"]=="identity"
+            assert not reset["report"]["maps"][0]["placement"]["applied"]
+            assert render("Placed",reset["revision"])==original["Cards"]
+            assert render("Placed",0)==placed_frame
             client.call("import_gltf",scene="Paper",error=True)
             print("OBJ, glTF, GLB frozen assets, validation, readback and exact MCP replay PASS")
         finally:

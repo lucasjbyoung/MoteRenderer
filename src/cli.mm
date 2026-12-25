@@ -37,7 +37,7 @@ mote-render import-scene TRUSTED_MODEL [--view camera|fit] [--camera N] [--light
 mote-render import-obj MODEL.obj [--units m|cm|mm|in|ft] [--up-axis y|z] [--normals authored|smooth|flat]
     [--colour-space linear|srgb] [--view perspective|front|top] [--textures relative|ignore] [--relink INDEX FILE.png]... [--report]
 mote-render import-gltf MODEL.gltf|MODEL.glb [--units m|cm|mm|in|ft] [--up-axis y|z] [--view perspective|front|top|camera]
-    [--shading native|diffuse|openpbr (layered build)] [--textures relative|ignore]
+    [--shading native|diffuse|openpbr (layered build)] [--uv-transform source|identity] [--textures relative|ignore]
     [--relink INDEX FILE.png]... [--relink-packed INDEX FILE.png]... [--report]
 mote-render import-3ds MODEL.3ds [--units m|cm|mm|in|ft] [--scale-mode multiply|divide|ignore]
     [--up-axis z|y] [--coordinates world|local]

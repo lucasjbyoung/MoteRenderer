@@ -37,7 +37,7 @@ build/mote-render render build/room.mote --preset Balanced --output build/room-r
 
 The Galleria fixture command also generates `Arcade.obj` and its material library. For a 3DS example, run `python3 fixtures/knot.py build/models` and open `build/models/Knot.3ds`.
 
-The app, CLI and MCP share [import controls and reports](docs/INTERFACES.md#obj-and-gltf-import). The model importers supply two studio lights. OBJ and 3DS use diffuse materials. For glTF, you can use the first perspective camera. A [layered build](docs/MATERIALS.md) maps base colour, metalness and roughness to OpenPBR. The baseline approximates glTF materials with diffuse or conductor shading. The native 3DS, OBJ and glTF importers omit animation and source lighting.
+The app, CLI and MCP share [import controls and reports](docs/INTERFACES.md#obj-and-gltf-import). The model importers supply two studio lights. OBJ and 3DS use diffuse materials. For glTF, you can use the first perspective camera. Use **UV transform → Source** to preserve [texture placement](docs/RESULTS.md#gltf-texture-placement) or **Identity** to inspect the selected UVs. A [layered build](docs/MATERIALS.md) maps base colour, metalness and roughness to OpenPBR. The baseline approximates glTF materials with diffuse or conductor shading. The native 3DS, OBJ and glTF importers omit animation and source lighting.
 
 In the **Render** inspector, choose **Draft**, **Balanced**, **Adaptive** or **Final**. Click **+** to save your settings, or open **Manage Presets** to exchange [`.motepreset` files](docs/INTERFACES.md#render-presets) with the CLI and MCP. Use **Export → Render Set** to save a finished frame with the settings that produced it. Tick the scene option for a self-contained replay with embedded assets.
 
