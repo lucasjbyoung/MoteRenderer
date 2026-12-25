@@ -97,6 +97,9 @@ inline NSDictionary *controls() {
                 @"zlib":@{@"type":@"string",@"contentEncoding":@"base64",@"description":layout}} mutableCopy];
             if ([layout hasPrefix:@"UInt32"]) fields[@"delta"]=@{@"type":@"boolean",@"default":@NO,
                 @"description":@"Store differences modulo 2^32, starting from zero, before compression."};
+            if ([layout hasPrefix:@"Float32 RGB pixels"])
+                fields[@"encoding"]=@{@"type":@"string",@"enum":@[@"rgb8",@"rgb16f"],
+                    @"description":@"Tile RGB only. Normalized bytes or IEEE binary16. Omit for float32. Space selects transfer."};
             auto packed=record(@"count zlib",fields);
             return @{@"oneOf":@[plain,packed],@"description":@"JSON or base64 zlib data. Little endian, 512 MiB aggregate unpacked budget."};
         };
@@ -335,7 +338,11 @@ inline NSDictionary *controls() {
             @"view":option(@[@"camera",@"fit"],@"Use a scene camera or frame the entire model."),
             @"normals":option(@[@"source",@"flat"],@"Use evaluated split and smooth corner normals, or force geometric face normals."),
             @"lighting":option(@[@"preview",@"source"],@"Soft inspection light or supported source rectangles, points, suns and World."),
-            @"shading":option(@[@"mapped",@"solid",@"clay"],@"Use packed colour and emission previews, material constants only or neutral clay.")
+            @"shading":option(@[@"mapped",@"solid",@"clay",
+#ifdef MOTE_PBR
+                @"openpbr"
+#endif
+            ],@"Use source images and UV charts, material constants, neutral clay, or available OpenPBR approximations.")
         };
         result[@"import_3ds"]=@{
             @"units":option(@[@"m",@"cm",@"mm",@"in",@"ft"],@"Metres, centimetres, millimetres, inches or feet per source unit."),

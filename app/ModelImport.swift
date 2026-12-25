@@ -317,10 +317,14 @@ struct ImportSheet: View {
                 }.flatMenu().disabled(session.busy)
                 Rule()
                 choice("lighting","Lighting",["Preview","Source"])
-                choice("shading","Materials",["Mapped","Solid","Clay"])
+                if let modes = session.registry["shading"]?["enum"] as? [String] {
+                    choice("shading","Materials",modes.map { $0=="openpbr" ? "OpenPBR" : $0.capitalized })
+                }
                 choice("normals","Normals",["Source","Flat"])
                 Rule()
-                Label(String(report["packed_maps"] as? Int ?? 0)+" texture maps",systemImage:"photo")
+                let original = report["full_resolution_maps"] as? Int ?? 0
+                let maps = report["packed_maps"] as? Int ?? 0
+                Label("\(maps) maps · \(original) full resolution",systemImage:"photo")
                 Label(String(max(0,views.count-1))+" perspective cameras",systemImage:"camera")
                 let count = (report["source_lights"] as? [Record])?.count ?? 0
                 let sky = report["source_environment"] != nil

@@ -54,16 +54,18 @@ std::string attributeName(id value) {
 // aggregate expansion before allocating, even for a tiny compressed stream.
 struct MeshReader {
     size_t remaining=512ull*1024*1024;
-    template<class T> std::vector<T> unpack(NSDictionary *d,unsigned width) {
+    template<class T> std::vector<T> unpack(NSDictionary *d,unsigned width,bool tile=false) {
         uint n=indexValue(d[@"count"]);
         id encoded=d[@"zlib"];
         id delta=d[@"delta"];
         check(!delta || (width==1 && CFGetTypeID((__bridge CFTypeRef)delta)==CFBooleanGetTypeID()),"Invalid index encoding");
-        check(d.count==2u+bool(delta) && n && n<=remaining/(sizeof(T)*width) && [encoded isKindOfClass:NSString.class],
+        // Charge the expanded float32 size even for byte and half textures.
+        size_t stride=sizeof(float)*width;
+        check(d.count==2u+bool(delta)+bool(tile && d[@"encoding"]) && n && n<=remaining/stride && [encoded isKindOfClass:NSString.class],
               "Invalid or oversized packed mesh");
         std::vector<T> raw(size_t(n)*width);
         uLongf bytes=raw.size()*sizeof(T);
-        remaining-=bytes;
+        remaining-=size_t(n)*stride;
         NSData *data=[[NSData alloc] initWithBase64EncodedString:encoded options:0];
         uLong used=data.length;
         check(data && uncompress2(reinterpret_cast<Bytef *>(raw.data()),&bytes,
@@ -98,6 +100,26 @@ struct MeshReader {
         }
         return v;
     }
+    std::vector<float3> pixels(id value,size_t count) {
+        if (![value isKindOfClass:NSDictionary.class]) return vectors(array(value,count),3);
+        NSDictionary *d=value;
+        check(indexValue(d[@"count"])==count,"Texture texel count");
+        NSString *encoding=d[@"encoding"];
+        if (!encoding) return vectors(value,3);
+        check([encoding isKindOfClass:NSString.class],"Expected a texture encoding");
+        std::vector<float3> out;
+        if ([encoding isEqual:@"rgb8"]) {
+            auto bytes=unpack<uint8_t>(d,3,true);
+            out.reserve(count);
+            for (size_t i=0;i<bytes.size();i+=3)
+                out.push_back(vec(bytes[i]/255.f,bytes[i+1]/255.f,bytes[i+2]/255.f));
+        } else if ([encoding isEqual:@"rgb16f"]) {
+            auto half=unpack<_Float16>(d,3,true);
+            out.reserve(count);
+            for (size_t i=0;i<half.size();i+=3) out.push_back(vec(half[i],half[i+1],half[i+2]));
+        } else check(false,"Unsupported texture encoding");
+        return out;
+    }
     Primvar primvar(NSDictionary *d,bool normal) {
         auto p=Primvar{vectors(d[@"values"],normal?3:2),indices(d[@"indices"])};
         check(!p.values.empty(),"Missing attribute values");
@@ -129,7 +151,7 @@ void readTextures(Snapshot &s,id textures,MeshReader &reader) {
         for (id input in array(d[@"tiles"])) {
             auto tile=object(input,@"textures.tiles");
             Tile t{indexValue(tile[@"number"]),{}};
-            t.pixels=reader.vectors(tile[@"pixels"],3);
+            t.pixels=reader.pixels(tile[@"pixels"],size_t(tex.width)*tex.height);
             tiles.push_back(std::move(t));
         }
         s.surfaces.atlas.add(tex,std::move(tiles));

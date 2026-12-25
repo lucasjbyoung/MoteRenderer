@@ -1244,3 +1244,22 @@ The private daylight scene preserved normals on 326 parts. Raw Blender evaluatio
 At 384², 512 spp, Metal Fast, seed 42, depth 10 and source lighting, the same Cycles reference gave mean absolute linear RGB error 0.118845 Flat and 0.122224 Source. Outside the glazing it rose from 0.088071 to 0.091764. The pinhole geometry films matched exactly. Single render times including loads were 5.75 and 7.97 s with concurrent work. Source retains authored information but the existing bounded shading-normal correction can lose energy. There is no measured overall error improvement here.
 
 `make -j5 test`, `make -j5 app-usd` and the isolated `MOTE_CAPTURE=1 python3 tests/mac_app.py --exchange FILE` passed. Inspected sphere and room previews and EXR headers. The UI source evaluation took 15.07 s and peak child RSS was 5,132 MiB. Stable app and CLI results matched exactly for both beauty and geometry at 960² and 32 spp. Use a client startup timeout appropriate for conversion or register a precomputed snapshot.
+
+## Source images and Principled materials
+
+2026-12-25 · same M5 Max, Xcode 27.3 and Blender 5.3.1. In `make test-exchange`, all 3,591 RGB texels of a 513 × 7 authored sRGB pattern survived both linked and packed paths exactly. Removing the external file produced a named loss. A second fixture exercised independent colour and roughness connections, metalness and IOR, CLI and frozen MCP variants. The root daylight controls measured mean linear RGB (0.25, 0.99607844, 0) from bytes and (2, 1, 3) from half on CPU and Metal within 1e−5. Malformed sizes, unknown encodings, delta on pixels and infinite half failed validation.
+
+Re-evaluated the same private interior. The isolated conversion took 14.50 s, peak process RSS 4,367,548,416 bytes. The 236 MiB frozen evaluation produced 242 MiB snapshots. Of 79 textures, one direct 1771 × 2663 original qualified. The remainder were 59 colour, one emission and 18 roughness charts. 88 of 98 materials had Principled bindings. Many textures rely on group outputs or coordinates that preclude direct substitution.
+
+Use `build/mote-render import-scene FILE --lighting source --shading mapped` and repeat with `openpbr`. Render each snapshot with `--width 384 --height 384 --spp 512 --format all --aovs geometry` and a fresh output directory. Compare against the same independent Cycles reference with `python3 bench/daylight.py SCENE.mote REFERENCE.rgba PREVIOUS_DIR CURRENT_DIR`. Seed 42, Metal Fast, depth 10, source normals. Single timings include scene setup and may vary with other work.
+
+| Material variant | Render s | Linear RGB MAE | Glass mask | Other pixels |
+|---|---:|---:|---:|---:|
+| Mapped | 6.745 | 0.122151 | 0.505965 | 0.091800 |
+| OpenPBR | 26.180 | 0.126576 | 0.511935 | 0.096103 |
+
+Higher chart resolution made a small difference from 0.122224 with Source above. OpenPBR was visibly noisier and cost 3.88× here. Keep it opt-in. Neither experiment isolates BRDF agreement. Finite sampling, missing normals from shader graphs, differences in lights, chart projection and the reference’s own noise confound that comparison.
+
+The app check with `python3 tests/mac_app.py --exchange FILE` took 15.27 s to convert, 2.43 s for Fast and 2.54 s for Stable (960², 32 spp). Peak child RSS 5482 MiB. Stable raw colour and geometry matched the standalone CLI byte for byte.
+
+Ran `make -j5 test`, `make test-blender`, `make test-blender-ui`, `make -j5 app-usd` and inspected PNG and EXR controls. The isolated viewport edit test passed. In a fresh indexed copy without optional SDKs, `make -j5 HAVE_EXR=no test app` and `make HAVE_EXR=no test-exchange` completed the native fallback and ten-format tests.

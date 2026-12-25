@@ -100,7 +100,7 @@ def exercise(work, command):
         assert max(abs(c-36) for c in rgb)<1e-4
 
     def pack(code,values):
-        return dict(count=len(values)//(3 if code=="f" else 1),
+        return dict(count=len(values)//(3 if code in ("f","B","e") else 1),
                     zlib=base64.b64encode(zlib.compress(struct.pack("<"+code*len(values),*values))).decode())
     uv = dict(name="st",values=[[0,0],[1,0],[.5,1]],indices=[0,1,2])
     tex = dict(width=1,height=1,space="hdr",tiles=[dict(number=1001,pixels=pack("f",[8,.5,3]))])
@@ -109,7 +109,15 @@ def exercise(work, command):
     luminous = dict(doc,materials=[glowing_material()],
                     meshes=[dict(mesh,indices=ix,uv_sets=[uv])], textures=[tex])
     check("mesh-radiance",luminous,[2,1,3])
+    for encoding,data,expected in (("rgb8",pack("B",[255,127,0]),[.25,254/255,0]),
+                                   ("rgb16f",pack("e",[8,.5,3]),[2,1,3])):
+        tile = dict(number=1001,pixels=dict(data,encoding=encoding))
+        check(encoding,dict(luminous,textures=[dict(tex,tiles=[tile])]),expected)
     for bad in (dict(count=2,zlib="00"),dict(count=1,zlib=""),dict(pack("f",[1,2,3]),delta=True),
+                dict(pack("f",[1,2,3]),encoding="unknown"),
+                dict(pack("e",[1,2,float("inf")]),encoding="rgb16f"),
+                dict(pack("B",[1,2,3]),encoding="rgb8",delta=True),
+                dict(pack("f",[1,2,3]),encoding="rgb8"),
                 pack("f",[1,2,-.1]),pack("f",[1,float("inf"),1])):
         invalid = dict(tex,tiles=[dict(number=1001,pixels=bad)])
         save(dict(luminous,textures=[invalid]))

@@ -90,6 +90,42 @@ inline NSDictionary *sceneVariant(NSDictionary *source,NSDictionary *args) {
         check(view[@"light"]!=nil,"Missing preview light");
         doc[@"lights"]=@[view[@"light"]];
     }
+#ifdef MOTE_PBR
+    if ([options[@"shading"] isEqual:@"openpbr"]) {
+        NSArray *bindings=report[@"principled"];
+        check([bindings isKindOfClass:NSArray.class] && bindings.count==[doc[@"materials"] count],
+              "Reimport the original scene to evaluate Principled materials");
+        auto materials=[doc[@"materials"] mutableCopy];
+        NSUInteger changed=0;
+        for (NSUInteger i=0;i<bindings.count;++i) {
+            if (bindings[i]==NSNull.null) continue;
+            NSDictionary *surface=materials[i],*binding=bindings[i];
+            check([binding isKindOfClass:NSDictionary.class] && [surface isKindOfClass:NSDictionary.class] &&
+                  [binding[@"inputs"] isKindOfClass:NSDictionary.class],"Invalid Principled binding");
+            NSMutableDictionary *inputs=[binding[@"inputs"] mutableCopy], *nodes=[NSMutableDictionary dictionary];
+            NSDictionary *maps=surface[@"maps"];
+            check(!maps || [maps isKindOfClass:NSDictionary.class],"Invalid source maps");
+            auto image=[&](NSString *key,id index) {
+                nodes[key]=@{@"op":@"image",@"type":@"color3",@"inputs":@{@"texture":index}};
+                return @{@"node":key};
+            };
+            if (id albedo=maps[@"color"]) inputs[@"base_color"]=image(@"albedo",albedo);
+            else {
+                check(surface[@"color"]!=nil,"Missing surface colour");
+                inputs[@"base_color"]=surface[@"color"];
+            }
+            if (id roughness=binding[@"roughness_texture"]) {
+                nodes[@"roughness"]=@{@"op":@"extract",@"type":@"float",
+                    @"inputs":@{@"in":image(@"finish",roughness),@"index":@0}};
+                inputs[@"specular_roughness"]=@{@"node":@"roughness"};
+            }
+            materials[i]=@{@"kind":@"open_pbr_surface",@"inputs":inputs,@"nodes":nodes};
+            ++changed;
+        }
+        check(changed>0,"No supported Principled materials. Use Mapped.");
+        doc[@"materials"]=materials;
+    } else
+#endif
     if (![options[@"shading"] isEqual:@"mapped"]) {
         auto materials=[NSMutableArray array];
         for (id surface in doc[@"materials"]) {

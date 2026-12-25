@@ -201,6 +201,39 @@ if MODE == "exchange":
                         ("obj",bpy.ops.wm.obj_export)):
         options = {"start":1,"end":1,"as_background_job":False} if ext == "abc" else {}
         assert 'FINISHED' in writer(filepath=str(OUT/("studio."+ext)),**options)
+    # Odd dimensions and asymmetric RGB corners expose unintended scaling,
+    # greyscale conversion and vertical flips in both packing modes.
+    import struct
+    import zlib
+    def chunk(name,data):
+        return struct.pack(">I",len(data))+name+data+struct.pack(">I",zlib.crc32(name+data))
+    width,height = 513,7
+    scanlines = b"".join(b"\0"+bytes(c for x in range(width) for c in (x%256,10*y,128))
+                       for y in range(height))
+    png = OUT/"stripes.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,2,0,0,0))+
+                    chunk(b"IDAT",zlib.compress(scanlines))+chunk(b"IEND",b""))
+    ground = bpy.data.meshes["Floor"]
+    layer = ground.uv_layers.new()
+    for loop in ground.loops:
+        layer.uv[loop.index].vector = [(0,0),(1,0),(1,1),(0,1)][loop.vertex_index]
+    floor = bpy.data.materials["Floor"].node_tree
+    link = floor.nodes.new("ShaderNodeTexImage")
+    link.image = bpy.data.images.load(str(png))
+    link.extension = "EXTEND"
+    link.interpolation = "Closest"
+    shader = floor.nodes["Principled BSDF"]
+    shader.inputs["Metallic"].default_value = .3
+    shader.inputs["IOR"].default_value = 1.42
+    floor.links.new(link.outputs[0],shader.inputs["Base Color"])
+    floor.links.new(link.outputs[0],shader.inputs["Roughness"])
+    assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"textile.blend"))
+    link.image.pack()
+    assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"packed.blend"))
+    floor.nodes.remove(link)
+    shader.inputs["Metallic"].default_value = 0
+    shader.inputs["IOR"].default_value = 1.5
+    ground.uv_layers.remove(layer)
     # Save a separate lighting fixture. The ten format controls stay unchanged.
     sun = bpy.data.lights.new("Sun",'SUN')
     sun.energy,sun.angle,sun.normalize = 2,.1,True

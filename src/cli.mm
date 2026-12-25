@@ -31,7 +31,7 @@ mote-render preset NAME [--preset BUILTIN_OR_FILE] [--scene-size] [render option
 mote-render preset-check FILE.motepreset
     Write a validated version 1 preset to stdout. Explicit settings override the preset.
 mote-render import-scene TRUSTED_MODEL [--view camera|fit] [--camera N] [--lighting preview|source]
-    [--normals source|flat] [--shading mapped|solid|clay] [--report]
+    [--normals source|flat] [--shading mapped|solid|clay|openpbr (layered build)] [--report]
     Runs a separate installed Blender on trusted BLEND, FBX, OBJ, USD, USDZ, PLY, STL or ABC.
     Camera zero uses the active or first perspective view. See --report for numbered views.
 mote-render import-obj MODEL.obj [--units m|cm|mm|in|ft] [--up-axis y|z] [--normals authored|smooth|flat]

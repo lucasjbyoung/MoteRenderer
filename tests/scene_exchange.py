@@ -49,6 +49,38 @@ def exercise(work, command):
         assert len(set(originals[ext][0::16])) > 2
         print("Exchange %s %.2f ms, %s PASS" % (ext,elapsed,log.splitlines()[-1].split("output=")[0]))
     assert originals["usdc"] == originals["usdz"] == originals["usd"]
+    textile = work/"textile.blend"
+    linked = json.loads(command("import-scene",textile,"--report"))
+    assert linked["report"]["full_resolution_maps"]==1
+    tex = linked["snapshot"]["textures"][0]
+    assert (tex["width"],tex["height"],tex["space"],tex["filter"],tex["wrap"])==(513,7,"srgb","nearest","clamp")
+    payload = tex["tiles"][0]["pixels"]
+    assert payload["encoding"]=="rgb8" and payload["count"]==513*7
+    bytes_ = zlib.decompress(base64.b64decode(payload["zlib"]))
+    assert bytes_==bytes(c for y in reversed(range(7)) for x in range(513) for c in (x%256,10*y,128))
+    (work/"stripes.png").unlink()
+    packed = work/"packed.blend"
+    assert json.loads(command("import-scene",packed))==linked["snapshot"]
+    missing = json.loads(command("import-scene",textile,"--report"))
+    assert any("stripes" in msg and "unavailable" in msg for msg in missing["report"]["warnings"])
+    assert not missing["report"]["full_resolution_maps"]
+    layered = "openpbr" in schema["shading"]["enum"]
+    if layered:
+        layer = json.loads(command("import-scene",packed,"--shading","openpbr"))
+        floor = next(m for m in layer["materials"] if m.get("nodes"))
+        assert floor["kind"]=="open_pbr_surface" and abs(floor["inputs"]["specular_ior"]-1.42)<1e-5
+        assert abs(floor["inputs"]["base_metalness"]-.3)<1e-5
+        assert floor["nodes"]["albedo"]["inputs"]["texture"]==0
+        assert floor["nodes"]["finish"]["inputs"]["texture"]==1
+        assert layer["textures"][1]["space"]=="raw"
+        parsed = work/"surface.mote"
+        parsed.write_text(json.dumps(layer))
+        for backend in ("cpu","metal"):
+            command("render",parsed,"--backend",backend,"--width","96","--height","72","--spp","8",
+                    "--format","raw","--output",work/("surface-"+backend))
+    else:
+        command("import-scene",packed,"--shading","openpbr",fail=True)
+    print("Native 513 x 7 sRGB texels, missing link diagnostic and packed replay PASS")
     sunroom = work/"sunroom.blend"
     frozen = work/"sunroom.moteimport"
     frozen.write_text(command("import-scene",sunroom,"--report"))
@@ -96,7 +128,8 @@ def exercise(work, command):
     assert glow["emission"]==[3]*3
     tile = daylight["textures"][glow["maps"]["emission"]]
     pixels = zlib.decompress(base64.b64decode(tile["tiles"][0]["pixels"]["zlib"]))
-    rgb = struct.unpack_from("<3f",pixels,len(pixels)//2+tile['width']//2*12)
+    assert tile["tiles"][0]["pixels"]["encoding"]=="rgb16f"
+    rgb = struct.unpack_from("<3e",pixels,len(pixels)//2+tile['width']//2*6)
     # Use the centre of the chart, away from both rasterized tile edges.
     # Allow 0.005% relative RGB for the external image and colour round trip.
     assert max(abs(a/b-1) for a,b in zip(rgb,(.5,1,4)))<5e-5,rgb
@@ -127,7 +160,8 @@ def exercise(work, command):
     scene.write_text(json.dumps(edit))
     command("import-scene",blend,"--camera","5000",fail=True)
     command("import-scene",scene,fail=True)
-    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--blender-scene",blend,"--blender-scene",sunroom],
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--blender-scene",blend,"--blender-scene",sunroom,
+                           "--blender-scene",packed,"--max-scene-mib","32"],
                           cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
         try:
             c = Client(p)
@@ -141,6 +175,16 @@ def exercise(work, command):
             blend.unlink()  # No source access from now on.
             frozen.unlink()
             sunroom.unlink()
+            packed.unlink()
+            if layered:
+                published = c.call("import_scene",scene="packed",shading="openpbr")["revision"]
+                assert json.loads(c.snapshot("packed",published))==layer
+                for backend in ("cpu","metal"):
+                    job = c.call("render",scene="packed",revision=published,backend=backend,spp=8,
+                                 width=96,height=72,format="raw")["job"]
+                    assert c.wait(job)["state"]=="complete"
+                    assert c.read(job,"rgba")== (work/("surface-"+backend)/"frame.rgba").read_bytes()
+                print("OpenPBR colour, metalness, IOR and mapped roughness via CLI and frozen MCP PASS")
             source = c.call("import_scene",scene="sunroom",lighting="source")
             assert "pixels" not in source["report"]["source_environment"]
             variant = source["revision"]
