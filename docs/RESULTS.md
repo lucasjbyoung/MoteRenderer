@@ -1280,3 +1280,24 @@ Ran `make -j5 test`, `make test-blender`, `make test-blender-ui`, `make -j5 app-
 The first separate Metal filter probe took 2708 ms. Startup, compilation, working set and cache state matter. The larger Mapped 1024² at 2048 spp took 114.50 s to render and 1622 ms for the Metal filter. A 768² OpenPBR 512 spp version took 107.80 s and 1154 ms respectively under concurrent load. Inspected the AgX previews at +0.5 EV. Fabric and reflection detail can soften. These are single runs with a finite, correlated reference and different costs. They do not establish an equal-time advantage or physical agreement with another renderer.
 
 `make -j5 test`, `make test-exchange`, `make -j5 app-usd` and `MOTE_FINISH_CHECK=1 python3 tests/mac_app.py` passed. Inspected the sheet, two native controls and EXR headers. At 640 × 480, 128 spp, 75% Metal and +0.5 EV the Mac export buffers exactly matched CLI RGBA and PNG. The test checks the data passed to the save panel and retains the original source. It does not automate the system file picker.
+
+## Private update rehearsal
+
+2026-12-25 · M5 Max, macOS 27.4, Xcode 27.3 and Sparkle 2.11.1. Ran `python3 tests/updates.py` with the [verified release archive](DEPENDENCIES.md#mac-updater-selection). Built a fresh baseline without OpenPBR, OpenEXR or native USD. Created three ad hoc signed builds in temporary storage. Signed ZIP enclosures and appcasts with a disposable in-memory key. Moved the installed test ZIP through a second directory and verified the extracted bundle with `codesign --verify --strict --deep`. Inspected linked libraries and the Settings view. The process used a system-only PATH, separate rehearsal identifier and temporary working directory on the development Mac.
+
+From version 0.1.0 build 1, six loopback requests using the actual Sparkle information probe returned these results.
+
+| Check | Observed |
+|---|---|
+| Release | 0.2.0 build 2 |
+| Beta | 0.3.0-beta.1 build 3 |
+| Return to Release | Build 2 |
+| Only candidate requires macOS 99 | No compatible update |
+| Signed for another bundle | Failed |
+| Feed changed after signing | Failed |
+
+The packaged Studio render (160 × 120, 128 spp, Metal, geometry) matched a fresh CLI RGBA render exactly. A separate Blender process using the bundled adapter preserved the film through AgX. The app run plus comparison took 5.39 s excluding compilation, packaging and signing. Toggled both automatic preferences, observed manual availability with scheduling disabled, persisted channel choice, and exercised delayed restart callbacks across a scene edit and render. A first test exposed an unwanted background check on channel change. Schedule resets now require enabled automatic checks.
+
+This measured discovery, settings and callback behaviour on one development machine. No archive was served to the installer. Signature enforcement at installation, paused downloads, pending installs, offline launch on a second Mac, notarisation, relaunch and preservation of user files across upgrades remain open. No public asset or live appcast was created.
+
+Also built the normal staging profile without the rehearsal flag against a temporary public key and reserved invalid example domain. Staging and signature checks passed. Ran `make -j5 app-usd`, `python3 tests/mac_app.py --field` and `make -j5 test`. Inspected the native preview PNGs and RGB half EXRs. The development executable has no Sparkle link.

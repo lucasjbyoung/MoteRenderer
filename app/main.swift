@@ -2,6 +2,9 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     let model = Workspace()
+    #if MOTE_SPARKLE
+    @MainActor lazy var updates = UpdateCenter(model:model)
+    #endif
     var window: NSWindow!
     var pending: URL?
 
@@ -32,6 +35,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             print("WINDOW \(window.windowNumber)")
             fflush(stdout)
         }
+        #if MOTE_SPARKLE
+        #if MOTE_UPDATE_CHECKS
+        if model.testing && Bundle.main.bundleIdentifier == "com.moterenderer.Mote.Rehearsal" {
+            UserDefaults.standard.removePersistentDomain(forName:"com.moterenderer.Mote.Rehearsal")
+        }
+        #endif
+        updates.start()
+        #if MOTE_UPDATE_CHECKS
+        if model.testing {
+            Task { @MainActor in await updates.rehearse(window:window) }
+            return
+        }
+        #endif
+        #endif
         let path = CommandLine.arguments.dropFirst().first(where:{(["mote"] + ModelImport.extensions).contains(URL(fileURLWithPath:$0).pathExtension.lowercased())})
         model.open(pending ?? path.map { URL(fileURLWithPath:$0) } ?? Workspace.example("Atelier"))
         if model.testing, let path = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"] {
@@ -86,6 +103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let app = menu("Mote")
         app.addItem(withTitle:"About Mote",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        #if MOTE_SPARKLE
+        app.addItem(withTitle:"Check for Updates…",action:#selector(checkUpdates),keyEquivalent:"")
+        app.addItem(.separator())
+        app.addItem(withTitle:"Settings…",action:#selector(updateSettings),keyEquivalent:",")
+        #endif
         app.addItem(.separator())
         app.addItem(withTitle:"Hide Mote",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
         app.addItem(withTitle:"Quit Mote",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
@@ -127,7 +149,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.windowsMenu = windows
         NSApp.mainMenu = bar
     }
+    #if MOTE_SPARKLE
+    @MainActor @objc func checkUpdates() { updates.check() }
+    @MainActor @objc func updateSettings() { updates.showSettings() }
+    #endif
     func validateMenuItem(_ item:NSMenuItem) -> Bool {
+        #if MOTE_SPARKLE
+        if item.action == #selector(checkUpdates) { return updates.canCheck }
+        #endif
         if item.action == #selector(finish) { return model.canFinish && window.attachedSheet == nil }
         if item.action == #selector(frameView) {
             return model.exploring && !(window.firstResponder is NSTextView) && window.attachedSheet == nil

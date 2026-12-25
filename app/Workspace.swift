@@ -168,6 +168,12 @@ final class Workspace: ObservableObject {
     weak var documentWindow: NSWindow?
     private(set) var interruption: NSAlert?
     private var viewport: MRViewport?
+    var updateCanRestart: Bool {
+        !rendering && !loading && !saving && !modified && !renderingView && !exploring &&
+        surfaceDraft == nil && importer == nil && finishing == nil && !presetSheet && !savingPreset &&
+        documentWindow?.attachedSheet == nil && !liveEditPending
+    }
+    private var liveEditPending: Bool { pending != nil && pending?.isCancelled == false && !rendering }
     private var renderingView = false
     private var requestedView: (MRPose, Int)?
     private var settleView: DispatchWorkItem?

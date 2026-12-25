@@ -47,7 +47,7 @@ Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when bui
 
 After rendering, choose **Export → Finish with Blender…** for [AgX, Standard or Khronos PBR Neutral](docs/INTERFACES.md#finish-a-render), exposure and optional CPU or Metal denoising. Save a display PNG or a separate linear frame. The original render stays intact. Requires Blender 5.3.1 as tested. CLI and opt-in MCP jobs provide the same controls.
 
-Local development builds update by rebuilding from source. The [Mac release plan](ROADMAP.md#mac-releases-and-updates) includes manual checks, optional automatic installation and Release or Beta channels for downloadable builds. Sparkle 2 is selected for this work. Integration is pending.
+Local development builds update by rebuilding from source. The optional [Mac package](docs/INTERFACES.md#mac-package-and-updates) uses Sparkle 2 for manual checks, optional automatic installation and Release or Beta channels. [Signed feed discovery](docs/RESULTS.md#private-update-rehearsal) passed locally. There is no live feed or published binary. Installation and relaunch still need verification.
 
 ## Licensing
 

@@ -79,9 +79,10 @@ The [Mac workspace](docs/INTERFACES.md#macos-app) uses the [existing renderer an
 
 Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the next one. Keep ordinary source builds independent of the update service. See the [package inspection](docs/RESULTS.md#mac-release-readiness) and [update design](docs/DESIGN.md#mac-update-delivery).
 
-- [ ] Make a relocatable arm64 package. Verify the advertised features on a clean Mac without the checkout, Homebrew or development SDKs. Resolve the optional Blender adapter location and preserve its separate licence. Complete the dependency and notice review.
-- [ ] Add **Mote → Check for Updates…** and **Settings → Updates** with the installed version, last check, release notes, separate automatic check and installation preferences, and a persistent channel picker. Keep manual checks available when scheduled checks are off.
-- [ ] Default to **Release**. Allow **Beta** to receive eligible newer prereleases and stable builds. Switching back stops beta offers and waits for a newer stable build. Exclude branch builds and ordinary CI artifacts.
+- [x] Stage a [relocatable baseline and exercise signed discovery](docs/RESULTS.md#private-update-rehearsal) with a temporary signing key, isolated application identifier, private feed and real packaged Metal render.
+- [ ] Verify the advertised features on a clean Mac without the checkout, Homebrew or development SDKs. Test the packaged GPL adapter on a second machine. Complete the dependency and notice review before including optional layered, EXR or upstream USD components.
+- [x] Add **Mote → Check for Updates…** and **Settings → Updates** with the installed version, last check, release notes, separate automatic check and installation preferences, and a persistent channel picker. Keep manual checks available when scheduled checks are off.
+- [x] Default to **Release**. Allow **Beta** to receive eligible newer prereleases and stable builds. Switching back stops beta offers and waits for a newer stable build. Exclude branch builds and ordinary CI artifacts.
 - [ ] Sign and notarise the app, verify update signatures, and rehearse upgrades between two distinct builds on a private test feed. Cover failed downloads, invalid signatures, incompatible macOS versions, switching channels with a pending update, offline launch, preserving presets and deferring installs during renders, exports or unsaved edits.
 - [ ] With separate publication approval, publish the verified asset on a tagged GitHub release or prerelease. Test the uploaded asset before advertising it in the update feed. Confirm a real upgrade, relaunch and reference render before claiming automatic updates work.
 

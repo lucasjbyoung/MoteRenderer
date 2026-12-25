@@ -167,7 +167,7 @@ Only operator-registered PNG labels for the matching role are offered. `dry_run`
 | 3DS, glTF, GLB | Existing native readers and their [documented budgets](#obj-and-gltf-import) |
 | C4D, MAX, archives | No reader. A RAR is a container. Mote does not extract archives |
 
-Requires the [existing GPL adapter](../blender/mote_engine.py) in the checkout alongside `build/` and a separately installed Blender. Tested with 5.3.1 on Apple Silicon. The default executable is `/Applications/Blender.app/Contents/MacOS/Blender`. Set `BLENDER` to an absolute executable path in the launching environment to override. The process uses temporary preferences, factory startup, offline mode and disabled automatic scripts. **Trust the scene and every linked file.** The process is not sandboxed. The native reader’s contained-file rules do not apply to Blender or OpenUSD.
+Requires the [existing GPL adapter](../blender/mote_engine.py) in the checkout alongside `build/` or included in the staged bundle and a separately installed Blender. Tested with 5.3.1 on Apple Silicon. The default executable is `/Applications/Blender.app/Contents/MacOS/Blender`. Set `BLENDER` to an absolute executable path in the launching environment to override. The process uses temporary preferences, factory startup, offline mode and disabled automatic scripts. **Trust the scene and every linked file.** The process is not sandboxed. The native reader’s contained-file rules do not apply to Blender or OpenUSD.
 
 Use the following commands from the project root. The first evaluates the scene once. An optional `.moteimport` archive is plain JSON containing the snapshot and its conversion report. Save a default `--report` conversion before choosing variants to retain the mapped materials.
 
@@ -204,6 +204,14 @@ python3 tools/mote_mcp.py --blender-scene "/path/to/room.usdc" --max-scene-mib 2
 ```
 
 Use unique filename stems. Allow time for startup conversion before initialization. `mote_info` reports `blender_snapshot` as the origin. Inspect `mote_describe` with `section=import_scene`. Call `mote_import_scene` with `{"scene":"room","dry_run":true}` to list the cameras and warnings, then `{"scene":"room","camera":1,"shading":"mapped","lighting":"source"}` to make a private revision. Pass that revision to `mote_render`. Each variant starts from the frozen original. Only startup can invoke Blender. The standalone `--scene` option retains its existing native and OpenUSD behaviour. For repeated sessions, save a `.mote` and register that directly.
+
+### Mac package and updates
+
+Packaged builds add **Mote → Check for Updates…** and **Mote → Settings…** (⌘,). Settings includes the installed version, last check, GitHub release notes, channel and automatic preferences. Release includes stable builds. Beta also includes eligible prereleases explicitly marked `beta` in the signed feed. Choose Release again to wait for the next newer stable version. Scheduled checks and automatic installation start off. Manual checks work independently. Disabling scheduled checks also disables future automatic downloads. A download already staged for installation on quit may still install. Channel changes wait until the current session or pending installation is finished.
+
+For an isolated rehearsal, run `python3 tests/updates.py --fetch` from the root on a Mac with Blender. This downloads the [pinned archive](DEPENDENCIES.md#mac-updater-selection) into ignored build storage only when absent. Omit `--fetch` when cached. The test signs disposable builds and feeds using a temporary in-memory key, serves only on loopback, probes updates and closes its own app. There is no production key access or installation.
+
+Use `python3 tools/package_mac.py --help` for staging. Supply a trusted HTTPS XML feed URL, the **public** Sparkle key, version, increasing build number and a new output app path. The staging script only makes an ad hoc signed baseline. This profile includes the GPL adapter as source and requires an installed Blender for its optional features. It excludes OpenPBR, OpenEXR and upstream USD. The normal `make app-usd` checkout build retains the local SDK options and has no updater. Complete the [distribution gates](../ROADMAP.md#mac-releases-and-updates) before shipping any build.
 
 ### Local builds and checks
 

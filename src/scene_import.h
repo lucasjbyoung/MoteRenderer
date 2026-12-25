@@ -25,6 +25,9 @@ inline void runBlender(NSString *folder,NSArray *arguments,const char *failure,b
     if ([NSBundle.mainBundle.bundlePath.pathExtension isEqual:@"app"])
         root=NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent;
     auto script=[root.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"blender/mote_engine.py"];
+    // Relocatable bundles must never execute a script from a neighbouring checkout.
+    if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"MoteBundledAdapter"])
+        script=[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Blender/mote_engine.py"];
     check(host.isAbsolutePath && [NSFileManager.defaultManager isExecutableFileAtPath:host],
           "Install Blender or set BLENDER to its executable for this optional operation.");
     check([NSFileManager.defaultManager isReadableFileAtPath:script],"Keep this build beside the Mote Blender adapter.");
