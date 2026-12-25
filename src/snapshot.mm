@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #include "scene.h"
 #include "controls.h"
+#include "animation.h"
 #include <array>
 #include <filesystem>
 #include <zlib.h>
@@ -205,6 +206,10 @@ Snapshot loadSnapshot(const char *path) { @autoreleasepool {
 }}
 Snapshot decodeSnapshot(id root) { @autoreleasepool {
     auto d=object(root,nil);
+    if (d[@"animation"]) {
+        shot::Clip clip(d);
+        d=clip.at(clip.time);
+    }
     check(indexValue(d[@"version"])==1,"Unsupported snapshot version");
     Snapshot s;
     auto &r=s.settings;
@@ -371,8 +376,10 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
         }
     }
     size_t faces=0;
+    NSMutableSet *ids=[NSMutableSet set];
     for (id item in array(d[@"instances"])) {
         auto a=object(item,@"instances");
+        shot::addID(a[@"id"],ids);
         Instance tr=identity(indexValue(a[@"mesh"]),indexValue(a[@"material"]));
         if (a[@"mask"]) tr.mask=indexValue(a[@"mask"]);
         if (a[@"visibility"]) {

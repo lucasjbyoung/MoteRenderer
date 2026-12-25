@@ -50,7 +50,8 @@ Updated 2026-12-25. Milestones describe tested subsets. Use the [production back
 See the [five-renderer review](docs/FEATURES.md) and [shot specification](docs/SHOTS.md). Work from shared scene data, with CPU references, measured Metal paths, app and CLI controls, MCP discovery, edits and replay for each new feature.
 
 - [x] Build and evaluate [Meridian](docs/MERIDIAN.md) in Blender. Exercise real animation frames and compare individual poses with the native renderer. Keep separate glass and fog studies.
-- [ ] Add frame and subframe evaluation, stable identities, shutter-independent range jobs, an app timeline and per-frame resume. Test shuffled order, worker loss and frozen assets.
+- [x] [Native ranges](docs/INTERFACES.md#animated-shots), fractional evaluation, named instance targets, shot timeline, revision-pinned MCP jobs, atomic frame outputs and verified resume.
+- [ ] Extend identity beyond instances, import animated stages, profile memory under pressure and add in-frame recovery, preview quality labels and failed-frame management.
 - [ ] Add shared shutter time, camera and transform blur, deforming meshes, velocity inputs, reconstruction filters, temporal seed policies, motion outputs and coverage.
 - [ ] Render particles, point instancers, grooms and cloth caches with authored widths, material attributes, scattering and time samples.
 - [ ] Track nested interiors and local media before enabling glass in fog. Add sparse grids and velocity. Test a separate bounded caustics estimator for focused light.

@@ -331,6 +331,36 @@ def meridian(out, step):
         data.update(width=width,height=height,camera=api["camera_frame"](
             camera.matrix_world,projection,scene.unit_settings.scale_length,camera.data))
         (out/"Meridian.mote").write_text(json.dumps(data,allow_nan=False,separators=(",",":")))
+    elif step == "animation":
+        # Meridian has one material per mesh object and rigid animation.
+        # Match every base binding before assigning names to animation tracks.
+        world = runpy.run_path(str(ADAPTER))["world"]
+        data = json.loads((out/"Meridian.mote").read_bytes())
+        scale = scene.unit_settings.scale_length
+        tracks = {}
+        for frame in range(1,98):
+            scene.frame_set(frame)
+            graph = bpy.context.evaluated_depsgraph_get()
+            poses = {}
+            for item in graph.object_instances:
+                if item.show_self and item.object.type=="MESH":
+                    name, matrix = item.object.name, item.matrix_world
+                    assert name not in poses
+                    poses[name] = [world(v*scale) for v in matrix.to_3x3().col]+[world(matrix.translation*scale)]
+            if frame==1:
+                assert len(poses)==len(data["instances"])
+                for row,(name,pose) in zip(data["instances"],poses.items()):
+                    assert pose==row["transform"]
+                    row["id"]=name
+                    tracks[name]=[]
+            assert tracks.keys()==poses.keys()
+            for name,pose in poses.items():
+                tracks[name].append(dict(time=frame,value=pose))
+        rows = [dict(path=f"/instances/@{name}/transform",keys=keys)
+                for name,keys in tracks.items() if any(k["value"]!=keys[0]["value"] for k in keys)]
+        data["animation"] = dict(start=1,end=96,fps=[24,1],tracks=rows)
+        print("Meridian transform tracks",len(rows))
+        (out/"Meridian-animated.mote").write_text(json.dumps(data,allow_nan=False,separators=(",",":")))
     elif step == "linear":
         render.image_settings.file_format = "OPEN_EXR"
         render.image_settings.color_mode, render.image_settings.color_depth = "RGBA","32"
@@ -346,6 +376,11 @@ def meridian(out, step):
         start, quarter, end = (frame(i) for i in (1,25,97))
         reference = np.fromfile(out/"Meridian-render/frame.rgba",np.float32).reshape(height,width,4)
         assert np.array_equal(start,reference), "Blender EXR differs from the native film"
+        if (out/"sequence").exists():
+            for i,film in ((1,start),(25,quarter)):
+                native = np.fromfile(out/f"sequence/frame-{i}/frame.rgba",np.float32)
+                assert np.array_equal(film,native.reshape(height,width,4)), i
+            print("Meridian animated sequence matches Blender frames 1 and 25 PASS")
         delta = np.linalg.norm(quarter[:,:,:3]-start[:,:,:3])
         norm = np.linalg.norm(start[:,:,:3])
         seam = np.linalg.norm(end[:,:,:3]-start[:,:,:3])

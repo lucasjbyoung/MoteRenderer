@@ -4,6 +4,7 @@ import base64
 import json
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -51,7 +52,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate")}, []),
+                          {"section": choice("all", "render", "sequence", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -80,7 +81,19 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
     }
     dry = {"type":"boolean", "default":False}
     preset_name = schema["preset"]["document"]["properties"]["name"]
-    for key in ("mote_validate", "mote_render"):
+    temporal = schema["sequence"]
+    for key in ("mote_validate", "mote_render", "mote_inspect"):
+        specs[key][1]["time"] = temporal["time"]
+    specs["mote_sequence"] = (
+        "Render an inclusive range of an animated revision. Use plan for effective range and settings. "
+        "Status counts published frames. Limit pauses after N new frames. Outputs last for this session.",
+        {**source, **controls, **{k:v for k,v in temporal.items() if k!="time"}, "plan":dry}, ["scene"])
+    specs["mote_pause"] = ("Pause a sequence at a frame boundary. Poll mote_status until paused.",
+                           {"job":job}, ["job"])
+    specs["mote_resume"] = ("Verify and continue a paused, cancelled or failed sequence with pinned settings.",
+                            {"job":job,"limit":temporal["limit"]}, ["job"])
+    specs["mote_output"][1]["frame"] = dict(temporal["start"],description="Required for published sequence frames.")
+    for key in ("mote_validate", "mote_render", "mote_sequence"):
         specs[key][1].update(preset=preset_name, scene_size=dict(dry,
             description="Ignore preset resolution and use the scene size. Excludes width and height."))
     specs["mote_preset"] = (
@@ -200,19 +213,50 @@ def content(value, error=False):
 
 
 class Job:
-    def __init__(self, folder, scene, settings, flags, action):
+    def __init__(self, folder, scene, settings, flags, action, limit):
         self.folder = folder
         self.log = folder / "render.log"
         self.out = folder / "out"
         self.data = dict(settings, state="running", completed=0)
         folder.mkdir()
+        self.sequence = action=="sequence"
+        self.args = [CLI, action, scene, "--output", self.out, *flags]
+        self.launch(*(["--limit",str(limit)] if limit else []))
+
+    def launch(self, *extra):
+        self.position = 0
+        self.data.pop("error",None)
+        self.data.update(state="running",completed=0)
         with self.log.open("w") as log:
-            self.child = subprocess.Popen([CLI, action, scene, "--output", self.out, *flags],
+            self.child = subprocess.Popen([*self.args, *extra],
                                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
 
     def status(self):
         if self.data["state"] == "running":
             code = self.child.poll()
+            if self.sequence:
+                with self.log.open("rb") as stream:
+                    stream.seek(self.position)
+                    for raw in stream:
+                        if not raw.endswith(b"\n") and code is None:
+                            break
+                        self.position += len(raw)
+                        self.last = raw.decode(errors="replace").strip()
+                        parts = self.last.split()
+                        if not parts:
+                            continue
+                        if parts[0]=="begin-frame":
+                            self.data.update(frame=int(parts[1]),samples=0)
+                        elif parts[0]=="progress":
+                            self.data.update(samples=int(parts[1]))
+                        elif parts[0]=="sequence":
+                            self.data.update(frame=int(parts[1]),completed=int(parts[2]))
+                if code==0:
+                    result = json.loads(self.last)
+                    self.data.update(state=result["state"],completed=result["completed"],reused=result["reused"])
+                elif code is not None:
+                    self.data.update(state="failed",error=getattr(self,"last","Sequence failed")[-512:])
+                return self.data
             lines = self.log.read_text(errors="replace").splitlines()
             for line in reversed(lines):
                 parts = line.split()
@@ -237,13 +281,34 @@ class Job:
             # A child may have finished between poll and terminate. Its directory
             # is private to this job and cannot be served after cancellation.
             self.data.update(state="cancelled")
-            shutil.rmtree(self.folder)
+            if not self.sequence:
+                shutil.rmtree(self.folder)
         return self.data
 
-    def output(self, fmt, offset=0):
-        if self.status()["state"] != "complete" or fmt not in self.data["outputs"]:
+    def pause(self):
+        if not self.sequence or self.status()["state"]!="running" or not (self.out/"sequence.json").exists():
+            raise ValueError("Wait for an active sequence to finish setup before requesting pause")
+        self.child.send_signal(signal.SIGUSR1)
+        return self.data
+
+    def resume(self, limit=None):
+        if not self.sequence or self.status()["state"] not in ("paused","cancelled","failed"):
+            raise ValueError("Expected a paused, cancelled or failed sequence")
+        flags = ["--resume"] if self.out.exists() else []
+        self.launch(*flags, *(["--limit",str(limit)] if limit else []))
+        return self.data
+
+    def output(self, fmt, offset=0, frame=None):
+        folder = self.out
+        if self.sequence:
+            if frame is None:
+                raise ValueError("Specify a sequence frame")
+            folder = self.out/f"frame-{frame}"
+            if not (folder/"manifest.json").is_file() or not (folder/("frame."+fmt)).is_file():
+                raise ValueError("Frame or channel unavailable")
+        elif frame is not None or self.status()["state"] != "complete" or fmt not in self.data["outputs"]:
             raise ValueError("No completed output in that format")
-        path = self.out / ("frame." + fmt)
+        path = folder / ("frame." + fmt)
         size = path.stat().st_size
         if offset >= size or (fmt == "png" and offset):
             raise ValueError("Invalid output offset")
@@ -368,7 +433,7 @@ class Server:
             self.environments[label] = encoded
         if self.schema["version"] != 1 or not 1 <= max_pixels <= self.schema["max_pixels"]:
             raise ValueError("Unsupported control version or pixel limit")
-        self.limits = dict(max_pixels=max_pixels, scene_bytes=self.scene_bytes, jobs=32,
+        self.limits = dict(max_pixels=max_pixels, sequence_pixels=67108864, scene_bytes=self.scene_bytes, jobs=32,
                            revisions=scene_edits.MAX_REVISIONS, concurrent_jobs=1,
                            refinement=self.schema["refinement_limits"])
         # Preserve the original MCP default (all files) and expose the effective value.
@@ -413,7 +478,7 @@ class Server:
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate"):
+            for key in ("render","sequence","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             if "mote_finish" in self.tools and section in ("all","finish"):
@@ -472,6 +537,8 @@ class Server:
                     self.validated_sources.add(label)
                 pointer = args.get("path", "")
                 view = args.get("view", "authored")
+                if view == "snapshot" and "time" in args:
+                    raise ValueError("Snapshot returns the original bytes. Use authored or resolved for time evaluation")
                 if view == "snapshot":
                     offset=args.get("offset",0)
                     size=scene.stat().st_size
@@ -483,7 +550,7 @@ class Server:
                     end=offset+len(block)
                     return content(dict(scene=label,revision=rev,view=view,offset=offset,size=size,
                                         next=end if end<size else None,base64=base64.b64encode(block).decode("ascii")))
-                doc = json.loads(scene.read_bytes())
+                doc = json.loads(cli("evaluate",scene,"--time",str(args["time"])) if "time" in args else scene.read_bytes())
                 if view == "resolved":
                     scene_edits.resolve(doc, self.schema["snapshot"])
                 page = scene_edits.inspect(doc, pointer,
@@ -554,12 +621,26 @@ class Server:
                     settings[axis] = doc[axis]
             flags = [part for key, value in settings.items()
                      for part in ("--"+key.replace("_", "-"), str(value))]
-            report = cli("validate", scene, *flags)
+            if "time" in args:
+                flags.extend(["--time",str(args["time"])])
+                settings["time"] = args["time"]
             if settings["width"] * settings["height"] > self.limits["max_pixels"]:
                 raise ValueError("Film exceeds the session pixel limit")
             settings.update(scene=label, revision=rev)
             if "preset" in args:
                 settings["preset"] = args["preset"]
+            if name=="mote_sequence":
+                for key in ("start","end","step"):
+                    if key in args:
+                        flags.extend(["--"+key,str(args[key])])
+                plan=json.loads(cli("sequence",scene,"--plan",*flags))
+                if settings["width"]*settings["height"]*plan["count"]>self.limits["sequence_pixels"]:
+                    raise ValueError("Range exceeds session sequence pixel limit")
+                if args.get("plan"):
+                    return content(plan)
+                settings.update(sequence=plan,outputs=[])
+                return self.start_job("sequence",scene,settings,flags,args.get("limit"))
+            report = cli("validate", scene, *flags)
             if name == "mote_validate":
                 validation=dict(valid=True,report=report,settings=settings,inactive=scene_edits.inactive(doc,settings))
                 lines=[]
@@ -587,17 +668,23 @@ class Server:
         if name == "mote_cancel":
             return content(job.cancel())
         if name == "mote_output":
-            return job.output(args["format"], args.get("offset", 0))
+            return job.output(args["format"], args.get("offset", 0),args.get("frame"))
+        if name=="mote_pause":
+            return content(job.pause())
+        if name=="mote_resume":
+            if any(j.status()["state"]=="running" for j in self.jobs.values()):
+                raise ValueError("One active job per session")
+            return content(job.resume(args.get("limit")))
         return content(job.status())
 
-    def start_job(self, action, scene, settings, flags):
+    def start_job(self, action, scene, settings, flags, limit=None):
         if len(self.jobs) == self.limits["jobs"]:
             raise ValueError("Session full. Start a new session.")
         if any(j.status()["state"] == "running" for j in self.jobs.values()):
             raise ValueError("One active job per session")
         n = len(self.jobs)+1
         settings["job"] = n
-        self.jobs[n] = Job(self.folder / str(n), scene, settings, flags, action)
+        self.jobs[n] = Job(self.folder / str(n), scene, settings, flags, action, limit)
         return content(self.jobs[n].data)
 
     def handle(self, request):
@@ -620,7 +707,7 @@ class Server:
                     not isinstance(params.get("clientInfo"), dict) or not isinstance(params.get("capabilities"), dict)):
                 return failure(ident, -32602, "Invalid initialize")
             self.state = "initializing"
-            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.7.0"))
+            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.8.0"))
         elif self.state != "ready":
             return failure(ident, -32600, "Initialize the session first")
         elif method == "tools/list":

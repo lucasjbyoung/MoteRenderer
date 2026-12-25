@@ -230,6 +230,8 @@ inline NSDictionary *controls() {
             @"indices":meshArray(@{@"type":@"array",@"items":index,@"minItems":@3,@"description":@"Flat triples of local vertex indices."},@"UInt32 indices.")
         });
         NSDictionary *instance=record(@"mesh material",@{
+            @"id":@{@"type":@"string",@"minLength":@1,@"maxLength":@128,
+                    @"description":@"Unique shot identity. Use /instances/@ID for reorder-safe animation targets."},
             @"mesh":index,@"material":index,
             @"mask":integer(0,255,@255,@"Zero hides the whole instance. Any nonzero value enables its visibility controls."),
             @"visibility":record(@"",@{
@@ -241,7 +243,23 @@ inline NSDictionary *controls() {
                            @"default":@[@[@1,@0,@0],@[@0,@1,@0],@[@0,@0,@1],@[@0,@0,@0]],
                            @"description":@"Three basis columns followed by translation in metres."}
         });
+        NSDictionary *frame=@{@"type":@"integer",@"minimum":@(-1000000),@"maximum":@1000000,
+                               @"description":@"Signed frame number, inclusive."};
+        NSDictionary *time=@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000,
+                              @"description":@"Frame time including fractional frames. Defaults to authored frame or start."};
+        NSDictionary *stride=integer(1,2000000,@1,@"Distance between output frames.");
+        NSDictionary *key=record(@"time value",@{@"time":time,@"value":@{@"description":@"A scalar, linear RGB, position or four affine columns matching path."}});
+        NSDictionary *track=record(@"path keys",@{
+            @"path":@{@"type":@"string",@"description":@"Animated property. /camera/{pose,eye,focus,radius}, /instances/{index or @id}/{transform,mask}, /materials/index/{color,emission}, /light or /lights/index with center, emission, intensity or irradiance."},
+            @"interpolation":option(@[@"linear",@"hold"],@"Translation and scale interpolate linearly, rotation by shortest arc. Masks require hold."),
+            @"keys":@{@"type":@"array",@"minItems":@1,@"maxItems":@65536,@"items":key}});
+        NSDictionary *animation=record(@"start end tracks",@{
+            @"start":frame,@"end":frame,@"step":stride,@"frame":time,
+            @"fps":@{@"type":@"array",@"minItems":@2,@"maxItems":@2,@"default":@[@24,@1],
+                     @"items":integer(1,1000000,nil,@"Frame rate numerator then denominator.")},
+            @"tracks":@{@"type":@"array",@"maxItems":@65536,@"items":track}});
         NSDictionary *snapshot=record(@"version width height camera materials meshes instances",@{
+            @"animation":animation,
             @"version":@{@"const":@1},
             @"width":integer(1,16384,nil,@"Authored film width in pixels."),
             @"height":integer(1,16384,nil,@"Authored film height in pixels."),
@@ -256,6 +274,8 @@ inline NSDictionary *controls() {
             @{@"properties":@{@"materials":@{@"contains":@{@"required":@[@"emission"]}}}}];
         schema[@"not"]=@{@"required":@[@"light",@"lights"]};
         NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432,@"max_scene_bytes":@(snapshotBytes)} mutableCopy];
+        result[@"sequence"]=@{@"time":time,@"start":frame,@"end":frame,@"step":stride,
+            @"limit":integer(1,100000,nil,@"Pause after this many newly completed frames. Omit for the full range.")};
         result[@"comparison"]=@{
             @"region":@{@"type":@"array",@"items":integer(0,16384,nil,@"Pixel coordinate or extent"),
                          @"minItems":@4,@"maxItems":@4,

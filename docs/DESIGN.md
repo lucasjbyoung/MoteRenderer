@@ -33,7 +33,9 @@ Compare the realised positions, indices and mesh ranges before consulting instan
 
 ### Time ownership
 
-The [Meridian check](MERIDIAN.md) evaluates Blender's dependency graph independently for each frame. It exercises rotations, mesh sharing, host delivery and repeatable single-time snapshots. Do not treat frame numbers as shutter samples or saved v1 scenes as tracks. [Proposed shot evaluation](SHOTS.md) keeps track sampling and stable identities separate from the immutable render snapshot. On a moving path the same shutter time must reach primary, indirect, shadow and light evaluations.
+The [Meridian check](MERIDIAN.md) evaluates Blender's dependency graph independently for each frame. It exercises rotations, mesh sharing, host delivery and repeatable single-time snapshots. Optional [v1 animation tracks](INTERFACES.md#animated-shots) compile once per sequence. The evaluator checks identities, key order, target types and affine bases, samples rotations along the shortest quaternion arc and copies only changed JSON tables and rows. Use named targets if instance order can change. Each pose is decoded into the existing value snapshot. The Metal cache retains matching prototype acceleration structures between frames. CPU scene decoding and instance structures still cost work per pose.
+
+The app and CLI share frame publication. A private sibling directory receives all requested channels, timing report and checksums before an exclusive rename. A pinned range manifest isolates input and render settings from the editable playhead. Restart verifies existing frames before starting any new frame. This protects against interrupted writes and accidental edits. It assumes one writer and trusted local storage. MCP keeps the same contract inside its private session. On a moving path the same shutter time must reach primary, indirect, shadow and light evaluations.
 
 ## Transport notes
 

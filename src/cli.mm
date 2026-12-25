@@ -7,6 +7,7 @@
 #include "comparison.h"
 #include "image.h"
 #include "sky_input.h"
+#include "sequence.h"
 #include <sstream>
 #include <charconv>
 #include <filesystem>
@@ -27,6 +28,11 @@ void writeSnapshot(const Snapshot &);
 using namespace mote;
 static const char *usage=R"(mote-render info
 mote-render schema
+mote-render evaluate SHOT.mote --time FRAME
+mote-render sequence SHOT.mote [--start N --end N --step N] [--limit COUNT]
+    (--plan | --output DIRECTORY [--resume]) [render options]
+    Endpoints inclusive. Limit pauses after newly rendered frames. Resume verifies existing output.
+    render and validate accept --time FRACTIONAL_FRAME for animated snapshots.
 mote-render preset NAME [--preset BUILTIN_OR_FILE] [--scene-size] [render options except --output]
 mote-render preset-check FILE.motepreset
     Write a validated version 1 preset to stdout. Explicit settings override the preset.
@@ -76,30 +82,17 @@ static fs::path resources() {
     check(_NSGetExecutablePath(path.data(),&size)==0,"Executable path");
     return fs::canonical(path.data()).parent_path().parent_path()/"src";
 }
-static NSDictionary *refinementStats(const RefinementStats &detail) {
-    return @{@"vertices":@(detail.vertices),@"triangles":@(detail.triangles),
-            @"instanced_triangles":@(detail.instanced),@"displaced_instances":@(detail.displaced),
-            @"max_levels":@(detail.maxLevels),@"peak_metres":@(detail.peak),@"prepare_ms":@(detail.prepareMs),
-            @"adaptive_meshes":@(detail.adaptive),@"transition_faces":@(detail.transitions),
-            @"capped_edges":@(detail.capped),@"probe_points":@(detail.probes),
-            @"tessellate_ms":@(detail.tessellateMs),@"displace_ms":@(detail.displaceMs)};
-}
-struct Staging {
-    fs::path dir;
-    explicit Staging(const fs::path &target) {
-        check(!target.filename().empty() && !fs::exists(target),"Output must be a new directory");
-        auto name=(target.parent_path()/".mote-XXXXXX").string();
-        check(mkdtemp(name.data())!=nullptr,"Cannot create staging directory");
-        dir=name;
-    }
-    ~Staging() { if (!dir.empty()) { std::error_code ec; fs::remove_all(dir,ec); } }
-    void publish(const fs::path &target) {
-        check(renamex_np(dir.c_str(),target.c_str(),RENAME_EXCL)==0,"Cannot publish output");
-        dir.clear();
-    }
-};
 static volatile std::sig_atomic_t interrupted=0;
 static void stop(int) { interrupted=1; }
+static volatile std::sig_atomic_t pauseRequested=0;
+static void pauseAfterFrame(int) { pauseRequested=1; }
+static double frameNumber(const char *text) {
+    double value;
+    auto end=text+strlen(text);
+    auto parsed=std::from_chars(text,end,value);
+    check(parsed.ec==std::errc() && parsed.ptr==end && std::isfinite(value),"Invalid frame number");
+    return value;
+}
 
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
@@ -271,6 +264,18 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         return 0;
     }
     bool validate=action=="validate";
+    if (action=="evaluate" && argc==5 && std::string(argv[3])=="--time") {
+        shot::Clip clip(shot::readScene(argv[2]));
+        NSDictionary *frame=clip.at(frameNumber(argv[4]));
+        auto snapshot=decodeSnapshot(frame);
+        configureRender(snapshot,renderSettings(@{}));
+        NSData *data=shot::json(frame);
+        check(fwrite(data.bytes,1,data.length,stdout)==data.length,"Cannot write evaluated scene");
+        return 0;
+    }
+    bool sequence=action=="sequence",plan=false,resume=false;
+    NSMutableDictionary *range=[NSMutableDictionary dictionary];
+    NSNumber *time=nil;
 #ifdef MOTE_USD
     if (action=="snapshot" && argc==3) {
         auto ext=fs::path(argv[2]).extension();
@@ -280,7 +285,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     }
 #endif
     bool composing=action=="preset",sceneSize=false;
-    check(((validate || composing) && argc>=3) || (action=="render" && argc>=5),usage);
+    check(((validate || composing || sequence) && argc>=3) || (action=="render" && argc>=5),usage);
     NSDictionary *base=nil;
     NSDictionary *registry=controls()[@"render"];
     NSMutableDictionary *options=[NSMutableDictionary dictionary];
@@ -289,9 +294,16 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     for (int i=3;i<argc;++i) {
         std::string key=argv[i];
         check(seen.insert(key).second,"Repeated option");
+        if (sequence && key=="--plan") { plan=true; continue; }
+        if (sequence && key=="--resume") { resume=true; continue; }
         if (key=="--scene-size") { sceneSize=true; continue; }
         check(++i<argc,usage);
         std::string v=argv[i];
+        if (!sequence && !composing && key=="--time") { time=@(frameNumber(argv[i])); continue; }
+        if (sequence && (key=="--start" || key=="--end" || key=="--step" || key=="--limit")) {
+            range[[NSString stringWithUTF8String:argv[i-1]+2]]=@(frameNumber(argv[i]));
+            continue;
+        }
         if (key=="--preset") { base=findPreset([NSString stringWithUTF8String:argv[i]]); continue; }
         if (key=="--output") { check(!validate && !composing,"No output directory for this command"); target=v; continue; }
         check(key.rfind("--",0)==0 && key.find('_')==std::string::npos,"Invalid option");
@@ -328,145 +340,39 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         putchar('\n');
         return 0;
     }
+    if (sequence) {
+        check(plan ? (target.empty() && !resume) : !target.empty(),"Choose --plan or --output DIRECTORY");
+        auto doc=shot::readScene(argv[2]);
+        std::signal(SIGINT,stop);
+        std::signal(SIGTERM,stop);
+        std::signal(SIGUSR1,pauseAfterFrame);
+        auto result=shot::sequence(doc,options,range,target,resources(),resume,plan,
+            []{return interrupted!=0;},[]{return pauseRequested!=0;},
+            [](int frame,int done,int total,bool reused) {
+                printf("sequence %d %d %d %d\n",frame,done,total,int(reused));
+            });
+        puts([[NSString alloc] initWithData:shot::json(result) encoding:NSUTF8StringEncoding].UTF8String);
+        return 0;
+    }
     check(validate || !target.empty(),"--output required");
-    std::string backend=[options[@"backend"] UTF8String],format=[options[@"format"] UTF8String];
-    std::string aovs=[options[@"aovs"] UTF8String];
-    uint spp=[options[@"spp"] unsignedIntValue],seed=[options[@"seed"] unsignedIntValue];
-    bool stats=aovs=="sampling" || aovs=="all";
-    uint noise=[options[@"noise_permille"] unsignedIntValue];
-    uint w=[options[@"width"] unsignedIntValue],h=[options[@"height"] unsignedIntValue];
     auto start=Clock::now();
     auto ext=fs::path(argv[2]).extension();
     Snapshot s;
-    if (ext==".mote") s=loadSnapshot(argv[2]);
+    if (time) {
+        shot::Clip clip(shot::readScene(argv[2]));
+        s=decodeSnapshot(clip.at(time.doubleValue));
+        options[@"time"]=time;
+        options[@"fps"]=clip.rate;
+    } else if (ext==".mote") s=loadSnapshot(argv[2]);
     else if (exchange::nameFor([NSString stringWithUTF8String:argv[2]]))
         s=decodeSnapshot(exchange::convert([NSString stringWithUTF8String:argv[2]],@{},@{})[@"snapshot"]);
 #ifdef MOTE_USD
     else if (ext==".usd" || ext==".usda" || ext==".usdc") s=loadStage(argv[2]);
 #endif
     else throw std::runtime_error("Expected .mote, .3ds, .obj, .gltf or .glb scene or use optional USD build for USD stages");
-    configureRender(s,options);
-    w=s.settings.width; h=s.settings.height;
-    options[@"width"]=@(w); options[@"height"]=@(h);
-    printf("scene %ux%u meshes=%zu instances=%zu lights=%zu load=%.3f ms\n",w,h,s.geometry.meshes.size(),
-           s.geometry.instances.size(),s.lights.size(),1000*elapsed(start));
-    auto fp=s.surfaces.footprints;
-    if (fp.mesh || fp.affine || fp.dynamic || fp.fallback) {
-        options[@"footprint_stats"]=@{@"mesh":@(fp.mesh),@"affine":@(fp.affine),@"nonlinear":@(fp.dynamic),
-                                      @"fallback":@(fp.fallback),@"instructions":@(fp.instructions)};
-        if (validate) {
-            NSData *json=[NSJSONSerialization dataWithJSONObject:options[@"footprint_stats"]
-                                                         options:NSJSONWritingSortedKeys error:nullptr];
-            check(json!=nil,"Footprint diagnostic encoding failed");
-            printf("footprint_stats %.*s\n",int(json.length),static_cast<const char *>(json.bytes));
-        }
-    }
-    if (validate) {
-        if (!s.refinements.empty() || !s.displacements.empty()) {
-            auto prepared=prepareCPU(std::move(s));
-            prepared.validate();
-            NSData *json=[NSJSONSerialization dataWithJSONObject:refinementStats(prepared.detail)
-                                                         options:NSJSONWritingSortedKeys error:nullptr];
-            check(json!=nil,"Refinement diagnostic encoding failed");
-            printf("refinement_stats %.*s\n",int(json.length),static_cast<const char *>(json.bytes));
-        }
-        return 0;
-    }
-    double loadMs=1000*elapsed(start);
     std::signal(SIGINT,stop);
     std::signal(SIGTERM,stop);
-    Staging staging(target);
-    std::unique_ptr<Renderer> renderer;
-    if (cache) renderer=cache->create(std::move(s));
-    else if (backend=="metal") renderer=metalRenderer(std::move(s),resources().c_str());
-    else renderer=std::make_unique<CpuRenderer>(std::move(s));
-    double readyMs=1000*elapsed(start);
-    uint batch=renderBatch(w,h);
-    for (uint n=0;n<spp;) {
-        check(!interrupted,"Interrupted");
-        uint step=std::min(batch,spp-n);
-        check(renderer->pass(step),"Render stopped");
-        n+=step;
-        printf("progress %u %u\n",n,spp);
-    }
-    check(!interrupted,"Interrupted");
-    double tracedMs=1000*elapsed(start);
-    auto film=renderer->read();
-    auto detail=renderer->refinementStats();
-    if (detail.triangles) options[@"refinement_stats"]=refinementStats(detail);
-    for (auto p:film) check(finite3(p) && simd_reduce_min(p)>=0,"Invalid radiance");
-    GeometryFilm geometry;
-    if (aovs=="geometry" || aovs=="all") geometry=renderer->readGeometry();
-    MomentFilm moments;
-    if (noise || stats) {
-        moments=renderer->readMoments();
-        uint low=spp,high=0;
-        uint64_t total=0;
-        for (auto a:moments) {
-            check(a.count && a.count==a.target && a.count<=spp,"Incomplete sampling film");
-            low=std::min(low,a.count); high=std::max(high,a.count);
-            total+=a.count;
-        }
-        uint probe=noise && [options[@"min_spp"] unsignedIntValue]<spp?[options[@"pilot_spp"] unsignedIntValue]:0;
-        options[@"sample_stats"]=@{@"minimum":@(low),@"maximum":@(high),@"mean":@(double(total)/moments.size()),
-                                    @"beauty_paths":@(total),@"pilot_paths":@(probe*uint64_t(moments.size()))};
-        printf("Sampling beauty=%llu pilot=%llu range=%u..%u mean=%.6f\n",
-               total,probe*uint64_t(moments.size()),low,high,double(total)/moments.size());
-    }
-    check(!interrupted,"Interrupted");
-    double renderMs=1000*elapsed(start);
-    if (format!="images") {
-        std::ofstream f(staging.dir/"frame.rgba",std::ios::binary);
-        f.exceptions(std::ios::badbit|std::ios::failbit);
-        std::vector<float> line(4*w,1);
-        for (uint y=0;y<h;y++) {
-            for (uint x=0;x<w;x++) for (int c=0;c<3;c++) line[4*x+c]=film[y*w+x][c];
-            f.write(reinterpret_cast<const char *>(line.data()),line.size()*sizeof(float));
-        }
-        f.close();
-    }
-    if (format!="raw") save(film,w,h,(staging.dir/"frame").c_str());
-    if (stats) saveSampling(staging.dir,moments,w,h,format);
-    if (!geometry.empty()) saveGeometry(staging.dir,geometry,w,h,format);
-    std::ofstream info(staging.dir/"result.json");
-    info.exceptions(std::ios::failbit|std::ios::badbit);
-    options[@"render_ms"]=@(renderMs);
-    NSMutableDictionary *performance=[@{@"load_ms":@(loadMs),@"setup_ms":@(readyMs-loadMs),
-        @"integration_ms":@(tracedMs-readyMs),@"resolve_ms":@(renderMs-tracedMs),
-        @"write_ms":@(1000*elapsed(start)-renderMs)} mutableCopy];
-    if (backend=="metal") {
-        auto gpu=renderer->gpuStats();
-        NSMutableDictionary *device=[@{
-            @"shaders":@{@"library_ms":@(gpu.shaders.libraryMs),@"libraries":@(gpu.shaders.libraries),
-                         @"pipeline_ms":@(gpu.shaders.pipelineMs),@"pipelines":@(gpu.shaders.pipelines)},
-            @"acceleration_ms":@(gpu.accelerationMs),@"acceleration_reused":@(gpu.reused),
-            @"acceleration_wall_ms":@(gpu.accelerationWallMs),
-            @"acceleration_commands":@(gpu.accelerationCommands),
-            @"meshes_reused":@(gpu.meshesReused),
-            @"acceleration_bytes":@(gpu.accelerationBytes),@"scratch_peak_bytes":@(gpu.scratchBytes),
-            @"texel_bytes":@(gpu.textureBytes),
-            @"displacement_ms":@(gpu.displacementMs),@"displacement_commands":@(gpu.displacementCommands),
-            @"beauty_ms":@(gpu.beautyMs),@"beauty_commands":@(gpu.beautyCommands),
-            @"geometry_ms":@(gpu.geometryMs),@"geometry_commands":@(gpu.geometryCommands)} mutableCopy];
-        if (gpu.specialization>=0) {
-            NSMutableDictionary *flags=[@{@"anisotropic":@(bool(gpu.specialization&2)),
-                @"glass_footprints":@(bool(gpu.specialization&4))} mutableCopy];
-            if (gpu.layered) flags[@"procedural"]=@(bool(gpu.specialization&1));
-            device[gpu.layered?@"layered":@"mapped"]=flags;
-        }
-        performance[@"metal"]=device;
-    }
-    options[@"performance"]=performance;
-    NSData *metadata=[NSJSONSerialization dataWithJSONObject:options options:NSJSONWritingSortedKeys error:nullptr];
-    check(metadata!=nil,"Result encoding failed");
-    info.write(static_cast<const char *>(metadata.bytes),metadata.length);
-    info<<'\n';
-    info.close();
-    check(!interrupted,"Interrupted");
-    staging.publish(target);
-    printf("complete backend=%s spp=%u seed=%u render=%.3f ms total=%.3f ms output=%s\n",
-           backend.c_str(),spp,seed,renderMs,1000*elapsed(start),target.c_str());
-    return 0;
+    return drawFrame(std::move(s),options,target,cache,resources(),start,validate,[]{return interrupted!=0;});
 }
 // Private lockstep protocol for Blender. One outstanding request per private
 // working directory. The adapter removes out/ before sending the next request.

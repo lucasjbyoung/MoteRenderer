@@ -51,12 +51,12 @@ class Client:
             time.sleep(.005)
         raise AssertionError("No job progress")
 
-    def read(self, job, fmt):
+    def read(self, job, fmt, **options):
         if fmt == "png":
-            return self.call("output", job=job, format=fmt)
+            return self.call("output", job=job, format=fmt, **options)
         data = bytearray()
         while True:
-            page = self.call("output", job=job, format=fmt, offset=len(data))
+            page = self.call("output", job=job, format=fmt, offset=len(data), **options)
             assert page["offset"] == len(data)
             data.extend(base64.b64decode(page["data"], validate=True))
             if page["next"] is None:

@@ -230,6 +230,24 @@ On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed
 
 The app has one render camera and two completed frames. General asset repair, graph editing, multi-document workflows, display colour management beyond sRGB, comprehensive accessibility testing and binary distribution remain open.
 
+## Animated shots
+
+Use the **Motion** example or [its source](../fixtures/motion.mote). The app opens the authored playhead. Step or scrub to replace the current render. The range sheet accepts inclusive endpoints and a positive stride. Render creates a new folder inside the chosen location. To resume choose the actual sequence folder and the same settings and endpoints. Pause finishes the current frame. Cancel interrupts at a batch boundary. Published frames remain available. A playhead move alone does not mark a scene dirty. Saving a scene copy includes the selected time. The inspector edits base values. Tracks override these at render time.
+
+```sh
+build/mote-render evaluate fixtures/motion.mote --time 12.5 > build/pose.mote
+build/mote-render render fixtures/motion.mote --time 25 --output build/one
+build/mote-render sequence fixtures/motion.mote --plan --spp 64 --step 3
+build/mote-render sequence fixtures/motion.mote --output build/turn --spp 64 --step 3 --limit 4
+build/mote-render sequence fixtures/motion.mote --output build/turn --spp 64 --step 3 --resume
+```
+
+- An optional `animation` in v1 requires integer `start` and `end` within ±1,000,000 and a `tracks` array. Optional `step` defaults to 1, `frame` to start, `fps` to [24,1]. Frame rate is metadata expressed as two positive integers. Subframes use double precision. Times on `validate`, `render` and `evaluate` must be in range. Keys may extend beyond the endpoints. `evaluate` produces a single pose without tracks.
+- Tracks have a `path`, `keys` of increasing `time` and `value`, and `interpolation` of `linear` or `hold`. Outside its own knots a track holds the nearest value. Numeric array indices start at zero. Use `/instances/@spire/transform` with an instance’s optional unique `id` for a reorder-safe binding. IDs are 1–128 UTF-16 units without controls, slash or tilde. Masks require hold. Numeric bindings and pick buffers are local to the current ordering.
+- A transform is three orthogonal basis columns and a position. Author intermediate keys for rotations over 180°. A camera `pose` is right, up, unit back and eye. Camera `eye`, `focus` and `radius` can be keyed separately. Lights accept existing centre (`center`), emission, intensity or irradiance vectors. Basic materials accept `color` and diffuse surfaces accept `emission`. Check `schema` for exact paths. Interpolation preserves scale and translation separately. Shear, singular axes and linear interpolation across a handedness change are rejected. Render validation checks the selected pose. Later frames can still fail physical validation.
+- `--plan` reports the range, fps and resolved settings without drawing. `--limit` counts newly rendered frames, up to 100,000 per range. Send SIGUSR1 to pause or SIGINT to cancel. A range has `sequence.json` and `frame-N` folders, including `frame--2` for frame −2. Each contains the selected channels, `result.json` and a SHA-256 manifest. Resume checks the entire scene except playhead, range, settings, executable, relevant shader sources, OS and device, then verifies each existing frame. Preserve outputs unchanged. Use a new destination after changes. App and CLI executables have different identities. Use the originating program for recovery. Private staging directories left by a killed process are ignored.
+- MCP exposes `mote_describe` section `sequence`. Use `mote_inspect` with `path` and `time` for evaluated properties, or omit time for authored tracks. `mote_edit` creates revisions. `mote_validate` and `mote_render` accept fractional `time`. `mote_sequence` accepts the render controls plus `start`, `end`, `step`, `limit` and `plan`. For example `{"scene":"motion","start":1,"end":49,"step":3,"limit":4,"format":"raw"}` returns a job. `mote_status` reports completed frames, current frame and sample progress. Use `mote_pause` after setup, `mote_cancel` or `mote_resume` with that job number. Resume keeps the original revision, accepts a new limit and otherwise continues to the end. `mote_output` requires `frame` for sequences and serves published channels even during pause. Use a timed still job for comparison and finishing. Ranges are limited to 67,108,864 aggregate pixels per job plus the normal per-film limit. MCP storage lasts for the server session. Use the CLI or app for durable ranges.
+
 ## CLI
 
 ```sh
@@ -431,7 +449,7 @@ Use add at `/textures` to create a one-image array, or add at `/textures/-` to a
 
 ## Blender
 
-For a real frame sequence see [Meridian](MERIDIAN.md). Blender owns the keys, scene evaluation and file numbering. Each Mote final render is one instantaneous exposure. Native snapshot imports, CLI jobs and current MCP revisions each represent one pose. [Range jobs and shutter integration](SHOTS.md) are proposed.
+For a real frame sequence see [Meridian](MERIDIAN.md). Blender evaluates its own frames. Its Meridian fixture also bakes rigid keys to a [native range job](#animated-shots). General model import still captures a pose.
 
 Built and tested with arm64 Blender 5.3.1, build 6dba84d904e6, Python 3.13.13 and NumPy 2.3.4. Use an isolated session, then select **Mote** in Render Properties. Use supported normalized point or sun lamps, full-spread area lights or a supported World. Set Samples, Viewport Samples and Seed in the Mote Metal panel. A nonzero Final Noise Target enables adaptive sampling on final and batch renders and reveals minimum and pilot settings. The viewport retains its own fixed budget. Use Rendered shading in perspective view and Render Image for the final.
 
@@ -472,7 +490,7 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.7.0 exposes twelve baseline tools and adds `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.8.0 exposes fifteen baseline tools and adds `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|

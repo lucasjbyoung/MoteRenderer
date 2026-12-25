@@ -698,13 +698,18 @@ def controls_test(c, tools):
     assert native["version"] == schema["version"] == 1
     assert native["snapshot"] == schema["snapshot"]
     fields = schema["snapshot"]["properties"]
-    assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment".split())
+    assert schema["sequence"] == native["sequence"]
+    exposed = tools["mote_sequence"]["inputSchema"]["properties"]
+    assert {k:v for k,v in native["sequence"].items() if k!="time"} == {
+        k:v for k,v in exposed.items() if k in native["sequence"]}
+    assert set(fields["animation"]["properties"])==set("start end step fps frame tracks".split())
+    assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment animation".split())
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
                   medium="extinction albedo g", materials="kind color alpha ior absorption maps emission",
                   textures="width height tiles space wrap filter bias missing",
-                  meshes="vertices indices uv_sets normals refinement", instances="mesh material transform mask visibility")
+                  meshes="vertices indices uv_sets normals refinement", instances="id mesh material transform mask visibility")
     if "openpbr" in native:
         assert native["openpbr"]==schema["openpbr"]==c.call("describe",section="openpbr")["openpbr"]
         groups["materials"]+=" inputs nodes uv_set displacement"
@@ -724,7 +729,8 @@ def controls_test(c, tools):
     assert native["render"] == schema["render"]
     for op in ("mote_render", "mote_validate"):
         exposed = tools[op]["inputSchema"]["properties"]
-        assert {k:v for k,v in exposed.items() if k not in ("scene","revision","preset","scene_size")} == schema["render"]
+        assert exposed["time"]==schema["sequence"]["time"]
+        assert {k:v for k,v in exposed.items() if k not in ("scene","revision","preset","scene_size","time")} == schema["render"]
     original = json.loads(STUDIO.read_text())
     assert "snapshot" in tools["mote_inspect"]["inputSchema"]["properties"]["view"]["enum"]
     assert c.snapshot("studio")==STUDIO.read_bytes()
@@ -867,6 +873,7 @@ def controls_test(c, tools):
     full["materials"] = [dict(kind="conductor", color=[.9,.8,.6], alpha=.25), glass]
     full["meshes"][0].update(vertices=[[-5,0,4],[5,0,4],[5,0,-3],[-5,0,-3]], indices=[0,1,3,1,2,3])
     full["instances"].reverse()
+    full["instances"][0]["id"] = "moving"
     full["instances"][0]["mask"] = 7
     full["instances"][0]["visibility"] = dict(camera=True,shadow=False,secondary=True)
     changes = [replace("/width",64), replace("/height",48),add("/environment",full["environment"])]
@@ -1197,7 +1204,7 @@ def mcp():
             c.send("notifications/initialized", notify=True)
             assert c.send("ping") == {}
             tools = {t["name"]:t for t in c.send("tools/list")["tools"]}
-            assert len(tools) == 12+int("mote_materialx" in tools)
+            assert len(tools) == 15+int("mote_materialx" in tools)
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
             assert "mote_finish" not in tools
@@ -1414,5 +1421,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         minification_test()
         png_inputs(work)
         bad_inputs()
+        import animation
+        animation.test(work, command)
         mcp()
         print("CLI and MCP PASS")

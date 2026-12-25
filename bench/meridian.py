@@ -59,7 +59,7 @@ def native(source,folder,size,samples):
 
 
 def verify(out,sources):
-    args = [sys.executable,ROOT/"tools/mote_mcp.py","--max-scene-mib","16"]
+    args = [sys.executable,ROOT/"tools/mote_mcp.py","--max-scene-mib","64"]
     for source in sources:
         args.extend(["--scene",source])
     with subprocess.Popen(args,cwd=out,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
@@ -69,6 +69,14 @@ def verify(out,sources):
                                      clientInfo=dict(name="meridian",version="1")))
             c.send("notifications/initialized",notify=True)
             for source in sources:
+                if source.stem=="Meridian-animated":
+                    job = c.call("render",scene=source.stem,time=41,spp=SAMPLES,width=SIZE[0],height=SIZE[1],
+                                 aovs="geometry",format="raw")["job"]
+                    assert c.wait(job)["state"]=="complete"
+                    for ext in ("rgba","geom"):
+                        assert c.read(job,ext)==(out/f"sequence/frame-41/frame.{ext}").read_bytes()
+                    print("Meridian frame 41 resumed sequence and MCP RGBA and geometry PASS")
+                    continue
                 job = c.call("render",scene=source.stem,backend="metal",spp=SAMPLES,seed=42,
                              width=SIZE[0],height=SIZE[1],aovs="geometry",format="raw")["job"]
                 assert c.wait(job)["state"]=="complete"
@@ -90,10 +98,35 @@ def verify(out,sources):
             assert proc.wait(timeout=15)==0
 
 
+def sequence(out):
+    import statistics
+    blender(out,"animation")
+    shot = out/"Meridian-animated.mote"
+    dest = out/"sequence"
+    args = [CLI,"sequence",shot,"--output",dest,"--width",str(SIZE[0]),"--height",str(SIZE[1]),
+            "--spp",str(SAMPLES),"--aovs","geometry","--format","raw"]
+    start = time.monotonic()
+    for phase,flags in (("pause",["--limit","27"]),("resume",["--resume"])):
+        with (out/f"{phase}.log").open("x") as log:
+            subprocess.run(["/usr/bin/time","-l",*args,*flags],stdout=log,stderr=subprocess.STDOUT,
+                           cwd=ROOT,check=True,timeout=600)
+        result = next(json.loads(line) for line in (out/f"{phase}.log").read_text().splitlines()
+                      if line.startswith('{"completed"'))
+        assert (result["completed"],result["reused"])==((27,0) if phase=="pause" else (96,27))
+    records = [json.loads((dest/f"frame-{i}/result.json").read_bytes()) for i in range(1,97)]
+    assert [r["time"] for r in records]==list(range(1,97))
+    times = [r["render_ms"] for r in records]
+    hits = sum(r["performance"]["metal"]["meshes_reused"] for r in records)
+    print(f"Meridian sequence {time.monotonic()-start:.2f} s, first {times[0]:.2f}, "
+          f"median {statistics.median(times):.2f}, p95 {sorted(times)[91]:.2f} ms, mesh reuse {hits}/96",flush=True)
+    return shot
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stills",action="store_true",help="Render both studies at 1920 × 1152 and finish with AgX and Metal OIDN")
     parser.add_argument("--movie",action="store_true",help="Render 96 PNGs in Blender and encode a silent MP4 with local FFmpeg")
+    parser.add_argument("--animation",action="store_true",help="Bake transform keys and interrupt and resume all 96 native frames")
     opts = parser.parse_args()
     out = Path(tempfile.mkdtemp(dir=ROOT/"build",prefix="meridian-"))
     print("Meridian directory",out,flush=True)
@@ -109,6 +142,8 @@ def run():
     for source in sources:
         native(source,out/(source.stem+"-render"),SIZE,SAMPLES)
     blender(out,"linear","-o",str(out/"Linear-####"),"-f","1,25,97")
+    if opts.animation:
+        sources.append(sequence(out))
     blender(out,"compare")
     verify(out,sources)
     launcher = out/"Open Meridian.command"

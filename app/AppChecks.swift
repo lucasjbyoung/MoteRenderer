@@ -592,6 +592,27 @@ import AppKit
             model.open(Workspace.example(name))
             _ = try await finished(name)
         }
+        model.open(Workspace.example("Motion"))
+        let start = try await finished("Motion")
+        model.seek(11)
+        model.seek(25)
+        try require(model.completed == nil,"Stale film on scrub")
+        let quarter = try await finished("Motion 25")
+        try require(start.rgba != quarter.rgba && model.completed?.shot.time == 25,"Playhead and frame drift")
+        try await mark("Motion")
+        let dest = folder.appendingPathComponent("motion-range")
+        for resume in [false,true] {
+            var answer:Result<Record,Error>?
+            model.renderRange(["start":1,"end":25,"step":24,"limit":1],to:dest,resume:resume,job:MRJob(),pause:MRJob(),
+                              progress:{ _,_,_,_ in },completion:{ answer = $0 })
+            try await wait("sequence") { answer != nil }
+            let report = try answer!.get()
+            try require(report["state"] as? String == (resume ? "complete" : "paused"),"Resume state")
+        }
+        let film = try Data(contentsOf:dest.appendingPathComponent("frame-25/frame.rgba"))
+        let matte = try Data(contentsOf:dest.appendingPathComponent("frame-25/frame.geom"))
+        try require(film == quarter.rgba && matte == quarter.geometry,"Resumed frame differs from playhead")
+        print("Mac sequence pause, resume, scrub and geometry PASS")
         let layered = folder.appendingPathComponent("glaze.mote")
         if FileManager.default.fileExists(atPath:layered.path) {
             model.open(layered)

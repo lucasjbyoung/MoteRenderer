@@ -18,7 +18,7 @@ The linked examples document individual workflows. Some are specific to a host, 
 
 | Feature | What can be used now | Substantial remaining work |
 | --- | --- | --- |
-| Frame sequences | Blender evaluates keys and calls Mote once per frame. [Meridian](RESULTS.md#meridian) exercises a 96-frame range. | Standalone timeline, subframe reads, animated USD import, revisioned MCP range jobs, recoverable frame outputs. The app’s model import captures a static scene. |
+| Frame sequences | Blender-driven frames and [native animation](RESULTS.md#native-animation) with a Mac timeline, subframe reads, revisioned MCP jobs and verified restart. | Animated USD import, distributed tasks and in-frame recovery. The app’s model import captures a static scene. |
 | Motion blur | Absent. Round thin-lens depth of field blurs focus. The Blender adapter rejects a motion-blurred render request. | A common shutter time for the camera, transforms, lights, deformation, instances, grooms and volumes. |
 | Anti-aliasing | [Independent or stratified subpixel camera samples](../src/integrate.h) averaged in each pixel. Fixed or adaptive budgets. Texture mip and anisotropic filtering on supported paths. | Selectable reconstruction kernels, fractional mattes, edge budgets and temporal testing. The [picking buffer](../src/path.h) takes one unblurred centre sample. |
 | Fog | [Uniform grey medium](../src/scene.h), extinction, albedo and phase asymmetry. Dawn uses it in a native snapshot. | The Blender engine rejects World volume links. Global fog excludes solid glass. No local, coloured or sparse animated grids. |

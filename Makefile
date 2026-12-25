@@ -228,7 +228,7 @@ test-record:
 	@exit 1
 endif
 
-MODEL_HEADERS = src/finish.h src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
+MODEL_HEADERS = src/animation.h src/sequence.h src/frame_job.h src/finish.h src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
 CLI_SRC = $(MODEL_HEADERS) src/render_options.h src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
 build/mote-render: $(CLI_SRC) $(PBR_DEPS)
 	mkdir -p build

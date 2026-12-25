@@ -30,6 +30,8 @@ struct Shot {
     }
     var width: Int { scene["width"] as? Int ?? 0 }
     var height: Int { scene["height"] as? Int ?? 0 }
+    var animation: Record? { scene["animation"] as? Record }
+    var time: Double { ((animation?["frame"] ?? animation?["start"]) as? NSNumber)?.doubleValue ?? 0 }
     var camera: Record { scene["camera"] as? Record ?? [:] }
     var materials: [Record] { scene["materials"] as? [Record] ?? [] }
     var instances: [Record] { scene["instances"] as? [Record] ?? [] }
@@ -83,7 +85,7 @@ struct AppError: LocalizedError {
 
 // The model is owned by the main thread. Workers only receive immutable values.
 final class Workspace: ObservableObject {
-    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio"]
+    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion"]
     static let resources = Bundle.main.resourceURL!
     static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
     static var hasUSD: Bool { FileManager.default.isExecutableFile(atPath: usd.path) }
@@ -297,7 +299,7 @@ final class Workspace: ObservableObject {
                 var next = Shot(scene:doc,options:Shot.defaults)
                 let title = url.deletingPathExtension().lastPathComponent
                 let demo = Self.examples.contains(title) && url == Self.example(title)
-                if demo { next.options["spp"] = title == "Studio" ? 128 : 1024 }
+                if demo { next.options["spp"] = ["Studio","Motion"].contains(title) ? 128 : 1024 }
                 // Bridge label arrays once, away from the outline and the main thread.
                 let objects = converted?.report["objects"] as? [String] ?? []
                 let materials = converted?.report["materials"] as? [String] ?? []
@@ -539,6 +541,48 @@ final class Workspace: ObservableObject {
         guard rendering, phase != "Cancelling" else { return }
         phase = "Cancelling"; job?.cancel()
     }
+    func seek(_ time:Double) {
+        guard var clip = shot.animation, !loading, !saving, !exploring, surfaceDraft == nil,
+              let first = clip["start"] as? Int, let last = clip["end"] as? Int,
+              time >= Double(first), time <= Double(last), time != shot.time else { return }
+        invalidate()
+        clip["frame"] = time
+        shot.scene["animation"] = clip
+        // Scrubbing changes the view, not the edit history. Never export the old film at a new time.
+        previous = nil; completed = nil; comparing = false
+        phase = "Seeking"
+        let token = generation
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == token else { return }
+            self.render()
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.09,execute:work)
+    }
+
+    func renderRange(_ range:Record,to url:URL,resume:Bool,job:MRJob,pause:MRJob,
+                     progress:@escaping (Int,Int,Int,Bool)->Void,
+                     completion:@escaping (Result<Record,Error>)->Void) {
+        guard !saving, !loading, !rendering, shot.animation != nil else {
+            completion(.failure(AppError("Wait for the current operation to finish."))); return
+        }
+        invalidate()
+        saving = true
+        let request = shot
+        queue.async { [self] in
+            let result = Result {
+                try MREngine.sequence(request.scene,settings:request.settings,range:range,folder:url.path,
+                                      resume:resume,job:job,pause:pause) { frame,done,count,reused in
+                    DispatchQueue.main.async { progress(frame,done,count,reused) }
+                }
+            }
+            DispatchQueue.main.async { [self] in
+                saving = false
+                completion(result)
+            }
+        }
+    }
+
     func render() {
         if surfaceDraft != nil { renderAfterSurface = true; return }
         guard source != nil && !loading else { return }

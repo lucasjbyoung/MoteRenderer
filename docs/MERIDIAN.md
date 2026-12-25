@@ -38,7 +38,7 @@ Use these [tool arguments](INTERFACES.md#mcp) in a client. Wait for completion a
 | `mote_edit` | `{"scene":"Dawn","revision":0,"changes":[{"op":"replace","path":"/medium/extinction","value":0.04}]}` |
 | `mote_render` and `mote_compare` | Render the original and revised Dawn with identical settings. Compare their linear films using the job IDs. |
 
-The server can render and edit a registered snapshot. Today the Blender host owns the clock animation and the driver builds the sequence. The proposed [time-aware API](SHOTS.md#automation-and-handoff) is separate work.
+Run `python3 bench/meridian.py --animation` to add `Meridian-animated.mote` to the printed directory. The isolated Blender launcher checks every base transform before baking 97 samples per moving object including the loop key. Frames 1 through 96 are deliverable. The driver verifies a stop after 27, a resumed 69 frames and a matching isolated MCP frame 41. Open this file directly in Mote or add `--scene "$DIR/Meridian-animated.mote" --max-scene-mib 64` to the server. Use `mote_render` with `scene` set to `Meridian-animated` and `time` set to 41 or start a [range job](INTERFACES.md#animated-shots). This exporter is specific to Meridian’s single-material rigid objects.
 
 ## Reading the image
 

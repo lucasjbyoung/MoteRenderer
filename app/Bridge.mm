@@ -5,6 +5,7 @@
 #include "finish.h"
 #include "preset.h"
 #include "geometry_output.h"
+#include "sequence.h"
 
 using namespace mote;
 
@@ -214,6 +215,16 @@ static void report(NSError **error,const std::exception &e) {
     try {
         check(samples==2 || (samples>=32 && samples<=256 && samples%32==0),"Invalid viewport sampling budget");
         return [viewport previewWith:[self deviceCache] pose:pose samples:uint(samples)];
+    } catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSDictionary *)sequence:(NSDictionary *)scene settings:(NSDictionary *)settings range:(NSDictionary *)range
+           folder:(NSString *)folder resume:(BOOL)resume job:(MRJob *)job pause:(MRJob *)pause
+           progress:(void (^)(NSInteger, NSInteger, NSInteger, BOOL))progress error:(NSError **)error {
+    try {
+        auto root=[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Shaders"];
+        return shot::sequence(scene,settings,range,folder.fileSystemRepresentation,root.fileSystemRepresentation,
+            resume,false,[&]{ return job.cancelled; },[&]{ return pause.cancelled; },
+            [&](int frame,int done,int count,bool reused){ progress(frame,done,count,reused); });
     } catch (const std::exception &e) { report(error,e); return nil; }
 }
 + (BOOL)hasEXR {

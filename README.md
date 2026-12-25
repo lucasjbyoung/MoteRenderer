@@ -4,7 +4,9 @@ Apple Silicon renderer for macOS. The CPU reference and Metal ray tracer share a
 
 The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift, RenderMan, V-Ray, Arnold and OctaneRender capabilities from Mote measurements. See the [animation and production shot specification](docs/SHOTS.md) for the proposed build order.
 
-Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two standalone Mote scenes. With Blender installed and `build/mote-render` built, run `python3 bench/meridian.py`. The printed folder contains the Blender launcher and both snapshots. Add `--stills` for finished images or `--movie` for the Blender frame range and optional local FFmpeg playback copy.
+Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two standalone Mote scenes. With Blender installed and `build/mote-render` built, run `python3 bench/meridian.py`. The printed folder contains the Blender launcher and both snapshots. Add `--stills` for finished images or `--movie` for the Blender frame range and optional local FFmpeg playback copy. Add `--animation` to bake 510 transform tracks, render 96 frames with a restart and compare selected frames with Blender and MCP.
+
+Try **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery.
 
 Render on the Mac in the [standalone app](#standalone-macos-app) or [from the CLI](#render-a-scene). Both use the same renderer and scene snapshots.
 

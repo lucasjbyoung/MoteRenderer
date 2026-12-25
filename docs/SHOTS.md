@@ -6,7 +6,7 @@ Design proposal · 2026-12-25. The [five-renderer comparison](FEATURES.md) descr
 
 Render frames 1–96 of [Meridian](MERIDIAN.md), interrupt after frame 27, relight one group in a separate revision and resume the original without changing a finished pixel. Pull frame 41 through MCP, reopen the shot on the Mac and reproduce its ungraded beauty and matte. Then run the identical camera and object animation with a half-frame shutter. The glass must refract the moving scene at the sampled time and the brass must cast a moving shadow. A changing frame number alone cannot do this.
 
-Today Blender can drive the first, uninterrupted sequence. It evaluates the scene and starts a renderer for each frame. A static `.mote` file and a saved MCP revision each describe one pose. The CLI's `navigate --frame` refers to camera framing. The first standalone deliverable should be a reliable range of sharp images. This establishes timing, identity, asset ownership and recovery before changing the transport estimator.
+The [native shot subset](INTERFACES.md#animated-shots) now handles sharp frames, including fractional reads, pause, cancellation and verified whole-frame resume. See [measurements](RESULTS.md#native-animation). The CLI's `navigate --frame` still refers to camera framing. The detailed production targets below include remaining work.
 
 ## 1. Frame evaluation and reliable delivery
 
@@ -66,7 +66,7 @@ Deliver features with the transport changes that supply their data. Preserve sce
 
 ## Automation and handoff
 
-These are **proposed** extensions. Maintain a single versioned registry for CLI, MCP, the app and host adapters. Include type, units, enum or range, default, clamp policy, applicability, sampling domain, animation support, dependency, origin, reset, provenance and performance counters. Expose authored and evaluated values separately. A path that one backend cannot render must explain the limitation before work starts.
+The table covers the long-term design. Use [current tool names](INTERFACES.md#animated-shots) for working jobs. Maintain a single versioned registry for CLI, MCP, the app and host adapters. Include type, units, enum or range, default, clamp policy, applicability, sampling domain, animation support, dependency, origin, reset, provenance and performance counters. Expose authored and evaluated values separately. A path that one backend cannot render must explain the limitation before work starts.
 
 | Artist operation | CLI proposal | MCP proposal and required behaviour |
 | --- | --- | --- |

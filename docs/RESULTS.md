@@ -1533,3 +1533,13 @@ Rendered the extracted app’s Atelier snapshot with all four presets using the 
 | Dawn | 39.816 s | 37.879 s | 296 ms | 90% |
 
 **Regression.** `make -j5 test`, `python3 blender/atelier.py`, `make test-blender` and `make test-blender-ui` passed. Inspected the original sphere and room previews and half EXR headers. Sphere and room relative linear RGB L2 were 0.00005036 and 0.00000104. The original Atelier Blender comparison was 0.00110546. The [feature comparison](FEATURES.md) uses vendor documentation. No commercial renderers or licensed scenes were used.
+
+## Native animation
+
+2026-12-25 · M5 Max 128 GiB, macOS 27.4, Xcode 27.3, Blender 5.3.1 (6dba84d904e6), Metal RT. Run `python3 bench/meridian.py --animation`. The isolated Blender exporter checks the 1,372 base poses, then captures 510 moving objects with 97 keys each. The animated JSON is about 23 MiB. The standalone renderer needs no Blender process to play it.
+
+A 320 × 192 run with 16 spp, seed 42, depth 10, stratified samples, raw float RGBA and geometry took **7.60 s** for frames 1–96 including two CLI launches, pause after 27, verification and resume. Frame 1 took 80.20 ms through film resolve, median 40.31 ms and nearest-rank p95 54.64 ms. These per-frame measurements exclude sequence parsing, file output and checksums. Metal reused mesh acceleration structures for 94 of 96 frames. The higher of the two `/usr/bin/time -l` maximum RSS readings was 163.7 MiB and the higher reported peak memory footprint was 917.9 MiB. The two OS counters measure different things. The large JSON representation and hashing need further profiling on an 8 GiB machine.
+
+The Blender engine’s linear EXRs at frames 1 and 25 matched native RGBA exactly. MCP rendered 41 separately with identical raw colour and geometry. `make app-usd` and `python3 -u tests/mac_app.py` exercised the window, two quick seeks and an interrupted two-frame range of Motion. At 160 × 120 and 128 spp, frame 25 in the app took 29.73 ms wall and 7.78 ms GPU. Its resumed RGBA and picking data matched the playhead. These observations cover selected poses on one Mac.
+
+`make test` includes `tests/animation.py` through the interface suite. It checks 24000/1001 and 24 fps, subframes, named targets, invalid keys, a −2 to 4 range at step 3, reverse-order individual draws with equal raw beauty, geometry and sampling data, revision pinning, cancellation, hard worker loss and corrupt or absent files. Resume operates on entire published frames. There is no in-frame checkpoint, animated USD ingestion or general Blender animation importer.

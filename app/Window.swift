@@ -298,6 +298,10 @@ struct WorkspaceView: View {
                 }
             }
             Rule()
+            if model.shot.animation != nil && !model.exploring {
+                ShotTimeline(model:model)
+                Rule()
+            }
             if model.exploring {
                 HStack(spacing:12) {
                     Circle().fill(Theme.accent).frame(width:7,height:7)
