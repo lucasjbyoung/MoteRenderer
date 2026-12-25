@@ -258,7 +258,7 @@ static void report(NSError **error,const std::exception &e) {
         check(!job.cancelled,"Cancelled");
         std::unique_ptr<shot::Clip> clip;
         if (scene[@"animation"]) clip=std::make_unique<shot::Clip>(scene);
-        auto snapshot=decodeSnapshot(clip ? clip->at(clip->time) : scene);
+        auto snapshot=clip ? clip->pose(clip->time) : decodeSnapshot(scene);
         configureRender(snapshot,options);
         uint w=snapshot.settings.width,h=snapshot.settings.height,spp=[options[@"spp"] unsignedIntValue];
         bool measured=snapshot.policy.ceiling!=0;

@@ -5,7 +5,7 @@ import Metal
 typealias Record = [String:Any]
 
 enum Selection: Equatable {
-    case camera, light(Int), object(Int), material(Int)
+    case camera, light(Int), object(Int), material(Int), particle(Int)
 }
 
 enum Panel: String, CaseIterable {
@@ -31,6 +31,7 @@ struct Shot {
     var width: Int { scene["width"] as? Int ?? 0 }
     var height: Int { scene["height"] as? Int ?? 0 }
     var animation: Record? { scene["animation"] as? Record }
+    var particles: Record? { animation?["points"] as? Record }
     var time: Double { ((animation?["frame"] ?? animation?["start"]) as? NSNumber)?.doubleValue ?? 0 }
     var camera: Record { scene["camera"] as? Record ?? [:] }
     var materials: [Record] { scene["materials"] as? [Record] ?? [] }
@@ -54,7 +55,13 @@ struct Shot {
         let counts = meshes.map { mesh in
             (mesh["indices"] as? NSArray)?.count ?? (mesh["indices"] as? Record)?["count"] as? Int ?? 0
         }
-        return instances.reduce(0) { $0 + counts[$1["mesh"] as! Int] / 3 }
+        var count = instances.reduce(0) { $0 + counts[$1["mesh"] as! Int] / 3 }
+        if let particles, let indices = particles["indices"] as? [Int],
+           let prototypes = particles["prototypes"] as? [Record] {
+            let triangles = prototypes.map { counts[$0["mesh"] as! Int] / 3 }
+            for i in indices { count += triangles[i] }
+        }
+        return count
     }
 }
 
@@ -85,7 +92,7 @@ struct AppError: LocalizedError {
 
 // The model is owned by the main thread. Workers only receive immutable values.
 final class Workspace: ObservableObject {
-    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion"]
+    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles"]
     static let resources = Bundle.main.resourceURL!
     static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
     static var hasUSD: Bool { FileManager.default.isExecutableFile(atPath: usd.path) }
@@ -140,6 +147,23 @@ final class Workspace: ObservableObject {
     @Published var presetLibrary = PresetLibrary()
     @Published var savingPreset = false
     @Published private(set) var importReport: Record?
+    private(set) var pointOrder: [Int] = []
+    func pick(_ index:Int) {
+        let base = shot.instances.count
+        if index > 0 && index <= base { select(.object(index-1)) }
+        else if index > base, pointOrder.indices.contains(index-base-1) {
+            select(.particle(pointOrder[index-base-1]))
+        }
+    }
+    func editPoint(_ index:Int,_ field:String,_ value:Any) {
+        guard var clip = shot.animation, var points = shot.particles,
+              let values = points[field] as? NSArray, index >= 0 && index < values.count else { return }
+        let updated = values.mutableCopy() as! NSMutableArray
+        updated[index] = value
+        points[field] = updated.copy()
+        clip["points"] = points
+        edit { $0.scene["animation"] = clip }
+    }
     private var objectLabels: [String] = []
     private var materialLabels: [String] = []
     @Published var selection: Selection?
@@ -299,14 +323,16 @@ final class Workspace: ObservableObject {
                 var next = Shot(scene:doc,options:Shot.defaults)
                 let title = url.deletingPathExtension().lastPathComponent
                 let demo = Self.examples.contains(title) && url == Self.example(title)
-                if demo { next.options["spp"] = ["Studio","Motion"].contains(title) ? 128 : 1024 }
+                if demo { next.options["spp"] = ["Studio","Motion","Particles"].contains(title) ? 128 : 1024 }
                 // Bridge label arrays once, away from the outline and the main thread.
                 let objects = converted?.report["objects"] as? [String] ?? []
                 let materials = converted?.report["materials"] as? [String] ?? []
                 let triangles = next.triangles
+                let ids = next.particles?["ids"] as? [Int] ?? []
+                let order = ids.indices.sorted { ids[$0] < ids[$1] }
                 DispatchQueue.main.async { [self, next] in
                     guard generation == token else { return }
-                    objectLabels = objects; materialLabels = materials
+                    pointOrder = order; objectLabels = objects; materialLabels = materials
                     selection = nil; panel = .render; importReport = converted?.report
                     shot = next; original = next; triangleCount = triangles
                     basis = CGSize(width:next.width,height:next.height)

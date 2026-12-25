@@ -1,8 +1,10 @@
 #pragma once
 #include "exposure.h"
+#include "particles.h"
 #include "controls.h"
 #include <simd/simd.h>
 
+namespace mote { Snapshot decodeSnapshot(id root); }
 namespace mote::shot {
 inline void addID(NSString *name,NSMutableSet *ids) {
     if (!name) return;
@@ -158,6 +160,65 @@ struct Track {
     }
 };
 
+inline Points readPoints(NSDictionary *entry,NSDictionary *scene,int start,NSArray *rate) {
+    Points cloud;
+    if (!entry) return cloud;
+    fields(entry,@[@"prototypes",@"ids",@"indices",@"positions",@"radii"],
+           @[@"origin",@"velocities",@"orientations",@"angular_velocities",@"births",@"deaths"]);
+    cloud.origin=real(entry[@"origin"] ?: @(start));
+    cloud.secondsPerFrame=[rate[1] doubleValue]/[rate[0] doubleValue];
+    NSArray *prototypes=entry[@"prototypes"],*names=entry[@"ids"];
+    check([prototypes isKindOfClass:NSArray.class] && prototypes.count>0 && prototypes.count<=65536,
+          "Expected 1 to 65536 point prototypes");
+    check([names isKindOfClass:NSArray.class] && names.count>0 && names.count<=1000000,"Expected 1 to 1000000 points");
+    NSArray *meshes=scene[@"meshes"],*materials=scene[@"materials"];
+    check([meshes isKindOfClass:NSArray.class] && [materials isKindOfClass:NSArray.class],"Missing point geometry");
+    for (NSDictionary *p in prototypes) {
+        fields(p,@[@"mesh",@"material"],@[@"basis"]);
+        auto proto=identity(integer(p[@"mesh"],0,INT_MAX),integer(p[@"material"],0,INT_MAX));
+        check(proto.mesh<meshes.count && proto.material<materials.count,"Invalid particle mesh or material");
+        if (NSArray *basis=p[@"basis"]) {
+            items(basis,3);
+            auto column=[&](int i) {
+                auto a=xyz(basis[i]);
+                return vec(float(a.x),float(a.y),float(a.z));
+            };
+            proto.x=column(0); proto.y=column(1); proto.z=column(2);
+            check(std::abs(dot(proto.x,cross(proto.y,proto.z)))>1.e-12,"Singular prototype basis");
+        }
+        cloud.prototypes.push_back(proto);
+    }
+    for (NSString *key in @[@"indices",@"positions",@"radii",@"velocities",@"orientations",
+                             @"angular_velocities",@"births",@"deaths"])
+        if (entry[key]) items(entry[key],names.count);
+    cloud.particles.reserve(names.count);
+    for (NSUInteger i=0;i<names.count;++i) { @autoreleasepool {
+        Particle p;
+        double number=real(names[i],0,UINT_MAX);
+        check(number==floor(number),"Point IDs must be unsigned integers");
+        p.id=uint(number);
+        p.prototype=integer(entry[@"indices"][i],0,int(prototypes.count)-1);
+        p.radius=real(entry[@"radii"][i],1.e-12,1.e10);
+        p.position=xyz(entry[@"positions"][i]);
+        if (entry[@"velocities"]) p.velocity=xyz(entry[@"velocities"][i]);
+        if (entry[@"angular_velocities"]) p.spin=xyz(entry[@"angular_velocities"][i]);
+        if (entry[@"orientations"]) {
+            NSArray *q=items(entry[@"orientations"][i],4);
+            simd_double4 v={real(q[0]),real(q[1]),real(q[2]),real(q[3])};
+            check(fabs(simd_length(v)-1)<1.e-5,"Expected a unit XYZW quaternion");
+            p.orientation=simd_quaternion(simd_normalize(v));
+        }
+        if (entry[@"births"]) p.birth=real(entry[@"births"][i]);
+        if (entry[@"deaths"]) p.death=real(entry[@"deaths"][i]);
+        check(p.birth<p.death,"Point death must follow birth");
+        cloud.particles.push_back(p);
+    }}
+    auto &rows=cloud.particles;
+    std::sort(rows.begin(),rows.end(),[](const Particle &a,const Particle &b){ return a.id<b.id; });
+    for (size_t i=1;i<rows.size();++i) check(rows[i-1].id!=rows[i].id,"Duplicate point ID");
+    return cloud;
+}
+
 // Compile targets and validate all keys once. Only animated tables and rows
 // are copied at evaluation. Static mesh, texture and graph arrays stay shared.
 struct Clip {
@@ -166,12 +227,14 @@ struct Clip {
     int start,end,step;
     double time;
     Shutter shutter;
+    Points points;
+    size_t baseCount;
     bool instancesOnly=true;
     std::vector<Track> tracks;
     explicit Clip(NSDictionary *doc) {
         check([doc isKindOfClass:NSDictionary.class],"Expected a scene with animation");
         NSDictionary *a=doc[@"animation"];
-        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter"]);
+        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter",@"points"]);
         if (NSDictionary *window=a[@"shutter"]) {
             fields(window,@[@"open",@"close"],@[@"slices",@"pattern"]);
             shutter.open=real(window[@"open"],-10,10);
@@ -191,12 +254,18 @@ struct Clip {
         base=scene;
         NSArray *instances=scene[@"instances"];
         check([instances isKindOfClass:NSArray.class],"Missing animation instances");
+        points=readPoints(a[@"points"],scene,start,rate);
+        baseCount=instances.count;
         auto ids=[NSMutableDictionary dictionary];
         auto names=[NSMutableSet set];
         for (NSUInteger i=0;i<instances.count;i++) {
             NSDictionary *item=instances[i];
             check([item isKindOfClass:NSDictionary.class],"Invalid instance");
-            if (NSString *name=item[@"id"]) { addID(name,names); ids[name]=@(i); }
+            if (NSString *name=item[@"id"]) {
+                addID(name,names);
+                check(!points.size() || ![name hasPrefix:@"point-"],"The point- ID prefix is reserved in particle scenes");
+                ids[name]=@(i);
+            }
         }
         NSArray *rows=a[@"tracks"];
         check([rows isKindOfClass:NSArray.class] && rows.count<=65536,"Invalid animation tracks");
@@ -224,11 +293,38 @@ struct Clip {
                 instance.z=axis(columns[2]); instance.p=axis(columns[3]);
             } else instance.mask=[value unsignedIntValue];
         }
+        points.apply(s.geometry,baseCount,frame);
         return s;
     }
+    Snapshot pose(double frame,bool handle=false) const {
+        check(handle || (frame>=start && frame<=end),"Frame outside authored range");
+        Snapshot s=decodeSnapshot(sample(frame));
+        if (points.size()) {
+            uint64_t faces=0;
+            for (const auto &a:s.geometry.instances) faces+=s.geometry.meshes.at(a.mesh).triangles;
+            for (const auto &p:points.particles)
+                faces+=s.geometry.meshes.at(points.prototypes[p.prototype].mesh).triangles;
+            check(faces<=Refinement::instanceLimit,"Too many instanced triangles with points");
+            points.apply(s.geometry,baseCount,frame);
+        }
+        return s;
+    }
+    // Explicit pose export resolves compact particles into ordinary v1 instances.
     NSDictionary *at(double frame) const {
         check(frame>=start && frame<=end,"Frame outside authored range");
-        return sample(frame);
+        NSDictionary *result=sample(frame);
+        if (!points.size()) return result;
+        NSMutableDictionary *doc=[result mutableCopy];
+        NSMutableArray *rows=[doc[@"instances"] mutableCopy];
+        auto axis=[](float3 v){ return @[@(v.x),@(v.y),@(v.z)]; };
+        for (const auto &p:points.particles) { @autoreleasepool {
+            auto a=points.sample(p,frame);
+            [rows addObject:@{@"id":[NSString stringWithFormat:@"point-%u",p.id],
+                              @"mesh":@(a.mesh),@"material":@(a.material),@"mask":@(a.mask),
+                              @"transform":@[axis(a.x),axis(a.y),axis(a.z),axis(a.p)]}];
+        }}
+        doc[@"instances"]=rows;
+        return doc;
     }
     // Shutter times can fall outside the output range. Tracks hold beyond their last key.
     NSDictionary *sample(double frame) const {

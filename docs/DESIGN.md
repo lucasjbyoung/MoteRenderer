@@ -31,6 +31,10 @@ Following [Apple’s guidance on batching independent ray tracing builds](https:
 
 Compare the realised positions, indices and mesh ranges before consulting instance bindings, transforms and effective masks. The cache retains one CPU comparison key. When only instances change, retain the mesh acceleration structures and buffers and create a separate top-level structure. Older renderers keep their own instance structure and metadata. New materials and attributes are bound per snapshot. Geometry checks still run on changed instances. A material that changes displaced positions triggers the full path. See [replay and memory measurements](RESULTS.md#metal-mesh-builds).
 
+### Particle evaluation
+
+[Point records](../src/particles.h) are plain native values. The shot reader validates prototype indices, equal column lengths, unit orientations, finite inputs and unique IDs. It sorts by ID once. Time in seconds comes from the signed frame offset times the fps denominator divided by the numerator. Evaluate absolute rotation and translation at each requested time, including shutter handles. Append masked and active slots in the same order to the ordinary instance table. The existing CPU and Metal traversal paths share the result. No duplicated triangles or per-particle simulation. This implementation still constructs host transforms and device instance structures. It pays for every dormant slot.
+
 ### Time ownership
 
 The [Meridian check](MERIDIAN.md) evaluates Blender's dependency graph independently for each frame. It exercises rotations, mesh sharing, host delivery and repeatable single-time snapshots. Optional [v1 animation tracks](INTERFACES.md#animated-shots) compile once per sequence. The evaluator checks identities, key order, target types and affine bases, samples rotations along the shortest quaternion arc and copies only changed JSON tables and rows. Use named targets if instance order can change. Each pose is decoded into the existing value snapshot. The Metal cache retains matching prototype acceleration structures between frames. CPU scene decoding and instance structures still cost work per pose.

@@ -33,6 +33,8 @@ Implement camera and rigid transforms first, then fixed-topology positions, norm
 
 ## 3. Points, particles and instancing
 
+The first [point prototype implementation](INTERFACES.md#point-prototypes) includes timed mesh particles. See the [scale and Meridian controls](RESULTS.md#point-prototypes) before extending the intersection and host paths.
+
 - Import [USD points and point instancers](https://openusd.org/dev/api/class_usd_geom_point_instancer.html) and evaluated Blender point data. Support stable IDs, prototype index, radius, orientation, scale, velocity, angular velocity, colour, opacity, emission, material, age and life. Preserve widths versus radii and explicit time units. Apply invisible IDs and prototype transforms. Track correspondence by ID across insertion and reordering.
 - Begin with sphere and oriented disc intersections and instanced meshes. Add camera-facing sprites, ribbons, trails, texture atlases, stochastic cutouts and varying attributes. A minimum pixel width needs compensated coverage and an energy test. Keep a compact per-point buffer and avoid duplicating mesh data. Bin by prototype and shader. Report input count, culled count, peak bytes and active IDs.
 - **Acceptance.** Replace Meridian's dust with points while keeping the mesh version as an independent reference. Test births during the shutter, reordered IDs, subpixel energy and a moving emitter reflected in glass. Scale from 10,000 to a million points, measuring setup, storage, update and draw cost separately on 8 GiB and larger Macs. Stop at a measured working-set limit with a recoverable error.

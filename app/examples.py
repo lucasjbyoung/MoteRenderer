@@ -49,3 +49,4 @@ for inst,(x,y,z,r) in zip(orbit["instances"][1:],[(.42,.85,-.4,.85),(-.89,.62,0,
 generate("Orbit",crop(orbit,[-.1,1.74,5],.92,5))
 generate("Studio",json.loads(Path("fixtures/studio.mote").read_text()))
 generate("Motion",json.loads(Path("fixtures/motion.mote").read_text()))
+generate("Particles",json.loads(Path("fixtures/particles.mote").read_text()))

@@ -86,7 +86,7 @@ inline NSDictionary *sequence(NSDictionary *doc,NSDictionary *input,NSDictionary
     auto settings=renderSettings(input);
     std::unique_ptr<Snapshot> prototype;
     {
-        auto first=decodeSnapshot(clip.at(start));
+        auto first=clip.pose(start);
         configureRender(first,settings);
         if ([settings[@"aovs"] isEqual:@"motion"]) motionMap(first,&clip,start,settings);
         settings[@"width"]=@(first.settings.width);
@@ -143,7 +143,7 @@ inline NSDictionary *sequence(NSDictionary *doc,NSDictionary *input,NSDictionary
             auto begin=Clock::now();
             NSMutableDictionary *options=[settings mutableCopy];
             options[@"time"]=@(frame); options[@"fps"]=clip.rate;
-            auto snapshot=prototype ? clip.retime(*prototype,frame) : decodeSnapshot(clip.at(frame));
+            auto snapshot=prototype ? clip.retime(*prototype,frame) : clip.pose(frame);
             if (metal && !cache) cache=std::make_unique<MetalCache>(shaders.c_str());
             drawFrame(std::move(snapshot),options,target/("frame-"+std::to_string(frame)),cache.get(),shaders,
                       begin,false,cancel,[&](const auto &dir) {

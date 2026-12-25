@@ -702,7 +702,7 @@ def controls_test(c, tools):
     exposed = tools["mote_sequence"]["inputSchema"]["properties"]
     assert {k:v for k,v in native["sequence"].items() if k!="time"} == {
         k:v for k,v in exposed.items() if k in native["sequence"]}
-    assert set(fields["animation"]["properties"])==set("start end step fps frame tracks shutter".split())
+    assert set(fields["animation"]["properties"])==set("start end step fps frame tracks shutter points".split())
     assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment animation".split())
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="kind center u v emission intensity radius direction irradiance angle",
@@ -1426,6 +1426,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         minification_test()
         png_inputs(work)
         bad_inputs()
+        import particles
+        particles.test(work, command)
         import exposure
         exposure.test(work, command)
         import animation

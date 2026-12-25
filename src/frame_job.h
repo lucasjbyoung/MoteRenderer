@@ -50,7 +50,7 @@ inline std::unique_ptr<MotionMap> motionMap(const Snapshot &s,const shot::Clip *
     auto motion=std::make_unique<MotionMap>(s.settings);
     auto prepare=[&](MotionProjection &projection,double target) {
         if (target<clip->start || target>clip->end) return;
-        auto pose=clip->instancesOnly?clip->retime(s,target):decodeSnapshot(clip->at(target));
+        auto pose=clip->instancesOnly?clip->retime(s,target):clip->pose(target);
         configureRender(pose,settings);
         projection.prepare(s,pose);
     };
@@ -72,7 +72,7 @@ inline std::unique_ptr<Renderer> makeFrame(Snapshot s,NSDictionary *settings,con
         [=](const Snapshot &reference,double delta,uint seed) { @autoreleasepool {
             check(!cancel(),"Interrupted shutter");
             auto pose=clip->instancesOnly ? clip->retime(reference,time+delta)
-                                         : decodeSnapshot(clip->sample(time+delta));
+                                         : clip->pose(time+delta,true);
             configureRender(pose,settings);
             pose.settings.seed=seed;
             return submit(std::move(pose));
@@ -95,6 +95,13 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
     if (NSDictionary *window=exposureSettings(clip,options)) options[@"shutter"]=window;
     if (clip && [options[@"seed_mode"] isEqual:@"per_frame"])
         options[@"effective_seed"]=@(s.settings.seed^scramble(uint(int(floor([options[@"time"] doubleValue])))));
+    if (clip && clip->points.size()) {
+        size_t active=0;
+        for (size_t i=clip->baseCount;i<s.geometry.instances.size();++i) active+=s.geometry.instances[i].mask!=0;
+        options[@"point_stats"]=@{@"count":@(clip->points.size()),@"active":@(active),
+            @"prototypes":@(clip->points.prototypes.size()),@"first_instance":@(clip->baseCount+1),
+            @"point_bytes":@(clip->points.size()*sizeof(Particle))};
+    }
     auto motion=motionMap(s,clip,[options[@"time"] doubleValue],options);
     w=s.settings.width; h=s.settings.height;
     options[@"width"]=@(w); options[@"height"]=@(h);

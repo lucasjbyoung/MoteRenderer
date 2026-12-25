@@ -383,7 +383,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         if (time || doc[@"animation"]) {
             clip=std::make_unique<shot::Clip>(doc);
             time=time ?: @(clip->time);
-            s=decodeSnapshot(clip->at(time.doubleValue));
+            s=clip->pose(time.doubleValue);
             options[@"time"]=time;
             options[@"fps"]=clip->rate;
         } else s=decodeSnapshot(doc);

@@ -261,8 +261,27 @@ inline NSDictionary *controls() {
         NSDictionary *shutter=record(@"open close",@{@"open":offset,@"close":offset,
             @"slices":integer(1,256,@8,@"Whole-scene shutter strata, capped by spp. Fixed sampling only."),
             @"pattern":option(@[@"stratified",@"midpoint"],@"Seeded time jitter or fixed midpoint quadrature per stratum.")});
+        auto column=[](NSDictionary *item,NSString *description) {
+            return @{@"type":@"array",@"minItems":@1,@"maxItems":@1000000,
+                     @"description":description,@"items":item};
+        };
+        NSDictionary *prototype=record(@"mesh material",@{@"mesh":index,@"material":index,
+            @"basis":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":vector(@"Local basis column. Identity by default.")}});
+        NSDictionary *points=record(@"prototypes ids indices positions radii",@{
+            @"prototypes":@{@"type":@"array",@"minItems":@1,@"maxItems":@65536,@"items":prototype},
+            @"origin":time,
+            @"ids":column(index,@"Unique uint32 IDs. Ascending ID order defines geometry slots after explicit instances."),
+            @"indices":column(index,@"Prototype index per point."),
+            @"positions":column(vector(@"World metres."),@"Positions at origin, which defaults to the first frame."),
+            @"radii":column(@{@"type":@"number",@"minimum":@1.e-12,@"maximum":@1.e10},@"Uniform scale for a unit-radius prototype, in metres."),
+            @"velocities":column(vector(@"Metres per second."),@"Linear world velocities. Default zero."),
+            @"angular_velocities":column(vector(@"Radians per second."),@"World angular velocities. Default zero."),
+            @"orientations":column(@{@"type":@"array",@"minItems":@4,@"maxItems":@4,@"items":@{@"type":@"number"}},
+                                    @"Unit XYZW orientations at origin. Default identity."),
+            @"births":column(time,@"Inclusive birth times in frames. Default always born."),
+            @"deaths":column(time,@"Exclusive death times in frames. Default no death.")});
         NSDictionary *animation=record(@"start end tracks",@{
-            @"start":frame,@"end":frame,@"step":stride,@"frame":time,@"shutter":shutter,
+            @"start":frame,@"end":frame,@"step":stride,@"frame":time,@"shutter":shutter,@"points":points,
             @"fps":@{@"type":@"array",@"minItems":@2,@"maxItems":@2,@"default":@[@24,@1],
                      @"items":integer(1,1000000,nil,@"Frame rate numerator then denominator.")},
             @"tracks":@{@"type":@"array",@"maxItems":@65536,@"items":track}});
@@ -290,6 +309,7 @@ inline NSDictionary *controls() {
                          @"description":@"Optional top-left X, Y, width, height. Defaults to the full film. Extents must be positive."},
             @"metrics":@"Linear RGB RMSE, per-channel RMSE and signed candidate minus reference bias, different pixel count, maximum absolute error with location and relative L2. For a black reference, relative L2 is zero for a match or null otherwise."};
         result[@"performance"]=@{
+            @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",
             @"setup_ms":@"Wall time to construct the renderer and prepare geometry, resources and output staging.",
             @"integration_ms":@"Wall time for progressive passes, including first-use pipelines, waits and checks.",

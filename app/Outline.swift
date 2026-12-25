@@ -102,6 +102,16 @@ struct Outline: View {
                             Image(systemName:"video").foregroundStyle(Theme.accent)
                         } trailing: { }
                     }
+                    if let first = model.pointOrder.first, include("Particles") {
+                        OutlineRow(label:"Particles",selected:{
+                            if case .particle = model.selection { return true }
+                            return false
+                        }(),action:{ model.select(.particle(first)) }) {
+                            Image(systemName:"sparkles").foregroundStyle(Theme.gold)
+                        } trailing: {
+                            Text(model.pointOrder.count.formatted()).font(Theme.label).foregroundStyle(Theme.muted)
+                        }
+                    }
                     let items = model.shot.instances
                     GroupLabel(label:"Objects",count:items.count,expanded:$objects).padding(.top,8)
                     if objects {

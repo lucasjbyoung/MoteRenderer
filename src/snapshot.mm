@@ -208,7 +208,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     auto d=object(root,nil);
     if (d[@"animation"]) {
         shot::Clip clip(d);
-        d=clip.at(clip.time);
+        return clip.pose(clip.time);
     }
     check(indexValue(d[@"version"])==1,"Unsupported snapshot version");
     Snapshot s;

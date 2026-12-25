@@ -415,6 +415,47 @@ struct Inspector: View {
                     Text("Set to zero for sharp shadows.").font(.caption).foregroundStyle(Theme.muted)
                 }
             }
+        case .particle(let i):
+            if let points = shot.particles, let ids = points["ids"] as? NSArray, ids.count>i {
+                InspectorGroup(title:"Point " + String(describing:ids[i]),icon:"sparkles") {
+                    SettingRow(title:"Source row") {
+                        ValueField(title:"Source row",value:Double(i+1),range:1...Double(ids.count)) {
+                            model.select(.particle(Int($0)-1))
+                        }.frame(width:92)
+                    }
+                    if let prototypes = points["prototypes"] as? NSArray, let indices = points["indices"] as? NSArray {
+                        SettingRow(title:"Prototype") {
+                            ValueField(title:"Prototype index",value:(indices[i] as! NSNumber).doubleValue,
+                                       range:0...Double(prototypes.count-1)) {
+                                model.editPoint(i,"indices",Int($0))
+                            }.frame(width:92)
+                        }
+                    }
+                    if let radii = points["radii"] as? NSArray {
+                        SettingRow(title:"Radius · m") {
+                            ValueField(title:"Radius",value:(radii[i] as! NSNumber).doubleValue,digits:6,range:1e-6...1e6) {
+                                model.editPoint(i,"radii",$0)
+                            }.frame(width:112)
+                        }
+                    }
+                    ForEach(["positions","velocities","angular_velocities"],id:\.self) { key in
+                        if let values = points[key] as? NSArray, let value = values[i] as? [Double] {
+                            let label = key == "positions" ? "Position at origin · m" :
+                                (key == "velocities" ? "Velocity · m/s" : "Spin · rad/s")
+                            axis(label,value) { model.editPoint(i,key,$0) }
+                        }
+                    }
+                    ForEach(["births","deaths"],id:\.self) { key in
+                        if let values = points[key] as? NSArray {
+                            SettingRow(title:key == "births" ? "Birth frame" : "Death frame") {
+                                ValueField(title:key,value:(values[i] as! NSNumber).doubleValue,digits:3,range:-1e6...1e6) {
+                                    model.editPoint(i,key,$0)
+                                }.frame(width:112)
+                            }
+                        }
+                    }
+                }
+            }
         case .object(let i):
             let item = shot.instances[i], index = item["material"] as! Int
             InspectorGroup(title:model.objectName(i),icon:"cube") {
