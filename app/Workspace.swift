@@ -50,12 +50,20 @@ struct Shot {
         defaults["format"] = "all"
         return defaults
     }
-    var geometryCounts: (triangles:Int, segments:Int) {
+    var geometryCounts: (triangles:Int, segments:Int, ends:[Int:[Int]]) {
         let meshes = scene["meshes"] as? [Record] ?? []
-        let counts = meshes.map { mesh in
+        // Compute segment ranges off the main thread once per shared group.
+        var ends = [Int:[Int]]()
+        let counts = meshes.enumerated().map { index, mesh in
             let indices = (mesh["indices"] as? NSArray)?.count ?? (mesh["indices"] as? Record)?["count"] as? Int ?? 0
             let group = mesh["strands"] as? Record
-            let segments = ((group?["points"] as? NSArray)?.count ?? 0) - ((group?["counts"] as? NSArray)?.count ?? 0)
+            var segments = 0
+            if let lengths = group?["counts"] as? [Int] {
+                ends[index] = lengths.map { count in
+                    segments += count-1
+                    return segments
+                }
+            }
             return (indices / 3,segments)
         }
         var triangles = 0, segments = 0
@@ -69,7 +77,7 @@ struct Shot {
             let sizes = prototypes.map { counts[$0["mesh"] as! Int] }
             for i in indices { add(sizes[i]) }
         }
-        return (triangles,segments)
+        return (triangles,segments,ends)
     }
 }
 
@@ -159,10 +167,31 @@ final class Workspace: ObservableObject {
     @Published var savingPreset = false
     @Published private(set) var importReport: Record?
     private(set) var pointOrder: [Int] = []
-    func pick(_ index:Int) {
+    struct StrandPick {
+        let index, segment:Int
+        let id:Int?
+        let root:[Double]?
+    }
+    private var strandEnds = [Int:[Int]]()
+    @Published private(set) var strandPick: StrandPick?
+    func pick(_ index:Int,primitive:Int = 0) {
         let base = shot.instances.count
-        if index > 0 && index <= base { select(.object(index-1)) }
-        else if index > base, pointOrder.indices.contains(index-base-1) {
+        if index > 0 && index <= base {
+            select(.object(index-1))
+            guard primitive > 0, let mesh = shot.instances[index-1]["mesh"] as? Int,
+                  let ends = strandEnds[mesh], let meshes = shot.scene["meshes"] as? NSArray,
+                  let group = (meshes[mesh] as? Record)?["strands"] as? Record else { return }
+            var lo = 0, hi = ends.count
+            while lo < hi {
+                let mid = (lo+hi)/2
+                if ends[mid] < primitive { lo = mid+1 } else { hi = mid }
+            }
+            guard lo < ends.count else { return }
+            let first = lo == 0 ? 0 : ends[lo-1]
+            let id = (group["ids"] as? NSArray)?[lo] as? Int
+            let uv = (group["root_uvs"] as? NSArray)?[lo] as? [Double]
+            strandPick = StrandPick(index:lo,segment:primitive-first-1,id:id,root:uv)
+        } else if index > base, pointOrder.indices.contains(index-base-1) {
             select(.particle(pointOrder[index-base-1]))
         }
     }
@@ -191,7 +220,7 @@ final class Workspace: ObservableObject {
     }
     private var objectLabels: [String] = []
     private var materialLabels: [String] = []
-    @Published var selection: Selection?
+    @Published var selection: Selection? { didSet { strandPick = nil } }
     @Published var panel = Panel.render
     @Published var pass = Pass.beauty
     @Published var error: String?
@@ -326,10 +355,10 @@ final class Workspace: ObservableObject {
                 error = "Choose a Mote, 3DS, OBJ, glTF, GLB, BLEND, FBX, ABC, PLY, STL or USD scene."
                 return
             }
-            let testStage = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"].map {
-                URL(fileURLWithPath:$0).appendingPathComponent("studio.usda")
+            let testStage = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"].map { folder in
+                ["studio.usda","reeds.usda"].contains { url == URL(fileURLWithPath:folder).appendingPathComponent($0) }
             }
-            if !(testing && url == testStage) && !confirmUSD(url) { return }
+            if !(testing && testStage == true) && !confirmUSD(url) { return }
         }
         if (modified || surfaceDraft != nil) && !testing {
             let a = NSAlert()
@@ -361,7 +390,7 @@ final class Workspace: ObservableObject {
                     pointOrder = order; objectLabels = objects; materialLabels = materials
                     selection = nil; panel = .render; importReport = converted?.report
                     shot = next; original = next
-                    triangleCount = counts.triangles; segmentCount = counts.segments
+                    triangleCount = counts.triangles; segmentCount = counts.segments; strandEnds = counts.ends
                     basis = CGSize(width:next.width,height:next.height)
                     savedRevision = 0; modified = false; source = url
                     loading = false; completed = nil; previous = nil; lastExport = nil

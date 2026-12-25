@@ -11,6 +11,7 @@
 #include <pxr/imaging/hd/materialBindingsSchema.h>
 #include <pxr/imaging/hd/materialSchema.h>
 #include <pxr/imaging/hd/meshSchema.h>
+#include <pxr/imaging/hd/basisCurvesSchema.h>
 #include <pxr/imaging/hd/instancerTopologySchema.h>
 #include <pxr/imaging/hd/instancedBySchema.h>
 #include <pxr/base/gf/quath.h>
@@ -33,6 +34,78 @@ template<class T> T sample(HdSampledDataSourceHandle data) {
     auto value=data->GetValue(0);
     check(value.IsHolding<T>(),"Unsupported data source type");
     return value.UncheckedGet<T>();
+}
+// Preserve each polyline in local space. Stage units, handedness and
+// nonuniform scale all belong to the instance, including its cross-section.
+uint curves(Snapshot &out,const HdContainerDataSourceHandle &data,uint64_t &total) {
+    auto topology=HdBasisCurvesSchema::GetFromParent(data).GetTopology();
+    check(sample<TfToken>(topology.GetType())==TfToken("linear") &&
+          sample<TfToken>(topology.GetWrap())==TfToken("nonperiodic"),
+          "Expected linear nonperiodic BasisCurves");
+    auto indices=topology.GetCurveIndices();
+    check(!indices || indices->GetTypedValue(0).empty(),"Indexed curve topology is unsupported");
+    auto owners=HdInstancedBySchema::GetFromParent(data).GetPaths();
+    check(!owners || owners->GetTypedValue(0).empty(),"Instanced BasisCurves are unsupported");
+    auto vars=HdPrimvarsSchema::GetFromParent(data);
+    for (auto name:vars.GetPrimvarNames()) {
+        auto var=vars.GetPrimvar(name);
+        if (!var.GetPrimvarValue()) continue;
+        check(!var.IsIndexed(),"Indexed curve primvars are unsupported");
+        if (name!=HdTokens->points && name!=TfToken("widths") && name!=TfToken("displayColor") &&
+            name!=TfToken("st") && name!=TfToken("id") && name!=TfToken("mote:visible_shadow") &&
+            name!=TfToken("mote:visible_camera") && name!=TfToken("mote:visible_secondary"))
+            throw std::runtime_error("Unsupported BasisCurves primvar "+name.GetString());
+    }
+    auto counts=sample<VtIntArray>(topology.GetCurveVertexCounts());
+    auto points=sample<VtVec3fArray>(vars.GetPrimvar(HdTokens->points).GetPrimvarValue());
+    check(!counts.empty() && counts.size()<=Geometry::strandLimit && points.size()>counts.size() &&
+          points.size()-counts.size()<=Geometry::strandLimit,"Invalid BasisCurves sizes");
+    auto width=vars.GetPrimvar(TfToken("widths"));
+    check(bool(width.GetPrimvarValue()),"BasisCurves require explicit positive diameters");
+    auto widths=sample<VtFloatArray>(width.GetPrimvarValue());
+    auto mode=sample<TfToken>(width.GetInterpolation());
+    bool shared=mode==TfToken("constant"),uniform=mode==TfToken("uniform");
+    check((shared && widths.size()==1) || (uniform && widths.size()==counts.size()) ||
+          ((mode==TfToken("vertex") || mode==TfToken("varying")) && widths.size()==points.size()),
+          "Invalid BasisCurves width interpolation or count");
+    total+=points.size()-counts.size();
+    check(total<=Refinement::instanceLimit,"Too many instanced triangles or strand segments");
+    std::vector<float3> spans;
+    spans.reserve(3*(points.size()-counts.size()));
+    size_t cursor=0;
+    for (size_t i=0;i<counts.size();++i) {
+        check(counts[i]>=2 && size_t(counts[i])<=points.size()-cursor,"Invalid strand point count");
+        float3 last=vec(0);
+        float radius=0;
+        for (int j=0;j<counts[i];++j,++cursor) {
+            auto p=rgb(points[cursor]);
+            float d=widths[shared?0:uniform?i:cursor];
+            check(finite3(p) && simd_reduce_max(simd_abs(p))<=1.e6f && d>=1.e-7f && d<=1.e5f,
+                  "Invalid BasisCurves width or position");
+            if (j) {
+                spans.push_back(last); spans.push_back(p);
+                spans.push_back(vec(radius,d*.5f,float(i)));
+            }
+            last=p;
+            radius=d*.5f;
+        }
+    }
+    check(cursor==points.size(),"Unassigned strand control points");
+    uint mesh=out.geometry.addStrands(spans.data(),spans.size());
+    auto id=vars.GetPrimvar(TfToken("id")),st=vars.GetPrimvar(TfToken("st"));
+    if (id.GetPrimvarValue()) {
+        auto values=sample<VtIntArray>(id.GetPrimvarValue());
+        check(sample<TfToken>(id.GetInterpolation())==TfToken("uniform") && values.size()==counts.size(),
+              "Expected one uniform ID per strand");
+        out.surfaces.meshes[mesh].strandIds.assign(values.begin(),values.end());
+    }
+    if (st.GetPrimvarValue()) {
+        auto uv=sample<VtVec2fArray>(st.GetPrimvarValue());
+        check(sample<TfToken>(st.GetInterpolation())==TfToken("uniform") && uv.size()==counts.size(),
+              "Expected one uniform st pair per strand");
+        for (auto v:uv) out.surfaces.meshes[mesh].rootUV.push_back(vec(v[0],v[1],0));
+    }
+    return mesh;
 }
 struct Placements {
     SdfPath owner;
@@ -326,10 +399,28 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
         auto matrix=HdXformSchema::GetFromParent(data).GetMatrix();
         auto m=matrix?matrix->GetTypedValue(0):GfMatrix4d(1);
         auto x=rgb(m[0]),y=rgb(m[1]),z=rgb(m[2]),p=rgb(m[3]);
-        if (prim.primType==HdPrimTypeTokens->points) {
+        auto vars=HdPrimvarsSchema::GetFromParent(data);
+        auto constant=[&](const char *name,auto fallback) {
+            auto field=vars.GetPrimvar(TfToken(name));
+            auto value=field.GetPrimvarValue();
+            if (!value) return fallback;
+            check(sample<TfToken>(field.GetInterpolation())==TfToken("constant"),"Expected a constant geometry primvar");
+            return sample<decltype(fallback)>(value);
+        };
+        auto visibility=[&](Instance &instance) {
+            if (!constant("mote:visible_camera",true)) instance.hidden|=CameraRayMask;
+            if (!constant("mote:visible_shadow",true)) instance.hidden|=ShadowRayMask;
+            if (!constant("mote:visible_secondary",true)) instance.hidden|=SecondaryRayMask;
+        };
+        if (prim.primType==HdPrimTypeTokens->basisCurves) {
+            auto mesh=curves(out,data,faceCount);
+            Instance instance{x,y,z,p,mesh,uint(out.materials.size()),255,0};
+            visibility(instance);
+            out.geometry.instances.push_back(instance);
+            out.materials.push_back(surface(scene,data,out,cache));
+        } else if (prim.primType==HdPrimTypeTokens->points) {
             auto owners=HdInstancedBySchema::GetFromParent(data).GetPaths();
             check(!owners || owners->GetTypedValue(0).empty(),"Instanced Points are unsupported");
-            auto vars=HdPrimvarsSchema::GetFromParent(data);
             auto points=sample<VtVec3fArray>(vars.GetPrimvar(TfToken("points")).GetPrimvarValue());
             auto widthsVar=vars.GetPrimvar(TfToken("widths"));
             auto widths=sample<VtFloatArray>(widthsVar.GetPrimvarValue());
@@ -358,14 +449,6 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
             auto scheme=schema.GetSubdivisionScheme();
             bool loop=scheme && scheme->GetTypedValue(0)==TfToken("loop");
             check(scheme && (loop || scheme->GetTypedValue(0)==TfToken("none")),"Unsupported subdivision scheme");
-            auto vars=HdPrimvarsSchema::GetFromParent(data);
-            auto constant=[&](const char *name,auto fallback) {
-                auto field=vars.GetPrimvar(TfToken(name));
-                auto value=field.GetPrimvarValue();
-                if (!value) return fallback;
-                check(sample<TfToken>(field.GetInterpolation())==TfToken("constant"),"Expected constant mesh refinement primvar");
-                return sample<decltype(fallback)>(value);
-            };
             int levels=constant("mote:levels",0);
             check(levels>=int(loop) && levels<=7,"Set mote:levels to 1 through 7 for Loop or 0 through 7 for linear splits");
             Refinement refinement{uint(levels),loop};
@@ -404,9 +487,7 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
             if (levels || refinement.bound || refinement.target) out.refinements[mesh]=refinement;
             attributes(out,mesh,vars,flip);
             Instance instance{x,y,z,p,mesh,uint(out.materials.size()),255,0};
-            if (!constant("mote:visible_camera",true)) instance.hidden|=CameraRayMask;
-            if (!constant("mote:visible_shadow",true)) instance.hidden|=ShadowRayMask;
-            if (!constant("mote:visible_secondary",true)) instance.hidden|=SecondaryRayMask;
+            visibility(instance);
             auto placed=placements.find(path);
             auto owners=HdInstancedBySchema::GetFromParent(data).GetPaths();
             auto paths=owners?owners->GetTypedValue(0):VtArray<SdfPath>();
@@ -414,6 +495,7 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
                 check(paths.empty(),"Only direct mesh prototypes are supported");
                 out.geometry.instances.push_back(instance);
                 faceCount+=counts.size();
+                check(faceCount<=Refinement::instanceLimit,"Too many instanced triangles or strand segments");
             } else {
                 check(paths.size()==1 && paths[0]==placed->second.owner,"Invalid point instancer owner");
                 faceCount+=uint64_t(counts.size())*placed->second.instances.size();

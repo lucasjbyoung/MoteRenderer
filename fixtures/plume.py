@@ -5,7 +5,7 @@ import random
 import sys
 
 
-def scene(pairs=205, steps=10):
+def scene(pairs=205, steps=10, *, roots=False):
     rng = random.Random(5729)
     pi, sin, cos = math.pi, math.sin, math.cos
     materials = [
@@ -16,9 +16,16 @@ def scene(pairs=205, steps=10):
         dict(kind="diffuse", color=[.014,.026,.045]),
     ]
     groups = [dict(counts=[],points=[],widths=[]) for _ in materials[:-1]]
-    def add(index, samples):
+    serial = 0
+    def add(index, samples, side=0):
+        nonlocal serial
+        serial += 1
         g = groups[index]
         g["counts"].append(len(samples))
+        if roots:
+            # Author identity in growth order before grouping by material.
+            g.setdefault("ids",[]).append(serial)
+            g.setdefault("root_uvs",[]).append([round(samples[0][0],6),.5+.25*side])
         for t, u, height, diameter in samples:
             # A bent central shaft, with a slight crown above the vanes.
             x, y = 4.67*(t-.5), .28*sin(pi*t)-.26+u
@@ -52,10 +59,10 @@ def scene(pairs=205, steps=10):
                     h += .13*u**3
                     w *= 1+.12*u
                 line.append((x,w,h,(.016 if not loose else .009)*(1-u**2.3)+.0012))
-            add(group,line)
+            add(group,line,side)
     meshes = [dict(strands=g) for g in groups]
     meshes.append(dict(vertices=[[-7,-6,-.88],[7,-6,-.88],[7,6,-.88],[-7,6,-.88]],indices=[0,1,2,0,2,3]))
-    return dict(version=1,width=640,height=400,
+    doc = dict(version=1,width=640,height=400,
                 camera=dict(eye=[0,0,5],forward=[0,0,-1],right=[.51,0,0],up=[0,.31875,0]),
                 lights=[
                   dict(center=[-1.6,2.4,2.7],u=[1.9,0,0],v=[0,-.64,.42],emission=[14,15,18]),
@@ -65,6 +72,23 @@ def scene(pairs=205, steps=10):
                 instances=[dict(mesh=i,material=i,id=name) for i,name in
                            enumerate(["Gold","Lagoon","Ink","Mint","Backdrop"])])
 
+    if roots:
+        # Two colour ramps across the shaft. Every segment of a barb
+        # samples the same texel position even where the tip bends.
+        lower = [[.036,.09,.18],[.08,.23,.34],[.09,.8,.6],[.06,.27,.46],
+                 [.29,.08,.26],[.81,.18,.09],[1,.61,.15],[.55,.19,.08]]
+        upper = [[.08,.06,.19],[.37,.08,.24],[.82,.22,.13],[1,.65,.17],
+                 [.13,.69,.48],[.06,.35,.46],[.035,.12,.27],[.18,.32,.41]]
+        doc["textures"] = [dict(width=8,height=2,filter="linear",wrap="clamp",space="linear",
+                                tiles=[dict(number=1001,pixels=upper+lower)])]
+        for material, value in zip(materials[1:4],[.88,.32,1.]):
+            material.update(color=[value]*3,maps=dict(color=0))
+        for obj,name in zip(doc["instances"][1:4],["Vanes","Down","Edges"]):
+            obj["id"]=name
+    return doc
+
 
 if __name__ == "__main__":
-    print(json.dumps(scene(*map(int,sys.argv[1:])),separators=(",",":")))
+    args = sys.argv[1:]
+    roots = args[:1]==["--roots"]
+    print(json.dumps(scene(*map(int,args[1:] if roots else args),roots=roots),separators=(",",":")))

@@ -41,7 +41,7 @@ The first [point prototype implementation](INTERFACES.md#point-prototypes) inclu
 
 ## 4. Hair, fur and fabric
 
-**First geometry pass.** [Linear strands](INTERFACES.md#tapered-strands) use an analytic sweep on both backends. The [Plume and Whiskers checks](RESULTS.md#tapered-strands) cover ordinary surfaces, taper, selection and editing. Upcoming exchange tests should compare native and translated diameters in metres, including a mirrored nonuniform instance, and reject unsupported bases explicitly.
+**First geometry pass.** [Linear strands](INTERFACES.md#tapered-strands) use an analytic sweep on both backends. The [Plume and Whiskers checks](RESULTS.md#tapered-strands) cover ordinary surfaces, taper, selection and editing. [Reeds](RESULTS.md#linear-groom-exchange) now compares the native scene with linear nonperiodic USD curves and Blender Poly hair under a mirrored nonuniform transform. Quill demonstrates constant UVs per strand. Preserve both cases when adding spline interpolation.
 
 **Grooms.** Support [BasisCurves](https://openusd.org/release/api/class_usd_geom_basis_curves.html) and evaluated Blender hair with linear, Bézier, B-spline and Catmull–Rom bases, basis-specific endpoints, periodicity, taper, normals, ribbon twist, root UVs, strand ID and motion. Start with CPU swept-radius tests and a verified Metal curve path. Label any tessellated fallback with its resolution error and cost. Accelerate in strand groups with conservative bounds. Preserve widths under nonuniform transforms.
 

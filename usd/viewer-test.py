@@ -16,6 +16,12 @@ def testUsdviewInputFunction(controller):
         assert image.save('build/' + name + '.png', 'PNG')
         color = image.pixelColor(image.width() // 2, image.height() // 2)
         print('Mote viewport', name, image.width(), image.height(), color.getRgb(), flush=True)
+        if name.startswith('usdview-reeds'):
+            y=int(.5*image.height())
+            row=[image.pixelColor(x,y) for x in range(image.width())]
+            width=sum(c.red()>c.green()+20 for c in row)
+            print('Mote reeds coverage',width,flush=True)
+            return width
         if name.startswith('usdview-beads'):
             y=int(.54*image.height())
             row=[image.pixelColor(x,y) for x in range(image.width())]
@@ -40,6 +46,17 @@ def testUsdviewInputFunction(controller):
             return width
         return color
 
+    reeds=stage.GetPrimAtPath(Sdf.Path('/Studio/Stand/Reeds'))
+    if reeds:
+        widths=reeds.GetAttribute('widths')
+        original=widths.Get()
+        before=capture('usdview-reeds')
+        assert before>10
+        assert widths.Set([.625]*len(original))
+        assert capture('usdview-reeds-wide')>before*1.25
+        assert widths.Set(original)
+        assert capture('usdview-reeds-reset')==before
+        return
     beads=stage.GetPrimAtPath(Sdf.Path('/Studio/Beads'))
     if beads:
         widths=beads.GetAttribute('widths')

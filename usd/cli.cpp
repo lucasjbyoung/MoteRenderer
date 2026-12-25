@@ -244,6 +244,19 @@ static void verifyDelegate(UsdImagingSceneIndices &indices,const UsdStageRefPtr 
         edit("/Studio/Camera","fStop",0.f);
         edit("/Studio/Camera","horizontalApertureOffset",0.f);
     }
+    if (stage->GetPrimAtPath(SdfPath("/Studio/Stand/Reeds"))) {
+        const char *path="/Studio/Stand/Reeds";
+        auto widths=stage->GetPrimAtPath(SdfPath(path)).GetAttribute(TfToken("widths"));
+        VtFloatArray initial;
+        check(widths.Get(&initial),"Missing widths");
+        edit(path,"widths",VtFloatArray(initial.size(),.625f));
+        edit(path,"widths",initial);
+        check(compare(original,image)==0,"Stale curve widths after reset");
+        edit(path,"curveVertexCounts",VtIntArray{2,3,4});
+        edit(path,"curveVertexCounts",VtIntArray{3,4,2});
+        check(compare(original,image)==0,"Stale strand topology after reset");
+        puts("Hydra strand widths, topology and resets PASS");
+    }
     edit("/Studio/Camera","xformOp:translate",GfVec3d(.4,1.4,5));
     if (stage->GetPrimAtPath(SdfPath("/Studio/Clay/Relief"))) {
         edit("/Studio/Clay/Relief","inputs:scale",1.5f);
@@ -301,12 +314,13 @@ int runUsd(int argc,char **argv) {
     bool pair=mode=="--check-pair";
     bool lens=mode=="--check-lens";
     bool primvars=mode=="--check-primvars";
+    bool reeds=mode=="--check-reeds";
     bool relief=mode=="--check-relief";
     bool enamel=relief || mode=="--check-enamel";
-    bool test=enamel || mode=="--check" || pair || lens || primvars;
+    bool test=enamel || mode=="--check" || pair || lens || primvars || reeds;
     check((test && argc<=2) || (argc==3 && (mode=="--cpu" || mode=="--metal")),
-          "usage: build/mote-usd [--check | --check-relief | --check-enamel | --check-primvars | --check-pair | --check-lens | --cpu file.usda | --metal file.usda]");
-    auto stage=UsdStage::Open(relief?"fixtures/relief.usda":enamel?"fixtures/enamel.usda":primvars?"fixtures/primvars.usda":lens?"fixtures/lens.usda":pair?"fixtures/two-lights.usda":test?"fixtures/studio.usda":argv[2]);
+          "usage: build/mote-usd [--check | --check-relief | --check-enamel | --check-primvars | --check-reeds | --check-pair | --check-lens | --cpu file.usda | --metal file.usda]");
+    auto stage=UsdStage::Open(relief?"fixtures/relief.usda":enamel?"fixtures/enamel.usda":reeds?"fixtures/reeds.usda":primvars?"fixtures/primvars.usda":lens?"fixtures/lens.usda":pair?"fixtures/two-lights.usda":test?"fixtures/studio.usda":argv[2]);
     check(bool(stage),"Cannot open USD");
     check(UsdGeomGetStageUpAxis(stage)==TfToken("Y") && UsdGeomGetStageMetersPerUnit(stage)==1,
           "Expected metres, Y up");
@@ -326,6 +340,8 @@ int runUsd(int argc,char **argv) {
               std::abs(c.radius-(lens?.05f:0.f))<1.e-6f && c.focus==(lens?3.f:0.f),"Camera optics mismatch");
         if (lens) check(c.nearClip==.25f && c.farClip==12.f,"Camera clipping range mismatch");
         auto &a=scene.geometry.instances.at(1);
+        if (reeds) check(scene.geometry.meshes.at(a.mesh).shape==LinearStrands &&
+                         scene.geometry.meshes.at(a.mesh).count==18 && a.x.x==-1,"Reeds geometry");
         check(scene.geometry.instances.size()==2 && length(a.p-vec(-.3f,.01f,-.3f))<1.e-6f &&
               length(a.y-vec(0,1.2f,0))<1.e-6f &&
               (enamel?scene.materials[a.material].kind==OpenPBR:length(scene.materials[a.material].color-vec(.7f,.16f,.04f))<1.e-6f) &&

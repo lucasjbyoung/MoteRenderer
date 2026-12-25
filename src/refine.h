@@ -500,6 +500,8 @@ inline void realizeGeometry(Snapshot &s,Eval eval) {
         if (range.shape) {
             auto mesh=range.shape==LinearStrands?out.addStrands(source.vertices.data()+range.firstVertex,range.count):
                                                 out.addPrimitive(range.shape);
+            if (auto attr=s.surfaces.meshes.find(id);attr!=s.surfaces.meshes.end())
+                data.emplace(mesh,attr->second);
             for (uint i:instances) out.instances[i].mesh=mesh;
             continue;
         }

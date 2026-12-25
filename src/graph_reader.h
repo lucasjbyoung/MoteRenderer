@@ -7,7 +7,7 @@ struct GraphReader {
     NSMutableDictionary *done=[NSMutableDictionary dictionary];
     NSMutableSet *visiting=[NSMutableSet set];
     uint next=1;
-    bool uv=false;
+    bool uv=false,needsTangent=false;
 
     GraphReader(Snapshot &s,NSDictionary *m,std::vector<Instruction> *output=nullptr):
         scene(s),code(output?*output:s.surfaces.program),material(m),nodes(m[@"nodes"] ?: @{}),inputs(m[@"inputs"] ?: @{}),
@@ -448,7 +448,8 @@ struct GraphReader {
         Instruction ins{};
         uint op=ins.op=[spec[@"opcode"] unsignedIntValue];
         uint *refs[]={&ins.a,&ins.b,&ins.c,&ins.d,&ins.e};
-        if (op==Coordinates || op==NormalMap || op==WorldT || op==WorldB) uv=true;
+        if (op==NormalMap || op==WorldT || op==WorldB) needsTangent=true;
+        if (op==Coordinates || needsTangent) uv=true;
         for (uint i=0;i<names.count;i++) {
             NSString *name=names[i],*want=type;
             id arg=args[name];
@@ -597,6 +598,7 @@ struct GraphReader {
         code[start].a=uint(code.size()-start-1);
         code[start].b=solid;
         code[start].c=inputs[@"geometry_opacity"]!=nil;
+        code[start].extra=needsTangent;
         if (uv || material[@"uv_set"]) {
             auto &mapping=scene.surfaces.mappings[uint(scene.materials.size())];
             if (material[@"uv_set"]) mapping.uv=attributeName(material[@"uv_set"]);

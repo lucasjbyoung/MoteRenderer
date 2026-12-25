@@ -64,8 +64,12 @@ final class FilmView: MTKView {
         let uv = coordinates(p,bounds.size,model)
         let x = min(Int(image.width)-1,max(0,Int(uv.x*Double(image.width))))
         let y = min(Int(image.height)-1,max(0,Int(uv.y*Double(image.height))))
-        let i = bytes.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset:(y*Int(image.width)+x)*32+16,as:UInt32.self)) }
-        model.pick(i)
+        let offset = (y*Int(image.width)+x)*32
+        let (instance,primitive) = bytes.withUnsafeBytes {
+            (Int($0.loadUnaligned(fromByteOffset:offset+16,as:UInt32.self)),
+             Int($0.loadUnaligned(fromByteOffset:offset+24,as:UInt32.self)))
+        }
+        model.pick(instance,primitive:primitive)
     }
     func configure() throws {
         guard let device else { throw AppError("No Metal display device is available.") }

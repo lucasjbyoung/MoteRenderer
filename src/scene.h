@@ -203,6 +203,11 @@ struct Snapshot {
             if (geometry.meshes[a.mesh].shape==LinearStrands)
                 check(m.kind!=Dielectric && !interior && !(m.kind==OpenPBR && (m.pad>=surfaces.program.size() || surfaces.program[m.pad].c)),
                       "Strands do not support solid glass, interior media or opacity inputs");
+#ifdef MOTE_PBR
+            // A constant root coordinate cannot define a tangent basis.
+            if (m.kind==OpenPBR && geometry.meshes[a.mesh].shape==LinearStrands)
+                check(!surfaces.program[m.pad].extra,"Strands do not support tangent-space material nodes");
+#endif
             check(!a.mask || !(a.hidden&SecondaryRayMask) || (a.hidden&CameraRayMask) ||
                   (!interior && m.kind!=Dielectric),"A camera-visible solid dielectric needs secondary visibility for exit rays");
             if (!checked[a.mesh] && (interior || simd_reduce_max(m.absorption)>0)) {

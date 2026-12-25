@@ -235,6 +235,70 @@ def environment(world_data):
     return dict(width=w, height=h, pixels=rgba[::-1,:,:3].reshape(-1,3).tolist(), intensity=strength, rotation=90)
 
 
+def strand_groups(curves, slots):
+    """Read the evaluated hair data once. Keep local coordinates for affine instances."""
+    count = len(curves.curves)
+    if not count:
+        return {}
+    size = len(curves.points)
+    require(0 < count <= 1048576 and 0 < size-count <= 1048576, "Invalid hair group size")
+    attrs = curves.attributes
+    def attribute(name, domain, kind):
+        field = attrs.get(name)
+        require(field and field.domain == domain and field.data_type == kind and
+                len(field.data) == (size if domain == 'POINT' else count),
+                f"Expected {domain} {kind} attribute {name} on hair")
+        return field.data
+
+    # Blender 5.3.1 stores Poly as 1. Absent curve_type means Catmull-Rom.
+    require("curve_type" in attrs and all(row.value==1 for row in attribute("curve_type","CURVE","INT8")),
+            "Use Poly hair curves. Cubic splines require explicit conversion.")
+    if "cyclic" in attrs:
+        require(not any(row.value for row in attribute("cyclic","CURVE","BOOLEAN")),
+                "Cyclic hair curves are unsupported")
+    offsets = np.empty(count+1,dtype=np.int32)
+    curves.curve_offset_data.foreach_get("value",offsets)
+    lengths = np.diff(offsets)
+    require(offsets[0]==0 and offsets[-1]==size and np.all(lengths>=2),"Invalid hair offsets")
+    points = np.empty(size*3,dtype=np.float32)
+    attribute("position","POINT","FLOAT_VECTOR").foreach_get("vector",points)
+    points = points.reshape(size,3)
+    widths = np.empty(size,dtype=np.float32)
+    attribute("radius","POINT","FLOAT").foreach_get("value",widths)
+    widths *= 2
+    require(np.isfinite(points).all() and np.max(np.abs(points))<=1e6,"Invalid hair centres")
+    require(np.all((widths>=1e-7) & (widths<=1e5)), "Expected positive hair radii within the supported range")
+    ids = None
+    if "id" in attrs:
+        ids = np.empty(count,dtype=np.int32)
+        attribute("id","CURVE","INT").foreach_get("value",ids)
+        require(len(np.unique(ids))==count, "Duplicate strand ID")
+    roots = None
+    if "surface_uv_coordinate" in attrs:
+        roots = np.empty(count*2,dtype=np.float32)
+        attribute("surface_uv_coordinate","CURVE","FLOAT2").foreach_get("vector",roots)
+        roots = roots.reshape(count,2)
+        require(np.isfinite(roots).all() and np.max(np.abs(roots))<=1e6,"Invalid hair root UVs")
+    bindings = np.zeros(count,dtype=np.int32)
+    if "material_index" in attrs:
+        attribute("material_index","CURVE","INT").foreach_get("value",bindings)
+    require(np.all((bindings>=0) & (bindings<max(1,slots))),"Invalid hair material slot")
+    # Group in stable source order without a full point scan per material.
+    order = np.argsort(bindings,kind="stable")
+    result = {}
+    for group in np.split(order,np.flatnonzero(np.diff(bindings[order]))+1):
+        lens = lengths[group]
+        first = np.cumsum(lens)-lens
+        indices = np.arange(int(lens.sum()))+np.repeat(offsets[group]-first,lens)
+        record = dict(counts=lens.tolist(),points=points[indices].tolist(),widths=widths[indices].tolist())
+        if ids is not None:
+            record["ids"] = ids[group].tolist()
+        if roots is not None:
+            record["root_uvs"] = roots[group].tolist()
+        result[int(bindings[group[0]])] = dict(strands=record)
+    return result
+
+
 def snapshot(graph):
     scene = graph.scene_eval
     scale = scene.unit_settings.scale_length
@@ -289,10 +353,16 @@ def snapshot(graph):
                     instance["visibility"] = {name:getattr(visibility,name) for name in VISIBILITY_FIELDS}
                 instances.append(instance)
             continue
-        require(ob.type == 'MESH', f"Unsupported object {ob.name} ({ob.type})")
+        require(ob.type in {'MESH','CURVES'}, f"Unsupported object {ob.name} ({ob.type})")
         mesh = ob.data
         key = mesh.as_pointer()
-        if key not in seen:
+        hair = ob.type == 'CURVES'
+        if hair and key not in seen:
+            seen[key] = {}
+            for slot, node in strand_groups(mesh,len(ob.material_slots)).items():
+                seen[key][slot] = len(meshes)
+                meshes.append(node)
+        elif key not in seen:
             mesh.calc_loop_triangles()
             groups = {}
             for tri in mesh.loop_triangles:
@@ -320,7 +390,10 @@ def snapshot(graph):
         columns = [world(v * scale) for v in matrix.to_3x3().col] + [world(matrix.translation * scale)]
         for slot, mesh_id in seen[key].items():
             mat = ob.material_slots[slot].material if slot < len(ob.material_slots) else None
-            active_uv = next((layer.name for layer in mesh.uv_layers if layer.active_render), None)
+            if hair:
+                active_uv = "st" if "root_uvs" in meshes[mesh_id]["strands"] else None
+            else:
+                active_uv = next((layer.name for layer in mesh.uv_layers if layer.active_render), None)
             binding = (mat,active_uv)
             if binding not in slots:
                 slots[binding] = len(materials)
@@ -334,7 +407,7 @@ def snapshot(graph):
     emission = any(m["kind"]=="open_pbr_surface" and m.get("inputs",{}).get("emission_luminance")
                    for m in materials)
     require(len(lights) <= 64 and (lights or sky or emission) and instances,
-            "Mote needs meshes or points and up to 64 lights, a World or a mesh emitter")
+            "Mote needs meshes, strands or points and up to 64 lights, a World or a mesh emitter")
     data = dict(version=1, meshes=meshes, materials=materials, instances=instances)
     if lights:
         data["lights"] = lights
@@ -375,7 +448,7 @@ def deformation_shot(context, first, last):
             camera = camera_frame(cam.matrix_world, proj, evaluated.unit_settings.scale_length, cam.data)
             sample.update(width=w, height=h, camera=camera)
             for index, mesh in enumerate(sample["meshes"]):
-                if "primitive" in mesh:
+                if "primitive" in mesh or "strands" in mesh:
                     continue
                 for field, values in (("vertices", mesh.pop("vertices")),
                                       ("normals/values", mesh.get("normals", {}).pop("values", None))):
@@ -769,7 +842,7 @@ class MOTE_PT_visibility(bpy.types.Panel):
 
     @classmethod
     def poll(cls, context):
-        return context.engine == 'MOTE' and context.object is not None and context.object.type in {'MESH','POINTCLOUD'}
+        return context.engine == 'MOTE' and context.object is not None and context.object.type in {'MESH','POINTCLOUD','CURVES'}
 
     def draw(self, context):
         for name in VISIBILITY_FIELDS:
@@ -1335,12 +1408,24 @@ def exchange_file(source, destination):
     slots, skipped = {}, {}
     shadow_bypass = set()
     lo,hi = np.full(3,np.inf),np.full(3,-np.inf)
-    faces = dropped = 0
+    faces = dropped = strand_count = segments = 0
 
     def read(collection, key, width, kind):
         data = np.empty(len(collection)*width,dtype=kind)
         collection.foreach_get(key,data)
         return data.reshape(-1,width) if width > 1 else data
+
+    def material_index(mat, uv):
+        binding = (mat,uv)
+        if binding not in slots:
+            slots[binding] = len(materials)
+            names.append(mat.name if mat else "Default")
+            glass,bypass = exchange_glass(mat)
+            if bypass:
+                shadow_bypass.add(slots[binding])
+            materials.append(glass or preview_material(mat,uv,textures,tiles,full))
+            parameters.append(surface_parameters(mat,materials[-1],uv,tiles,textures,approximations))
+        return slots[binding]
 
     for entry in graph.object_instances:
         ob = entry.object
@@ -1353,6 +1438,27 @@ def exchange_file(source, destination):
                 continue
             except ValueError:
                 pass
+        if ob.type == 'CURVES':
+            columns = [world(v*scale) for v in matrix.to_3x3().col]
+            position = world(matrix.translation*scale)
+            basis = np.array(columns,dtype=np.float64)
+            # Axis extents of each affine ball are the lengths of its basis rows.
+            extent = np.linalg.norm(basis,axis=0)
+            for key,node in strand_groups(ob.data,len(ob.material_slots)).items():
+                group = node["strands"]
+                strand_count += len(group["counts"])
+                segments += len(group["points"])-len(group["counts"])
+                require(faces+segments<=16000000, "Over 16 million triangles and strand segments")
+                centres = np.asarray(group["points"]) @ basis + position
+                span = .5*np.asarray(group["widths"])[:,None]*extent
+                lo = np.minimum(lo,(centres-span).min(axis=0))
+                hi = np.maximum(hi,(centres+span).max(axis=0))
+                mat = ob.material_slots[key].material if ob.material_slots else None
+                material = material_index(mat,"root_uvs" in group)
+                objects.append(ob.name)
+                instances.append(dict(mesh=len(meshes),material=material,transform=columns+[position]))
+                meshes.append(node)
+            continue
         if ob.type != 'MESH':
             skipped[ob.type] = skipped.get(ob.type,0)+1
             continue
@@ -1361,7 +1467,7 @@ def exchange_file(source, destination):
         tris = mesh.loop_triangles
         if not len(tris):
             continue
-        require(faces+len(tris)<=16000000, "Over 16 million instanced triangles")
+        require(faces+segments+len(tris)<=16000000, "Over 16 million triangles and strand segments")
         p = read(mesh.vertices,"co",3,np.float32)
         idx = read(tris,"vertices",3,np.int32)
         slot = read(tris,"material_index",1,np.int32)
@@ -1395,16 +1501,7 @@ def exchange_file(source, destination):
         for key in np.unique(slot[valid]):
             use = valid & (slot == key)
             mat = ob.material_slots[key].material if key < len(ob.material_slots) else None
-            binding = (mat,uv is not None)
-            if binding not in slots:
-                slots[binding] = len(materials)
-                names.append(mat.name if mat else "Default")
-                glass,bypass = exchange_glass(mat)
-                if bypass:
-                    shadow_bypass.add(slots[binding])
-                materials.append(glass or preview_material(mat,uv is not None,textures,tiles,full))
-                parameters.append(surface_parameters(mat,materials[-1],uv is not None,tiles,textures,approximations))
-            material = slots[binding]
+            material = material_index(mat,uv is not None)
             unique,refs = np.unique(idx[use].reshape(-1),return_inverse=True)
             positions = points[unique]
             lo = np.minimum(lo,positions.min(axis=0))
@@ -1430,14 +1527,16 @@ def exchange_file(source, destination):
             objects.append(ob.name)
             instances.append(dict(mesh=len(meshes),material=material))
             meshes.append(node)
-    require(faces>0, "No visible mesh triangles")
+    require(faces+segments>0, "No visible mesh triangles or hair segments")
     # Blender's parallel readers can enumerate identical objects in different
     # orders. Canonicalise before assigning snapshot IDs, including the two
     # levels of indirection via materials and colour maps. Do not retain
     # references to transient depsgraph instances to sort them.
     def part_key(i):
-        return (objects[i], names[instances[i]["material"]],
-                meshes[i]["vertices"]["zlib"], meshes[i]["indices"]["zlib"])
+        key = (objects[i],names[instances[i]["material"]])
+        if "strands" in meshes[i]:
+            return (*key,1,instances[i]["transform"],json.dumps(meshes[i],separators=(",",":")))
+        return (*key,0,meshes[i]["vertices"]["zlib"],meshes[i]["indices"]["zlib"])
     order = sorted(range(len(meshes)),key=part_key)
     objects = [objects[i] for i in order]
     meshes = [meshes[i] for i in order]
@@ -1446,7 +1545,7 @@ def exchange_file(source, destination):
     materials = [materials[m] for m in material_ids]
     parameters = [parameters[m] for m in material_ids]
     names = [names[m] for m in material_ids]
-    instances = [dict(mesh=i,material=material_ids[m]) for i,m in enumerate(bindings)]
+    instances = [dict(instances[order[i]],mesh=i,material=material_ids[m]) for i,m in enumerate(bindings)]
     for item,m in zip(instances,bindings):
         if m in shadow_bypass:
             item["visibility"] = dict(shadow=False)
@@ -1472,7 +1571,7 @@ def exchange_file(source, destination):
     doc = dict(version=1,meshes=meshes,materials=materials,instances=instances)
     if textures:
         doc["textures"] = textures
-    notes = ["Static evaluated meshes with source corner normals. Curves, animation and volumes are omitted.",
+    notes = ["Static evaluated meshes and open Poly hair. Legacy curves, animation and volumes are omitted.",
              "Simplified materials. Clear glass preserves IOR, roughness and supported shadow overrides. No glass tint or nested interiors.",
              "UV charts cover one repeating tile, 256 px for colour and 1024 px for emission. View and object inputs can differ."]
     if missed:
@@ -1486,7 +1585,7 @@ def exchange_file(source, destination):
         notes.append(f"{len(approximations)-256} further material warnings omitted.")
     report = dict(principled=parameters,format=source.suffix[1:].upper(),blender=bpy.app.version_string,objects=objects,materials=names,
                   views=views,active=active,source_lights=lights,bounds=[lo.tolist(),hi.tolist()],meshes=len(meshes),
-                  triangles=faces,discarded=dropped,packed_maps=len(textures),warnings=notes,
+                  triangles=faces,strands=strand_count,segments=segments,discarded=dropped,packed_maps=len(textures),warnings=notes,
                   normal_parts=sum('normals' in m for m in meshes),
                   full_resolution_maps=sum(t["tiles"][0]["pixels"].get("encoding")!="rgb16f" for t in textures),
                   emission_maps=sum(t["space"]=="hdr" for t in textures),

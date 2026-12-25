@@ -10,6 +10,7 @@ The [development app](../README.md) and the [optional package](INTERFACES.md#mac
 | Studio, Atelier, Inlay, Orbit, Jade, Motion, Particles and Plume examples | Bundled | Bundled |
 | Mote snapshot, static 3DS, OBJ with MTL, glTF and GLB | Native readers | Same readers |
 | [BLEND, FBX, ABC, PLY, STL, USD, USDA, USDC and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
+| [Linear strands](INTERFACES.md#groom-import-and-picking), width edits, source IDs and root UVs | Native, optional OpenUSD or Blender Poly hair | Native or separately installed Blender |
 | Direct stage loading for trusted USD, USDA and USDC | Optional upstream SDK via `make app-usd` | Excluded |
 | OpenPBR and supported MaterialX graphs | Optional layered build | Excluded |
 | PNG, linear RGBA32F, geometry and sampling data | Yes | Yes |

@@ -478,6 +478,19 @@ struct Inspector: View {
                     let spans = segments == 1 ? "1 segment" : "\(segments.formatted()) segments"
                     Text("\(strands)   ·   \(spans)")
                         .font(Theme.label.monospacedDigit()).foregroundStyle(Theme.muted)
+                    if let picked = model.strandPick {
+                        SettingRow(title:"Strand") {
+                            Text("\(picked.index+1)   ·   Segment \(picked.segment+1)")
+                        }
+                        if let id = picked.id {
+                            SettingRow(title:"Source ID") { Text(String(id)).textSelection(.enabled) }
+                        }
+                        if let uv = picked.root, uv.count == 2 {
+                            SettingRow(title:"Root UV") {
+                                Text(String(format:"%.4g, %.4g",uv[0],uv[1])).monospacedDigit()
+                            }
+                        }
+                    }
                     SettingRow(title:"Width scale") {
                         ValueField(title:"Strand width scale",value:group["width_scale"] as? Double ?? 1,
                                    digits:3,range:0.01...10) { model.editStrandWidth(mesh,$0) }.frame(width:92)

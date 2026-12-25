@@ -149,7 +149,39 @@ def test(work, command):
         assert objects=={1,2}
     print("Shared sheared strand, shutter, centre matte and motion vectors PASS")
 
-    bad = [dict(counts=[1,6]),dict(counts=[4,2]),dict(counts=[4,4]),dict(widths=[.1,.2]),
+    # Independently replace the root lookup by two solid emitters.
+    roots=copy.deepcopy(doc)
+    colors=[[1,0,0],[0,1,0]]
+    root=roots["meshes"][0]["strands"]
+    root.update(ids=[71,-19],root_uvs=[[.25,.5],[.75,.5]])
+    roots["textures"]=[dict(width=2,height=1,space="linear",filter="nearest",wrap="clamp",
+                             tiles=[dict(number=1001,pixels=colors)])]
+    roots["materials"][0]=dict(kind="diffuse",color=[0,0,0],emission=[1]*3,maps=dict(emission=0))
+    split=copy.deepcopy(doc)
+    split["meshes"]=[dict(strands=dict(counts=[b-a],points=root["points"][a:b],widths=root["widths"][a:b]))
+                     for a,b in [(0,4),(4,7)]]+doc["meshes"][1:]
+    split["instances"]=[dict(mesh=i,material=i) for i in range(2)]+[dict(doc["instances"][1],mesh=2,material=2)]
+    split["materials"]=[dict(kind="diffuse",color=[0,0,0],emission=tint) for tint in colors]+doc["materials"][1:]
+    for backend in ("cpu","metal"):
+        expected=draw("split-"+backend,split,backend)[0]
+        mapped=draw("roots-"+backend,roots,backend)
+        assert mapped[0]==expected
+    lookup=dict(mesh=0,strand=1,segment=0,id=-19,root_uv=[.75,.5])
+    assert json.loads(command("strand",source,"--instance","1","--primitive","4"))==lookup
+    assert json.loads(command("strand",SOURCE,"--instance","1","--primitive","5"))==dict(mesh=0,strand=1,segment=1)
+    for i,j in [(0,1),(2,1),(1,6),(1,0)]:
+        command("strand",source,"--instance",str(i),"--primitive",str(j),fail=True)
+    for edit in (dict(normal=1),dict(uv_set="absent")):
+        invalid=copy.deepcopy(roots)
+        invalid["textures"].append(dict(roots["textures"][0],space="raw"))
+        invalid["materials"][0]["maps"].update(edit)
+        source.write_text(json.dumps(invalid))
+        command("validate",source,fail=True)
+    print("Per-strand root lookup matches independent solid emitters on both backends")
+
+    bad = [dict(ids=[1,1]),dict(ids=[1]),dict(ids=[True,2]),dict(ids=[0,2**31]),
+           dict(root_uvs=[[.5,0]]),dict(root_uvs=[[.5,0],[1.e7,0]]),dict(root_uvs=[[.5,0],[1]]),
+           dict(counts=[1,6]),dict(counts=[4,2]),dict(counts=[4,4]),dict(widths=[.1,.2]),
            dict(widths=[0]),dict(widths=[True]),dict(width_scale=.009),dict(width_scale=11),
            dict(points=[GROUP["points"][0]]*7),dict(basis="cubic")]
     for change in bad:
@@ -167,6 +199,20 @@ def test(work, command):
     source.write_text(json.dumps(sample))
     command("validate",source,fail=True)
     if "openpbr=1" in command("info"):
+        from pattern_chart import chart
+        test=copy.deepcopy(roots)
+        test.pop("textures")
+        for m in chart()[0]["materials"]:
+            op=m["nodes"]["value"]["op"]
+            if op not in ("tangent","bitangent","normalmap","texcoord"):
+                continue
+            test["materials"][0]=m
+            source.write_text(json.dumps(test))
+            if op=="texcoord":
+                for backend in ("cpu","metal"):
+                    draw("layered-root-"+backend,test,backend)
+            else:
+                command("validate",source,fail=True)
         material=dict(kind="open_pbr_surface",inputs=dict(base_color=[.12,.55,.9],specular_roughness=.45))
         sample["materials"][0]=material
         sample.update(width=80,height=50)
@@ -196,9 +242,36 @@ def test(work, command):
             base="/meshes/0/strands"
             scene=dict(scene="whiskers")
             fields=c.call("describe",section="snapshot")["snapshot"]["properties"]["meshes"]["items"]["properties"]
-            assert set(fields["strands"]["properties"])==set(GROUP)|{"width_scale"}
+            assert set(fields["strands"]["properties"])==set(GROUP)|{"width_scale","ids","root_uvs"}
             assert c.call("inspect",**scene,view="resolved",path="/meshes/0")["value"]==dict(strands=dict(GROUP,width_scale=1))
             assert c.call("inspect",**scene,path=base)["value"]==GROUP
+            assert c.call("describe",section="strand")["strand"]==json.loads(command("schema"))["strand"]
+            pick=dict(instance=1,primitive=4)
+            assert c.call("strand",**scene,**pick)==dict(mesh=0,strand=1,segment=0)
+            for invalid in (dict(instance=2),dict(instance=0),dict(primitive=6),dict(primitive=True)):
+                c.call("strand",**scene,**(pick|invalid),error=True)
+            changes=[dict(op="add",path="/textures",value=roots["textures"]),
+                     dict(op="replace",path="/materials/0",value=roots["materials"][0]),
+                     dict(op="replace",path=base,value=root)]
+            rev=c.call("edit",**scene,changes=changes)["revision"]
+            args=dict(**scene,revision=rev)
+            assert c.call("strand",**args,**pick)==lookup
+            assert c.call("inspect",**args,path=base)["value"]==root
+            change=dict(op="replace",path=base+"/ids/1",value=42)
+            args["revision"]=c.call("edit",**args,changes=[change])["revision"]
+            assert c.call("strand",**args,**pick)==dict(lookup,id=42)
+            job=c.call("render",**args,spp=8,aovs="geometry",format="raw")["job"]
+            assert c.wait(job)["state"]=="complete" and c.read(job,"rgba")==mapped[0]
+            change=dict(op="replace",path=base+"/root_uvs/1",value=[.25,.5])
+            args["revision"]=c.call("edit",**args,changes=[change])["revision"]
+            assert c.call("strand",**args,**pick)==dict(lookup,id=42,root_uv=[.25,.5])
+            root["root_uvs"][1]=[.25,.5]
+            changed=draw("uv-change",roots)
+            assert changed[0]!=mapped[0] and changed[1]==mapped[1]
+            for _ in range(2):
+                job=c.call("render",**args,spp=8,aovs="geometry",format="raw")["job"]
+                assert c.wait(job)["state"]=="complete"
+                assert tuple(c.read(job,k) for k in ("rgba","geom"))==changed
             for change in bad:
                 c.call("edit",**scene,changes=[dict(op="replace",path=base,value=GROUP|change)],error=True)
             for field,value in [("width_scale",1.6),("widths",[.14]),("counts",[3,4]),

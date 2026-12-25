@@ -68,3 +68,49 @@ def test(work, stage, usd, command, render, compare):
         changed.write_text(source.replace("[1, 0.5, 0.75]", bad))
         command("snapshot", changed, program=usd, fail=True)
     print("USD Points diameters, constant width and malformed widths PASS")
+
+    reeds = stage.with_name("reeds.usda")
+    native = reeds.with_suffix(".mote")
+    expected = json.loads(native.read_bytes())
+    snap = json.loads(command("snapshot",reeds,program=usd))
+    assert snap["meshes"]==expected["meshes"]
+    def check_transform(doc,scale):
+        for row,ref in zip(doc["instances"][1]["transform"],expected["instances"][1]["transform"],strict=True):
+            assert all(abs(a-scale*b)<1.e-6 for a,b in zip(row,ref,strict=True))
+    check_transform(snap,1)
+    control.write_text(json.dumps(snap))
+    frames = []
+    for backend in ("cpu","metal"):
+        label = "reeds-"+backend
+        raw = render(label,backend,8,program=usd,scene=reeds,aovs=True)
+        assert raw==render(label+"-frozen",backend,8,scene=control,aovs=True)
+        geom = (work/label/"frame.geom").read_bytes()
+        assert geom==(work/(label+"-frozen")/"frame.geom").read_bytes()
+        compare(render(label+"-ref",backend,8,scene=native,aovs=True),raw,"Independent Reeds "+backend,studio=False)
+        ids = [h[4:] for h in struct.iter_unpack("<4f4I",geom)]
+        assert {h[2] for h in ids if h[0]==2}==set(range(1,7))
+        assert ids==[h[4:] for h in struct.iter_unpack("<4f4I",(work/(label+"-ref")/"frame.geom").read_bytes())]
+        frames.append(raw)
+    compare(*frames,"USD BasisCurves CPU/Metal",studio=False)
+    source = reeds.read_text()
+    changed = work/"reeds.usda"
+    widths = "[0.375,0.25,0.0625, 0.5,0.375,0.25,0.125, 0.375,0.125]"
+    changed.write_text(source.replace("metersPerUnit = 1","metersPerUnit = 0.01"))
+    cm = json.loads(command("snapshot",changed,program=usd))
+    check_transform(cm,.01)
+    assert cm["meshes"][1]==expected["meshes"][1]
+    for mode,values,expanded in (("constant","[0.5]",[.5]*9),("uniform","[0.5,0.25,1]",[.5]*3+[.25]*4+[1]*2),
+                                 ("varying",widths,json.loads(widths))):
+        changed.write_text(source.replace(widths,values).replace('"vertex"',f'"{mode}"'))
+        group = json.loads(command("snapshot",changed,program=usd))["meshes"][1]["strands"]
+        assert group["widths"]==expanded or mode=="constant" and group["widths"]==[.5]
+    for before,after in [('"linear"','"cubic"'),('"nonperiodic"','"periodic"'),(widths,"[0.5]"),
+                         (widths,widths.replace("0.0625","0")),("float[] widths","float[] unused"),
+                         ("[3, 4, 2]","[3, 4, 1]"),("[71, 19, 45]","[71, 19, 71]"),
+                         ("(0.5,0.5), ",""),("primvars:st","primvars:other"),
+                         ("rel material:binding","normal3f[] normals = [(0,0,1)]\n            rel material:binding")]:
+        assert before in source
+        changed.write_text(source.replace(before,after))
+        command("snapshot",changed,program=usd,fail=True)
+    changed.write_text(source)
+    print("USD linear nonperiodic BasisCurves, all four width modes, scale, IDs, UVs and invalid inputs PASS")

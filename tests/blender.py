@@ -70,7 +70,7 @@ def compare(name):
     img = bpy.data.images.load(str(OUT / (name + ".exr")), check_existing=False)
     assert tuple(img.size) == (160, 120)
     pixels = np.array(img.pixels[:], dtype=np.float32).reshape(120, 160, 4)[::-1]
-    target = name+"-reference" if name in ("beads","porcelain","uncoated","relief","tessellated","shadow_only","clipped","pair","fabric","dome","world","adaptive") else "reference"
+    target = name+"-reference" if name in ("dyed","reeds","beads","porcelain","uncoated","relief","tessellated","shadow_only","clipped","pair","fabric","dome","world","adaptive") else "reference"
     raw = np.fromfile(OUT / target / "frame.rgba", np.float32).reshape(pixels.shape)
     err = np.linalg.norm(pixels[:, :, :3]-raw[:, :, :3]) / np.linalg.norm(raw[:, :, :3])
     print(f"Mote {name} EXR vs CLI linear RGB relative L2 {err:.9g}", flush=True)
@@ -184,7 +184,98 @@ if MODE == "gui":
 
     mote_engine.MoteEngine.view_draw = inspect_draw
 
-if MODE == "exchange":
+def reeds():
+    # Author Blender Z-up centres and radii independently of the Mote file.
+    clay = bpy.data.objects["Clay"]
+    material = clay.data.materials[0]
+    bpy.data.objects.remove(clay,do_unlink=True)
+    hair = bpy.data.hair_curves.new("Reeds")
+    hair.add_curves([3,4,2])
+    hair.set_types(type="POLY")
+    hair.attributes["position"].data.foreach_set("vector",[
+        -1,0,.25, -.875,0,1, -1.25,-.125,2,
+        0,0,.25, .25,0,1, 0,0,1.5, .25,.125,2.5,
+        1,0,.25, 1.25,-.25,1.875])
+    hair.attributes.new("radius","FLOAT","POINT").data.foreach_set("value",
+        [.1875,.125,.03125,.25,.1875,.125,.0625,.1875,.0625])
+    hair.attributes.new("id","INT","CURVE").data.foreach_set("value",[71,19,45])
+    hair.attributes.new("surface_uv_coordinate","FLOAT2","CURVE").data.foreach_set("vector",
+        [.125,.5,.5,.5,.875,.5])
+    hair.materials.append(material)
+    obj = add("Reeds",hair,(-.3,.3,.01))
+    obj.scale = (-1,.8,1.2)
+    bpy.context.view_layer.update()
+    return obj
+
+
+if MODE == "reeds":
+    mote_engine.register()
+    make_scene()
+    obj = reeds()
+    hair = obj.data
+    def evaluated():
+        hair.update_tag()
+        bpy.context.view_layer.update()
+        return mote_engine.snapshot(bpy.context.evaluated_depsgraph_get())
+    group = next(m["strands"] for m in evaluated()["meshes"] if "strands" in m)
+    assert group["ids"]==[71,19,45] and group["root_uvs"][1]==[.5,.5]
+    assert group["counts"]==[3,4,2] and group["widths"][:3]==[.375,.25,.0625]
+    render_final("reeds")
+    settings.engine = "CYCLES"
+    assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"Reeds.blend"))
+    settings.engine = "MOTE"
+    # A renderer-side UV lookup should match three independent solid materials.
+    tree = hair.materials[0].node_tree
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.new("Root dye",width=3,height=1,alpha=True,float_buffer=True)
+    tex.image.pixels.foreach_set([1,0,0,1, 0,1,0,1, 0,0,1,1])
+    tex.image.update()
+    tex.interpolation = 'Closest'
+    tree.links.new(tex.outputs["Color"],tree.nodes["Principled BSDF"].inputs["Base Color"])
+    bpy.context.view_layer.update()
+    render_final("dyed")
+    tree.nodes.remove(tex)
+    obj.mote_visibility.secondary = False
+    hair.materials.append(bpy.data.objects["Floor"].data.materials[0])
+    hair.attributes.new("material_index","INT","CURVE").data.foreach_set("value",[0,1,0])
+    scene.unit_settings.scale_length = .01
+    split = evaluated()
+    parts = [i for i in split["instances"] if "strands" in split["meshes"][i["mesh"]]]
+    assert len(parts)==2 and parts[0]["material"]!=parts[1]["material"]
+    assert all(not i["visibility"]["secondary"] and abs(i["transform"][0][0]+.01)<1e-8 for i in parts)
+    groups = [split["meshes"][i["mesh"]]["strands"] for i in parts]
+    assert groups[0]["ids"]==[71,45] and groups[1]["ids"]==[19]
+    assert groups[0]["widths"]==group["widths"][:3]+group["widths"][-2:]
+    assert groups[1]["root_uvs"]==[[.5,.5]]
+    def rejected(message):
+        try:
+            evaluated()
+        except ValueError as error:
+            assert message in str(error),error
+        else:
+            raise AssertionError("Unexpected hair conversion")
+    hair.attributes["id"].data[0].value = 45
+    rejected("Duplicate strand")
+    hair.attributes["id"].data[0].value = 71
+    hair.attributes["radius"].data[0].value = 0
+    rejected("positive hair radii")
+    hair.attributes["radius"].data[0].value = .1875
+    hair.attributes.new("cyclic","BOOLEAN","CURVE").data[0].value = True
+    rejected("Cyclic")
+    hair.attributes["cyclic"].data[0].value = False
+    hair.set_types(type="CATMULL_ROM")
+    rejected("Poly hair")
+    print("Blender evaluated Poly hair, root UVs, IDs, materials and invalid inputs PASS")
+elif MODE == "groom-exchange":
+    mote_engine.register()
+    make_scene()
+    settings.engine = 'CYCLES'
+    mote_engine.unregister()
+    reeds()
+    assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"Reeds.blend"))
+    bpy.data.objects.remove(bpy.data.objects["Floor"],do_unlink=True)
+    assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"Single.blend"))
+elif MODE == "exchange":
     mote_engine.register()
     make_scene()
     settings.engine = 'CYCLES'

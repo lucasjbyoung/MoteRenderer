@@ -204,7 +204,7 @@ For the layered option use **OpenPBR** or `mote_import_scene` with `{"scene":"Ro
 
 Direct packed or linked opaque file images feeding Principled Base Color can retain their original texels with active UVs, flat projection, repeat or extend, nearest or linear sampling and sRGB, Non-Color or Linear Rec.709 interpretation. Limit 16,384 per side and 16,777,216 direct pixels in total. Clip albedo to [0,1]. For other selected flat image branches, Blender’s Cycles can evaluate [temporary UV charts](DESIGN.md#external-scene-evaluation) using input files up to 33,554,432 pixels each. Budget 60 colour and 32 roughness charts at 256² and four emission charts at 1024². Each covers one repeating tile. Check transformed coordinates, groups, custom UVs, nonperiodic patterns and object or view dependencies visually. Original materials and source files remain unchanged.
 
-The converter uses static evaluated mesh triangles, baked world transforms, evaluated corner normals and per-slot assignments. It omits animation tracks, hair, curves, volumes, general shader translation, lens blur and other light types. It discards collapsed faces using the renderer’s area threshold and reports counts. For an OBJ download with a numeric suffix, the converter can pair a same-stem MTL with an exact unsuffixed `mtllib` reference using temporary aliases. It never renames source files. The source ceiling is 2 GiB, evaluation timeout three minutes, conversion archive and snapshot ceiling 256 MiB each, and triangle ceiling 16 million including copies. Conversion can exceed memory or snapshot limits first. See [observed costs](RESULTS.md#large-scene-interchange).
+The converter uses static evaluated mesh triangles, baked world transforms, evaluated corner normals and per-slot assignments. Open [Poly hair](#groom-import-and-picking) keeps local points and an affine instance. It omits animation tracks, legacy curve objects, volumes, general shader translation, lens blur and other light types. It discards collapsed faces using the renderer’s area threshold and reports counts. For an OBJ download with a numeric suffix, the converter can pair a same-stem MTL with an exact unsuffixed `mtllib` reference using temporary aliases. It never renames source files. The source ceiling is 2 GiB, evaluation timeout three minutes, conversion archive and snapshot ceiling 256 MiB each, and combined triangle and strand segment ceiling 16 million including copies. Conversion can exceed memory or snapshot limits first. See [observed costs](RESULTS.md#large-scene-interchange).
 
 **MCP** requires explicit registration. This operator example enables large snapshots for the session.
 
@@ -307,7 +307,31 @@ Use `mote_describe` with `section=snapshot` and follow `properties.meshes.items.
 {"scene":"whiskers","changes":[{"op":"add","path":"/meshes/0/strands/width_scale","value":1.65}]}
 ```
 
-The geometry pass identifies the instance and the one-based segment within the whole mesh in source order. IDs are local to this snapshot. Use diffuse, conductor or a compatible layered surface. Solid glass, interiors, explicit OpenPBR opacity inputs, mesh UVs, subdivision and displacement are unsupported. Individual segments overlap at bends. A near plane or a ray starting inside a joint can expose an internal surface. No spline basis, imported groom, dedicated hair scattering, animated control points or minimum pixel width yet. See [measurement limits](RESULTS.md#tapered-strands).
+The geometry pass identifies the instance and the one-based segment within the whole mesh in source order. IDs are local to this snapshot. Use diffuse, conductor or a compatible layered surface. Solid glass, interiors, explicit OpenPBR opacity inputs, mesh UVs, subdivision and displacement are unsupported. Individual segments overlap at bends. A near plane or a ray starting inside a joint can expose an internal surface. No curved spline segments, dedicated hair scattering, animated control points or minimum pixel width yet. See [measurement limits](RESULTS.md#tapered-strands).
+
+### Groom import and picking
+
+After rendering [Reeds](../fixtures/reeds.mote) with geometry enabled, click an orange stem in the Mac app. **Selection** shows the strand and segment within that strand, both counted from one. The stems have source IDs 45, 19 and 71 from left to right. Width scale still edits the group. Selecting an object in the outline clears the individual hit.
+
+```sh
+build/mote-render strand fixtures/reeds.mote --instance 2 --primitive 4
+python3 fixtures/plume.py --roots > build/Quill.mote
+build/mote-render render build/Quill.mote --spp 32 --aovs geometry --format all --output build/quill
+python3 tools/mote_mcp.py --scene fixtures/reeds.mote --scene build/Quill.mote
+```
+
+Use `mote_describe` with `section=strand`. Call `mote_strand` with `{"scene":"reeds","instance":2,"primitive":4}`. Use one-based IDs from the same revision's geometry pass. The CLI and MCP return zero-based array indices for mesh, strand and local segment. This hit returns `{"mesh":1,"strand":1,"segment":1,"id":19,"root_uv":[0.5,0.5]}`. A missing ID or UV stays absent. Background, non-strand instances and out-of-range IDs fail. Render the edited revision for fresh hits after topology edits.
+
+Two optional arrays live in each `strands` object. Supply one entry per strand, in source order within the mesh.
+
+- `ids` holds distinct signed 32-bit integers. Changing an ID has no effect on traversal or colour. A source ID can repeat in another group. Keep the instance and mesh with it.
+- `root_uvs` holds finite UV pairs, each component between −1,000,000 and 1,000,000. Bind the `st` set for a colour, roughness or emission texture on a compatible material. The sample stays constant along the strand. There is no surface parameterisation for a tangent-space normal map. Quill uses a two-row colour ramp across the feather.
+
+Use `mote_inspect` for either array. For example, pass `{"scene":"Quill","changes":[{"op":"replace","path":"/meshes/1/strands/root_uvs/0","value":[0.4,0.75]}]}` to `mote_edit`. Inspect and render the returned revision. Change counts, IDs, UVs, widths and points atomically when changing lengths.
+
+[OpenUSD](USD.md#linear-basiscurves) supplies diameters and optional uniform `primvars:id` and `primvars:st`. In Blender 5.3.1 use a Hair Curves object (`CURVES`) with open Poly splines and a positive point-domain `radius`. The evaluated render engine and [file converter](#blender-scene-import) double radii to get local diameters. A curve-domain integer `id` and float pair `surface_uv_coordinate` carry identity and root UVs. IDs must be unique across the source object. Curves group by material slot, preserving order within each group. Non-Poly or cyclic hair and missing radii are errors. Legacy curve objects and particle hair are outside this path.
+
+Use `--scene fixtures/reeds.usda` with the optional USD reader, or `--blender-scene "$RUN/Reeds.blend"` with the trusted fixture from `make test-blender`. For Blender use `mote_import_scene` with `scene=Reeds` and `lighting=source`, then pass the returned revision to `mote_strand` or `mote_render`. Imports freeze the evaluated geometry. The Blender converter reports strand and segment totals separately from triangles. See [test evidence](RESULTS.md#linear-groom-exchange).
 
 ### Shutter and reconstruction
 
@@ -567,14 +591,15 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.11.0 exposes fifteen baseline tools and adds `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.12.0 exposes sixteen baseline tools and adds `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|
 | mote_info | Build capabilities, scene names and origins, frozen texture and environment names, preset catalogue, session limits, revision list and schema version |
-| mote_describe | Optional section all, render, preset, snapshot, comparison, performance, import_3ds, import_obj, import_gltf, import_scene, navigate or openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
+| mote_describe | Optional section all, render, sequence, preset, snapshot, comparison, performance, import_3ds, import_obj, import_gltf, import_scene, navigate, strand, or finish and openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
 | mote_inspect | scene, optional revision, path, view, offset and limit. Default view authored preserves omitted fields. resolved fills optional camera, material and instance defaults. [snapshot](#saving-a-revision) returns exact .mote bytes. Omit path for root. Follow next for arrays, default 64 and maximum 1,024 items per page. Large items return a hint to select a narrower path |
 | mote_edit | scene, optional revision and dry_run, and 1–256 ordered changes. Check the whole edited copy. On success return a new revision, or null for a dry run |
+| mote_strand | scene, optional revision, instance and primitive from the geometry pass. Returns [strand identity and root UV](#groom-import-and-picking) |
 | mote_navigate | scene, optional revision, dry_run, frame, target, yaw, pitch, pan_x, pan_y, dolly. Returns effective settings and camera, publishing a revision unless previewing |
 | mote_finish | Optional. job, view, exposure, denoise and mix. Start a separate [processing job](#finish-a-render) |
 | mote_import_scene | Optional. scene, camera, view, lighting, shading, normals and dry_run. Returns [frozen Blender conversion](#blender-scene-import) metadata and optional revision |
@@ -585,10 +610,13 @@ Server 0.11.0 exposes fifteen baseline tools and adds `mote_import_3ds`, `mote_i
 | mote_preset | action list, inspect, save or remove. [Use a document, settings, base or completed job](#render-presets). Supports dry_run and explicit replacement |
 | mote_validate | scene, optional revision, preset, scene_size and render settings. Returns validity, native report, resolved render settings and common inactive controls with reasons |
 | mote_render | Same arguments as validate. Starts a job tied to that immutable revision and returns its number and settings |
+| mote_sequence | scene, optional revision, render settings and [sequence options](#animated-shots). Set plan to preview the inclusive range |
+| mote_pause | job. Pause a sequence at a frame boundary |
+| mote_resume | job and optional limit. Verify and continue with the original settings |
 | mote_status | job, returns completed samples, state, settings, performance, available diagnostics and outputs |
 | mote_compare | reference and candidate job numbers, optional region. Returns [linear RGB error metrics](#performance-and-linear-comparison) |
 | mote_cancel | job, stops a running render. Completed jobs remain available |
-| mote_output | job and format. png returns an MCP image. rgba, exr, geom, geometry.exr, stats and sampling.exr return base64 chunks in JSON text. Supply the returned next byte offset until null |
+| mote_output | job, format and frame for sequences. png returns an MCP image. rgba, exr, geom, geometry.exr, stats and sampling.exr return base64 chunks in JSON text. Supply the returned next byte offset until null |
 
 ### Hit order
 

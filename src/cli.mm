@@ -51,6 +51,7 @@ mote-render import-3ds MODEL.3ds [--units m|cm|mm|in|ft] [--scale-mode multiply|
     [--up-axis z|y] [--coordinates world|local]
     [--view perspective|front|top] [--textures relative|ignore] [--relink MATERIAL_INDEX IMAGE.png]... [--report]
     Writes a .mote snapshot to stdout. With --report, writes a JSON object containing snapshot and report.
+mote-render strand SCENE.mote --instance ID --primitive ID
 mote-render navigate SCENE.mote [--frame keep|scene|selection] [--target INDEX] [--yaw DEGREES]
     [--pitch DEGREES] [--pan-x WIDTHS] [--pan-y HEIGHTS] [--dolly FACTOR]
     Writes the resolved settings and camera to stdout.
@@ -98,9 +99,9 @@ static double frameNumber(const char *text) {
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
     if (argc==2 && action=="--help") { puts(usage); return 0; }
-    if (action=="import-scene" || action=="import-3ds" || action=="import-obj" || action=="import-gltf" || action=="navigate" || action=="finish") {
+    if (action=="import-scene" || action=="import-3ds" || action=="import-obj" || action=="import-gltf" || action=="navigate" || action=="strand" || action=="finish") {
         check(argc>=3,usage);
-        bool finishing=action=="finish",importing=!finishing && action!="navigate",report=false;
+        bool finishing=action=="finish",importing=!finishing && action!="navigate" && action!="strand",report=false;
         fs::path output;
         NSString *section=[[NSString stringWithUTF8String:action.c_str()] stringByReplacingOccurrencesOfString:@"-" withString:@"_"];
         auto args=[NSMutableDictionary dictionary],links=[NSMutableDictionary dictionary];
@@ -157,7 +158,31 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             check(fwrite(info.bytes,1,info.length,stdout)==info.length,"Finish report failed");
             return 0;
         }
-        if (action=="import-scene") {
+        if (action=="strand") {
+            auto scene=loadSnapshot(argv[2]);
+            configureRender(scene,resolvedOptions(@"render",@{}));
+            scene.validate();
+            auto opts=resolvedOptions(section,args);
+            uint instance=[opts[@"instance"] unsignedIntValue],segment=[opts[@"primitive"] unsignedIntValue];
+            auto &g=scene.geometry;
+            check(instance && instance<=g.instances.size(),"Expected an instance ID from the geometry pass");
+            uint index=g.instances[instance-1].mesh;
+            const auto &m=g.meshes.at(index);
+            check(m.shape==LinearStrands && segment && segment<=m.count/3,"Expected a strand segment ID");
+            auto record=g.vertices.data()+m.firstVertex;
+            uint strand=uint(record[3*segment-1].z);
+            uint first=segment-1;
+            while (first && uint(record[3*first-1].z)==strand) --first;
+            NSMutableDictionary *info=[@{@"mesh":@(index),@"strand":@(strand),@"segment":@(segment-1-first)} mutableCopy];
+            if (auto it=scene.surfaces.meshes.find(index);it!=scene.surfaces.meshes.end()) {
+                if (!it->second.strandIds.empty()) info[@"id"]=@(it->second.strandIds.at(strand));
+                if (!it->second.rootUV.empty()) {
+                    auto uv=it->second.rootUV.at(strand);
+                    info[@"root_uv"]=@[@(double(uv.x)),@(double(uv.y))];
+                }
+            }
+            result=info;
+        } else if (action=="import-scene") {
             check(!links.count,"Scene conversion does not take relink arguments");
             auto file=[NSString stringWithUTF8String:argv[2]];
             check(file.length,"Invalid model path");

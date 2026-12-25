@@ -363,7 +363,22 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
                 }
             }
             check(cursor==points.count,"Strand counts must consume all points");
-            s.geometry.addStrands(segments.data(),segments.size());
+            uint meshIndex=s.geometry.addStrands(segments.data(),segments.size());
+            if (group[@"ids"]) {
+                auto &ids=s.surfaces.meshes[meshIndex].strandIds;
+                for (id item in array(group[@"ids"],counts.count)) {
+                    double key=scalar(item);
+                    check(key>=INT32_MIN && key<=INT32_MAX && key==std::floor(key),"Invalid strand ID");
+                    ids.push_back(int32_t(key));
+                }
+            }
+            if (group[@"root_uvs"]) {
+                auto &uv=s.surfaces.meshes[meshIndex].rootUV;
+                for (id item in array(group[@"root_uvs"],counts.count)) {
+                    auto pair=array(item,2);
+                    uv.push_back(vec(scalar(pair[0]),scalar(pair[1]),0));
+                }
+            }
             continue;
         }
         if (NSString *primitive=mesh[@"primitive"]) {
@@ -515,7 +530,15 @@ void writeSnapshot(const Snapshot &s) { @autoreleasepool {
                 ++n;
             }
             [counts addObject:@(n)];
-            [meshes addObject:@{@"strands":@{@"counts":counts,@"points":points,@"widths":widths}}];
+            NSMutableDictionary *group=[@{@"counts":counts,@"points":points,@"widths":widths} mutableCopy];
+            if (auto it=s.surfaces.meshes.find(uint(meshes.count));it!=s.surfaces.meshes.end()) {
+                auto ids=[NSMutableArray array],uv=[NSMutableArray array];
+                for (auto key:it->second.strandIds) [ids addObject:@(key)];
+                for (auto v:it->second.rootUV) [uv addObject:@[@(double(v.x)),@(double(v.y))]];
+                if (ids.count) group[@"ids"]=ids;
+                if (uv.count) group[@"root_uvs"]=uv;
+            }
+            [meshes addObject:@{@"strands":group}];
             continue;
         }
         if (m.shape) {

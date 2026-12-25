@@ -1,6 +1,7 @@
 """Use original data through separately installed Blender. Never touch a user session."""
 import base64
 import json
+import math
 import struct
 import zlib
 import os
@@ -16,11 +17,40 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def exercise(work, command):
     host = os.environ.get("BLENDER","/Applications/Blender.app/Contents/MacOS/Blender")
-    env = dict(os.environ, MOTE_TEST="exchange", MOTE_BLENDER_OUT=str(work), TMPDIR=str(work),
+    env = dict(os.environ, MOTE_BLENDER_OUT=str(work), TMPDIR=str(work),
                BLENDER_USER_RESOURCES=str(work/"env"), PYTHONDONTWRITEBYTECODE="1")
-    subprocess.run([host,"--background","--factory-startup","--offline-mode","--disable-autoexec",
-                    "--python-exit-code","1","--python",ROOT/"tests/blender.py"], cwd=work,env=env,
-                   check=True,timeout=60,stdout=subprocess.DEVNULL)
+    for mode in ("exchange","groom-exchange"):
+        subprocess.run([host,"--background","--factory-startup","--offline-mode","--disable-autoexec",
+                        "--python-exit-code","1","--python",ROOT/"tests/blender.py"], cwd=work,env=dict(env,MOTE_TEST=mode),
+                       check=True,timeout=60,stdout=subprocess.DEVNULL)
+    reeds = work/"Reeds.blend"
+    ref = ROOT/"fixtures/reeds.mote"
+    source = json.loads(ref.read_bytes())["meshes"][1]["strands"]
+    result = json.loads(command("import-scene",reeds,"--lighting","source","--report"))
+    report, snapshot = result["report"], result["snapshot"]
+    assert (report["strands"],report["segments"],report["triangles"])==(3,6,2)
+    assert abs(report["bounds"][1][1]-3.085)<1e-5
+    group = snapshot["meshes"][1]["strands"]
+    assert group==dict(source,points=[[x,-z,y] for x,y,z in source["points"]])
+    isolated = json.loads(command("import-scene",work/"Single.blend","--report"))
+    assert isolated["report"]["triangles"]==0 and isolated["snapshot"]["meshes"]==[dict(strands=group)]
+    native = work/"reeds.mote"
+    native.write_text(json.dumps(snapshot))
+    def draw(name, path, backend):
+        out = work/name
+        command("render",path,"--width","160","--height","120","--backend",backend,"--spp","8",
+                "--aovs","geometry","--format","raw","--output",out)
+        return [(out/("frame."+fmt)).read_bytes() for fmt in ("rgba","geom")]
+    for backend in ("cpu","metal"):
+        actual = draw("converted-"+backend,native,backend)
+        expected = draw("reference-"+backend,ref,backend)
+        rgb = [[v for r,g,b,a in struct.iter_unpack("<4f",raw) for v in (r,g,b)]
+               for raw in (actual[0],expected[0])]
+        error = math.dist(*rgb)/math.sqrt(sum(x*x for x in rgb[1]))
+        assert error < .001,error
+        assert all(a[4:]==b[4:] for a,b in zip(*(struct.iter_unpack("<4f4I",geom)
+                   for geom in (actual[1],expected[1])),strict=True))
+        print("Reeds exchange",backend,"linear RGB relative L2",error,"exact IDs")
     schema = json.loads(command("schema"))["import_scene"]
     originals = {}
     for ext in ("blend","fbx","abc","usd","usda","usdc","usdz","obj","ply","stl"):
@@ -162,7 +192,7 @@ def exercise(work, command):
     command("import-scene",blend,"--camera","5000",fail=True)
     command("import-scene",scene,fail=True)
     with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--blender-scene",blend,"--blender-scene",sunroom,
-                           "--blender-scene",packed,"--max-scene-mib","32"],
+                           "--blender-scene",packed,"--blender-scene",reeds,"--max-scene-mib","32"],
                           cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
         try:
             c = Client(p)
@@ -177,6 +207,15 @@ def exercise(work, command):
             frozen.unlink()
             sunroom.unlink()
             packed.unlink()
+            reeds.unlink()
+            revision = c.call("import_scene",scene="Reeds",lighting="source")["revision"]
+            assert json.loads(c.snapshot("Reeds",revision))==snapshot
+            args = dict(scene="Reeds",revision=revision)
+            assert c.call("strand",**args,instance=2,primitive=4)==dict(mesh=1,strand=1,segment=1,id=19,root_uv=[.5,.5])
+            job = c.call("render",**args,spp=8,width=160,height=120,aovs="geometry",format="raw")["job"]
+            assert c.wait(job)["state"]=="complete"
+            for fmt in ("rgba","geom"):
+                assert c.read(job,fmt)==(work/"converted-metal"/("frame."+fmt)).read_bytes()
             if layered:
                 published = c.call("import_scene",scene="packed",shading="openpbr")["revision"]
                 assert json.loads(c.snapshot("packed",published))==layer

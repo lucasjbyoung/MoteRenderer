@@ -162,7 +162,7 @@ struct ImportSheet: View {
                             VStack(spacing:12) {
                                 Image(systemName:"cube.transparent").font(.system(size:38,weight:.light))
                                 Text("Preview a static scene").font(.headline)
-                                Text("Load the mesh, then choose a camera and lighting.")
+                                Text("Load the scene, then choose a camera and lighting.")
                                     .font(.callout).foregroundStyle(Theme.subtle)
                             }.foregroundStyle(.white).padding(16)
                         } else if let image = session.converted?.image {
@@ -183,9 +183,17 @@ struct ImportSheet: View {
                             let meshes = report["meshes"] as? Int ?? 0
                             let triangles = (report["instanced_triangles"] ?? report["triangles"]) as? Int ?? 0
                             let materials = (report["materials"] as? [String])?.count ?? 0
-                            Label(meshes == 1 ? "1 mesh" : "\(meshes) meshes",systemImage:"cube")
+                            if let strands = report["strands"] as? Int, strands > 0 {
+                                Label(strands == 1 ? "1 strand" : "\(strands.formatted()) strands",systemImage:"scribble.variable")
+                            } else {
+                                Label(meshes == 1 ? "1 mesh" : "\(meshes) meshes",systemImage:"cube")
+                            }
                             Spacer()
-                            Text(triangles == 1 ? "1 triangle" : "\(triangles) triangles")
+                            if triangles == 0, let segments = report["segments"] as? Int, segments > 0 {
+                                Text(segments == 1 ? "1 segment" : "\(segments.formatted()) segments")
+                            } else {
+                                Text(triangles == 1 ? "1 triangle" : "\(triangles) triangles")
+                            }
                             Spacer()
                             Text(materials == 1 ? "1 material" : "\(materials) materials")
                         }.font(Theme.label).foregroundStyle(Theme.subtle)

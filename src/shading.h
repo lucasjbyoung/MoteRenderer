@@ -200,11 +200,35 @@ inline void throughGlass(LOCAL RaySpread &spread,LOCAL const Settings &s,uint de
     float magnitude=spreadMagnitudeSquared(spread);
     if (!(magnitude<1.e30f)) spread=RaySpread{};
 }
+inline void applySurfaceMaps(Tables data,SurfaceSlot slot,Footprint fp,LOCAL Material &mat) {
+    if (slot.colorMap) mat.color*=lookup(data,slot.colorMap,fp);
+    if (slot.emissionMap) mat.emission*=lookup(data,slot.emissionMap,fp);
+    if (slot.roughnessMap) {
+        auto channels=lookup(data,slot.roughnessMap,fp);
+        float rough=(slot.flags&RoughBlue)?channels.z:(slot.flags&RoughGreen)?channels.y:channels.x;
+        mat.alpha=mat.kind==Dielectric && rough==0?0:fmax(.02f,rough*rough);
+    }
+}
 struct SurfaceFrame { Footprint fp; float3 t,b; };
 inline float3 surfaceFrame(Tables data,SurfaceSlot slot,Contact hit,float3 gn,float3 ray,
                             LOCAL const Settings &s,uint depth,LOCAL Material &mat,LOCAL SurfaceFrame &frame,
                             LOCAL const RaySpread &spread) {
     Instance a=data.objects[hit.object];
+    // One texture lookup coordinate per strand. A strand has no triangle
+    // indices or UV gradients and shares its root sample along the sweep.
+#ifdef __METAL_VERSION__
+    if (strandShapes && data.meshes[a.mesh].shape==LinearStrands) {
+#else
+    if (data.meshes[a.mesh].shape==LinearStrands) {
+#endif
+        uint record=data.meshes[a.mesh].firstVertex+3*hit.primitive+2;
+        uint strand=uint(data.positions[record].z);
+        frame.fp=Footprint{data.corners[slot.first+strand].uv,vec(0),vec(0)};
+        frame.t=tangentFor(gn);
+        frame.b=cross(gn,frame.t);
+        applySurfaceMaps(data,slot,frame.fp,mat);
+        return gn;
+    }
     uint i=slot.first+3*hit.primitive;
     Corner b=data.corners[i],c=data.corners[i+1],d=data.corners[i+2];
     float3 n=gn;
@@ -235,13 +259,7 @@ inline float3 surfaceFrame(Tables data,SurfaceSlot slot,Contact hit,float3 gn,fl
         fp.dy=uvSlope(sy,ray,gn,du,dv,gu,gv);
     }
     frame.fp=fp;
-    if (slot.colorMap) mat.color*=lookup(data,slot.colorMap,fp);
-    if (slot.emissionMap) mat.emission*=lookup(data,slot.emissionMap,fp);
-    if (slot.roughnessMap) {
-        auto channels=lookup(data,slot.roughnessMap,fp);
-        float rough=(slot.flags&RoughBlue)?channels.z:(slot.flags&RoughGreen)?channels.y:channels.x;
-        mat.alpha=mat.kind==Dielectric && rough==0?0:fmax(.02f,rough*rough);
-    }
+    applySurfaceMaps(data,slot,fp,mat);
     if ((slot.normalMap && slot.strength>0) || mat.kind==OpenPBR) {
         float det=du.x*dv.y-du.y*dv.x;
         if (fabs(det)>1.e-15f) {

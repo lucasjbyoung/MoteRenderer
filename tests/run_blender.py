@@ -49,6 +49,20 @@ if "--gui" in sys.argv:
 else:
     background = host + ["--background"]
     studio=json.loads((root/"fixtures/studio.mote").read_text())
+    run("reeds-ref",["build/mote-render","render",root/"fixtures/reeds.mote","--output",out/"reeds-reference",
+                     "--format","raw"],proof[:2]+["Mote Metal tapered strands"])
+    dyed=json.loads((root/"fixtures/reeds.mote").read_bytes())
+    group=dyed["meshes"].pop()["strands"]
+    instance=dyed["instances"].pop()
+    dyed["materials"].pop()
+    for i,(a,b,rgb) in enumerate([(0,3,[1,0,0]),(3,7,[0,1,0]),(7,9,[0,0,1])],1):
+        dyed["materials"].append(dict(kind="diffuse",color=rgb))
+        dyed["meshes"].append(dict(strands=dict(counts=[b-a],points=group["points"][a:b],widths=group["widths"][a:b])))
+        dyed["instances"].append(dict(instance,material=i,mesh=i))
+    (out/"dyed.mote").write_text(json.dumps(dyed))
+    run("dyed-ref",["build/mote-render","render",out/"dyed.mote","--output",out/"dyed-reference",
+                    "--format","raw"],proof[:2])
+    run("reeds",background+script,proof+["Mote reeds EXR vs CLI","Mote dyed EXR vs CLI","Blender evaluated Poly hair"])
     run("cloth",background+script,proof+["Evaluated cloth cache PASS"])
     run("silk",["build/mote-render","sequence",out/"Silk.mote","--format","raw","--aovs","motion",
                 "--output",out/"silk"],proof[:2])

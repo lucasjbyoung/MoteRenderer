@@ -219,6 +219,10 @@ inline NSDictionary *controls() {
                 @"points":list(vector(@"Local centre in metres."),@"Root to tip, in strand order. Adjacent centres at least 1e-7 m apart."),
                 @"widths":list(@{@"type":@"number",@"minimum":@1e-7,@"maximum":@1e5},
                                @"Diameter in metres. One shared value or one per point. Linear taper with round ends."),
+                @"ids":list(@{@"type":@"integer",@"minimum":@(INT32_MIN),@"maximum":@(INT32_MAX)},
+                            @"One unique signed 32-bit ID per strand in this mesh. Does not reorder segments."),
+                @"root_uvs":list(@{@"type":@"array",@"items":@{@"type":@"number",@"minimum":@-1e6,@"maximum":@1e6},
+                                   @"minItems":@2,@"maxItems":@2},@"One constant st pair per strand for texture lookup."),
                 @"width_scale":@{@"type":@"number",@"minimum":@0.01,@"maximum":@10,@"default":@1,
                                  @"description":@"Multiplier for every diameter in this shared strand group."}
             }),
@@ -453,6 +457,10 @@ inline NSDictionary *controls() {
             @"exposure":real(-10,10,0,@"Display exposure in stops before the view. Does not change the linear film."),
             @"denoise":option(@[@"off",@"metal",@"cpu"],@"Optional Open Image Denoise colour-only HDR filter in linear light."),
             @"mix":integer(0,100,@100,@"Percent denoised colour mixed into the linear output. Inactive with denoising off.")
+        };
+        result[@"strand"]=@{
+            @"instance":integer(1,UINT_MAX,nil,@"One-based instance ID from the geometry pass."),
+            @"primitive":integer(1,Geometry::strandLimit,nil,@"One-based segment ID from the geometry pass.")
         };
         result[@"navigate"]=@{
             @"frame":option(@[@"keep",@"scene",@"selection"],@"Keep the lens and pivot, or fit visible bounds and reset film shift."),

@@ -52,7 +52,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "sequence", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate")}, []),
+                          {"section": choice("all", "render", "sequence", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -106,6 +106,10 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         dict(action=choice("list","inspect","save","remove"), name=preset_name, base=preset_name, job=job,
              settings=dict(type="object",properties=controls,required=[],additionalProperties=False),
              document=schema["preset"]["document"],scene_size=dry,replace=dry,dry_run=dry), ["action"])
+    specs["mote_strand"] = (
+        "Resolve one-based geometry instance and primitive IDs to zero-based mesh, strand and local segment. "
+        "Returns id and root_uv when authored. Use the same scene revision as the geometry pass.",
+        {**source, **schema["strand"]}, ["scene","instance","primitive"])
     specs["mote_navigate"] = (
         "Orbit, pan, dolly or fit a revision's render camera. Frame selection requires a zero-based target "
         "instance. Preview with dry_run or publish a new revision. The source remains unchanged.",
@@ -481,7 +485,7 @@ class Server:
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","sequence","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate"):
+            for key in ("render","sequence","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             if "mote_finish" in self.tools and section in ("all","finish"):
@@ -502,6 +506,9 @@ class Server:
                 if self.revisions.get(rev, {}).get("scene") != label:
                     raise ValueError("Unknown revision for this scene")
                 scene = self.folder / f"revision-{rev}.mote"
+            if name == "mote_strand":
+                return content(json.loads(cli("strand",scene,"--instance",str(args["instance"]),
+                                              "--primitive",str(args["primitive"]))))
             if name == "mote_navigate" or name.startswith("mote_import_"):
                 key = name[5:]
                 flags = [part for k in self.schema[key] if k in args
@@ -713,7 +720,7 @@ class Server:
                     not isinstance(params.get("clientInfo"), dict) or not isinstance(params.get("capabilities"), dict)):
                 return failure(ident, -32602, "Invalid initialize")
             self.state = "initializing"
-            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.11.0"))
+            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.12.0"))
         elif self.state != "ready":
             return failure(ident, -32600, "Initialize the session first")
         elif method == "tools/list":

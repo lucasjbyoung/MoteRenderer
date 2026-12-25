@@ -29,7 +29,8 @@ def window(work):
     texture = scene["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]
     texture["extensions"] = {"KHR_texture_transform":dict(scale=[-.75,.8],offset=[.8,.15],rotation=.15)}
     cards.write_text(json.dumps(scene))
-    shutil.copyfile(root / "fixtures/studio.usda", work / "studio.usda")
+    for name in ("studio.usda","reeds.usda","reeds.mote"):
+        shutil.copyfile(root/"fixtures"/name,work/name)
     # The same app check opens the authored playhead and steps to 2.5.
     # For a long shot use the optional 480x288 Meridian Motion bake.
     deformation = root / "fixtures/pennant.mote"
@@ -259,6 +260,7 @@ def run():
             direct(work, name, source, **settings)
         if (bundle/"Contents/MacOS/mote-render-usd").is_file():
             direct(work, "usd", work/"studio.usda", backend="metal", spp=32, seed=42, aovs="geometry")
+            direct(work, "usd-reeds", work/"reeds.usda", backend="metal", spp=32, seed=42, aovs="geometry")
         fold = work/"fold.3ds"
         native = json.loads(subprocess.check_output([cli,"import-3ds",fold]))
         assert native == json.loads((work/"baked.mote").read_text())

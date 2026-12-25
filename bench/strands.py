@@ -70,6 +70,21 @@ def compare_existing(root,before):
         print(name,"identical colour and geometry, median GPU ms",*[round(median(t),3) for t in times])
 
 
+def id_differences(plume,cpu,metal):
+    groups = {i+1:[j for j,n in enumerate(m["strands"]["counts"]) for _ in range(n-1)]
+              for i,m in enumerate(plume["meshes"]) if "strands" in m}
+    joints = other = 0
+    for x,y in zip(*(struct.iter_unpack("<4f4I",f[1]) for f in (cpu,metal)),strict=True):
+        if x[4:]==y[4:]:
+            continue
+        if (x[4:6]==y[4:6] and x[7]==y[7] and x[4] in groups and abs(x[6]-y[6])==1
+                and groups[x[4]][x[6]-1]==groups[y[4]][y[6]-1]):
+            joints+=1
+        else:
+            other+=1
+    return joints,other
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before",type=Path,help="Also compare Studio and Particles against a saved build with its src directory")
@@ -85,17 +100,7 @@ def run():
     metal,_ = draw(root,path,"plume-metal",320,200,8)
     a,b = (array("f",f[0]) for f in (cpu,metal))
     error = math.dist(a,b)/math.sqrt(sum(x*x for i,x in enumerate(a) if i%4!=3))
-    groups = {i+1:[j for j,n in enumerate(m["strands"]["counts"]) for _ in range(n-1)]
-              for i,m in enumerate(plume["meshes"]) if "strands" in m}
-    joints = other = 0
-    for x,y in zip(*(struct.iter_unpack("<4f4I",f[1]) for f in (cpu,metal)),strict=True):
-        if x[4:]==y[4:]:
-            continue
-        if (x[4:6]==y[4:6] and x[7]==y[7] and x[4] in groups and abs(x[6]-y[6])==1
-                and groups[x[4]][x[6]-1]==groups[y[4]][y[6]-1]):
-            joints+=1
-        else:
-            other+=1
+    joints,other = id_differences(plume,cpu,metal)
     print("Plume relative L2",error,"joint ID differences",joints,"other ID differences",other)
     assert math.isfinite(error)
     for count in (10000,100000):

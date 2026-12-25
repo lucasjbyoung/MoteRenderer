@@ -21,6 +21,9 @@ struct Primvar {
 struct Attributes {
     Primvar normals;
     std::map<std::string,Primvar> uv;
+    // Optional metadata per source polyline, before segment expansion.
+    std::vector<int32_t> strandIds;
+    std::vector<float3> rootUV;
 };
 struct Mapping {
     SurfaceSlot slot{0,0,0,0,0,1,0};
@@ -108,7 +111,24 @@ struct SurfaceData {
     void prepare(const Geometry &g,const std::vector<Material> &materials,SurfaceBuffers *out=nullptr) const {
         for (auto &[id,attr]:meshes) {
             check(id<g.meshes.size(),"Missing attribute mesh");
-            size_t count=3ull*g.meshes[id].triangles;
+            const auto &mesh=g.meshes[id];
+            if (mesh.shape==LinearStrands) {
+                size_t strands=size_t(g.vertices[mesh.firstVertex+mesh.count-1].z)+1;
+                check(attr.uv.empty() && attr.normals.values.empty(),"Strands require root UVs without corner normals");
+                if (!attr.strandIds.empty()) {
+                    auto ids=attr.strandIds;
+                    check(ids.size()==strands,"Expected one ID per strand");
+                    std::sort(ids.begin(),ids.end());
+                    check(std::adjacent_find(ids.begin(),ids.end())==ids.end(),"Duplicate strand ID");
+                }
+                if (!attr.rootUV.empty()) {
+                    check(attr.rootUV.size()==strands,"Expected one UV per strand");
+                    for (auto v:attr.rootUV)
+                        check(finite3(v) && simd_reduce_max(simd_abs(v))<=1.e6f,"Invalid root UV");
+                }
+                continue;
+            }
+            size_t count=3ull*mesh.triangles;
             if (!attr.normals.values.empty() || !attr.normals.indices.empty()) attr.normals.validate(count,true);
             for (auto &[name,p]:attr.uv) {
                 check(!name.empty() && name.size()<=128,"Invalid UV name");
@@ -141,9 +161,14 @@ struct SurfaceData {
             SurfaceSlot slot{};
             if (ref!=mappings.end()) {
                 name=ref->second.uv;
-                check(attr && attr->uv.count(name),"Mesh missing selected UV set");
-                uv=&attr->uv.at(name);
                 slot=ref->second.slot;
+                if (g.meshes[a.mesh].shape==LinearStrands) {
+                    check(attr && name=="st" && !attr->rootUV.empty(),"Strands need root_uvs for the st mapping");
+                    check(!slot.normalMap,"A root UV cannot orient a tangent-space normal map");
+                } else {
+                    check(attr && attr->uv.count(name),"Mesh missing selected UV set");
+                    uv=&attr->uv.at(name);
+                }
                 slot.flags|=HasUV;
             }
             if (attr && !attr->normals.values.empty()) slot.flags|=HasNormal;
@@ -151,11 +176,14 @@ struct SurfaceData {
             if (slot.flags) {
                 auto key=std::make_pair(a.mesh,name);
                 if (!first.count(key)) {
-                    size_t count=3ull*g.meshes[a.mesh].triangles;
+                    const auto &mesh=g.meshes[a.mesh];
+                    size_t count=mesh.shape==LinearStrands?attr->rootUV.size():3ull*mesh.triangles;
                     check(out->corners.size()+count<UINT_MAX,"Corner buffer too large");
                     first[key]=uint(out->corners.size());
                     auto &ns=attr->normals;
-                    for (size_t i=0;i<count;++i)
+                    if (mesh.shape==LinearStrands) {
+                        for (auto root:attr->rootUV) out->corners.push_back({root,vec(0)});
+                    } else for (size_t i=0;i<count;++i)
                         out->corners.push_back({uv?uv->values[uv->indices[i]]:vec(0),
                             ns.values.empty()?vec(0):normalize(ns.values[ns.indices[i]])});
                 }

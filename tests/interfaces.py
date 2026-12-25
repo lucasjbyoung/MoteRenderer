@@ -413,6 +413,30 @@ def print_network(usd):
     folder = work/"images"
     folder.mkdir()
     stage, pixels = png_inputs(folder)
+    # Bind the same colour/roughness network to one st sample per strand.
+    reeds = folder/"paint.usda"
+    (folder/"reeds.usda").write_bytes((ROOT/"fixtures/reeds.usda").read_bytes())
+    paint = stage.read_text().replace("@primvars.usda@","@reeds.usda@").replace('"UVMap"','"st"')
+    paint = paint.replace('over "Floor"','over "Stand" {\n    over "Reeds"')
+    paint = paint.replace('def Material "Ink"','}\n    def Material "Ink"')
+    reeds.write_text(paint)
+    command("snapshot",reeds,program=usd,fail=True)  # No tangent frame for normal mapping.
+    paint = "\n".join(line for line in paint.splitlines() if "inputs:normal.connect" not in line)
+    reeds.write_text(paint)
+    painted = json.loads(command("snapshot",reeds,program=usd))
+    assert painted["meshes"][1]["strands"]["root_uvs"][2]==[.875,.5] and len(painted["textures"])==2
+    control = folder/"paint.mote"
+    control.write_text(json.dumps(painted))
+    films = []
+    for backend in ("cpu","metal"):
+        label = "paint-"+backend
+        raw = render(label,backend,8,program=usd,scene=reeds)
+        assert raw==render(label+"-frozen",backend,8,scene=control)
+        films.append(raw)
+    compare(*films,"USD strand colour and roughness",studio=False)
+    painted["meshes"][1]["strands"]["root_uvs"][2]=[.125,.5]
+    control.write_text(json.dumps(painted))
+    assert render("paint-edit",spp=8,scene=control)!=films[-1]
     if "openpbr=1" in command("info",program=usd):
         case=folder/"ink.usda"
         case.write_bytes((ROOT/"fixtures/ink.usda").read_bytes())
@@ -660,7 +684,7 @@ def usd_mcp(usd):
     metal = work / "alloy.usda"
     metal.write_text((work / "studio.usda").read_text().replace("metallic = 0","metallic = 1"))
     with subprocess.Popen([sys.executable, ROOT / "tools/mote_mcp.py", "--scene", stage, "--scene", metal,
-                           "--scene", ROOT / "fixtures/swarm.usda"],
+                           "--scene", ROOT / "fixtures/swarm.usda", "--scene", work/"reeds.usda"],
                           cwd=work, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
         try:
             c = Client(p)
@@ -668,7 +692,19 @@ def usd_mcp(usd):
                                       clientInfo=dict(name="mote-test", version="1")))
             c.send("notifications/initialized", notify=True)
             assert c.call("info")["origins"] == {
-                "centimetres":"usd_snapshot", "alloy":"usd_snapshot", "swarm":"usd_snapshot"}
+                "centimetres":"usd_snapshot", "alloy":"usd_snapshot", "swarm":"usd_snapshot", "reeds":"usd_snapshot"}
+            (work/"reeds.usda").unlink()
+            assert c.call("strand",scene="reeds",instance=2,primitive=4)==dict(mesh=1,strand=1,segment=1,id=19,root_uv=[.5,.5])
+            job = c.call("render",scene="reeds",spp=8,aovs="geometry",format="raw")["job"]
+            assert c.wait(job)["state"]=="complete"
+            for fmt in ("rgba","geom"):
+                assert c.read(job,fmt)==(work/"reeds-metal"/("frame."+fmt)).read_bytes()
+            change = dict(op="add",path="/meshes/1/strands/width_scale",value=1.25)
+            rev = c.call("edit",scene="reeds",changes=[change])["revision"]
+            assert c.call("inspect",scene="reeds",revision=rev,path=change["path"])["value"]==1.25
+            job = c.call("render",scene="reeds",revision=rev,spp=8,format="raw")["job"]
+            assert c.wait(job)["state"]=="complete"
+            assert c.read(job,"rgba")!=(work/"reeds-metal/frame.rgba").read_bytes()
             swarm = c.call("inspect", scene="swarm", path="/instances")["value"]
             assert [item["mask"] for item in swarm] == [255, 0, 255, 255]
             job = c.call("render", scene="swarm", backend="metal", spp=8, aovs="geometry", format="raw")["job"]
@@ -1219,7 +1255,7 @@ def mcp():
             c.send("notifications/initialized", notify=True)
             assert c.send("ping") == {}
             tools = {t["name"]:t for t in c.send("tools/list")["tools"]}
-            assert len(tools) == 15+int("mote_materialx" in tools)
+            assert len(tools) == 16+int("mote_materialx" in tools)
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
             assert "mote_finish" not in tools

@@ -768,6 +768,28 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.render()
         let undoWidth = try await finished("Plume undo")
         try require(undoWidth.rgba == feather.rgba && undoWidth.geometry == feather.geometry,"Strand undo")
+        model.open(folder.appendingPathComponent("reeds.mote"))
+        let reeds = try await finished("Reeds")
+        let pixels = reeds.geometry!.withUnsafeBytes { bytes in
+            stride(from:0,to:bytes.count,by:32).filter { offset in
+                bytes.loadUnaligned(fromByteOffset:offset+16,as:UInt32.self)==2 &&
+                bytes.loadUnaligned(fromByteOffset:offset+24,as:UInt32.self)==4
+            }
+        }
+        try require(!pixels.isEmpty && model.segmentCount == 6,"Missing Reeds geometry")
+        try await settle()
+        guard let display = self.film(in:app.window.contentView!) else { throw AppError("Missing Reeds view") }
+        let region = display.convert(display.bounds,to:nil)
+        let pixel = pixels[pixels.count/2]/32
+        let u = (Double(pixel%Int(reeds.width))+0.5)/Double(reeds.width)
+        let v = (Double(pixel/Int(reeds.width))+0.5)/Double(reeds.height)
+        click(region.minX+u*region.width,app.window.frame.height-region.maxY+v*region.height)
+        try await wait("Reeds picking") { model.selection == .object(1) }
+        try require(model.strandPick?.index == 1 && model.strandPick?.segment == 1 &&
+                    model.strandPick?.id == 19 && model.strandPick?.root == [0.5,0.5],"Strand identity and UV")
+        try await mark("Reeds")
+        model.select(.object(0))
+        try require(model.strandPick == nil,"Stale strand picking")
         let layered = folder.appendingPathComponent("glaze.mote")
         if FileManager.default.fileExists(atPath:layered.path) {
             model.open(layered)
@@ -778,6 +800,11 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             model.open(folder.appendingPathComponent("studio.usda"))
             _ = try await finished("USD")
             try await save("usd",.rgba)
+            model.open(folder.appendingPathComponent("reeds.usda"))
+            _ = try await finished("USD Reeds")
+            model.pick(2,primitive:6)
+            try require(model.strandPick?.id == 45 && model.strandPick?.root == [0.875,0.5],"USD strand metadata")
+            try await save("usd-reeds",.rgba)
         }
     }
     func external() async throws {
@@ -822,6 +849,9 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         let image = try await finished("External stable")
         try require(model.triangleCount == first.report["triangles"] as? Int && image.geometry != nil,
                     "Lost packed mesh counts or geometry")
+        if let count = first.report["segments"] as? Int {
+            try require(model.segmentCount == count,"Lost strand segments on import")
+        }
         try await save("external",.mote)
         try await save("external",.rgba)
         try image.geometry!.write(to:folder.appendingPathComponent("external.geom"))

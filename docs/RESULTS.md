@@ -1710,3 +1710,58 @@ The original combined analytic pipeline raised the Particles GPU median from 30.
 2026-12-25 · The portable arm64 app targets macOS 15.0, with system libraries only. The private Developer ID build passed the signed window suite. Apple accepted the single app in 20.59 s with zero issues. Stapled and verified the ticket. The 10,919,753-byte ZIP passed `unzip -tq`, extraction, signature, staple and Gatekeeper checks. Meridian Motion frame 41 and Silk frame 17.5 at 32 spp and seed 42 still matched their previous portable reference in RGBA, geometry and PNG, plus motion for Silk.
 
 The extracted app passed the full portable window harness on the M5 Max. Plume at 640 × 400 and 32 spp took 207.59 ms, followed by 290.02 ms for the width edit and 287.49 ms on undo. Peak child RSS was 533.0 MiB across the harness. These observations include concurrent work. The archive contains the previous motion examples plus Whiskers and the bundled Plume scene. The paired Mac check and one Taildrop transfer completed. Launch, timing and interaction on the receiving Air are pending.
+
+## Linear groom exchange
+
+2026-12-25 · Apple M5 Max, 128 GiB, macOS 27.4, Xcode 27.3, Clang 21, Python 3.13.12, OpenEXR 3.5.5, upstream OpenUSD 26.05 and Blender 5.3.1 arm64 build 6dba84d904e6. [Controls and picking](INTERFACES.md#groom-import-and-picking) · [data layout](DESIGN.md#strand-attributes-and-exchange) · [supported USD inputs](USD.md#linear-basiscurves).
+
+[Native Reeds](../fixtures/reeds.mote), [USD Reeds](../fixtures/reeds.usda) and the [Blender authoring script](../tests/blender.py) describe the same three strands using independent local coordinates, widths and host transforms. There are 3, 4 and 2 control points, 6 segments, a mirrored nonuniform instance, source IDs 71, 19 and 45, three root UVs, one light and a two-triangle floor. Compare linear RGB before display mapping at 160 × 120 and seed 42. Each host path below used a real render.
+
+| Comparison | spp | Relative RGB L2 |
+| --- | ---: | ---: |
+| Headless OpenUSD CPU vs Metal | 32 | 7.8e-7 |
+| OpenUSD vs independent Mote file, CPU / Metal | 8 | 6.45e-7 / 1.53e-6 |
+| OpenUSD colour and roughness texture, CPU vs Metal | 8 | 2.37e-6 |
+| Mote half EXR vs usdrecord float EXR | 32 | 2.02e-4 |
+| Blender final EXR vs independent Mote file | 32 | 1.95e-6 |
+| Blender root colour EXR vs three independent solid materials | 32 | 1.22e-6 |
+| Blender file import with source lighting vs independent Mote file, CPU / Metal | 8 | 2.59e-6 / 2.17e-6 |
+
+### Import and selection checks
+
+- `make -j5 test-record` includes usdchecker and `--check-reeds`. A run measured 15.20 ms for stage and translation, 303.44 ms CPU and 111.19 ms Metal including setup. Hydra changed widths to 0.625 and back in 8.65 and 7.67 ms, then counts to [2, 3, 4] and back in 10.33 and 8.21 ms. Each edit matched a fresh Metal render and checked geometry. Both resets restored the initial film exactly. In `make test-viewer`, the 597 × 540 usdview image had 108, 251 and 108 clay pixels along the middle row.
+- `make test-cli-usd` checked all four supported width interpolations and centimetre scale. The frozen snapshots matched direct beauty and geometry byte for byte on each backend. The original Mote file matched every ID. Malformed counts, missing and zero widths, cubic and periodic topology, ribbon normals, unsupported primvars, wrong UV count and duplicate IDs failed. The [image test](../tests/interfaces.py) also bound PNG colour and roughness through uniform st, rejected a tangent normal and verified an edited root changes the film.
+- `make test-blender` ran isolated background renders. Measured 218.95 ms for Reeds and 197.68 ms for the three-colour variation including EXR write. Tests also covered grouping by material, unit scale, visibility and invalid attributes. `make test-blender-ui` passed the existing rendered viewport edits. The groom-specific Blender checks use background final rendering. `make test-exchange` covered both a file containing only strand geometry and the mixed scene. The upper bound was 3.085 m and all IDs agreed. After deleting the temporary input, the MCP server retained the Blender conversion and reproduced Metal colour and geometry exactly. The USD test checks the same isolation and edits shared width.
+- `python3 tests/interfaces.py --strands` compared a two-texel root emission texture with two solid emitters on both backends, byte for byte. The new `mote_strand` lookup follows the geometry AOV to a mesh, strand, segment and optional authored values. Changing an ID preserved colour. Moving a root changed colour and preserved geometry, with exact CLI and MCP repeats. The layered build accepted texcoord and rejected tangent, bitangent and normalmap nodes. An st value alone cannot define a tangent frame.
+- Ran `MOTE_CAPTURE=Reeds make -j5 test-app`, `make -j5 app-usd`, `MOTE_CAPTURE=Reeds python3 tests/mac_app.py --meridian "$DIR/Meridian Motion.mote"` and `MOTE_CAPTURE=External python3 tests/mac_app.py --exchange "$RUN/Reeds.blend"`. The final harness clicks a pixel from primitive 4 of instance 2, checks source ID 19 and UV (0.5, 0.5), then clears the pick. The direct USD render matched the CLI, with ID 45 on segment 6 of the mesh. The Blender preview showed 3 strands, 2 triangles and 2 materials. The committed import at 960 × 720 and 32 spp matched CLI colour and geometry in stable hit order. Inspected both windows.
+- `make -j6 test` and a separate `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app` without local SDKs covered both configurations. Sphere, room, lens and fog relative L2 remained 5.036e-5, 1.04e-6, 3.0e-7 and 4.0e-7. Inspected the sphere and room PNGs and EXR windows. Also ran `python3 tests/interfaces.py --minify --stress` and the traversal and boundaries binaries under the Metal validation layer. No threshold changes or new dependencies.
+
+### Quill measurements
+
+Use the Blender test directory printed by `make test-blender` as RUN. All generated files stay under ignored build/. Each conversion includes process startup. Five calls per format returned equivalent snapshots within each format. First start and median of the next four were 240.37 / 227.73 ms for USD and 1179.58 / 1023.94 ms for Blender.
+
+```sh
+python3 bench/strands.py
+python3 bench/grooms.py --usd --blend "$RUN/Reeds.blend"
+python3 bench/grooms.py --quality
+python3 fixtures/plume.py --roots > build/Quill.mote
+build/mote-render render build/Quill.mote --width 1280 --height 800 --spp 128 --seed 42 --aovs geometry --format all --output build/quill
+```
+
+Quill uses the same 411 strands and 4,172 segments as Plume. Two rows of an 8 × 2 texture colour the barbs. The original three lights and metallic and diffuse surfaces remain. Six alternating launches per scene at 640 × 400, 32 spp, seed 42, gave identical geometry across scenes, distinct colour and exact per-scene replay. Median GPU beauty time after the first launch was 235.32 ms for Plume and 279.46 ms for Quill. A second series gave 124.06 and 137.85 ms. The first series used 379,008 acceleration bytes for either scene and peak process RSS of 51.58 and 59.70 MiB on the first pair. Lighting paths, textures and surface values differ. Machine load varied. These observations do not isolate texture fetch cost. The larger Quill render took 5.80 s including renderer setup, 6.06 s through file output. Inspected the PNG and verified beauty and geometry EXRs.
+
+| Quill at 320 × 200 | CPU vs Metal linear RGB L2 | Share of squared error in ten pixels | Adjacent segment ID differences |
+| --- | ---: | ---: | ---: |
+| 8 spp | 0.008133 | 95.05% | 3 |
+| 32 spp | 0.011565 | 93.14% | 3 |
+| 128 spp | 0.004956 | 62.61% | 3 |
+
+The 32 spp comparison exceeds 1%. The benchmark reports the measured error separately from the analytic and frozen-replay gates. In all three cases only neighbours on the same strand differed among 64,000 centre picks. No object, material, light or strand changed. Dense overlaps can amplify small differences in secondary paths. The source of each outlier has not been isolated. Plume at 8 spp retained 0.005582 relative L2 with the same three neighbouring segment differences. The 10,000 and 100,000 strand grid tests replayed exactly on Metal.
+
+Open issues include interior joints, coverage of very thin strands, far-origin precision, spline interpolation, animated grooms and physically based fibre scattering. The ID lookup needs the original revision. There is no persistent strand-ID image plane or automatic tracking across topology changes. The tests do not establish feature parity with other renderers.
+
+### Private preview 8
+
+2026-12-25 · Portable arm64 app targeting macOS 15.0. The signed window run passed before submitting the app alone. Apple accepted it in 19.99 s with zero reported issues. Stapling, signature, Gatekeeper, ZIP integrity and byte checks passed. The 11,095,596-byte archive includes Quill, native Reeds at 640 × 480 and the original optional Blender fixture. The portable and development CLIs agreed exactly on both new native scenes at 32 spp. Meridian Motion frame 41 and Silk frame 17.5 matched the previous portable reference in linear RGBA, geometry and PNG, plus motion for Silk.
+
+The extracted app passed the window and Blender import suites. Peak child RSS across the main harness was 536.9 MiB. The bundled adapter took 1818.92 ms for one Reeds.blend conversion. The committed import matched CLI beauty and geometry. The private build excludes direct OpenUSD, OpenEXR, layered OpenPBR and updates. The paired Mac check and one Taildrop transfer succeeded. Launch and timings on the receiving Mac remain unverified.
