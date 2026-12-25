@@ -113,8 +113,15 @@ import SwiftUI
     }
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) { lastEvent = "current" }
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        #if MOTE_PRIVATE_UPGRADE
+        print("Check error",(error as NSError).domain,(error as NSError).code,error.localizedDescription)
+        #endif
         if lastEvent != "current" { lastEvent = "failed" }
     }
+
+    #if MOTE_PRIVATE_UPGRADE
+    func runBackgroundCheck() { updater.checkForUpdatesInBackground() }
+    #endif
 
     #if MOTE_UPDATE_CHECKS
     func rehearse(window: NSWindow) async {
@@ -176,6 +183,13 @@ import SwiftUI
             model.render()
             guard model.rendering, delayIfNeeded({ resumes += 1 }) else { throw AppError("Interrupted render") }
             try await wait { resumes == 2 && !model.rendering }
+            let copy = folder.appendingPathComponent("export.rgba")
+            model.save(.rgba,to:copy)
+            guard model.saving, delayIfNeeded({ resumes += 1 }) else { throw AppError("Interrupted export") }
+            try await wait { resumes == 3 && !model.saving }
+            guard let film = model.completed?.image, try Data(contentsOf:copy) == film.rgba else {
+                throw AppError("Incomplete export")
+            }
             preferences.removePersistentDomain(forName:"com.moterenderer.Mote.Rehearsal")
             print("Update rehearsal PASS")
             fflush(stdout)

@@ -13,7 +13,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 import package_mac as package
 
 
-def exercise(app,sdk,work):
+def disposable_signer(sdk):
     key,pub = subprocess.check_output(["swift","-e",'''
 import Foundation
 import CryptoKit
@@ -26,6 +26,11 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
         return subprocess.check_output([sdk/"bin/sign_update","--ed-key-file","-",path],
                                        input=key+b"\n").decode().strip()
 
+    return pub,sign
+
+
+def exercise(app,sdk,work):
+    pub,sign = disposable_signer(sdk)
     requests = []
     feeds = []
     class Handler(BaseHTTPRequestHandler):

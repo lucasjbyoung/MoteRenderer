@@ -1328,3 +1328,24 @@ A first layered test edited the mesh UVs as a reference, also changing the basis
 For the paired timing, use the original Cards UV set, the colour placement above and a packed transform with offset (0.95, 0), scale (−0.9, 1) and rotation 0.05 radians. Eleven alternating `build/mote-render import-gltf FILE --uv-transform source` and `identity` invocations gave median wall times including launch of 19.64 and 19.10 ms respectively. At 320 × 200, 64 spp the transform changed 8,594 pixels. Inspected both previews. The maps can use separate placements on a shared set. One primitive cannot sample two different sets at once. Tangent-space normal maps and other unsupported slots remain outside this test.
 
 `make -j5 test`, `make -j5 app-usd` and `MOTE_FINISH_CHECK=1 python3 tests/mac_app.py` passed. A fresh indexed build with `make -j4 HAVE_EXR=no test app` and `python3 tests/mac_app.py` also passed. The window check toggled placement, restored the preview, relinked and reset, then verified the accepted scene against CLI and MCP. Inspected control PNGs and half EXR headers. Repeated the isolated update rehearsal with `python3 tests/updates.py` (5.22 s excluding build, packaging and signing).
+
+### Private Mac upgrades
+
+2026-12-25 · Apple M5 Max, macOS 27.4, Xcode 27.3, Python 3.13.12, Sparkle 2.11.1. Ran the [private installation test](../tests/private_upgrade.py) with ad hoc signing, then Developer ID Application signing and finally a fresh build with `python3 tests/private_upgrade.py --developer-id "$FINGERPRINT" --notarize-with "$PROFILE"` under private signing and notarisation approval. Apple accepted the single ZIP containing all three signed test apps in 34.97 s including submission. Its log reported zero issues and 72 ticket entries. All three bundles passed hardened runtime and timestamp checks, stapling, ticket validation, strict recursive signature verification and Gatekeeper assessment. Only original bundled examples were included.
+
+| Private signed test | Observed build after quit | Seconds |
+| --- | --- | ---: |
+| Feed unavailable at first launch, save a fixed-size preset | 1 | 2.42 |
+| Missing archive, HTTP 404 | 1 | 1.29 |
+| One byte changed after signing the archive | 1 | 1.18 |
+| Enable Beta and automatic installation | 1 → 2 | 1.57 |
+| Return to Release and install a newer stable build | 2 → 3 | 1.92 |
+| Reopen with no feed server | 3 | 1.16 |
+
+Single observations from process launch through verification, including Studio rendering, local transfers when applicable and Gatekeeper. Sparkle reported download error 2001 and installation error 4005 with a signature validation message. Each failed attempt retained a usable build. Versions 0.1.0, 0.1.1-beta.1 and 0.1.1 were private fixture labels. Both background checks downloaded and staged the expected ZIP, prevented a channel change while pending and installed on normal quit. The harness reopened the same path and checked schedule, automatic installation, channel and preset settings. All six 160 × 120, 128 spp Metal RGBA32F frames matched the independent CLI frame byte for byte. The saved preset also stayed byte-identical.
+
+This is a same-Mac test with explicit background checks, a loopback feed, identical renderer code across builds and a dedicated test identifier. The ordinary package omits the driver. The feed was offline at the ends of the sequence. This did not disconnect the Mac from the internet. Automatic relaunch, scheduling over time, interrupted transfers, migration between renderer versions, a second Mac and a production HTTPS feed remain untested. No lasting Sparkle key, public archive or release was created.
+
+Repeated `python3 tests/updates.py` separately. All six discovery cases passed, including the incompatible OS. Injected restart callbacks resumed once each after undo, completion of a new render and completion of an asynchronous RGBA export. Checked the exported film against the completed image. The discovery run took 6.23 s excluding build and staging.
+
+Ran `make -j5 app-usd` and `make -j5 test` on the normal development tree. Inspected both control PNGs and the RGB half EXR headers.

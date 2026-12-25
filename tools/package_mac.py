@@ -36,7 +36,7 @@ def unpack(destination,fetch=False):
     run("codesign","--verify","--deep","--strict",destination/"Sparkle.framework")
 
 
-def build(work,checks=False,fetch=False):
+def build(work,checks=False,fetch=False,upgrade=False):
     """No ambient SDK detection, cached objects, optional PBR or Homebrew dependencies."""
     sdk = work/"sdk"
     unpack(sdk,fetch)
@@ -50,6 +50,9 @@ def build(work,checks=False,fetch=False):
     flags = "-DMOTE_SPARKLE -F ../sdk -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks"
     if checks:
         flags += " -DMOTE_UPDATE_CHECKS"
+    if upgrade:
+        shutil.copyfile(ROOT/"tests/PrivateUpgrade.swift",source/"app/PrivateUpgrade.swift")
+        flags += " -DMOTE_PRIVATE_UPGRADE"
     run("make","-j5","app","HAVE_EXR=no","UPDATE_FLAGS="+flags,cwd=source)
     return source/"build/Mote.app",sdk
 

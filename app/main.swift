@@ -42,6 +42,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         #endif
         updates.start()
+        #if MOTE_PRIVATE_UPGRADE
+        if model.testing {
+            Task { @MainActor in await privateUpgrade(model,updates) }
+            return
+        }
+        #endif
         #if MOTE_UPDATE_CHECKS
         if model.testing {
             Task { @MainActor in await updates.rehearse(window:window) }
