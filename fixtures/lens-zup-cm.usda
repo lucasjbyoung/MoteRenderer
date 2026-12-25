@@ -20,5 +20,6 @@ over "Studio"
         float focalLength = 150
         float fStop = 1.5
         float focusDistance = 300
+        float2 clippingRange = (25, 1200)
     }
 }

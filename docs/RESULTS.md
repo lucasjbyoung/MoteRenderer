@@ -1349,3 +1349,30 @@ This is a same-Mac test with explicit background checks, a loopback feed, identi
 Repeated `python3 tests/updates.py` separately. All six discovery cases passed, including the incompatible OS. Injected restart callbacks resumed once each after undo, completion of a new render and completion of an asynchronous RGBA export. Checked the exported film against the completed image. The discovery run took 6.23 s excluding build and staging.
 
 Ran `make -j5 app-usd` and `make -j5 test` on the normal development tree. Inspected both control PNGs and the RGB half EXR headers.
+
+### Camera selection and clipping
+
+2026-12-25 · M5 Max, macOS 27.4, Xcode 27.3, Python 3.13.12, Blender 5.3.1 and the separate upstream OpenUSD 26.05 SDKs. The shared camera still occupies 96 bytes. The new far bound uses existing padding. Rebuild the executable and Metal sources as a unit.
+
+The [two-card fixture](../fixtures/interchange.py) now includes a perspective lens at two poses, a skipped orthographic camera and a finite perspective frustum. Ran `python3 tests/interfaces.py --models` on the external-buffer, embedded and GLB forms. The second camera inherited a scaled parent. The resulting eye was (0.75, 0, 2) m and the near plane stayed at 0.01 m. The third camera enclosed the cards at depth 2 between 0.5 and 2.25 m. Removing its far plane preserved the 160 × 100, 32 spp linear image exactly on CPU and Metal. Verified options, rejected invalid selections and reversed ranges, removed the original files and replayed the chosen pose via MCP. Checked the native picker and return to the fitted preview with `MOTE_CAPTURE=1 MOTE_FINISH_CHECK=1 python3 tests/mac_app.py`. The second pose is shown in the local SourceCamera capture. Scene conversion, app acceptance and revision zero remain distinct operations.
+
+`python3 tests/interfaces.py --packed` checks near and far edits, defaults, invalid ranges, navigation, reset, pinhole IDs and beauty on both backends. The shifted five-ray test retains both lights at axial depth 1 with a far limit of 1.5, including the oblique ray travelling over 1.5 m. It removes all three objects at depth 2. The near-only control instead removes the lights. Reject enabled clip distances that become subnormal or collapse into one FP32 plane. The first full control-coverage run found a missing edited far field. Added it to the independent readback document. No tolerance changes.
+
+Ran `python3 bench/clipping.py` with six seeds, alternating order, Studio at 640 × 480, 64 spp, raw beauty and geometry. Medians in milliseconds include process startup in wall time. GPU columns sum the logged Metal commands per run.
+
+| Axial camera range | Wall | Beauty GPU | Geometry GPU |
+| --- | ---: | ---: | ---: |
+| Unbounded | 144.314 | 16.037 | 0.080 |
+| 0.25 to 12 m | 139.377 | 15.009 | 0.101 |
+| 0.25 to 4.25 m | 129.288 | 4.854 | 0.095 |
+
+Enclosing the scene preserved every raw byte. Cropping changed both buffers and reduced the amount of shading. The enclosing comparison does not establish a speedup. Separately, `python3 bench/geometry.py` on 640 × 400 tinted Atelier at 128 spp gave 207.820 / 206.731 ms median beauty GPU without / with geometry and 0.079 ms geometry. Six beauty pairs matched exactly. `python3 tests/interfaces.py --minify --stress` passed 32 raw repeats per mapped filter plus the preview pipeline changes.
+
+- `make test-exchange` preserved the authored second Blender camera limits of 0.25 and 234.5 m through conversion. `make test-blender` rendered a separate 160 × 120, 32 spp final with the far plane at 4.25 m in 172.84 ms wall. Blender EXR versus independent CLI relative linear RGB L2 was 0.0001930. Batch and ordinary final matched exactly. `make test-blender-ui` passed the live edit check. The live Blender viewport still omits clip distances.
+- `make test-cli-usd` read matching 0.25 to 12 m ranges in Y-up metre and Z-up centimetre stages. Changing the latter far plane to 425 cm changed the image. Its converted scene and original stage matched byte for byte on each backend in both raw colour and geometry. Kept the 160 × 120 boundary ties and zero 144 × 108 ID differences. `make test-record` included the upstream headless primvar test. Two live clipping edits took 4.17 and 4.70 ms, both matching fresh Metal beauty and geometry. The usdrecord pass logged the lens limits and relative linear L2 0.00020060 against the CLI half image. `make test-viewer` passed the separate 597 × 540 studio, enamel and relief sequences.
+
+The [limits](INTERFACES.md#snapshot-v1) affect primary visibility. No oblique clip planes, orthographic projection, cut surfaces, recovery of refractive interiors at the near plane or animated camera evaluation. The importer still uses a studio rig. These runs use upstream USD and do not establish a render inside Houdini or Maya.
+
+Repeated the authorised private interior import with source lighting and mapped shading. The fresh conversion took 21.57 s and differed from the previous snapshot only by the authored 100 m far plane. Near remained 1.27 m. Two 384 × 384, 32 spp, seed 42 Stable renders took 3.94 and 3.96 s wall. RGBA32F and geometry were byte-identical. Inspected the PNG and the four float and four integer EXR channels. No source files or renders are distributed.
+
+Ran `make -j5 test`, `make -j6 app-usd`, `python3 tests/mac_app.py --launch-model`, the finish-enabled native check and a separate SDK-free source copy with `make -j4 HAVE_EXR=no test app` and `python3 tests/mac_app.py`. All passed after the coverage fixture correction. Inspected both preview PNGs and the RGB half EXR headers. The normal app remains a local development build.

@@ -238,6 +238,8 @@ static void verifyDelegate(UsdImagingSceneIndices &indices,const UsdStageRefPtr 
     if (stage->GetPrimAtPath(SdfPath("/Studio/Rim")))
         edit("/Studio/Rim","inputs:intensity",3.f);
     if (stage->GetPrimAtPath(SdfPath("/Studio/Camera")).GetAttribute(TfToken("fStop")).HasAuthoredValue()) {
+        edit("/Studio/Camera","clippingRange",GfVec2f(.25f,4.25f));
+        edit("/Studio/Camera","clippingRange",GfVec2f(.25f,12.f));
         edit("/Studio/Camera","focusDistance",2.f);
         edit("/Studio/Camera","fStop",0.f);
         edit("/Studio/Camera","horizontalApertureOffset",0.f);
@@ -322,6 +324,7 @@ int runUsd(int argc,char **argv) {
         check(length(c.right-vec(.56f,0,0))<1.e-6f &&
               std::abs(c.shiftX-(lens?.25f:0.f))<1.e-6f && std::abs(c.shiftY+(lens?.125f:0.f))<1.e-6f &&
               std::abs(c.radius-(lens?.05f:0.f))<1.e-6f && c.focus==(lens?3.f:0.f),"Camera optics mismatch");
+        if (lens) check(c.nearClip==.25f && c.farClip==12.f,"Camera clipping range mismatch");
         auto &a=scene.geometry.instances.at(1);
         check(scene.geometry.instances.size()==2 && length(a.p-vec(-.3f,.01f,-.3f))<1.e-6f &&
               length(a.y-vec(0,1.2f,0))<1.e-6f &&

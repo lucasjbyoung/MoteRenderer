@@ -219,6 +219,23 @@ import AppKit
             session.set("normals","smooth")
             session.set("colour_space","srgb")
         case "gltf":
+            try require(session.camera == 0 && session.converted?.report["selected"] as? Int == 0,"Fitted view default")
+            session.set("view","camera")
+            try await wait("First camera") { !session.busy }
+            let first = session.converted?.image.rgba
+            try require(first != nil && session.converted?.report["camera"] as? String == "Product","Missing product shot")
+            session.selectCamera(2)
+            try await wait("Second camera") { !session.busy }
+            try require(session.converted?.report["camera"] as? String == "Right card" &&
+                        session.converted?.image.rgba != first,"Camera selection failed")
+            try await mark("SourceCamera")
+            session.selectCamera(3)
+            try await wait("Finite clip range") { !session.busy }
+            let window = session.converted?.scene["camera"] as? Record
+            try require(window?["far_clip"] as? Double == 2.25,"Missing far plane")
+            session.set("view","perspective")
+            try await wait("Restore fitted view") { !session.busy }
+            try require(session.camera == 0 && session.converted?.image.rgba == result.image.rgba,"Camera reset")
             try require(session.settings["uv_transform"] == "source","Incorrect placement default")
             session.set("uv_transform","identity")
             try await wait("Identity placement") { !session.busy }

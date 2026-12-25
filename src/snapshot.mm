@@ -216,9 +216,14 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
           "Invalid snapshot dimensions");
     auto c=object(d[@"camera"],@"camera");
     NSArray *offset=array(c[@"shift"] ?: @[@0,@0],2);
+    auto plane=[&](NSString *name) {
+        double v=scalar(c[name] ?: @0);
+        check(v==0 || (v>=FLT_MIN && v<=1.e6),"Invalid clip distance");
+        return float(v);
+    };
     r.camera={vector3(c[@"eye"]),vector3(c[@"forward"]),vector3(c[@"right"]),vector3(c[@"up"]),
               float(scalar(c[@"radius"] ?: @0)),float(scalar(c[@"focus"] ?: @0)),
-              float(scalar(offset[0])),float(scalar(offset[1])),float(scalar(c[@"near_clip"] ?: @0))};
+              float(scalar(offset[0])),float(scalar(offset[1])),plane(@"near_clip"),plane(@"far_clip")};
     if (d[@"environment"]) {
         auto e=object(d[@"environment"],@"environment");
         auto &env=s.environment;
@@ -402,7 +407,8 @@ void writeSnapshot(const Snapshot &s) { @autoreleasepool {
     auto &c=r.camera;
     NSDictionary *camera=@{@"eye":xyz(c.eye),@"forward":xyz(c.forward),
         @"right":xyz(c.right),@"up":xyz(c.up),@"radius":@(double(c.radius)),@"focus":@(double(c.focus)),
-        @"shift":@[@(double(c.shiftX)),@(double(c.shiftY))]};
+        @"shift":@[@(double(c.shiftX)),@(double(c.shiftY))],
+        @"near_clip":@(double(c.nearClip)),@"far_clip":@(double(c.farClip))};
     auto lights=[NSMutableArray array],materials=[NSMutableArray array];
     auto meshes=[NSMutableArray array],instances=[NSMutableArray array];
     for (auto &l:s.lights) {

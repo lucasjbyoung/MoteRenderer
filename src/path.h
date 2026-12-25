@@ -104,8 +104,12 @@ inline float3 sunlight(Tables data,float3 d,float previousPdf) {
 inline float cameraMinimum(Camera c,float3 direction) {
     return c.nearClip>0 ? c.nearClip/fmax(dot(direction,c.forward),1.e-12f) : 0x1p-126f;
 }
-inline Contact closest(WORLD world,Tables data,float3 o,float3 d,uint mask,float nearT,LOCAL float &t,LOCAL uint &emitter) {
-    t=1.e20f;
+inline float cameraMaximum(Camera c,float3 direction) {
+    return c.farClip>0 ? c.farClip/fmax(dot(direction,c.forward),1.e-12f) : 1.e20f;
+}
+// Bound both finite light tests and mesh traversal by the same interval.
+inline Contact closest(WORLD world,Tables data,float3 o,float3 d,uint mask,float nearT,float farT,LOCAL float &t,LOCAL uint &emitter) {
+    t=farT;
     emitter=data.distribution->count;
     for (uint i=0;i<data.distribution->count;++i) {
         float candidate=emitterHit(data.lights[i],o,d);
@@ -165,7 +169,7 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
     float t;
     uint emitter;
     float nearT=cameraMinimum(c,ray0.d);
-    Contact hit=closest(world,data,ray0.o,ray0.d,CameraRayMask,nearT,t,emitter);
+    Contact hit=closest(world,data,ray0.o,ray0.d,CameraRayMask,nearT,cameraMaximum(c,ray0.d),t,emitter);
 #ifdef __METAL_VERSION__
     if (hit.t<0) hit=retryGeometry(world,data,ray0,nearT,t);
 #endif

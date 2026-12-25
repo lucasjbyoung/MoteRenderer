@@ -76,6 +76,7 @@ inline NSDictionary *cameraRecord(Camera c) {
              @"focus":@(double(c.focus)),@"radius":@(double(c.radius)),
              @"shift":@[@(double(c.shiftX)),@(double(c.shiftY))]} mutableCopy];
     if (c.nearClip) record[@"near_clip"]=@(double(c.nearClip));
+    if (c.farClip) record[@"far_clip"]=@(double(c.farClip));
     return record;
 }
 

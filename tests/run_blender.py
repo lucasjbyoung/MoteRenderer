@@ -97,12 +97,18 @@ else:
     run("adaptive-ref",["build/mote-render","render","fixtures/studio.mote","--format","raw","--output",
                         out/"adaptive-reference","--noise-permille","55","--pilot-spp","12","--min-spp","7"],
                         proof[:2]+["Sampling beauty="])
+    trimmed=json.loads((root/"fixtures/studio.mote").read_text())
+    trimmed["camera"].update(near_clip=.1,far_clip=4.25)
+    source=out/"clipped.mote"
+    source.write_text(json.dumps(trimmed))
+    run("clip-ref",["build/mote-render","render",source,"--output",out/"clipped-reference","--format","raw"],proof[:2])
+    assert (out/"clipped-reference/frame.rgba").read_bytes() != (out/"reference/frame.rgba").read_bytes()
     masked=json.loads((root/"fixtures/studio.mote").read_text())
     masked["instances"][1]["visibility"]=dict(camera=False,secondary=False)
     source=out/"shadow_only.mote"
     source.write_text(json.dumps(masked))
     run("shadow-ref",["build/mote-render","render",source,"--output",out/"shadow_only-reference","--format","raw"],proof[:2])
-    run("final", background + script, proof + ["Mote shadow_only EXR vs CLI","Mote Blender sampling passes", "Mote adaptive EXR vs CLI",
+    run("final", background + script, proof + ["Mote clipped EXR vs CLI","Mote shadow_only EXR vs CLI","Mote Blender sampling passes", "Mote adaptive EXR vs CLI",
                                                "Mote final EXR vs CLI", "Mote pair EXR vs CLI",
                                                "Mote discarded superseded", "Worker cancellation PASS", "Mote Blender geometry passes"])
     if os.environ.get("MOTE_VERIFY_EXR") == "yes":

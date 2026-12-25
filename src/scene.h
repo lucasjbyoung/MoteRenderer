@@ -140,6 +140,7 @@ struct Snapshot {
         check(std::isfinite(c.radius) && c.radius>=0 && std::isfinite(c.focus) &&
               (c.radius==0 || c.focus>0),"Invalid lens");
         check(c.nearClip>=0 && c.nearClip<=1.e6f,"Invalid near clip distance");
+        check(!c.farClip || (c.farClip>c.nearClip && c.farClip<=1.e6f),"Far clip must exceed near clip or be zero");
         check(std::isfinite(c.shiftX) && std::isfinite(c.shiftY),"Invalid film shift");
         check(finite3(c.eye) && orthogonal(c.forward,c.up) && orthogonal(c.forward,c.right) &&
               orthogonal(c.up,c.right) && std::abs(length(c.forward)-1)<1e-5f,"Invalid camera");

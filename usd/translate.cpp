@@ -196,6 +196,11 @@ Material surface(const HdSceneIndexBaseRefPtr &scene,const HdContainerDataSource
     return {rgb(colors[0]),0,1,Diffuse,0};
 }
 }
+void setClipping(Camera &camera,float nearPlane,float farPlane) {
+    check(nearPlane>=0 && farPlane>nearPlane && std::isfinite(farPlane),"Invalid USD camera clipping range");
+    camera.nearClip=nearPlane;
+    camera.farClip=farPlane;
+}
 void setLens(Camera &camera,float focalLength,float fStop,float focusDistance) {
     check(std::isfinite(fStop) && fStop>=0,"Invalid f-stop");
     camera.radius=camera.focus=0;
@@ -326,6 +331,8 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
             camera={p,-normalize(z),normalize(x)*(width/(2*f)),normalize(y)*(height/(2*f)),0,0,
                     2*sample<float>(cam.GetHorizontalApertureOffset())/width,
                     2*sample<float>(cam.GetVerticalApertureOffset())/height};
+            auto range=sample<GfVec2f>(cam.GetClippingRange());
+            setClipping(camera,range[0],range[1]);
             auto stop=cam.GetFStop(),focus=cam.GetFocusDistance();
             setLens(camera,f,stop?stop->GetTypedValue(0):0,focus?focus->GetTypedValue(0):0);
             ++cameras;

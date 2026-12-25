@@ -70,7 +70,7 @@ def compare(name):
     img = bpy.data.images.load(str(OUT / (name + ".exr")), check_existing=False)
     assert tuple(img.size) == (160, 120)
     pixels = np.array(img.pixels[:], dtype=np.float32).reshape(120, 160, 4)[::-1]
-    target = name+"-reference" if name in ("porcelain","uncoated","relief","tessellated","shadow_only","pair","fabric","dome","world","adaptive") else "reference"
+    target = name+"-reference" if name in ("porcelain","uncoated","relief","tessellated","shadow_only","clipped","pair","fabric","dome","world","adaptive") else "reference"
     raw = np.fromfile(OUT / target / "frame.rgba", np.float32).reshape(pixels.shape)
     err = np.linalg.norm(pixels[:, :, :3]-raw[:, :, :3]) / np.linalg.norm(raw[:, :, :3])
     print(f"Mote {name} EXR vs CLI linear RGB relative L2 {err:.9g}", flush=True)
@@ -192,6 +192,7 @@ if MODE == "exchange":
     other = add("Detail", scene.camera.data.copy(), (1,-4,1.1))
     other.rotation_euler = scene.camera.rotation_euler
     other.data.clip_start = .25
+    other.data.clip_end = 234.5
     bpy.context.view_layer.update()
     assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"studio.blend"))
     for ext, writer in (("fbx",bpy.ops.export_scene.fbx), ("ply",bpy.ops.wm.ply_export),
@@ -379,6 +380,11 @@ else:
         scene.mote_noise_permille, scene.mote_pilot_spp, scene.mote_min_spp = 55, 12, 7
         render_final("adaptive")
         scene.mote_noise_permille = 0
+        previous = scene.camera.data.clip_end
+        scene.camera.data.clip_end = 4.25
+        bpy.context.view_layer.update()
+        render_final("clipped")
+        scene.camera.data.clip_end = previous
         rays=bpy.data.objects["Clay"].mote_visibility
         assert rays.camera and rays.shadow and rays.secondary
         rays.camera=rays.secondary=False

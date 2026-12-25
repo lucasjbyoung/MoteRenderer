@@ -56,12 +56,13 @@ final class ModelImport: ObservableObject, Identifiable {
         work?.cancel()
     }
     func selectCamera(_ index:Int) {
-        settings["view"] = index == 0 ? "fit" : "camera"
+        settings["view"] = index == 0 && external ? "fit" : "camera"
         camera = max(0,index)
         refresh()
     }
 
     func set(_ key: String,_ value:String) {
+        if key == "view" { camera = 0 }
         settings[key] = value
         refresh()
     }
@@ -101,7 +102,9 @@ final class ModelImport: ObservableObject, Identifiable {
                     options["camera"] = selected
                     output = try MREngine.sceneVariant(self.frozen!,settings:options)
                 } else {
-                    output = try MREngine.convertModel(self.url.path,settings:params,links:files)
+                    var options:Record = params
+                    if selected != 0 { options["camera"] = selected }
+                    output = try MREngine.convertModel(self.url.path,settings:options,links:files)
                 }
                 guard let scene = output["snapshot"] as? Record, let report = output["report"] as? Record else {
                     throw AppError("The model could not be converted.")
@@ -240,6 +243,9 @@ struct ImportSheet: View {
                         if let modes = session.registry["shading"]?["enum"] as? [String] {
                             choice("shading","Shading",modes.map { $0 == "openpbr" ? "OpenPBR" : $0.capitalized })
                             choice("view","Camera",["Perspective","Front","Top","From scene"])
+                            if session.settings["view"] == "camera", let views = report["cameras"] as? [Record], !views.isEmpty {
+                                sourceCamera(views)
+                            }
                             choice("uv_transform","UV transform",["Source","Identity"])
                         } else {
                             choice("view","Camera",["Perspective","Front","Top"])
@@ -341,6 +347,26 @@ struct ImportSheet: View {
             }
         }
         Spacer(minLength:0)
+    }
+    func sourceCamera(_ views:[Record]) -> some View {
+        let labels = views.enumerated().map { i,view in
+            String(i+1)+" · "+(view["name"] as? String ?? "Camera")
+        }
+        let selected = min(labels.count-1,max(0,session.camera-1))
+        return SettingRow(title:"Source view") {
+            Menu {
+                ForEach(labels.indices,id:\.self) { i in
+                    Button { session.selectCamera(i+1) } label: {
+                        if i == selected { Label(labels[i],systemImage:"checkmark") } else { Text(labels[i]) }
+                    }
+                }
+            } label: {
+                HStack(spacing:6) {
+                    Text(labels[selected]).lineLimit(1).truncationMode(.tail)
+                    Image(systemName:"chevron.down").font(.caption)
+                }.padding(7).well()
+            }.flatMenu().disabled(session.busy)
+        }
     }
     func choice(_ key:String,_ title:String,_ labels:[String]) -> some View {
         let spec = session.registry[key]!

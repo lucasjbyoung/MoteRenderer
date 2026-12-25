@@ -155,6 +155,7 @@ def exercise(work, command):
     args = ["--camera","2","--shading","clay","--lighting","source"]
     edit = json.loads(command("import-scene",blend,*args))
     assert abs(edit["camera"]["near_clip"]-.25)<1e-6
+    assert abs(edit["camera"]["far_clip"]-234.5)<1e-6
     assert edit["materials"][0]["color"] == [.55]*3 and len(edit["lights"]) == 1
     scene = work/"edited.mote"
     scene.write_text(json.dumps(edit))

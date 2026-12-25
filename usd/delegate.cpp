@@ -177,8 +177,10 @@ public:
                         normalize(row(1))/float(proj[1][1]),0,0,float(proj[2][0]),float(proj[2][1])};
                 auto lens=pass->GetCamera();
                 mote::setLens(camera,lens->GetFocalLength(),lens->GetFStop(),lens->GetFocusDistance());
-                printf("hdMote pass camera shift=(%g,%g) radius=%g m focus=%g m\n",
-                       camera.shiftX,camera.shiftY,camera.radius,camera.focus);
+                const auto &range=lens->GetClippingRange();
+                mote::setClipping(camera,range.GetMin(),range.GetMax());
+                printf("hdMote pass camera shift=(%g,%g) radius=%g m focus=%g m range=(%g,%g) m\n",
+                       camera.shiftX,camera.shiftY,camera.radius,camera.focus,camera.nearClip,camera.farClip);
             }
             auto scene=mote::translate(GetRenderIndex()->GetTerminalSceneIndex(),width,height,pass->GetCamera()?&camera:nullptr);
             scene.settings.depth=sampling.depth;

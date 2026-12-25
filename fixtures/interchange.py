@@ -72,6 +72,14 @@ f 5/4/1 6/3/1 7/2/1 8/1/1
             baseColorFactor=[.8,.6,.4,1],baseColorTexture=dict(index=0),
             metallicFactor=.75,roughnessFactor=.8,metallicRoughnessTexture=dict(index=1)))],
         meshes=[dict(primitives=[dict(attributes=dict(POSITION=0,NORMAL=1,TEXCOORD_0=2),indices=3,material=0)])])
+    # A skipped orthographic view, a shared lens at a second pose under
+    # a scaled parent, and a finite perspective frustum around the cards.
+    doc["cameras"].extend([dict(type="orthographic",orthographic=dict(xmag=1,ymag=1,znear=0,zfar=10)),
+                           dict(type="perspective",perspective=dict(yfov=.6,znear=.5,zfar=2.25))])
+    doc["scenes"][0]["nodes"].extend([4,5,7])
+    doc["nodes"].extend([dict(camera=1),dict(translation=[.25,0,1],scale=[2,2,2],children=[6]),
+                         dict(name="Right card",camera=0,translation=[.25,0,.5]),
+                         dict(name="Window",camera=2,translation=[.125,0,2])])
     (folder/"Cards.gltf").write_text(json.dumps(doc))
     doc["buffers"][0]["uri"] = uri("application/octet-stream",data)
     for image,blob in zip(doc["images"],(color,mr)):

@@ -29,7 +29,7 @@ struct LightDistribution {
     uint splitVisibility,hasSun;
 };
 static_assert(sizeof(LightDistribution)==540 && sizeof(SkyCell)==32);
-struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0; }; // right/up span half the image
+struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0,farClip=0; }; // right/up span half the image
 struct Medium { float extinction,albedo,g,pad; };
 // A zero ceiling leaves the default fixed-budget pipeline untouched.
 // With a nonzero ceiling and zero noise, measure all samples without adaptation.

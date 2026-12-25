@@ -36,6 +36,8 @@ def camera_frame(matrix, projection, scale, camera=None):
     frame = dict(eye=world(matrix.translation * scale), forward=world(-z),
                  right=world(x / projection[0][0]), up=world(y / projection[1][1]),
                  shift=[projection[0][2], projection[1][2]])
+    if camera:
+        frame.update(near_clip=camera.clip_start*scale,far_clip=camera.clip_end*scale)
     if camera and camera.dof.use_dof:
         dof = camera.dof
         require(dof.aperture_blades == 0 and dof.aperture_ratio == 1 and not dof.focus_subtarget,
@@ -1207,6 +1209,7 @@ def scene_views(graph, lo, hi):
         matrix.translation = ob.matrix_world.translation
         camera = camera_frame(matrix,projection,scale)
         camera["near_clip"] = ob.data.clip_start*scale
+        camera["far_clip"] = ob.data.clip_end*scale
         if s.camera and ob.name == s.camera.name:
             active = len(views)
         view(ob.name,camera,width,height,min(radius,2))

@@ -229,7 +229,25 @@ def clip_mcp_test():
                 assert c.wait(job)["state"]=="complete"
                 assert any(c.read(job,"geom")) == (rev==original)
                 assert any(array("f",c.read(job,"rgba"))[::4]) == (rev==original)
-        print("MCP near clip edit, invalid inputs, navigation, geometry and beauty reset PASS")
+        def far(op,**args):
+            return dict(op=op,path="/camera/far_clip",**args)
+        for invalid in (-1,True,1000001,49,50,50.0000001):
+            c.call("edit",scene="studio",revision=cut,changes=[far("add",value=invalid)],error=True)
+        for invalid in (1.e-65,1.e-40,1.e6+.001):
+            c.call("edit",scene="studio",changes=[far("add",value=invalid)],error=True)
+        short = c.call("edit",scene="studio",changes=[far("add",value=.25)])["revision"]
+        assert c.call("inspect",scene="studio",revision=short,path="/camera/far_clip")["value"]==.25
+        assert c.call("navigate",scene="studio",revision=short,yaw=12,dry_run=True)["camera"]["far_clip"]==.25
+        reset = c.call("edit",scene="studio",revision=short,changes=[far("remove")])["revision"]
+        for backend in ("cpu","metal"):
+            def outputs(revision):
+                job=c.call("render",scene="studio",backend=backend,revision=revision,spp=2,aovs="geometry")["job"]
+                assert c.wait(job)["state"]=="complete"
+                return c.read(job,"geom"),c.read(job,"rgba")
+            geo,film=outputs(short)
+            assert not any(geo) and not any(array("f",film)[::4])
+            assert outputs(reset)==outputs(0)
+        print("MCP near and far clip edits, invalid inputs, navigation, geometry and beauty reset PASS")
 
 
 def geometry_test():
@@ -273,6 +291,13 @@ def geometry_test():
         hits = list(struct.iter_unpack("<4f4I",raw))
         assert [h[4] for h in hits]==[0,1,2,3,0] and all(h[7]==0 for h in hits)
         assert all(abs(h[0]-2)<1e-5 for h in hits[1:4])
+        # Both emitters are in front of the far plane, even the one
+        # reached after travelling more than 1.5 m along the tilted ray.
+        scene.write_text(json.dumps(dict(data,camera=dict(data["camera"],near_clip=.5,far_clip=1.5))))
+        render(label+"-range",backend=backend,scene=scene,aovs=True)
+        hits=list(struct.iter_unpack("<4f4I",(work/(label+"-range")/"frame.geom").read_bytes()))
+        assert [h[7] for h in hits]==[0,0,1,0,2] and all(h[4]==0 for h in hits)
+        assert [round(h[0],5) for h in hits]==[0,0,1,0,1]
     print("Geometry depth, axial clipping, normals, IDs, misses, two-sided lights, seed and lens invariance PASS")
 
 
@@ -307,6 +332,25 @@ def stage_units(usd):
             print(f"USD Z-up cm / Y-up m {backend} {w}x{h} linear L2 {err:.9g}, "
                   f"geometry max {maximum:.9g}, edge ties {ties}")
     authored = fixture.read_text()
+    for stage in (fixture,ROOT/"fixtures/lens.usda"):
+        optics=json.loads(command("snapshot",stage,program=usd))["camera"]
+        assert optics["near_clip"]==.25 and optics["far_clip"]==12
+    clipped=work/"clipped.usda"
+    for bad in ("-1, 12","1, 1","5, 4"):
+        clipped.write_text(authored.replace("25, 1200",bad))
+        command("validate",clipped,program=usd,fail=True)
+    clipped.write_text(authored.replace("25, 1200","25, 425"))
+    doc=json.loads(command("snapshot",clipped,program=usd))
+    assert doc["camera"]["near_clip"]==.25 and doc["camera"]["far_clip"]==4.25
+    saved=work/"clipped.mote"
+    saved.write_text(json.dumps(doc))
+    for backend in ("cpu","metal"):
+        a=render("clip-usd-"+backend,program=usd,backend=backend,scene=clipped,aovs=True)
+        b=render("clip-json-"+backend,backend=backend,scene=saved,aovs=True)
+        assert a==b and any(array("f",a)[::4])
+        assert a!=(work/f"lens-zup-cm-{backend}-160/frame.rgba").read_bytes()
+        assert (work/("clip-usd-"+backend)/"frame.geom").read_bytes()==(work/("clip-json-"+backend)/"frame.geom").read_bytes()
+    print("USD metre and centimetre camera clipping, invalid ranges and snapshot replay PASS")
     for units in ("0", "-0.01"):
         invalid = work / "bad-scale.usda"
         invalid.write_text(authored.replace("metersPerUnit = 0.01", "metersPerUnit = "+units))
@@ -654,7 +698,7 @@ def controls_test(c, tools):
     fields = schema["snapshot"]["properties"]
     assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment".split())
     assert fields["lights"]["items"] == fields["light"]
-    groups = dict(camera="eye forward right up shift radius focus near_clip", light="kind center u v emission intensity radius direction irradiance angle",
+    groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
                   medium="extinction albedo g", materials="kind color alpha ior absorption maps emission",
                   textures="width height tiles space wrap filter bias missing",
@@ -683,7 +727,7 @@ def controls_test(c, tools):
     c.call("inspect",scene="bad",view="snapshot",error=True)
     assert c.call("inspect", scene="studio")["value"] == original
     resolved = c.call("inspect", scene="studio", view="resolved")["value"]
-    assert resolved["camera"] == dict(original["camera"], shift=[0,0], radius=0, focus=0, near_clip=0)
+    assert resolved["camera"] == dict(original["camera"], shift=[0,0], radius=0, focus=0, near_clip=0, far_clip=0)
     assert resolved["instances"][0]["mask"] == 255
     assert resolved["materials"] == [dict(m,emission=[0]*3) if m["kind"]=="diffuse" else m
                                      for m in original["materials"]]
@@ -804,7 +848,7 @@ def controls_test(c, tools):
     full = json.loads(STUDIO.read_text())
     full.update(width=64, height=48,
                 camera=dict(eye=[1.4,1.2,4.8], forward=[-.28,0,-.96], right=[.48,0,-.14],
-                            up=[0,.375,0], shift=[.02,.04], radius=.025, focus=5, near_clip=.125),
+                            up=[0,.375,0], shift=[.02,.04], radius=.025, focus=5, near_clip=.125, far_clip=125),
                 light=dict(center=[1,4,-.5], u=[.9,0,0], v=[0,0,1], emission=[20,16,12]))
     full["environment"] = dict(width=2,height=1,pixels=[[.1,.25,.4],[3,.2,.1]],
                                rotation=25,intensity=.3,sampling="uniform")

@@ -37,7 +37,8 @@ struct Reader {
     std::set<unsigned> visited;
     std::map<unsigned,std::vector<Primitive>> built;
     std::vector<Matrix> poses;
-    NSMutableArray *cameras=[NSMutableArray array];
+    NSMutableArray *cameras=[NSMutableArray array],*views=[NSMutableArray array];
+    unsigned cameraCount=0;
     unsigned lights=0;
     explicit Reader(Model &m):model(m),doc(m),materials(doc) {}
 
@@ -126,31 +127,50 @@ struct Reader {
             }
         }
         if (node[@"camera"]) {
-            auto c=doc.entry(@"cameras",index(node[@"camera"]));
-            [cameras addObject:c]; poses.push_back(world);
+            unsigned lens=index(node[@"camera"]);
+            auto c=doc.entry(@"cameras",lens);
+            ++cameraCount;
+            if ([str(c[@"type"]) isEqual:@"perspective"]) {
+                check(views.count<4096,"Too many glTF perspective cameras");
+                [cameras addObject:c];
+                poses.push_back(world);
+                [views addObject:@{@"index":@(cameras.count),@"node":@(ix),@"lens":@(lens),
+                                   @"name":label(node,label(c,@"Perspective"))}];
+            }
         }
         if (node[@"extensions"] && record(node[@"extensions"])[@"KHR_lights_punctual"]) ++lights;
         for (id child:list(node[@"children"]?:@[])) visit(index(child),world,depth+1);
     }
     NSDictionary *camera() {
-        if (![model.options[@"view"] isEqual:@"camera"]) return nil;
-        for (unsigned i=0;i<cameras.count;++i) {
-            NSDictionary *cam=cameras[i];
-            if (![str(cam[@"type"]) isEqual:@"perspective"]) continue;
-            auto lens=record(cam[@"perspective"]);
-            double fov=scalar(lens[@"yfov"]),aspect=scalar(lens[@"aspectRatio"]?:@1.6);
-            check(fov>0 && fov<M_PI && aspect>0 && scalar(lens[@"znear"])>0,"Invalid glTF camera");
-            auto &m=poses[i];
-            auto x=normalize(m.columns[0].xyz),y=normalize(m.columns[1].xyz),f=-normalize(m.columns[2].xyz);
-            auto eye=m.columns[3].xyz;
-            double focus=std::max(.01,dot(model.bounds.centre()-eye,f));
-            double h=tan(fov*.5);
-            model.extra[@"camera"]=label(cam,@"Perspective");
-            [model.warnings addObject:@"Using a perspective camera without near or far clipping."];
-            return @{@"eye":components3(eye),@"forward":components3(f),@"right":components3(x*h*aspect),
-                     @"up":components3(y*h),@"focus":@(focus)};
+        unsigned requested=[model.options[@"camera"] unsignedIntValue];
+        model.extra[@"cameras"]=views;
+        model.extra[@"selected"]=@0;
+        if (![model.options[@"view"] isEqual:@"camera"]) {
+            check(!requested,"Select the camera view to use a numbered glTF camera");
+            return nil;
         }
-        throw std::runtime_error("No perspective camera in this scene. Choose a fitted view.");
+        check(cameras.count,"No perspective camera in this scene. Choose a fitted view.");
+        unsigned i=requested?requested-1:0;
+        check(i<cameras.count,"No such glTF perspective camera");
+        auto lens=record(cameras[i][@"perspective"]);
+        double fov=scalar(lens[@"yfov"]),aspect=scalar(lens[@"aspectRatio"]?:@1.6);
+        double front=scalar(lens[@"znear"])*model.scale;
+        check(fov>0 && fov<M_PI && aspect>0 && float(front)>0,"Invalid glTF camera");
+        auto &m=poses[i];
+        auto x=normalize(m.columns[0].xyz),y=normalize(m.columns[1].xyz),f=-normalize(m.columns[2].xyz);
+        auto eye=m.columns[3].xyz;
+        double focus=std::max(.01,dot(model.bounds.centre()-eye,f));
+        double h=tan(fov*.5);
+        NSMutableDictionary *result=[@{@"eye":components3(eye),@"forward":components3(f),@"right":components3(x*h*aspect),
+                       @"up":components3(y*h),@"focus":@(focus),@"near_clip":@(front)} mutableCopy];
+        if (lens[@"zfar"]) {
+            double back=scalar(lens[@"zfar"])*model.scale;
+            check(float(back)>float(front),"Invalid glTF far clip distance");
+            result[@"far_clip"]=@(back);
+        }
+        model.extra[@"camera"]=views[i][@"name"];
+        model.extra[@"selected"]=@(i+1);
+        return result;
     }
     NSDictionary *read() {
         NSArray *roots;
@@ -176,7 +196,7 @@ struct Reader {
         auto animation=list(doc.root[@"animations"]?:@[]).count;
         model.skipped[@"animations"]=@(animation);
         model.skipped[@"lights"]=@(lights);
-        model.skipped[@"cameras"]=@(cameras.count-(selected?1:0));
+        model.skipped[@"cameras"]=@(cameraCount-(selected?1:0));
         model.extra[@"nodes"]=@(visited.size());
         if (animation) [model.warnings addObject:@"Animation was skipped. Only the initial node transforms are shown."];
         [model.warnings addObject:selected?@"Two studio lights replace scene lighting.":@"A fitted camera and two studio lights replace the source rig."];

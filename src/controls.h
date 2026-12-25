@@ -55,6 +55,8 @@ inline NSDictionary *controls() {
             @"radius":@{@"type":@"number",@"minimum":@0,@"default":@0,@"description":@"Pupil radius in metres. Zero is pinhole."},
             @"near_clip":@{@"type":@"number",@"minimum":@0,@"maximum":@1000000,@"default":@0,
                            @"description":@"Primary visibility starts at this axial distance in metres. Zero disables clipping."},
+            @"far_clip":@{@"type":@"number",@"minimum":@0,@"maximum":@1000000,@"default":@0,
+                          @"description":@"End primary visibility at this axial distance in metres, beyond near_clip. Zero disables the far plane."},
             @"focus":@{@"type":@"number",@"default":@0,@"description":@"Axial metres. Must be positive with nonzero radius."}
         });
         auto strength=[](NSString *desc) {
@@ -364,7 +366,8 @@ inline NSDictionary *controls() {
         result[@"import_obj"]=obj;
         auto gltf=commonImport();
         gltf[@"uv_transform"]=option(@[@"source",@"identity"],@"Use KHR_texture_transform per map or inspect the selected UV set before placement.");
-        gltf[@"view"]=option(@[@"perspective",@"front",@"top",@"camera"],@"Use a fitted view or the first perspective camera in the selected scene.");
+        gltf[@"view"]=option(@[@"perspective",@"front",@"top",@"camera"],@"Use a fitted view or a perspective camera from the scene.");
+        gltf[@"camera"]=integer(0,4096,@0,@"With view camera, zero uses the first perspective pose. Select a numbered entry from report.cameras. Fitted views require zero.");
         gltf[@"shading"]=option(@[
 #ifdef MOTE_PBR
             @"openpbr",

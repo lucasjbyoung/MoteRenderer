@@ -112,7 +112,37 @@ def exercise(work,command):
     camera=convert(bound,"--view","camera")["snapshot"]
     assert (camera["width"],camera["height"])==(900,600)
     assert camera["camera"]["eye"]==[.125,0,3] and math.isclose(camera["camera"]["up"][1],math.tan(.27))
+    assert camera["camera"]["near_clip"]==.01 and "far_clip" not in camera["camera"]
     assert film(camera,"from-camera")!=original["Bound"]
+    views=[dict(index=1,name="Product",node=3,lens=0),dict(index=2,name="Right card",node=6,lens=0),
+           dict(index=3,name="Window",node=7,lens=2)]
+    assert schema["import_gltf"]["camera"]["default"]==0
+    poses={}
+    for path in (cards,bound):
+        summary=originals[path]["report"]
+        assert summary["cameras"]==views and summary["selected"]==0 and summary["skipped"]["cameras"]==4
+        for i in (1,2,3):
+            item=convert(path,"--view","camera","--camera",str(i))
+            report=item["report"]
+            assert report["selected"]==report["settings"]["camera"]==i
+            assert report["camera"]==views[i-1]["name"] and report["skipped"]["cameras"]==3
+            assert item["snapshot"]==poses.setdefault(i,item["snapshot"])
+        command("import-gltf",path,"--camera","1",fail=True)
+        command("import-gltf",path,"--view","camera","--camera","4",fail=True)
+    assert poses[1]==camera
+    assert poses[2]["camera"]==dict(camera["camera"],eye=[.75,0,2],focus=2)
+    assert poses[3]["width"]==960 and poses[3]["camera"]["far_clip"]==2.25
+    cm=convert(bound,"--view","camera","--camera","3","--units","cm")["snapshot"]["camera"]
+    assert cm["eye"]==[.00125,0,.02] and cm["near_clip"]==.005 and cm["far_clip"]==.0225
+    camera_frame=film(poses[2],"right-card")
+    assert camera_frame!=original["Bound"]
+    # Geometry lies at axial depth 2. Replacing the finite plane by an
+    # unbounded one must leave even the oblique pixels unchanged.
+    for backend in ("cpu","metal"):
+        unlimited=deepcopy(poses[3])
+        unlimited["camera"].pop("far_clip")
+        lit=film(poses[3],"window-"+backend,backend)
+        assert lit==film(unlimited,"unclipped-"+backend,backend) and any(array("f",lit)[::4])
     assert convert(bound,"--textures","ignore")["report"]["maps"][0]["status"]=="ignored"
 
     # A cut-out corner, both windings. Fan triangulation would cover the notch.
@@ -214,6 +244,11 @@ def exercise(work,command):
         test.write_text(json.dumps(broken))
         command("import-gltf",test,fail=True)
     command("import-gltf",placed,"--uv-transform","broken",fail=True)
+    for bad in (0,.5,.2):
+        clipped=deepcopy(source)
+        clipped["cameras"][2]["perspective"]["zfar"]=bad
+        test.write_text(json.dumps(clipped))
+        command("import-gltf",test,"--view","camera","--camera","3",fail=True)
     # Parent scales by 2 and 3, then rotates 90 degrees about Z and translates.
     doc=deepcopy(source)
     doc["nodes"][0].update(rotation=[0,0,2**-.5,2**-.5],scale=[2,3,1])
@@ -271,10 +306,10 @@ def exercise(work,command):
     grid.unlink()
     grid.write_bytes(backup)
     other={"obj":dict(normals="flat",units="ft",up_axis="z",colour_space="srgb",view="top",textures="ignore"),
-           "gltf":dict(shading="diffuse",uv_transform="identity",units="cm",up_axis="z",view="top",textures="ignore")}
+           "gltf":dict(shading="diffuse",uv_transform="identity",units="cm",up_axis="z",view="top",textures="ignore",camera=0)}
     replay={}
     for kind,path in (("obj",paper),("gltf",cards)):
-        flags=[a for key,value in other[kind].items() for a in ("--"+key.replace("_","-"),value)]
+        flags=[a for key,value in other[kind].items() for a in ("--"+key.replace("_","-"),str(value))]
         result=convert(path,*flags)
         replay[kind]=film(result["snapshot"],"replay-"+kind)
         assert replay[kind]!=original[path.stem]
@@ -314,6 +349,16 @@ def exercise(work,command):
                     result=client.call(tool,scene=label,relink_packed=[dict(material=0,texture="grid A")])
                     assert result["report"]["maps"][1]["status"]=="relinked"
                     assert render(label,result["revision"])!=original[label]
+                assert render(label,0)==original[label]
+            for label in ("Cards","Bound"):
+                for value in (True,-1,.5,4,4097):
+                    client.call("import_gltf",scene=label,view="camera",camera=value,error=True)
+                client.call("import_gltf",scene=label,view="top",camera=2,error=True)
+                before=client.call("import_gltf",scene=label,view="camera",camera=2,dry_run=True)
+                assert before["revision"] is None and before["report"]["cameras"]==views
+                right=client.call("import_gltf",scene=label,view="camera",camera=2)
+                assert right["report"]["settings"]["camera"]==right["report"]["selected"]==2
+                assert render(label,right["revision"])==camera_frame
                 assert render(label,0)==original[label]
             assert render("Placed",0)==placed_frame
             client.call("import_gltf",scene="Placed",uv_transform="bogus",error=True)

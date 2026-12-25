@@ -306,6 +306,11 @@ struct Inspector: View {
                         camera("near_clip",$0)
                     }.frame(width:98)
                 }
+                SettingRow(title:"Far clip (m)") {
+                    ValueField(title:"Far clip",value:cam["far_clip"] as? Double ?? 0,digits:4,range:0...1e6) {
+                        camera("far_clip",$0)
+                    }.frame(width:98)
+                }.help("Zero turns the far plane off. Otherwise use a distance beyond the near plane.")
                 SettingRow(title:"Pupil radius (m)") {
                     ValueField(title:"Radius",value:radius,digits:4,range:0...1000) { v in
                         var c = cam

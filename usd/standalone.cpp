@@ -53,6 +53,7 @@ Snapshot loadStage(const char *path) {
     c.eye=metric(c.eye);
     c.forward=orient(c.forward); c.right=orient(c.right); c.up=orient(c.up);
     c.radius*=float(units); c.focus*=float(units);
+    setClipping(c,c.nearClip*float(units),c.farClip*float(units));
     scene.validate();
     return scene;
 }
