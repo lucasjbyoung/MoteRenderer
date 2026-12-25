@@ -23,10 +23,25 @@ def verify(info,log=None):
     assert (gpu["geometry_ms"]>0)==geometry
     assert gpu["acceleration_bytes"]>0
     if gpu["acceleration_reused"]:
-        assert gpu["scratch_peak_bytes"]==gpu["acceleration_ms"]==0
+        assert gpu["scratch_peak_bytes"]==gpu["acceleration_ms"]==gpu["acceleration_wall_ms"]==0
     else:
         assert gpu["acceleration_ms"]>0 and gpu["scratch_peak_bytes"]>0
+        assert 0<gpu["acceleration_wall_ms"]<=perf["setup_ms"]
+    shaders=gpu["shaders"]
+    assert shaders["library_ms"]+shaders["pipeline_ms"]+gpu["acceleration_wall_ms"]<=info["render_ms"]
+    for key,count in (("library","libraries"),("pipeline","pipelines")):
+        wall_ms=shaders[key+"_ms"]
+        assert wall_ms>=0 and shaders[count]>=0 and (wall_ms>0)==bool(shaders[count])
+        if log is not None:
+            lines=[line for line in log.splitlines() if line.startswith("Mote Metal "+key+" ")]
+            assert len(lines)==shaders[count]
+            measured=sum(float(line.split("wall=")[1].split()[0]) for line in lines)
+            assert abs(measured-wall_ms)<=len(lines)*.000501
     if log is not None:
+        builds=[line for line in log.splitlines() if line.startswith("AS meshes=")]
+        assert len(builds)==int(not gpu["acceleration_reused"])
+        if builds:
+            assert abs(float(builds[0].split("wall=")[1].split()[0])-gpu["acceleration_wall_ms"])<=.000501
         for group,prefix in (("beauty","Mote Metal samples="),("geometry","Mote Metal geometry ")):
             times=[float(line.split("command=")[1].split()[0]) for line in log.splitlines() if line.startswith(prefix)]
             assert len(times)==gpu[group+"_commands"]
@@ -50,12 +65,12 @@ def exercise(work,command):
     with subprocess.Popen([ROOT/"build/mote-render","--preview-session"],cwd=folder,text=True,
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
         try:
-            # First draw builds, second reuses, a changed vertex invalidates.
-            for i in range(3):
-                if i==2:
+            # Introduce geometry output separately from geometry and shader reuse.
+            for i,aovs in enumerate(("none","geometry","geometry","geometry")):
+                if i==3:
                     doc["meshes"][0]["vertices"][0][0]-=.1
                     source.write_text(json.dumps(doc))
-                proc.stdin.write("65 42 geometry\n")
+                proc.stdin.write(f"65 42 {aovs}\n")
                 proc.stdin.flush()
                 lines=[]
                 for line in proc.stdout:
@@ -66,9 +81,14 @@ def exercise(work,command):
                 (folder/"out").rename(dest)
                 info=json.loads((dest/"result.json").read_text())
                 verify(info,"".join(lines))
-                assert info["performance"]["metal"]["acceleration_reused"]==(i==1)
-                if i<2:
+                gpu=info["performance"]["metal"]
+                assert gpu["acceleration_reused"]==(i in (1,2))
+                assert gpu["shaders"]["libraries"]==int(i==0)
+                assert gpu["shaders"]["pipelines"]==int(i<2)
+                if i<3:
                     assert (dest/"frame.rgba").read_bytes()==(out/"frame.rgba").read_bytes()
+                    if i:
+                        assert (dest/"frame.geom").read_bytes()==(out/"frame.geom").read_bytes()
                 print(f"Profile draw {i} setup {info['performance']['setup_ms']:.3f} ms "
                       f"GPU beauty {info['performance']['metal']['beauty_ms']:.3f} ms")
         finally:

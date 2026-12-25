@@ -60,6 +60,7 @@ struct ResultFrame {
     let image: MRImage
     let shot: Shot
     let elapsed: Double
+    let firstPreview: Double?
 }
 
 enum Output: String {
@@ -572,7 +573,7 @@ final class Workspace: ObservableObject {
                     if phase == "Cancelling" { finishCancel(); return }
                     let elapsed = Date().timeIntervalSince(begin)
                     previous = completed
-                    completed = ResultFrame(image:result,shot:request,elapsed:elapsed)
+                    completed = ResultFrame(image:result,shot:request,elapsed:elapsed,firstPreview:firstPreview)
                     rendering = false; job = nil; preview = nil; phase = "Render complete"
                 }
             } catch {

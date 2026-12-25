@@ -25,14 +25,16 @@ inline double finish(Command cmd) {
 struct Device {
     id<MTLDevice> gpu;
     id<MTLCommandQueue> queue;
-    id<MTLLibrary> library;
-    explicit Device(NSArray<NSString*> *files,NSString *base=@"src") {
+    id<MTLLibrary> library=nil;
+    Device() {
         gpu=MTLCreateSystemDefaultDevice();
         check(gpu && gpu.supportsRaytracing,"Metal ray tracing unavailable, choose the CPU backend");
         queue=[gpu newCommandQueue];
         check(queue!=nil,"No command queue");
-        library=compile(files,base);
         printf("Metal RT device=%s workingSet=%llu\n",gpu.name.UTF8String,(unsigned long long)gpu.recommendedMaxWorkingSetSize);
+    }
+    explicit Device(NSArray<NSString*> *files,NSString *base=@"src"):Device() {
+        library=compile(files,base);
     }
     id<MTLLibrary> compile(NSArray<NSString*> *files,NSString *base,bool layered=false) const {
         NSError *err=nil;
@@ -92,7 +94,7 @@ struct Acceleration {
     AS top;
     Buffer vertices,indices;
     size_t scratchPeak=0, storage=0;
-    double gpuMs=0;
+    double gpuMs=0,wallMs=0;
     AS build(const Device& d, MTLAccelerationStructureDescriptor *desc) {
         @autoreleasepool {
             auto sizes=[d.gpu accelerationStructureSizesWithDescriptor:desc];
@@ -149,8 +151,9 @@ struct Acceleration {
         scene.instanceDescriptorBuffer=d.upload(instances);
         scene.instanceCount=instances.size();
         top=build(d,scene);
+        wallMs=ms(start);
         printf("AS meshes=%zu instances=%zu build wall=%.3f ms commands=%.3f ms AS=%zu scratchMax=%zu input=%zu deviceNow=%zu bytes\n",
-               g.meshes.size(),instances.size(),ms(start),gpuMs,storage,scratchPeak,
+               g.meshes.size(),instances.size(),wallMs,gpuMs,storage,scratchPeak,
                size_t(vertices.allocatedSize+indices.allocatedSize+scene.instanceDescriptorBuffer.allocatedSize),
                size_t(d.gpu.currentAllocatedSize));
     }

@@ -437,7 +437,10 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     if (backend=="metal") {
         auto gpu=renderer->gpuStats();
         NSMutableDictionary *device=[@{
+            @"shaders":@{@"library_ms":@(gpu.shaders.libraryMs),@"libraries":@(gpu.shaders.libraries),
+                         @"pipeline_ms":@(gpu.shaders.pipelineMs),@"pipelines":@(gpu.shaders.pipelines)},
             @"acceleration_ms":@(gpu.accelerationMs),@"acceleration_reused":@(gpu.reused),
+            @"acceleration_wall_ms":@(gpu.accelerationWallMs),
             @"acceleration_bytes":@(gpu.accelerationBytes),@"scratch_peak_bytes":@(gpu.scratchBytes),
             @"texel_bytes":@(gpu.textureBytes),
             @"displacement_ms":@(gpu.displacementMs),@"displacement_commands":@(gpu.displacementCommands),

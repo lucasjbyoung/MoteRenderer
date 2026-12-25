@@ -207,6 +207,7 @@ private struct Examples: View {
 
 private struct Status: View {
     @ObservedObject var model: Workspace
+    @State private var timings = false
     func time(_ elapsed:Double) -> String {
         if elapsed < 60 { return String(format:"%.2f s",elapsed) }
         return String(format:"%d:%02d",Int(elapsed)/60,Int(elapsed)%60)
@@ -232,7 +233,13 @@ private struct Status: View {
             } else if let result = model.completed {
                 VerticalRule().frame(height:14)
                 Text("\(shot.spp) \(shot.adaptive ? "max spp" : "spp")")
-                Label(time(result.elapsed),systemImage:"timer")
+                Button { timings.toggle() } label: {
+                    Label(time(result.elapsed),systemImage:"timer")
+                }.buttonStyle(.plain).foregroundStyle(Theme.accent)
+                    .help("Show render timings").accessibilityLabel("Show render timings, \(time(result.elapsed))")
+                    .popover(isPresented:$timings,arrowEdge:.top) {
+                        TimingDetails(report:TimingReport(result,device:model.deviceName))
+                    }
             }
             if let url = model.lastExport, !busy {
                 Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {

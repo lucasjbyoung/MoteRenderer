@@ -11,6 +11,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,readonly,nullable) NSData *geometry;
 @property(nonatomic,readonly) NSUInteger width, height, samples;
 @property(nonatomic,readonly) double gpuMilliseconds;
+@property(nonatomic,readonly) double libraryMilliseconds, pipelineMilliseconds, accelerationWallMilliseconds;
+@property(nonatomic,readonly) NSUInteger librariesCreated, pipelinesCreated;
+@property(nonatomic,readonly) BOOL accelerationReused;
 - (BOOL)writePassesAt:(NSString *)folder format:(NSString *)format error:(NSError **)error;
 - (BOOL)encodeAt:(NSString *)stem error:(NSError **)error;
 @end

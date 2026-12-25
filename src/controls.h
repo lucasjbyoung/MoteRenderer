@@ -268,8 +268,14 @@ inline NSDictionary *controls() {
             @"resolve_ms":@"Wall time for readback, validation, optional geometry and statistics.",
             @"write_ms":@"Wall time for image and raw output before metadata and publication.",
             @"metal":@{
-                @"units":@"Completed GPU command time in ms inside the wall stages. Memory in bytes.",
+                @"units":@"Shader setup and acceleration_wall_ms use host wall time. Other timings use GPU command timestamps. All times in ms within the render. Memory in bytes.",
+                @"shaders":@{
+                    @"library_ms":@"Wall time for source reads and Metal library creation on cache misses.",
+                    @"libraries":@"Number of Metal libraries created for this frame.",
+                    @"pipeline_ms":@"Wall time for function selection, specialization and compute pipeline creation on cache misses.",
+                    @"pipelines":@"Number of compute pipelines created for this frame."},
                 @"acceleration_ms":@"Build commands only. Zero on cache reuse.",
+                @"acceleration_wall_ms":@"Wall time for validation, uploads, acceleration structure builds and waits. Includes acceleration_ms. Zero on reuse.",
                 @"acceleration_reused":@"Reused acceleration structures and static geometry.",
                 @"acceleration_bytes":@"Resident acceleration structures.",
                 @"scratch_peak_bytes":@"Largest build scratch allocation in this render.",

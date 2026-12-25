@@ -147,10 +147,17 @@ inline Snapshot renderVisibility(Snapshot s) {
     return s;
 }
 
-// Aggregate completed GPU commands on the submitting thread. Command
-// timestamps are part of render wall time, not an additional time cost.
+// Host wall time for work done on a shader cache miss. A driver may
+// return cached code even when the application creates a new object.
+struct ShaderSetup {
+    double libraryMs=0,pipelineMs=0;
+    uint libraries=0,pipelines=0;
+};
+
+// Setup and GPU command times are both included in render wall time.
 struct GpuProfile {
-    double accelerationMs=0,displacementMs=0,beautyMs=0,geometryMs=0;
+    ShaderSetup shaders{};
+    double accelerationMs=0,accelerationWallMs=0,displacementMs=0,beautyMs=0,geometryMs=0;
     size_t accelerationBytes=0,scratchBytes=0,textureBytes=0;
     uint beautyCommands=0,geometryCommands=0,displacementCommands=0;
     bool reused=false;
@@ -202,9 +209,10 @@ public:
         Snapshot::validateCamera(camera);
         frame.camera=camera;
         spp=0;
+        gpuProfile.shaders={};
         gpuProfile.beautyMs=gpuProfile.geometryMs=0;
         gpuProfile.beautyCommands=gpuProfile.geometryCommands=0;
-        gpuProfile.accelerationMs=gpuProfile.displacementMs=0;
+        gpuProfile.accelerationMs=gpuProfile.accelerationWallMs=gpuProfile.displacementMs=0;
         gpuProfile.displacementCommands=0;
         gpuProfile.scratchBytes=0;
         gpuProfile.reused=gpuProfile.accelerationBytes!=0;

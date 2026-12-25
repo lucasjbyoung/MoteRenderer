@@ -71,7 +71,14 @@ static void report(NSError **error,const std::exception &e) {
             static_assert(sizeof(GeometrySample)==32);
             _geometry=[NSData dataWithBytes:g.data() length:g.size()*sizeof(GeometrySample)];
         }
-        _gpuMilliseconds=renderer.gpuStats().beautyMs;
+        auto stats=renderer.gpuStats();
+        _gpuMilliseconds=stats.beautyMs;
+        _libraryMilliseconds=stats.shaders.libraryMs;
+        _pipelineMilliseconds=stats.shaders.pipelineMs;
+        _librariesCreated=stats.shaders.libraries;
+        _pipelinesCreated=stats.shaders.pipelines;
+        _accelerationWallMilliseconds=stats.accelerationWallMs;
+        _accelerationReused=stats.reused;
     }
     return self;
 }

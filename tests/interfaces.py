@@ -163,6 +163,8 @@ def filter_preview(work,frame,texture,checker):
                 (folder/"out").rename(dest)
                 gpu=json.loads((dest/"result.json").read_text())["performance"]["metal"]
                 assert gpu["acceleration_reused"]==bool(i)
+                assert gpu["shaders"]["libraries"]==int(i==0)
+                assert gpu["shaders"]["pipelines"]==int(i in (0,2,3,4))
                 assert gpu["mapped"]==dict(anisotropic=method=="anisotropic4",
                     glass_footprints=uses_glass and method in ("trilinear","anisotropic4"))
                 raw=(dest/"frame.rgba").read_bytes()
@@ -712,6 +714,8 @@ def controls_test(c, tools):
     assert c.call("describe",section="comparison")["comparison"]==schema["comparison"]==native["comparison"]
     assert tools["mote_compare"]["inputSchema"]["properties"]["region"]==native["comparison"]["region"]
     assert c.call("describe",section="performance")["performance"]==schema["performance"]==native["performance"]
+    assert set(schema["performance"]["metal"]["shaders"])=={"libraries","library_ms","pipelines","pipeline_ms"}
+    assert "acceleration_wall_ms" in schema["performance"]["metal"]
     assert c.call("describe", section="render")["render"] == schema["render"]
     assert "render" not in c.call("describe", section="snapshot")
     native["render"]["format"]["default"] = "all"  # preserve MCP's original output set
@@ -804,6 +808,10 @@ def controls_test(c, tools):
         direct=json.loads((out/"result.json").read_text())
         performance.verify(result)
         performance.verify(direct)
+        if backend=="metal":
+            for report in (direct,result):
+                timings=report["performance"]["metal"]["shaders"]
+                assert timings["libraries"]==1 and timings["pipelines"]==2
         assert result["sample_stats"] == direct["sample_stats"]
         for fmt in ("geom", "rgba","stats"):
             assert c.read(result["job"], fmt) == (out / ("frame."+fmt)).read_bytes()

@@ -60,8 +60,9 @@ def window(work):
                     out = root / "build/app-captures"
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
-                    subprocess.run(["screencapture", "-x", "-o", "-l", str(number), path], check=True)
-                if line.startswith(("External ", "Surface ", "Field ", "Preset ", "RENDER ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                    target = int(line.split()[2]) if line.startswith("CHECK Timings ") else number
+                    subprocess.run(["screencapture", "-x", "-o", "-l", str(target), path], check=True)
+                if line.startswith(("External ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
             assert proc.wait(timeout=5) == 0, "".join(log[-20:])
         finally:
@@ -78,7 +79,7 @@ def window(work):
     else:
         if "--launch-model" in sys.argv:
             assert "Cancelled initial model preview" in text
-        checks = ("Mote Metal samples=[0,13)", "Mote Metal geometry pixels=307200", "CHECK Light", "CHECK Compare")
+        checks = ("Mote Metal samples=[0,13)", "Mote Metal geometry pixels=307200", "CHECK Light", "CHECK Compare", "CHECK Timings")
     for token in ("Metal RT device=", "Mote app PASS", *checks):
         assert token in text, token
     print("Peak child RSS %.1f MiB" % (resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2**20))

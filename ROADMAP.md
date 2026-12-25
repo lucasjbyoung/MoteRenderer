@@ -84,6 +84,7 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 
 - [x] Stage a [relocatable baseline and exercise signed discovery](docs/RESULTS.md#private-update-rehearsal) with a temporary signing key, isolated application identifier, private feed and real packaged Metal render.
 - [x] [Cross-build for macOS 15.0](docs/RESULTS.md#mac-deployment-targets). Verify the compiled minimum OS, parser and raw frame agreement on the development Mac. Use the arm64 executable minimum for package metadata and the private test feeds.
+- [x] [Run Studio on a second GPU generation](docs/RESULTS.md#macbook-air-studio-check). A private Developer ID build rendered on an 8 GiB M2 MacBook Air on macOS 27.4. Check CPU agreement, exact Metal replay, drawable presentation and layout at 1710 × 1107 points.
 - [ ] Test on macOS 15 itself. Verify the advertised features on a clean Mac without the checkout, Homebrew or development SDKs. Test the packaged GPL adapter on a second machine. Complete the dependency and notice review before including optional layered, EXR or upstream USD components.
 - [x] Add **Mote → Check for Updates…** and **Settings → Updates** with the installed version, last check, release notes, separate automatic check and installation preferences, and a persistent channel picker. Keep manual checks available when scheduled checks are off.
 - [x] Default to **Release**. Allow **Beta** to receive eligible newer prereleases and stable builds. Switching back stops beta offers and waits for a newer stable build. Exclude branch builds and ordinary CI artifacts.
@@ -97,7 +98,8 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 - [x] Open [Studio](fixtures/studio.mote) through macOS document services. Match the [Metal CLI baseline](docs/RESULTS.md#standalone-app-progress-baseline) in the native app. Cancel mid-render, supersede an active job with a camera edit, restart and reopen a saved scene. Verify [linear CLI and MCP replay](docs/RESULTS.md#native-macos-workspace) with matching settings.
 - [x] Exercise 3DS with [Fold](fixtures/fold.py), broken data, missing textures and the larger [Knot](fixtures/knot.py). Compare Fold with a hand-built native reference. Log conversion, visible preview, final rendering, memory and matching CLI and MCP outputs.
 - [x] Compare [original OBJ, glTF and GLB fixtures](fixtures/interchange.py) with a hand-built scene, independent exports and the app, CLI and MCP films.
-- [ ] Review the UI on laptop and external displays, including dense lists of missing assets. Repeat the reference and replay checks for each additional format.
+- [x] [Measure first and repeated Metal setup](docs/RESULTS.md#metal-startup-timings) separately from shading in the Mac app, CLI and MCP. Preserve byte-identical Studio output across fresh processes and cache hits.
+- [ ] Repeat the instrumented render on the Air. Check Atelier, PNG export, smaller laptop layouts, external displays and dense lists of missing assets. Repeat the reference and replay checks for each additional format.
 
 ## Product direction
 

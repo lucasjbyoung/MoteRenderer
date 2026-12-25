@@ -29,22 +29,47 @@ struct StaticGeometry {
 struct MetalCache::Impl {
     NSString *base;
     Device device;
+    // Attribute a miss to the requesting frame, including lazy creation
+    // during displacement or readGeometry. Other live frames share the cache.
+    id<MTLLibrary> library(ShaderSetup &setup,NSArray<NSString*> *files,bool layered=false) {
+        auto start=Time::now();
+        auto result=device.compile(files,base,layered);
+        double wall=ms(start);
+        setup.libraryMs+=wall;
+        ++setup.libraries;
+        printf("Mote Metal library %s wall=%.3f ms\n",layered?"layered":"base",wall);
+        return result;
+    }
+    Pipeline pipeline(ShaderSetup &setup,NSString *name,id<MTLLibrary> source=nil,int variant=-1) {
+        auto start=Time::now();
+        auto result=device.pipeline(name,source,variant);
+        double wall=ms(start);
+        setup.pipelineMs+=wall;
+        ++setup.pipelines;
+        printf("Mote Metal pipeline %s variant=%d wall=%.3f ms\n",name.UTF8String,variant,wall);
+        return result;
+    }
+    void loadBase(ShaderSetup &setup) {
+        if (!device.library)
+            device.library=library(setup,@[@"trace.h",@"geometry.h",@"transport.h",@"surface_types.h",@"tables.h",
+                @"shading.h",@"path.h",@"integrate.h",@"moments.h",@"path.metal"]);
+    }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
     Pipeline layeredMeasured[16]={};
     Pipeline displacement=nil;
-    void loadLayered() {
+    void loadLayered(ShaderSetup &setup) {
         if (!layeredLibrary) {
             NSString *model=[[NSFileManager defaultManager] fileExistsAtPath:[base stringByAppendingPathComponent:@"pbr.metal"]]
                               ?@"pbr.metal":@"../build/pbr/pbr.metal";
-            layeredLibrary=device.compile(@[@"trace.h",@"geometry.h",@"transport.h",@"surface_types.h",@"program.h",
-                        @"tables.h",@"shading.h",@"path.h",@"integrate.h",model,@"moments.h",@"path.metal"],base,true);
+            layeredLibrary=library(setup,@[@"trace.h",@"geometry.h",@"transport.h",@"surface_types.h",@"program.h",
+                        @"tables.h",@"shading.h",@"path.h",@"integrate.h",model,@"moments.h",@"path.metal"],true);
         }
     }
-    double displace(const Displacement &d,const TextureAtlas &atlas,const std::vector<DetailPoint> &points,
+    double displace(ShaderSetup &setup,const Displacement &d,const TextureAtlas &atlas,const std::vector<DetailPoint> &points,
                   std::vector<float3> &out) { @autoreleasepool {
-        loadLayered();
-        if (!displacement) displacement=device.pipeline(@"displaceMesh",layeredLibrary,1);
+        loadLayered(setup);
+        if (!displacement) displacement=pipeline(setup,@"displaceMesh",layeredLibrary,1);
         auto input=device.upload(points);
         auto upload=[&](const auto &v){return v.empty()?input:device.upload(v);};
         auto output=device.allocate(out.size()*sizeof(float3));
@@ -63,19 +88,16 @@ struct MetalCache::Impl {
         printf("Metal displacement corners=%zu GPU=%.3f ms\n",points.size(),ms);
         return ms;
     }}
-    Pipeline layers(uint variant) {
-        loadLayered();
+    Pipeline layers(ShaderSetup &setup,uint variant) {
+        loadLayered(setup);
         auto &pipe=layeredMeasured[variant];
-        if (!pipe) pipe=device.pipeline(@"integrateMeasured",layeredLibrary,int(variant));
+        if (!pipe) pipe=pipeline(setup,@"integrateMeasured",layeredLibrary,int(variant));
         return pipe;
     }
 #endif
     Pipeline basic[2]={},measuredPipeline[8]={},compactPipeline=nil,geometryPipeline[2]={};
     std::shared_ptr<StaticGeometry> current;
-    explicit Impl(const char *dir):
-        base([NSString stringWithUTF8String:dir]),
-        device(@[@"trace.h",@"geometry.h",@"transport.h",@"surface_types.h",@"tables.h",@"shading.h",
-                 @"path.h",@"integrate.h",@"moments.h",@"path.metal"],base) {}
+    explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
     std::shared_ptr<StaticGeometry> acquire(const Geometry &g,bool &reused) {
         reused=current && sameGeometry(current->source,g);
         if (!reused)
@@ -116,7 +138,7 @@ class MetalRenderer final:public Renderer {
     }
     void geometryPass(GeometryFilm &out) override { @autoreleasepool {
         auto &pipe=context->geometryPipeline[scene.stableHits];
-        if (!pipe) pipe=context->device.pipeline(@"geometryAovs",nil,scene.stableHits?8:0);
+        if (!pipe) pipe=context->pipeline(gpuProfile.shaders,@"geometryAovs",nil,scene.stableHits?8:0);
         Buffer output=context->device.allocate(size*sizeof(GeometrySample));
         auto cmd=[context->device.queue commandBuffer];
         auto enc=[cmd computeCommandEncoder];
@@ -133,7 +155,7 @@ class MetalRenderer final:public Renderer {
         // One submitting thread waits for completion before reusing the queue.
         // The separate encoders use Metal's tracked buffer dependencies.
         if (compactPolicy(scene.policy,s.width,s.height) && s.first>=scene.policy.minimum) {
-            if (!context->compactPipeline) context->compactPipeline=context->device.pipeline(@"compactSamples");
+            if (!context->compactPipeline) context->compactPipeline=context->pipeline(gpuProfile.shaders,@"compactSamples");
             *static_cast<uint*>(activeCount.contents)=0;
             auto compact=[cmd computeCommandEncoder];
             Buffer fields[]={previous,next,current,updated,activeCount,activePixels};
@@ -144,18 +166,18 @@ class MetalRenderer final:public Renderer {
         bind(enc,s,next);
         Pipeline pipe;
 #ifdef MOTE_PBR
-        if (program) pipe=context->layers(variant);
+        if (program) pipe=context->layers(gpuProfile.shaders,variant);
         else
 #endif
         if (scene.policy.ceiling) {
             // Only the layered library uses bit zero (procedural noise).
             auto &cached=context->measuredPipeline[variant>>1];
-            if (!cached) cached=context->device.pipeline(@"integrateMeasured",context->device.library,int(variant));
+            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrateMeasured",context->device.library,int(variant));
             pipe=cached;
         } else {
             check(!extended(),"Mapped Metal scenes require sample tracking");
             auto &cached=context->basic[scene.stableHits];
-            if (!cached) cached=context->device.pipeline(@"integrate",nil,scene.stableHits?8:0);
+            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,scene.stableHits?8:0);
             pipe=cached;
         }
         dispatch(enc,pipe,size);
@@ -184,7 +206,7 @@ class MetalRenderer final:public Renderer {
         if (scene.policy.ceiling) { tmp=current; current=updated; updated=tmp; }
     }
 public:
-    MetalRenderer(Snapshot s,std::shared_ptr<MetalCache::Impl> c,double displacementMs,uint displacementCommands):
+    MetalRenderer(Snapshot s,std::shared_ptr<MetalCache::Impl> c,ShaderSetup setup,double displacementMs,uint displacementCommands):
         Renderer(std::move(s)),context(std::move(c)),geometry(context->acquire(scene.geometry,gpuProfile.reused)),
         objects(context->device.upload(scene.geometry.instances)),materials(context->device.upload(scene.materials)),
         previous(context->device.allocate(size*sizeof(float3))),next(context->device.allocate(size*sizeof(float3))),
@@ -194,9 +216,11 @@ public:
             variant|=8;
             puts("Mote Metal stable hit order");
         }
+        gpuProfile.shaders=setup;
         gpuProfile.accelerationBytes=geometry->accel.storage;
         if (!gpuProfile.reused) {
             gpuProfile.accelerationMs=geometry->accel.gpuMs;
+            gpuProfile.accelerationWallMs=geometry->accel.wallMs;
             gpuProfile.scratchBytes=geometry->accel.scratchPeak;
         }
         gpuProfile.displacementMs=displacementMs;
@@ -252,11 +276,13 @@ public:
 bool supportsMetalRT() { return MTLCreateSystemDefaultDevice().supportsRaytracing; }
 MetalCache::MetalCache(const char *dir):impl(std::make_shared<Impl>(dir)) {}
 std::unique_ptr<Renderer> MetalCache::create(Snapshot s) {
+    ShaderSetup setup;
+    impl->loadBase(setup);
     double displacementMs=0;
     uint displacementCommands=0;
 #ifdef MOTE_PBR
     realizeGeometry(s,[&](auto &...args){
-        displacementMs+=impl->displace(args...);
+        displacementMs+=impl->displace(setup,args...);
         ++displacementCommands;
     });
 #else
@@ -267,7 +293,7 @@ std::unique_ptr<Renderer> MetalCache::create(Snapshot s) {
     if (!s.policy.ceiling && (s.environment.width || !s.surfaces.program.empty() ||
                              !s.surfaces.meshes.empty() || !s.surfaces.mappings.empty()))
         s.policy={65536,1,0,0};
-    return std::make_unique<MetalRenderer>(std::move(s),impl,displacementMs,displacementCommands);
+    return std::make_unique<MetalRenderer>(std::move(s),impl,setup,displacementMs,displacementCommands);
 }
 std::unique_ptr<Renderer> metalRenderer(Snapshot s,const char *dir) {
     return MetalCache(dir).create(std::move(s));

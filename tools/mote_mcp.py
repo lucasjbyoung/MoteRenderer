@@ -66,7 +66,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                           {**source, **controls}, ["scene"]),
         "mote_render": ("Start a revision-pinned render. Poll mote_status with the job number. "
                         "Specify width and height together.", {**source, **controls}, ["scene"]),
-        "mote_status": ("Read completed samples, state, available outputs, performance (wall stages, Metal command times and memory), texture footprint_stats and final refinement_stats including capped_edges, probe_points and timings.", {"job": job}, ["job"]),
+        "mote_status": ("Read completed samples, state, available outputs, performance (wall stages, Metal shader setup, GPU command times and memory), texture footprint_stats and final refinement_stats including capped_edges, probe_points and timings.", {"job": job}, ["job"]),
         "mote_compare": ("Compare completed jobs with matching film dimensions and raw or all output. "
                          + comparison["metrics"], {"reference":job, "candidate":job, "region":comparison["region"]},
                          ["reference","candidate"]),

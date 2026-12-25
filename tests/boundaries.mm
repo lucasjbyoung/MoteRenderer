@@ -304,6 +304,9 @@ int main() { @autoreleasepool { try {
             lens.eye.x=initial.eye.x+shift;
             auto fresh=create();
             check(kept->restartCamera(lens) && !kept->gpuStats().beautyCommands,"Restart failed");
+            auto reset=kept->gpuStats();
+            check(!reset.shaders.libraries && !reset.shaders.pipelines && !reset.shaders.pipelineMs &&
+                  !reset.shaders.libraryMs && !reset.accelerationWallMs,"Stale setup times after restart");
             bool empty=false;
             try { kept->read(); } catch (const std::runtime_error &) { empty=true; }
             check(empty && fresh->pass(6) && kept->pass(2) && kept->pass(4),"Invalid viewport publication");

@@ -142,6 +142,8 @@ def exercise(work,command,pbr):
                     profile=result["performance"]["metal"]
                     assert profile["displacement_commands"]==1 and profile["displacement_ms"]>0
                     assert profile["geometry_commands"]==1
+                    assert profile["shaders"]["libraries"]==2
+                    assert profile["shaders"]["pipelines"]==3
                 stats=result["refinement_stats"]
                 assert stats["triangles"]==stats["instanced_triangles"]
                 assert stats["prepare_ms"]>=stats["displace_ms"]+stats["tessellate_ms"]>0

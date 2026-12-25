@@ -15,7 +15,7 @@ make -j4 app
 open build/Mote.app
 ```
 
-Mote opens **Atelier** and starts rendering. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. The scene outline, inspector and five example scenes each collapse to leave more room for the image.
+Mote opens **Atelier** and starts rendering. Click the elapsed time in the status bar to [inspect and copy the timings](docs/INTERFACES.md#performance-and-linear-comparison) for the finished frame. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. The scene outline, inspector and five example scenes each collapse to leave more room for the image.
 
 For repeatable renders of overlapping surfaces, set **Render → Hit order → Stable**. This spends extra GPU time resolving equal-distance intersections. The default is **Fast**. The same [setting](docs/INTERFACES.md#hit-order) works in presets, on the CLI and through MCP.
 
@@ -136,7 +136,7 @@ Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-
 
 ## Regression tests
 
-Tests here use macOS 27.4, Xcode 27.3 and an Apple M5 Max. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
+The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. A separate [8 GiB MacBook Air M2 check](docs/RESULTS.md#macbook-air-studio-check) on macOS 27.4 verified the standalone Studio render, Metal replay and laptop layout. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
 
 ```sh
 make test

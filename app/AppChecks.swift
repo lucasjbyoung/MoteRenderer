@@ -59,6 +59,31 @@ import AppKit
         try await wait("export "+name) { !model.saving }
         try require(model.lastExport == url,"Failed to export "+name)
     }
+    func checkTimings(_ image:MRImage) async throws {
+        try require(image.librariesCreated == 1 && image.pipelinesCreated == 2 &&
+                    image.libraryMilliseconds > 0 && image.pipelineMilliseconds > 0 &&
+                    !image.accelerationReused && image.accelerationWallMilliseconds > 0,"Missing first-use timings")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let report = TimingReport(model.completed!,device:model.deviceName)
+        try require(report.copy(to:board) && board.string(forType:.string) == report.text &&
+                    report.text.contains("GPU shading") && report.text.contains("2 new") &&
+                    !report.text.contains("Atelier"),"Render timing copy")
+        print("TIMINGS",report.text.replacingOccurrences(of:"\n",with:" / "))
+        try await settle()
+        let visible = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
+        click(253,app.window.frame.height-17)
+        func panel() -> NSWindow? {
+            NSApp.windows.first { $0.isVisible && !visible.contains($0.windowNumber) && $0.frame.height > 160 }
+        }
+        try await wait("timing popover") { panel() != nil }
+        try await settle()
+        guard let popover = panel() else { throw AppError("Missing timing popover") }
+        try await mark("Timings \(popover.windowNumber)")
+        popover.close()
+        try await wait("close timings") { panel() == nil }
+        try require(model.completed?.image === image,"Timings replaced the image")
+    }
     func mark(_ name:String) async throws {
         try await Task.sleep(nanoseconds:130_000_000)
         print("CHECK",name)
@@ -405,6 +430,7 @@ import AppKit
         try await wait("Metal drawable") { lastSample == demo.samples }
         print(String(format:"First drawable after open %.2f ms",firstPresentation!*1000))
         try await mark("Atelier")
+        try await checkTimings(demo)
         try await save("atelier",.rgba)
         // Exercise actual hit testing on the header and the scene outline.
         click(201,28)
@@ -435,7 +461,10 @@ import AppKit
         app.appearance()
         model.fit()
         model.open(Workspace.example("Studio"))
-        _ = try await finished("Studio")
+        let reused = try await finished("Studio")
+        try require(reused.librariesCreated == 0 && reused.pipelinesCreated == 0 &&
+                    reused.libraryMilliseconds == 0 && reused.pipelineMilliseconds == 0 &&
+                    !reused.accelerationReused,"Shader reuse across scenes")
         model.live = false
         try await checkPresets()
         model.toggleVisibility(1)
@@ -543,6 +572,7 @@ import AppKit
         }
         model.render()
         _ = try await finished("CPU")
+        try require(!TimingReport(model.completed!,device:model.deviceName).text.contains("GPU"),"CPU reported GPU time")
         try await save("cpu",.rgba)
         model.edit(scene:false) {
             $0.options["backend"] = "metal"; $0.options["aovs"] = "none"

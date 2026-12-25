@@ -1397,8 +1397,57 @@ In a fresh SDK-free source copy, `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EX
 
 Compared the SDK-free native CLI (27.3 load command) and the 15.0 target using `python3 bench/deployment.py FIRST/mote-render SECOND/mote-render`. Arcade OBJ, 5,640 triangles, one warm-up then ten alternating process pairs. Median import including report output took 46.55 and 45.53 ms. All decoded snapshots and reports matched. Stable 320 × 200, 32 spp, seed 42 raw beauty and geometry matched byte for byte between targets on each backend. These times do not establish a performance advantage.
 
-With the 15.0 target, `python3 tests/updates.py` passed the six feed probes including the incompatible OS and took 6.79 s excluding build and staging. `python3 tests/private_upgrade.py --relaunch` passed the first scheduled check, interrupted download, corrupt archive, installation and relaunch path. Each staged app reported 15.0. Both tests used ad hoc signatures. The [Developer ID tests](#sparkle-relaunch-and-recovery) used the earlier native target. A deployment target describes a build setting. Runtime compatibility on macOS 15 and on other Apple Silicon generations still requires a physical test.
+With the 15.0 target, `python3 tests/updates.py` passed the six feed probes including the incompatible OS and took 6.79 s excluding build and staging. `python3 tests/private_upgrade.py --relaunch` passed the first scheduled check, interrupted download, corrupt archive, installation and relaunch path. Each staged app reported 15.0. Both tests used ad hoc signatures. The [Developer ID tests](#sparkle-relaunch-and-recovery) used the earlier native target. A deployment target describes a build setting. Runtime compatibility on macOS 15 remains unverified. See the subsequent [M2 check](#macbook-air-studio-check) on macOS 27.4.
 
 The 15.0-targeted `python3 tests/mac_app.py` run on macOS 27.4 opened a window in 671 ms and reported a first drawable in 1,525 ms under concurrent test load. Peak child RSS was 500.6 MiB. Checked the actual 3DS, OBJ, glTF and GLB previews, camera changes, preset round trip and app versus CLI and MCP linear replay. `make test-cli-usd`, `make app-usd` and `python3 tests/interfaces.py --models` also passed on the ordinary SDK-enabled checkout.
 
 The final layered `make -j5 test` and the SDK-free suite passed. Inspected the native preview PNGs and both RGB half EXR headers. All test archives and comparison frames remain local.
+
+### MacBook Air Studio check
+
+2026-12-25 · A tester ran a private Developer ID signed, notarised and stapled build of `5cbe5ff` with a launch check on an Apple M2 MacBook Air with 8 GiB. Xcode 27.3 built the portable arm64 baseline for macOS 15.0 without the optional render SDKs or Sparkle. Both machines ran macOS 27.4. The Air report came from the tester. The M5 Max reference came from a local extraction of the same archive.
+
+The check opened [Studio](../fixtures/studio.mote) at 160 × 120, 128 spp, seed 42, with geometry enabled. It rendered once on CPU, then twice on Metal. All three finished images reached the drawable on both machines. Timings cover render submission to frame publication. GPU timings cover the beauty commands alone.
+
+| Observation | M2 Air, 8 GiB | M5 Max, 128 GiB |
+| --- | ---: | ---: |
+| CPU elapsed | 560.7 ms | 564.5 ms |
+| First Metal elapsed / GPU | 2018.2 / 46.3 ms | 125.8 / 5.0 ms |
+| Repeat Metal elapsed / GPU | 43.9 / 34.7 ms | 12.6 / 5.1 ms |
+| CPU mean linear RGB | 0.0862801 | 0.0862801 |
+| CPU vs Metal relative linear RGB L2 | 9.41849e-08 | 8.35851e-08 |
+| Instance or material ID mismatches | 0 | 0 |
+| Repeat Metal RGBA32F and geometry | Exact | Exact |
+| Peak process RSS | 127 MiB | 139 MiB |
+
+Each machine compared its own frames. Relative L2 stayed below 0.01 and the CPU mean stayed within 0.0005 of 0.08628. The tester reported smooth navigation and no clipped controls at 1710 × 1107 points. No measured interactive frame rate, cross-device byte comparison, PNG export, offline launch or large-scene memory result on the Air. RSS is a process measurement and omits some GPU and system costs. A macOS 15 runtime check is still open.
+
+The Air's first elapsed time exceeded the repeat by 1974.3 ms while GPU shading differed by 11.6 ms. The original measurement cannot isolate shader creation, acceleration setup, scheduling or other overhead. This motivated [additional instrumentation](#metal-startup-timings).
+
+### Metal startup timings
+
+2026-12-25 · Apple M5 Max, macOS 27.4, Xcode 27.3. Ran `python3 bench/startup.py` with the layered CLI and the same Studio settings as above. Nine fresh preview workers rendered twice each. Process launch, device and queue acquisition before the preview loop, output encoding and file publication are outside the reported render times. The benchmark leaves system caches alone. All 18 linear RGBA and geometry pairs matched byte for byte.
+
+| Median in ms | First frame | Second frame |
+| --- | ---: | ---: |
+| Render wall | 35.143 | 7.096 |
+| Shader library creation | 1.249 | 0 |
+| Pipeline creation | 1.204 | 0 |
+| Acceleration build wall | 10.817 | 0 |
+| Acceleration build commands | 0.338 | 0 |
+| GPU shading | 5.531 | 5.896 |
+
+Each first draw created one library and two pipelines. The second reused both pipelines, the library and the acceleration structures. Acceleration wall time includes command waits. The medians describe overlapping measurements. A fresh worker can benefit from earlier system compilation. This run does not establish a cause for the Air's launch delay or a speed improvement from instrumentation.
+
+The updated portable diagnostic used the same Studio settings. Apple accepted the private Developer ID submission with zero issues. Verified the stapled ticket, signature and Gatekeeper assessment after ZIP extraction. Launched the extracted app three times on the M5 Max and checked completed drawables, raw RGB, instance and material IDs and exact in-process Metal replay.
+
+| M5 Max launch | First Metal elapsed | Library creation | Pipeline creation | Acceleration build | Repeat elapsed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First after extraction | 225.5 ms | 180.99 ms | 0.44 ms | 10.74 ms | 12.3 ms |
+| Second | 42.9 ms | 0.61 ms | 0.47 ms | 10.73 ms | 10.2 ms |
+| Third | 50.2 ms | 0.65 ms | 0.43 ms | 11.54 ms | 14.6 ms |
+
+The library measurement includes source reads and the driver call. Each launch created a library even though the measured duration fell sharply across launches. Each in-process repeat reported zero creation times and counts, reused geometry and matched the first frame. All three runs gave CPU vs Metal relative linear RGB L2 8.35851e-08. Repeat on the Air before attributing its initial delay. Preserve the first report separately from later relaunches.
+
+- Ran `make -j5 test`, `python3 tests/interfaces.py --performance`, `--minify --stress`, `--detail`, `build/boundaries` and `make -j5 test-usd` including the primvar check. Verified library and pipeline counts, GPU and wall logs, cache hits, camera resets, displacement, geometry-only pipeline creation, invalidated geometry and CLI/MCP replay. Blender 5.3.1 passed `make test-blender` and `make test-blender-ui` including viewport edits in an isolated session.
+- Ran `make -j5 app-usd` and `MOTE_CAPTURE=1 python3 tests/mac_app.py`. Inspected the timing popover and tested copying through a private pasteboard. Sixteen CLI and eleven MCP frame comparisons passed. In a fresh source tree, `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no app test` and `python3 tests/mac_app.py --launch-model` passed with twelve CLI and nine MCP comparisons. Inspected both sets of sphere and room previews and the native RGB half EXR headers. No timing limit or image threshold changed.

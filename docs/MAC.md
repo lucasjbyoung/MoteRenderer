@@ -22,7 +22,14 @@ Rows describe the compiled paths. Consult [import limits](INTERFACES.md#obj-and-
 
 ## Hardware and operating system
 
-One development machine was tested, an Apple M5 Max on macOS 27.4 with Xcode 27.3. The app needs a Metal display even when using the CPU reference. The mesh GPU backend requires Metal ray tracing. The optional package was checked for arm64. Ordinary SDK-free and updater-linked executables on this Mac reported a minimum macOS version of 27.4. A separate [compatibility build](RESULTS.md#mac-deployment-targets) targets 15.0. Earlier systems and other GPU generations are unverified. The packaging script checks the arm64 load command against an explicit target and sets `LSMinimumSystemVersion`. The test feeds use the same minimum version. Recheck the effective deployment target for each candidate, including nested code.
+| Machine | OS | Evidence |
+| --- | --- | --- |
+| Apple M5 Max, 128 GiB | macOS 27.4 | Development suite with Xcode 27.3, native window tests, [portable upgrades](RESULTS.md#sparkle-relaunch-and-recovery) and Studio check |
+| Apple M2 MacBook Air, 8 GiB | macOS 27.4 | [Reported Studio check](RESULTS.md#macbook-air-studio-check) on a separate Mac. CPU and Metal displayed, repeat matched, smooth view and controls visible at 1710 × 1107 points |
+
+The Air used a private, notarised diagnostic build of the portable baseline with the updater omitted. It opened Studio and ran CPU and Metal checks automatically. The normal app opens Atelier. Installation environment, offline behaviour, larger scenes, export, Blender and updates remain unverified on the Air.
+
+The app needs a Metal display even when using the CPU reference. The mesh GPU backend requires Metal ray tracing. The optional package was checked for arm64. Ordinary SDK-free and updater-linked executables on this Mac reported a minimum macOS version of 27.4. A separate [compatibility build](RESULTS.md#mac-deployment-targets) targets 15.0. Runtime checks on macOS 15 and additional GPU generations remain open. The packaging script checks the arm64 load command against an explicit target and sets `LSMinimumSystemVersion`. The test feeds use the same minimum version. Recheck the effective deployment target for each candidate, including nested code.
 
 Use a fresh source tree for each deployment target to avoid cached objects from another target. These commands exercise the baseline without optional libraries.
 
