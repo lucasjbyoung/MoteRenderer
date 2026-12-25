@@ -1,0 +1,94 @@
+"""Use original data through separately installed Blender. Never touch a user session."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from mcp_client import Client
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def exercise(work, command):
+    host = os.environ.get("BLENDER","/Applications/Blender.app/Contents/MacOS/Blender")
+    env = dict(os.environ, MOTE_TEST="exchange", MOTE_BLENDER_OUT=str(work), TMPDIR=str(work),
+               BLENDER_USER_RESOURCES=str(work/"env"), PYTHONDONTWRITEBYTECODE="1")
+    subprocess.run([host,"--background","--factory-startup","--offline-mode","--disable-autoexec",
+                    "--python-exit-code","1","--python",ROOT/"tests/blender.py"], cwd=work,env=env,
+                   check=True,timeout=60,stdout=subprocess.DEVNULL)
+    schema = json.loads(command("schema"))["import_scene"]
+    originals = {}
+    for ext in ("blend","fbx","abc","usd","usda","usdc","usdz","obj","ply","stl"):
+        source = work/("studio."+ext)
+        start = time.perf_counter()
+        result = json.loads(command("import-scene",source,"--report"))
+        elapsed = (time.perf_counter()-start)*1000
+        report = result["report"]
+        if ext == "fbx":
+            assert report["objects"] == sorted(report["objects"])
+            assert result == json.loads(command("import-scene",source,"--report"))
+        assert report["triangles"] == 8 and not report["discarded"], report
+        assert report["settings"] == {k:v["default"] for k,v in schema.items()}
+        for actual,expected in zip(report["bounds"],[[-4,0,-3],[4,2.41,4]]):
+            assert all(abs(a-b) < 1e-5 for a,b in zip(actual,expected))
+        doc = result["snapshot"]
+        assert report["selected"] == (0 if ext in ("ply","obj","stl") else 1)
+        scene = work/(ext+".mote")
+        scene.write_text(json.dumps(doc))
+        output = work/ext
+        log = command("render",scene,"--output",output,"--width","96","--height","72",
+                      "--spp","8","--aovs","geometry","--format","all")
+        assert "Mote Metal samples=" in log and "Mote Metal geometry pixels=" in log
+        assert any((output/"frame.geom").read_bytes())
+        originals[ext] = (output/"frame.rgba").read_bytes()
+        assert len(set(originals[ext][0::16])) > 2
+        print("Exchange %s %.2f ms, %s PASS" % (ext,elapsed,log.splitlines()[-1].split("output=")[0]))
+    assert originals["usdc"] == originals["usdz"] == originals["usd"]
+    blend = work/"studio.blend"
+    args = ["--camera","2","--shading","clay","--lighting","source"]
+    edit = json.loads(command("import-scene",blend,*args))
+    assert abs(edit["camera"]["near_clip"]-.25)<1e-6
+    assert edit["materials"][0]["color"] == [.55]*3 and len(edit["lights"]) == 1
+    scene = work/"edited.mote"
+    scene.write_text(json.dumps(edit))
+    command("import-scene",blend,"--camera","5000",fail=True)
+    command("import-scene",scene,fail=True)
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--blender-scene",blend],
+                          cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
+        try:
+            c = Client(p)
+            c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},
+                                     clientInfo=dict(name="exchange",version="1")))
+            c.send("notifications/initialized",notify=True)
+            tools = {t["name"]:t for t in c.send("tools/list")["tools"]}
+            props = tools["mote_import_scene"]["inputSchema"]["properties"]
+            assert {k:props[k] for k in schema} == schema
+            assert c.call("info")["origins"]["studio"] == "blender_snapshot"
+            blend.unlink()  # No source access from now on.
+            def convert(**kwargs):
+                return c.call("import_scene",scene="studio",**kwargs)
+            assert convert(dry_run=True)["report"]["selected"] == 1
+            assert convert(view="fit",dry_run=True)["report"]["selected"] == 0
+            for kwargs in [dict(path="/tmp"),dict(camera=45),dict(view="fit",camera=1),
+                           dict(shading="wrong"),dict(lighting="sun")]:
+                convert(error=True,**kwargs)
+            rev = convert(camera=2,shading="clay",lighting="source")["revision"]
+            assert json.loads(c.snapshot("studio",rev)) == edit
+            for backend in ("metal","cpu"):
+                dest = work/("external-"+backend)
+                command("render",scene,"--backend",backend,"--format","all","--output",dest,
+                        "--width","96","--height","72","--spp","8","--aovs","geometry")
+                job = c.call("render",scene="studio",revision=rev,backend=backend,spp=8,width=96,height=72,
+                             aovs="geometry")["job"]
+                assert c.wait(job)["state"]=="complete"
+                for fmt in ("rgba","geom"):
+                    assert c.read(job,fmt) == (dest/("frame."+fmt)).read_bytes()
+                assert c.read(job,"rgba") != originals["blend"]
+            job = c.call("render",scene="studio",spp=8,width=96,height=72)["job"]
+            assert c.wait(job)["state"]=="complete" and c.read(job,"rgba")==originals["blend"]
+            print("Scene camera, source lights, clay, frozen MCP edits and CPU/Metal replay PASS")
+        finally:
+            p.stdin.close()
+            assert p.wait(timeout=10)==0

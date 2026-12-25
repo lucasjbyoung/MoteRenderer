@@ -4,6 +4,10 @@ Engineering inventory for the public source tree. [Original source licences](../
 
 ## Active build
 
+The optional scene converter runs a separately installed Blender 5.3.1 (6dba84d904e6) with its bundled Python, NumPy and zlib in a fresh offline process. It uses the existing GPL-3.0-or-later [Blender adapter](../blender/mote_engine.py). Use trusted files only. Disabling automatic scripts is a precaution and does not sandbox asset resolution. Never include Blender, its bundled importers, private tests, converted commercial geometry or their renders in source control.
+
+For packed arrays use the Apple SDK’s system libz. Local Xcode SDK zlib.h reports 1.2.12, copyright Jean-loup Gailly and Mark Adler, under the [zlib licence](https://zlib.net/zlib_license.html). Reviewed the header’s notice. Link dynamically, keep upstream code and SDK headers out of this tree. The SDK header version does not identify the runtime implementation.
+
 Apple Xcode 27.3 (27C47), Clang 21, macOS 27.4 arm64. Use SDK headers and system frameworks locally under [Apple terms](https://developer.apple.com/support/terms/). Do not copy the SDK, system libraries, sample code or toolchain into the repo. Recheck distribution and signing requirements for plugins.
 
 The local [macOS workspace](INTERFACES.md#macos-app) uses Swift 6.4.4 in Swift 5 language mode, AppKit, SwiftUI, MetalKit, UniformTypeIdentifiers and the existing system frameworks. Xcode tools compile the Objective-C++ bridge and generate the local icon. [Scene generation](../app/examples.py) uses the Python standard library, original project fixtures and Mote renders. No package manager or third-party UI library is involved. `make app` signs locally with an ad hoc identity. Optional OpenEXR, OpenPBR and USD dependencies below retain their own requirements. The local bundle is not a reviewed redistribution package.

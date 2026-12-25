@@ -20,7 +20,7 @@ struct LightDistribution {
     uint splitVisibility;
 };
 static_assert(sizeof(LightDistribution)==536 && sizeof(SkyCell)==32);
-struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; }; // right/up span half the image
+struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0; }; // right/up span half the image
 struct Medium { float extinction,albedo,g,pad; };
 // A zero ceiling leaves the default fixed-budget pipeline untouched.
 // With a nonzero ceiling and zero noise, measure all samples without adaptation.
@@ -37,7 +37,7 @@ struct Settings {
     uint width,height,seed,depth,roulette,first,count,independent;
     Medium medium;
 };
-static_assert(sizeof(Material)==48 && sizeof(Camera)==80 && sizeof(Settings)==128 && sizeof(AreaLight)==64);
+static_assert(sizeof(Material)==48 && sizeof(Camera)==96 && sizeof(Settings)==144 && sizeof(AreaLight)==64);
 
 // Uniform pupil, constant exposure. Focus is measured along the optical axis.
 struct CameraRay { float3 o,d; };

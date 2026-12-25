@@ -808,5 +808,251 @@ def unregister():
     del bpy.types.Scene.mote_seed, bpy.types.Scene.mote_preview_samples, bpy.types.Scene.mote_samples
 
 
+# Standalone import is intentionally separate from RenderEngine.snapshot.
+# This process reads a trusted file at startup, then exits after one export.
+def read_exchange(source):
+    ext = source.suffix.lower()
+    if ext == ".blend":
+        return bpy.ops.wm.open_mainfile(filepath=str(source), load_ui=False, use_scripts=False)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    wm = bpy.ops.wm
+    if ext in {".usd", ".usda", ".usdc", ".usdz"}:
+        return wm.usd_import(filepath=str(source), import_textures_mode='IMPORT_NONE')
+    if ext == ".obj":
+        # Downloads sometimes add a numeric suffix to both files but leave
+        # the original basename in mtllib. Stage only an exact sibling pair.
+        import re
+        base = re.sub(r"\s*\([0-9]+\)$", "", source.stem)
+        sibling = source.with_suffix(".mtl")
+        expected = source.with_name(base+".mtl") if base else None
+        if expected and base != source.stem and sibling.is_file() and not expected.exists():
+            with source.open("rb") as stream:
+                header = stream.read(65536).splitlines()
+            if any(line.split(maxsplit=1) == [b"mtllib", expected.name.encode()] for line in header):
+                with tempfile.TemporaryDirectory() as folder:
+                    alias = Path(folder)/source.name
+                    alias.symlink_to(source)
+                    (alias.parent/expected.name).symlink_to(sibling)
+                    return wm.obj_import(filepath=str(alias))
+    readers = {".obj":wm.obj_import, ".fbx":wm.fbx_import, ".ply":wm.ply_import,
+               ".stl":wm.stl_import, ".abc":wm.alembic_import}
+    require(ext in readers, "Unsupported scene format")
+    return readers[ext](filepath=str(source))
+
+
+def packed_mesh_array(values, dtype):
+    import base64
+    import zlib
+    data = np.ascontiguousarray(values, dtype=dtype)
+    # Transforms and camera records remain editable JSON. Only dense arrays
+    # are packed, without reducing precision or quantizing positions.
+    return dict(count=len(data), zlib=base64.b64encode(zlib.compress(data, 1)).decode("ascii"))
+
+
+def preview_material(mat, uv, textures, images):
+    # Preserve constants and simple packed base-colour maps. Never evaluate
+    # an arbitrary graph to bake or recover an unsupported shader.
+    tree = mat.node_tree if mat else None
+    shader = next((n for n in tree.nodes if n.type == 'BSDF_PRINCIPLED'), None) if tree else None
+    if not shader:
+        return dict(kind="diffuse", color=list(mat.diffuse_color[:3]) if mat else [.55]*3)
+    socket = shader.inputs["Base Color"]
+    tint = list(socket.default_value[:3])
+    texture = socket.links[0].from_node if socket.is_linked else None
+    if texture and texture.type == 'RGB':
+        tint = list(texture.outputs[0].default_value[:3])
+    desc = dict(kind="diffuse", color=np.clip(tint, 0, 1).tolist())
+    if shader.inputs["Metallic"].default_value >= .5:
+        desc.update(kind="conductor", alpha=max(.02, shader.inputs["Roughness"].default_value**2))
+    if not uv or not texture or texture.type != 'TEX_IMAGE':
+        return desc
+    image = texture.image
+    if (not image or not image.packed_file or image.source != 'FILE' or
+            texture.projection != 'FLAT'):
+        return desc
+    if image not in images:
+        w,h = image.size
+        if w*h == 0 or w*h > 16777216 or len(images) == 64:
+            return desc
+        # The isolated converter owns its in-memory datablocks. Never save
+        # this downsampled preview back to the source or the image file.
+        factor = min(128/max(w,h), 1)
+        w,h = max(1,round(w*factor)),max(1,round(h*factor))
+        if factor < 1:
+            image.scale(w,h)
+        rgba = np.empty(w*h*4,dtype=np.float32)
+        image.pixels.foreach_get(rgba)
+        pixels = rgba.reshape(-1,4)
+        if not np.isfinite(pixels).all() or not np.all(pixels[:,3] == 1):
+            return desc
+        images[image] = len(textures)
+        textures.append(dict(width=w, height=h, space="linear", wrap="repeat", filter="trilinear",
+                             tiles=[dict(number=1001,pixels=pixels[:,:3].clip(0,1).astype(float).round(6).tolist())]))
+    desc.update(color=[1,1,1], maps=dict(color=images[image],uv_set="st"))
+    return desc
+
+
+def scene_views(graph, lo, hi):
+    from mathutils import Vector
+    s = graph.scene_eval
+    scale = s.unit_settings.scale_length
+    aspect = s.render.resolution_x*s.render.pixel_aspect_x/(s.render.resolution_y*s.render.pixel_aspect_y)
+    width = max(1,round(960*min(aspect,1)))
+    height = max(1,round(960*min(1/aspect,1)))
+    views = []
+    active = 0
+    radius = max(float(np.linalg.norm(hi-lo)/2),.001)
+    def view(name, camera, w, h, size):
+        f,x,y = (Vector(camera[k]).normalized() for k in ("forward","right","up"))
+        # Soft fill behind the lens. This is an explicit inspection rig.
+        clip = camera.get("near_clip",0)
+        center = Vector(camera["eye"])+(clip-.05*size)*f
+        light = dict(center=list(center), u=list(x*size*.7),
+                     v=list(y*(-size*.5)), emission=[3.5]*3)
+        views.append(dict(name=name,camera=camera,width=w,height=h,light=light))
+    f = Vector((-.52,-.35,-1)).normalized()
+    x = f.cross(Vector((0,1,0))).normalized()
+    distance = radius*3.3
+    frame = dict(eye=list(Vector((lo+hi)/2)-f*distance),forward=list(f),
+                 right=list(x*.60),up=list(x.cross(f)*.375),focus=distance)
+    view("Frame scene",frame,960,600,distance*.8)
+    for ob in sorted(s.objects,key=lambda item:item.name):
+        if ob.type != 'CAMERA' or ob.data.type != 'PERSP' or ob.hide_render:
+            continue
+        projection = ob.calc_matrix_camera(graph, x=width, y=height)
+        matrix = ob.matrix_world.to_quaternion().to_matrix().to_4x4()
+        matrix.translation = ob.matrix_world.translation
+        camera = camera_frame(matrix,projection,scale)
+        camera["near_clip"] = ob.data.clip_start*scale
+        if s.camera and ob.name == s.camera.name:
+            active = len(views)
+        view(ob.name,camera,width,height,min(radius,2))
+    return views, active or int(len(views)>1)
+
+
+def exchange_file(source, destination):
+    require(bpy.app.background and bpy.app.online_access is False, "Start a private offline background process")
+    require('FINISHED' in read_exchange(source), "Blender could not open the scene")
+    graph = bpy.context.evaluated_depsgraph_get()
+    scale = graph.scene_eval.unit_settings.scale_length
+    meshes, materials, instances, textures = [], [], [], []
+    objects, names, lights = [], [], []
+    slots, images, skipped = {}, {}, {}
+    lo,hi = np.full(3,np.inf),np.full(3,-np.inf)
+    faces = dropped = 0
+
+    def read(collection, key, width, kind):
+        data = np.empty(len(collection)*width,dtype=kind)
+        collection.foreach_get(key,data)
+        return data.reshape(-1,width) if width > 1 else data
+
+    for entry in graph.object_instances:
+        ob = entry.object
+        if not entry.show_self or ob.hide_render or ob.type in {'EMPTY','CAMERA','ARMATURE','LATTICE'}:
+            continue
+        matrix = entry.matrix_world
+        if ob.type == 'LIGHT' and len(lights)<64:
+            try:
+                lights.append(emitter(ob.data,matrix,scale))
+                continue
+            except ValueError:
+                pass
+        if ob.type != 'MESH':
+            skipped[ob.type] = skipped.get(ob.type,0)+1
+            continue
+        mesh = ob.data
+        mesh.calc_loop_triangles()
+        tris = mesh.loop_triangles
+        if not len(tris):
+            continue
+        require(faces+len(tris)<=16000000, "Over 16 million instanced triangles")
+        p = read(mesh.vertices,"co",3,np.float32)
+        idx = read(tris,"vertices",3,np.int32)
+        slot = read(tris,"material_index",1,np.int32)
+        # Bake world positions once, retaining indexed vertices, including
+        # non-uniform transforms. Reject collapsed faces after float rounding.
+        transform = np.array([world(col*scale) for col in matrix.to_3x3().col],dtype=np.float64)
+        points = (p @ transform + world(matrix.translation*scale)).astype(np.float32)
+        require(np.isfinite(points).all(), "Invalid vertex position")
+        valid = np.empty(len(idx),dtype=bool)
+        for start in range(0,len(idx),131072):
+            block = idx[start:start+131072]
+            a,b,c = (points[v] for v in block.T)
+            cross = np.cross(b-a,c-a)
+            valid[start:start+len(block)] = np.einsum("ij,ij->i",cross,cross)>1e-24
+        dropped += int((~valid).sum())
+        uv = mesh.uv_layers.active
+        corners = coords = None
+        for key in np.unique(slot[valid]):
+            use = valid & (slot == key)
+            mat = ob.material_slots[key].material if key < len(ob.material_slots) else None
+            binding = (mat,uv is not None)
+            if binding not in slots:
+                slots[binding] = len(materials)
+                names.append(mat.name if mat else "Default")
+                materials.append(preview_material(mat,uv is not None,textures,images))
+            material = slots[binding]
+            unique,refs = np.unique(idx[use].reshape(-1),return_inverse=True)
+            positions = points[unique]
+            lo = np.minimum(lo,positions.min(axis=0))
+            hi = np.maximum(hi,positions.max(axis=0))
+            faces += len(refs)//3
+            node = dict(vertices=packed_mesh_array(positions,"<f4"),indices=packed_mesh_array(refs,"<u4"))
+            if "maps" in materials[material]:
+                if corners is None:
+                    corners = read(tris,"loops",3,np.int32)
+                    coords = read(uv.uv,"vector",2,np.float32)
+                values,indices = np.unique(corners[use].reshape(-1),return_inverse=True)
+                node["uv_sets"] = [dict(name="st",values=packed_mesh_array(coords[values],"<f4"),
+                                        indices=packed_mesh_array(indices,"<u4"))]
+            objects.append(ob.name)
+            instances.append(dict(mesh=len(meshes),material=material))
+            meshes.append(node)
+    require(faces>0, "No visible mesh triangles")
+    # Blender's parallel readers can enumerate identical objects in different
+    # orders. Canonicalise before assigning snapshot IDs, including the two
+    # levels of indirection via materials and colour maps. Do not retain
+    # references to transient depsgraph instances to sort them.
+    def part_key(i):
+        return (objects[i], names[instances[i]["material"]],
+                meshes[i]["vertices"]["zlib"], meshes[i]["indices"]["zlib"])
+    order = sorted(range(len(meshes)),key=part_key)
+    objects = [objects[i] for i in order]
+    meshes = [meshes[i] for i in order]
+    bindings = [instances[i]["material"] for i in order]
+    material_ids = {m:i for i,m in enumerate(dict.fromkeys(bindings))}
+    materials = [materials[m] for m in material_ids]
+    names = [names[m] for m in material_ids]
+    instances = [dict(mesh=i,material=material_ids[m]) for i,m in enumerate(bindings)]
+    image_ids = {}
+    for material in materials:
+        if "maps" in material:
+            maps = material["maps"]
+            maps["color"] = image_ids.setdefault(maps["color"],len(image_ids))
+    textures = [textures[i] for i in image_ids]
+    lights.sort(key=lambda light: (light["center"],light["u"],light["v"],light["emission"]))
+    views,active = scene_views(graph,lo,hi)
+    doc = dict(version=1,meshes=meshes,materials=materials,instances=instances)
+    if textures:
+        doc["textures"] = textures
+    notes = ["Static evaluated meshes with face normals. Curves, animation and volumes are omitted.",
+             "Opaque preview materials approximate shader graphs. Packed base colour previews use the active UVs at up to 128 px. Coordinate nodes are skipped.",
+             "Preview uses a soft camera light. Source lighting supports plain rectangular emitters only."]
+    if dropped:
+        notes.append(f"Discarded {dropped} collapsed or sub-threshold triangles.")
+    if skipped:
+        notes.append("Skipped " + ", ".join(f"{n} {kind.lower()}" for kind,n in sorted(skipped.items())) + ".")
+    report = dict(format=source.suffix[1:].upper(),blender=bpy.app.version_string,objects=objects,materials=names,
+                  views=views,active=active,source_lights=lights,bounds=[lo.tolist(),hi.tolist()],meshes=len(meshes),
+                  triangles=faces,discarded=dropped,packed_maps=len(textures),warnings=notes)
+    with destination.open("x") as stream:
+        json.dump(dict(snapshot=doc,report=report),stream,allow_nan=False,separators=(",",":"))
+
+
 if __name__ == "__main__":
-    register()
+    import sys
+    if "--" in sys.argv and sys.argv[sys.argv.index("--")+1:][:1] == ["--mote-exchange"]:
+        src, dst = sys.argv[sys.argv.index("--")+2:]
+        exchange_file(Path(src),Path(dst))
+    else:
+        register()

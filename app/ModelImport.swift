@@ -12,8 +12,21 @@ struct ModelConversion {
 final class ModelImport: ObservableObject, Identifiable {
     let url: URL
     static let formats = ["3ds":"3D Studio","obj":"Wavefront OBJ","gltf":"glTF","glb":"Binary glTF"]
+    static let bridgeFormats = ["blend":"Blender","fbx":"FBX","abc":"Alembic","ply":"Stanford PLY",
+                                "stl":"STL","usd":"USD","usda":"USD ASCII","usdc":"USD Crate","usdz":"USDZ"]
+    static let extensions = (Array(formats.keys) + bridgeFormats.keys).sorted()
+    let external: Bool
+    @Published private(set) var started = false
+    @Published private(set) var camera = 0
+    // Only the worker reads or writes this evaluated source. No reopening
+    // references when the user switches cameras or chooses clay shading.
+    private var frozen: Record?
+    private let ticket = MRJob()
     let registry: [String:[AnyHashable:Any]]
-    var format: String { Self.formats[url.pathExtension.lowercased()] ?? "Model" }
+    var format: String {
+        let ext = url.pathExtension.lowercased()
+        return Self.formats[ext] ?? Self.bridgeFormats[ext] ?? "Model"
+    }
     @Published private(set) var settings: [String:String]
     @Published private(set) var links: [NSNumber:String] = [:]
     @Published private(set) var converted: ModelConversion?
@@ -24,11 +37,26 @@ final class ModelImport: ObservableObject, Identifiable {
     private let engine = MREngine()
     private var generation = 0
     private var work: DispatchWorkItem?
-    init(url: URL) {
+    init(url: URL, external:Bool = false) {
         self.url = url
-        let fields = MREngine.importOptions(file:url.path)
+        self.external = external
+        let fields = external ? MREngine.sceneOptions() : MREngine.importOptions(file:url.path)
         registry = fields
         settings = fields.compactMapValues { $0["default"] as? String }
+        if !external { start() }
+    }
+    func start() {
+        started = true
+        refresh()
+    }
+    func cancel() {
+        generation += 1
+        ticket.cancel()
+        work?.cancel()
+    }
+    func selectCamera(_ index:Int) {
+        settings["view"] = index == 0 ? "fit" : "camera"
+        camera = max(0,index)
         refresh()
     }
 
@@ -49,13 +77,13 @@ final class ModelImport: ObservableObject, Identifiable {
     }
     func reset() {
         settings = registry.compactMapValues { $0["default"] as? String }
-        links = [:]
+        links = [:]; camera = 0
         refresh()
     }
     private func refresh() {
         generation += 1
         work?.cancel()
-        let token = generation, params = settings
+        let token = generation, params = settings, selected = camera
         // Keep replacements when switching modes, but only send active slots.
         let files = links.filter { key,_ in
             params["textures"] == "relative" && (key.intValue < 4096 || params["shading"] == "openpbr")
@@ -65,7 +93,15 @@ final class ModelImport: ObservableObject, Identifiable {
             guard let self else { return }
             let start = Date()
             do {
-                let output = try MREngine.convertModel(self.url.path,settings:params,links:files)
+                let output: Record
+                if self.external {
+                    if self.frozen == nil { self.frozen = try MREngine.sceneSource(self.url.path,job:self.ticket) }
+                    var options:Record = params
+                    options["camera"] = selected
+                    output = try MREngine.sceneVariant(self.frozen!,settings:options)
+                } else {
+                    output = try MREngine.convertModel(self.url.path,settings:params,links:files)
+                }
                 guard let scene = output["snapshot"] as? Record, let report = output["report"] as? Record else {
                     throw AppError("The model could not be converted.")
                 }
@@ -116,7 +152,14 @@ struct ImportSheet: View {
                 VStack(alignment:.leading,spacing:12) {
                     ZStack {
                         Theme.canvas
-                        if let image = session.converted?.image {
+                        if !session.started {
+                            VStack(spacing:12) {
+                                Image(systemName:"cube.transparent").font(.system(size:38,weight:.light))
+                                Text("Preview a static scene").font(.headline)
+                                Text("Load the mesh, then choose a camera and lighting.")
+                                    .font(.callout).foregroundStyle(Theme.subtle)
+                            }.foregroundStyle(.white).padding(16)
+                        } else if let image = session.converted?.image {
                             StillFrame(image:image,presented:session.presented)
                                 .aspectRatio(CGFloat(image.width)/CGFloat(image.height),contentMode:.fit)
                                 .opacity(session.busy || session.error != nil ? 0.45 : 1)
@@ -126,106 +169,162 @@ struct ImportSheet: View {
                             Image(systemName:"exclamationmark.triangle").font(.largeTitle).foregroundStyle(Theme.gold)
                         }
                     }.frame(width:416,height:260).clipShape(RoundedRectangle(cornerRadius:9))
-                    HStack {
-                        let meshes = report["meshes"] as? Int ?? 0
-                        let triangles = (report["instanced_triangles"] ?? report["triangles"]) as? Int ?? 0
-                        let materials = (report["materials"] as? [String])?.count ?? 0
-                        Label(meshes == 1 ? "1 mesh" : "\(meshes) meshes",systemImage:"cube")
-                        Spacer()
-                        Text(triangles == 1 ? "1 triangle" : "\(triangles) triangles")
-                        Spacer()
-                        Text(materials == 1 ? "1 material" : "\(materials) materials")
-                    }.font(Theme.label).foregroundStyle(Theme.subtle)
-                    if let bounds = report["bounds"] as? [[Double]], bounds.count == 2 {
+                    if !session.started {
+                        Label("Only open files from sources you trust.",systemImage:"lock.shield")
+                            .font(Theme.label).foregroundStyle(Theme.subtle)
+                    } else {
                         HStack {
-                            Text("Size  ·  X, Y, Z")
-                            Text(zip(bounds[1],bounds[0]).map { String(format:"%.4g",$0-$1) }
-                                .joined(separator:" × ")+" m").foregroundStyle(Theme.subtle)
+                            let meshes = report["meshes"] as? Int ?? 0
+                            let triangles = (report["instanced_triangles"] ?? report["triangles"]) as? Int ?? 0
+                            let materials = (report["materials"] as? [String])?.count ?? 0
+                            Label(meshes == 1 ? "1 mesh" : "\(meshes) meshes",systemImage:"cube")
                             Spacer()
-                            if let scale = report["master_scale"] as? Double {
-                                Text(String(format:"File scale  %.4g",scale))
-                            }
-                        }.lineLimit(1).minimumScaleFactor(0.75).font(Theme.label.monospacedDigit()).foregroundStyle(Theme.muted)
-                    }
-                    Rule()
-                    ScrollView {
-                        VStack(alignment:.leading,spacing:7) {
-                            if let error = session.error {
-                                Text(error).foregroundStyle(Theme.gold)
-                            } else {
-                                ForEach(report["warnings"] as? [String] ?? [],id:\.self) { warning in
-                                    Text(warning).foregroundStyle(Theme.subtle)
+                            Text(triangles == 1 ? "1 triangle" : "\(triangles) triangles")
+                            Spacer()
+                            Text(materials == 1 ? "1 material" : "\(materials) materials")
+                        }.font(Theme.label).foregroundStyle(Theme.subtle)
+                        if let bounds = report["bounds"] as? [[Double]], bounds.count == 2 {
+                            HStack {
+                                Text("Size  ·  X, Y, Z")
+                                Text(zip(bounds[1],bounds[0]).map { String(format:"%.4g",$0-$1) }
+                                    .joined(separator:" × ")+" m").foregroundStyle(Theme.subtle)
+                                Spacer()
+                                if let scale = report["master_scale"] as? Double {
+                                    Text(String(format:"File scale  %.4g",scale))
                                 }
-                                if let skipped = report["skipped"] as? Record {
-                                    ForEach(["chunks","statements","extensions"],id:\.self) { key in
-                                        if let items = skipped[key] as? [String], !items.isEmpty {
-                                            Text("Skipped "+key+"  "+items.joined(separator:", ")).foregroundStyle(Theme.muted)
+                            }.lineLimit(1).minimumScaleFactor(0.75).font(Theme.label.monospacedDigit()).foregroundStyle(Theme.muted)
+                        }
+                        Rule()
+                        ScrollView {
+                            VStack(alignment:.leading,spacing:7) {
+                                if let error = session.error {
+                                    Text(error).foregroundStyle(Theme.gold)
+                                } else {
+                                    ForEach(report["warnings"] as? [String] ?? [],id:\.self) { warning in
+                                        Text(warning).foregroundStyle(Theme.subtle)
+                                    }
+                                    if let skipped = report["skipped"] as? Record {
+                                        ForEach(["chunks","statements","extensions"],id:\.self) { key in
+                                            if let items = skipped[key] as? [String], !items.isEmpty {
+                                                Text("Skipped "+key+"  "+items.joined(separator:", ")).foregroundStyle(Theme.muted)
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        }.font(.system(size:12)).frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
+                            }.font(.system(size:12)).frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
+                        }
                     }
+                    Spacer(minLength:0)
                 }.padding(19)
                 VerticalRule()
                 VStack(alignment:.leading,spacing:14) {
-                    Text("Scene settings").font(.headline)
-                    choice("units","Units",["Metres","Centimetres","Millimetres","Inches","Feet"])
-                    if session.registry["scale_mode"] != nil {
-                        choice("scale_mode","File scale",["Multiply","Divide","Ignore"])
-                        choice("up_axis","Up axis",["Z up","Y up"])
-                        choice("coordinates","Vertices",["World space","Local space"])
+                    if session.external {
+                        externalOptions
                     } else {
-                        choice("up_axis","Up axis",["Y up","Z up"])
-                    }
-                    if session.registry["normals"] != nil {
-                        choice("normals","Normals",["As authored","Smooth","Flat"])
-                        choice("colour_space","MTL colour",["Linear","sRGB"])
-                    }
-                    if let modes = session.registry["shading"]?["enum"] as? [String] {
-                        choice("shading","Shading",modes.map { $0 == "openpbr" ? "OpenPBR" : $0.capitalized })
-                        choice("view","Camera",["Perspective","Front","Top","From scene"])
-                    } else {
-                        choice("view","Camera",["Perspective","Front","Top"])
-                    }
-                    Rule()
-                    choice("textures","Textures",[session.format == "3D Studio" ? "Relative PNGs" : "Resolve maps","Ignore"])
-                    ScrollView {
-                        VStack(alignment:.leading,spacing:10) {
-                            let maps = report["maps"] as? [Record] ?? []
-                            if maps.isEmpty { Text("No image maps").foregroundStyle(Theme.muted) }
-                            ForEach(maps.indices,id:\.self) { i in
-                                let asset = maps[i]
-                                let key = (asset["key"] ?? asset["material"]) as? Int ?? 0
-                                let replacement = session.links[NSNumber(value:key)]
-                                let status = asset["status"] as? String ?? ""
-                                HStack(spacing:6) {
-                                    Circle().fill(asset["index"] == nil ? Theme.gold : Theme.green).frame(width:6,height:6)
-                                    VStack(alignment:.leading,spacing:3) {
-                                        Text(replacement.map { URL(fileURLWithPath:$0).lastPathComponent } ??
-                                             (asset["reference"] as? String ?? "Map")).lineLimit(1).truncationMode(.middle)
-                                        Text((key >= 4096 ? "Metal / rough · " : "")+status.capitalized).foregroundStyle(Theme.muted).font(.caption)
-                                    }
-                                    Spacer(minLength:0)
-                                    if replacement != nil {
-                                        Tool("arrow.counterclockwise","Reset map",size:12) { session.relink(key,to:nil) }
-                                    }
-                                    Tool("link","Relink PNG",size:12) { session.choose(key) }
-                                }.disabled(session.settings["textures"] == "ignore")
-                            }
-                        }.frame(maxWidth:.infinity,alignment:.leading).font(Theme.label)
+                        Text("Scene settings").font(.headline)
+                        choice("units","Units",["Metres","Centimetres","Millimetres","Inches","Feet"])
+                        if session.registry["scale_mode"] != nil {
+                            choice("scale_mode","File scale",["Multiply","Divide","Ignore"])
+                            choice("up_axis","Up axis",["Z up","Y up"])
+                            choice("coordinates","Vertices",["World space","Local space"])
+                        } else {
+                            choice("up_axis","Up axis",["Y up","Z up"])
+                        }
+                        if session.registry["normals"] != nil {
+                            choice("normals","Normals",["As authored","Smooth","Flat"])
+                            choice("colour_space","MTL colour",["Linear","sRGB"])
+                        }
+                        if let modes = session.registry["shading"]?["enum"] as? [String] {
+                            choice("shading","Shading",modes.map { $0 == "openpbr" ? "OpenPBR" : $0.capitalized })
+                            choice("view","Camera",["Perspective","Front","Top","From scene"])
+                        } else {
+                            choice("view","Camera",["Perspective","Front","Top"])
+                        }
+                        Rule()
+                        choice("textures","Textures",[session.format == "3D Studio" ? "Relative PNGs" : "Resolve maps","Ignore"])
+                        ScrollView {
+                            VStack(alignment:.leading,spacing:10) {
+                                let maps = report["maps"] as? [Record] ?? []
+                                if maps.isEmpty { Text("No image maps").foregroundStyle(Theme.muted) }
+                                ForEach(maps.indices,id:\.self) { i in
+                                    let asset = maps[i]
+                                    let key = (asset["key"] ?? asset["material"]) as? Int ?? 0
+                                    let replacement = session.links[NSNumber(value:key)]
+                                    let status = asset["status"] as? String ?? ""
+                                    HStack(spacing:6) {
+                                        Circle().fill(asset["index"] == nil ? Theme.gold : Theme.green).frame(width:6,height:6)
+                                        VStack(alignment:.leading,spacing:3) {
+                                            Text(replacement.map { URL(fileURLWithPath:$0).lastPathComponent } ??
+                                                 (asset["reference"] as? String ?? "Map")).lineLimit(1).truncationMode(.middle)
+                                            Text((key >= 4096 ? "Metal / rough · " : "")+status.capitalized).foregroundStyle(Theme.muted).font(.caption)
+                                        }
+                                        Spacer(minLength:0)
+                                        if replacement != nil {
+                                            Tool("arrow.counterclockwise","Reset map",size:12) { session.relink(key,to:nil) }
+                                        }
+                                        Tool("link","Relink PNG",size:12) { session.choose(key) }
+                                    }.disabled(session.settings["textures"] == "ignore")
+                                }
+                            }.frame(maxWidth:.infinity,alignment:.leading).font(Theme.label)
+                        }
                     }
                 }.frame(width:248).padding(19)
             }.frame(height:497)
             Rule()
             HStack(spacing:12) {
-                Button("Reset") { session.reset() }.buttonStyle(.plain).foregroundStyle(Theme.subtle)
+                if session.started {
+                    Button("Reset") { session.reset() }.buttonStyle(.plain).foregroundStyle(Theme.subtle)
+                }
                 Spacer()
                 Button("Cancel") { model.importer = nil }.keyboardShortcut(.cancelAction)
-                Button("Import Scene") { model.accept(session) }.keyboardShortcut(.defaultAction)
-                    .disabled(session.busy || session.error != nil || session.converted == nil)
+                if session.started {
+                    Button("Import Scene") { model.accept(session) }.keyboardShortcut(.defaultAction)
+                        .disabled(session.busy || session.error != nil || session.converted == nil)
+                } else {
+                    Button("Load Preview") { session.start() }.keyboardShortcut(.defaultAction)
+                }
             }.padding(.horizontal,20).frame(height:54).background(Theme.bar)
         }.font(Theme.body).foregroundStyle(Theme.text).background(Theme.base).tint(Theme.accent)
+    }
+    @ViewBuilder var externalOptions: some View {
+        Label("Blender import",systemImage:"arrow.down.doc").font(.headline)
+        if !session.started {
+            Text("Mote will use a separate copy of Blender to evaluate this file. It can read linked assets. Automatic scripts and online access are disabled.")
+            Text("This preview uses mesh faces and simplified materials. Animation, curves and procedural shading won’t carry over.")
+                .foregroundStyle(Theme.subtle)
+        } else {
+            let views = report["views"] as? [Record] ?? []
+            let selected = report["selected"] as? Int ?? 0
+            if views.indices.contains(selected) {
+                Text("Camera").font(Theme.label).foregroundStyle(Theme.muted)
+                Menu {
+                    ForEach(views.indices,id:\.self) { i in
+                        Button { session.selectCamera(i) } label: {
+                            let title = views[i]["name"] as? String ?? "Camera"
+                            if i == selected { Label(title,systemImage:"checkmark") } else { Text(title) }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName:"camera").foregroundStyle(Theme.accent)
+                        Text(views[selected]["name"] as? String ?? "Camera").lineLimit(1)
+                        Spacer()
+                        Image(systemName:"chevron.down").font(.caption)
+                    }.padding(9).well()
+                }.flatMenu().disabled(session.busy)
+                Rule()
+                choice("lighting","Lighting",["Preview","Source"])
+                choice("shading","Materials",["Mapped","Solid","Clay"])
+                Rule()
+                Label(String(report["packed_maps"] as? Int ?? 0)+" colour maps",systemImage:"photo")
+                Label(String(max(0,views.count-1))+" perspective cameras",systemImage:"camera")
+                Text("Preview lighting adds a soft light behind the near plane. Source uses supported rectangles only.")
+                    .font(.callout).foregroundStyle(Theme.subtle)
+            } else if session.busy {
+                Text("Evaluating the scene and preparing a Metal preview…").foregroundStyle(Theme.subtle)
+            }
+        }
+        Spacer(minLength:0)
     }
     func choice(_ key:String,_ title:String,_ labels:[String]) -> some View {
         let spec = session.registry[key]!

@@ -184,7 +184,25 @@ if MODE == "gui":
 
     mote_engine.MoteEngine.view_draw = inspect_draw
 
-if MODE == "world":
+if MODE == "exchange":
+    mote_engine.register()
+    make_scene()
+    settings.engine = 'CYCLES'
+    mote_engine.unregister()
+    other = add("Detail", scene.camera.data.copy(), (1,-4,1.1))
+    other.rotation_euler = scene.camera.rotation_euler
+    other.data.clip_start = .25
+    bpy.context.view_layer.update()
+    assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"studio.blend"))
+    for ext, writer in (("fbx",bpy.ops.export_scene.fbx), ("ply",bpy.ops.wm.ply_export),
+                        ("stl",bpy.ops.wm.stl_export), ("abc",bpy.ops.wm.alembic_export),
+                        ("usd",bpy.ops.wm.usd_export), ("usda",bpy.ops.wm.usd_export),
+                        ("usdc",bpy.ops.wm.usd_export), ("usdz",bpy.ops.wm.usd_export),
+                        ("obj",bpy.ops.wm.obj_export)):
+        options = {"start":1,"end":1,"as_background_job":False} if ext == "abc" else {}
+        assert 'FINISHED' in writer(filepath=str(OUT/("studio."+ext)),**options)
+    print("Scene exchange fixtures PASS")
+elif MODE == "world":
     mote_engine.register()
     make_scene()
     bpy.data.objects.remove(bpy.data.objects["Key"],do_unlink=True)

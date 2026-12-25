@@ -45,14 +45,19 @@ inline bool blockedByLight(Tables data,uint exclude,float3 p,float3 l,float near
     }
     return false;
 }
-inline Contact closest(WORLD world,Tables data,float3 o,float3 d,uint mask,LOCAL float &t,LOCAL uint &emitter) {
+// Lens rays share an axial plane, not a spherical distance. Keep origins at
+// the pupil for depths, texture footprints and participating media.
+inline float cameraMinimum(Camera c,float3 direction) {
+    return c.nearClip>0 ? c.nearClip/fmax(dot(direction,c.forward),1.e-12f) : 0x1p-126f;
+}
+inline Contact closest(WORLD world,Tables data,float3 o,float3 d,uint mask,float nearT,LOCAL float &t,LOCAL uint &emitter) {
     t=1.e20f;
     emitter=data.distribution->count;
     for (uint i=0;i<data.distribution->count;++i) {
         float candidate=emitterHit(data.lights[i],o,d);
-        if (candidate>0 && candidate<t) { t=candidate; emitter=i; }
+        if (candidate>=nearT && candidate<t) { t=candidate; emitter=i; }
     }
-    return traceMesh(world,Query{o,d,0x1p-126f,t,mask,0});
+    return traceMesh(world,Query{o,d,nearT,t,mask,0});
 }
 // One pinhole sample at pixel center, top row first. Keep integer IDs
 // lossless even in scenes exceeding exact FP32 integer precision.
@@ -65,7 +70,7 @@ static_assert(sizeof(GeometrySample)==32);
 // On a pinhole miss, use nearby rays only to locate candidate triangles.
 // Test the original centre ray against their actual vertices. Accepting a
 // neighbour's hit directly would fill narrow gaps and expand silhouettes.
-inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float farT) {
+inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float nearT,float farT) {
     uint k=fabs(r.d.y)>fabs(r.d.x)?1:0;
     if (fabs(r.d.z)>fabs(r.d[k])) k=2;
     uint i=(k+1)%3,j=(k+2)%3;
@@ -75,7 +80,7 @@ inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float farT) {
     for (uint n=0;n<4;++n) {
         float3 direction=r.d;
         direction[n<2?i:j]+=(n&1)?0x1p-20f:-0x1p-20f;
-        Contact h=traceMesh(world,Query{r.o,direction,0x1p-126f,farT,CameraRayMask,0});
+        Contact h=traceMesh(world,Query{r.o,direction,nearT,farT,CameraRayMask,0});
         if (h.t<0) continue;
         Instance a=data.objects[h.object];
         MeshRange m=data.meshes[a.mesh];
@@ -92,7 +97,7 @@ inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float farT) {
         if (sum==0.f) continue;
         float3 b=area/sum;
         float t=dot(b,float3(p[0].z,p[1].z,p[2].z))*inv;
-        if (t>=0x1p-126f && t<farT && (best.t<0 || t<best.t))
+        if (t>=nearT && t<farT && (best.t<0 || t<best.t))
             best=Contact{t,b.y,b.z,h.object,h.primitive};
     }
     return best;
@@ -105,9 +110,10 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
     CameraRay ray0=primary(c,x,y,0,0);
     float t;
     uint emitter;
-    Contact hit=closest(world,data,ray0.o,ray0.d,CameraRayMask,t,emitter);
+    float nearT=cameraMinimum(c,ray0.d);
+    Contact hit=closest(world,data,ray0.o,ray0.d,CameraRayMask,nearT,t,emitter);
 #ifdef __METAL_VERSION__
-    if (hit.t<0) hit=retryGeometry(world,data,ray0,t);
+    if (hit.t<0) hit=retryGeometry(world,data,ray0,nearT,t);
 #endif
     float axial=dot(ray0.d,c.forward);
     if (hit.t>=0) {

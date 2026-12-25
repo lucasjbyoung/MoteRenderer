@@ -51,7 +51,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "navigate")}, []),
+                          {"section": choice("all", "render", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -94,13 +94,13 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         "Orbit, pan, dolly or fit a revision's render camera. Frame selection requires a zero-based target "
         "instance. Preview with dry_run or publish a new revision. The source remains unchanged.",
         {**source, **schema["navigate"], "dry_run":dry}, ["scene"])
-    for kind in ("3ds","obj","gltf"):
+    for kind in ("3ds","obj","gltf","scene"):
         labels = [label for label,(fmt,_) in models.items() if fmt == kind]
         if not labels:
             continue
         parameters = {"scene":choice(*labels), **schema["import_"+kind], "dry_run":dry}
         for key,role in (("relink","srgb"),("relink_packed","raw")):
-            if role == "raw" and (kind != "gltf" or not layered):
+            if kind == "scene" or (role == "raw" and (kind != "gltf" or not layered)):
                 continue
             available = [label for label,(space,_) in pngs.items() if space == role]
             if available:
@@ -251,21 +251,44 @@ class Job:
 
 
 class Server:
-    def __init__(self, folder, sources, max_pixels=1048576, textures=(), environments=(), presets=(), preset_store=None):
+    def __init__(self, folder, sources, max_pixels=1048576, textures=(), environments=(), presets=(), preset_store=None,
+                 blender_scenes=(), max_scene_mib=8):
         self.folder = folder
+        if not 1 <= max_scene_mib <= 128:
+            raise ValueError("Expected a scene limit of 1 to 128 MiB")
+        self.scene_bytes = max_scene_mib * 1024 * 1024
         self.scenes = {}
         self.validated_sources = set()
         self.origins = {}
         self.models = {}
         self.pngs = {}
-        for source in sources:
+        for source in [*sources, *blender_scenes]:
             name = source.stem
             if not source.is_file() or name in self.scenes:
                 raise ValueError("Specify existing scene files with unique names")
             # Freeze the catalog at launch. Neither paths nor commands come from MCP.
             snapshot = folder / f"scene-{len(self.scenes)}.mote"
             kind = MODEL_TYPES.get(source.suffix.lower())
-            if kind:
+            if source in blender_scenes:
+                # Only the operator can start Blender. Freeze the evaluated
+                # result and all camera variants before accepting tool calls.
+                if source.suffix.lower() == ".moteimport":
+                    raise ValueError("Expected an original scene")
+                model = folder / f"model-{len(self.models)}.moteimport"
+                # Stream the archive to disk instead of piping a large base64
+                # scene through the text subprocess buffer. The CLI validates
+                # the complete snapshot before publishing any bytes.
+                with model.open("xb") as output:
+                    result = subprocess.run([CLI,"import-scene",source,"--report"], stdin=subprocess.DEVNULL,
+                                            stdout=output, stderr=subprocess.PIPE, timeout=200)
+                if result.returncode:
+                    raise ValueError(result.stderr.decode(errors="replace")[-512:] or "Scene conversion failed")
+                converted = json.loads(model.read_bytes())
+                self.write_conversion(snapshot, converted["snapshot"], checked=True)
+                self.models[name] = ("scene",model)
+                self.origins[name] = "blender_snapshot"
+                del converted
+            elif kind:
                 # Freeze exactly the contained assets consumed at launch. Do not
                 # copy unrelated siblings, or let revisions reopen the originals.
                 if source.stat().st_size > 32*1024*1024:
@@ -301,13 +324,13 @@ class Server:
                                                stdout=output, stderr=subprocess.PIPE, text=True, timeout=60)
                 if converted.returncode:
                     raise ValueError(converted.stderr.strip()[-512:] or "USD conversion failed")
-                if snapshot.stat().st_size > scene_edits.MAX_SCENE:
-                    raise ValueError("Converted snapshot exceeds 8 MiB")
+                if snapshot.stat().st_size > self.scene_bytes:
+                    raise ValueError("Converted snapshot exceeds the session limit. Set --max-scene-mib at startup.")
                 cli("validate", snapshot)
                 self.origins[name] = "usd_snapshot"
             else:
-                if source.suffix != ".mote" or source.stat().st_size > scene_edits.MAX_SCENE:
-                    raise ValueError("Expected .mote up to 8 MiB, 3DS, OBJ, glTF, GLB or a trusted USD stage")
+                if source.suffix != ".mote" or source.stat().st_size > self.scene_bytes:
+                    raise ValueError("Expected .mote within the session limit, 3DS, OBJ, glTF, GLB or a trusted USD stage")
                 shutil.copyfile(source, snapshot)
                 self.origins[name] = "mote"
             self.scenes[name] = snapshot
@@ -337,7 +360,7 @@ class Server:
         self.schema = json.loads(cli("schema"))
         if self.schema["version"] != 1 or not 1 <= max_pixels <= self.schema["max_pixels"]:
             raise ValueError("Unsupported control version or pixel limit")
-        self.limits = dict(max_pixels=max_pixels, scene_bytes=scene_edits.MAX_SCENE, jobs=32,
+        self.limits = dict(max_pixels=max_pixels, scene_bytes=self.scene_bytes, jobs=32,
                            revisions=scene_edits.MAX_REVISIONS, concurrent_jobs=1,
                            refinement=self.schema["refinement_limits"])
         # Preserve the original MCP default (all files) and expose the effective value.
@@ -350,13 +373,13 @@ class Server:
         self.jobs = {}
         self.state = "new"
 
-    @staticmethod
-    def write_conversion(path, doc):
+    def write_conversion(self, path, doc, checked=False):
         data = json.dumps(doc, separators=(",", ":"), allow_nan=False).encode()
-        if len(data) > scene_edits.MAX_SCENE:
-            raise ValueError("Converted snapshot exceeds 8 MiB")
+        if len(data) > self.scene_bytes:
+            raise ValueError("Converted snapshot exceeds the session limit. Set --max-scene-mib at startup.")
         path.write_bytes(data)
-        cli("validate", path)
+        if not checked:
+            cli("validate", path)
 
     def call(self, name, args):
         validate(self.tools[name]["inputSchema"], args)
@@ -382,7 +405,7 @@ class Server:
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","navigate"):
+            for key in ("render","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             return content(result)
@@ -413,7 +436,7 @@ class Server:
                     raise ValueError("Session revision limit reached")
                 record = dict(scene=label, parent=0, revision=None if dry else new, edits=1)
                 destination = self.folder / ("preview.mote" if dry else f"revision-{new}.mote")
-                self.write_conversion(destination, model["snapshot"])
+                self.write_conversion(destination, model["snapshot"], checked=kind=="scene")
                 if not dry:
                     self.revisions[new] = record
                 return content(dict(record, valid=True, dry_run=dry, report=model["report"],
@@ -490,7 +513,7 @@ class Server:
                         raise ValueError("Image batch exceeds snapshot limit")
                     image = json.loads(payload)
                     change["value"] = [image] if not sky and len(parts)==1 else image
-                report = scene_edits.edit(scene, self.folder / f"revision-{new}.mote", args["changes"], cli, dry)
+                report = scene_edits.edit(scene, self.folder / f"revision-{new}.mote", args["changes"], cli, dry, self.scene_bytes)
                 record = dict(scene=label, parent=rev, revision=None if dry else new, edits=len(args["changes"]))
                 if not dry:
                     self.revisions[new] = record
@@ -571,7 +594,7 @@ class Server:
                     not isinstance(params.get("clientInfo"), dict) or not isinstance(params.get("capabilities"), dict)):
                 return failure(ident, -32602, "Invalid initialize")
             self.state = "initializing"
-            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.6.0"))
+            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.7.0"))
         elif self.state != "ready":
             return failure(ident, -32600, "Initialize the session first")
         elif method == "tools/list":
@@ -610,6 +633,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scene", type=Path, action="append",
                         help="Freeze a .mote file, trusted 3DS/OBJ/glTF/GLB model with local dependencies or trusted USD stage by filename stem")
+    parser.add_argument("--blender-scene", type=Path, action="append", default=[],
+                        help="Evaluate a trusted scene once using installed Blender at startup")
+    parser.add_argument("--max-scene-mib", type=int, default=8, help="Snapshot and revision size cap, 1 to 128 MiB")
     parser.add_argument("--texture", action="append", nargs=2, metavar=("SPACE","IMAGE"), default=[],
                         help="Freeze a PNG (srgb, linear or raw) or EXR (hdr) for mote_edit")
     parser.add_argument("--environment", action="append", type=Path, metavar="EXR", default=[],
@@ -621,5 +647,5 @@ if __name__ == "__main__":
     parser.add_argument("--max-pixels", type=int, default=1048576, help="Session film cap, up to native CLI maximum")
     opts = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mote-mcp-") as folder:
-        Server(Path(folder), opts.scene or [ROOT / "fixtures/studio.mote"], opts.max_pixels, opts.texture, opts.environment,
-               opts.preset, opts.preset_store).serve()
+        Server(Path(folder), opts.scene or ([] if opts.blender_scene else [ROOT / "fixtures/studio.mote"]), opts.max_pixels, opts.texture, opts.environment,
+               opts.preset, opts.preset_store, opts.blender_scene, opts.max_scene_mib).serve()

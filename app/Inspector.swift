@@ -297,6 +297,11 @@ struct Inspector: View {
                         camera("focus",$0)
                     }.frame(width:98)
                 }
+                SettingRow(title:"Near clip (m)") {
+                    ValueField(title:"Near clip",value:cam["near_clip"] as? Double ?? 0,digits:4,range:0...1e6) {
+                        camera("near_clip",$0)
+                    }.frame(width:98)
+                }
                 SettingRow(title:"Pupil radius (m)") {
                     ValueField(title:"Radius",value:radius,digits:4,range:0...1000) { v in
                         var c = cam

@@ -26,7 +26,14 @@ python3 fixtures/interchange.py build/models
 open -a "$PWD/build/Mote.app" build/models/Galleria.glb
 ```
 
-The same command generates `Arcade.obj` and its material library. For a 3DS example, run `python3 fixtures/knot.py build/models` and open `build/models/Knot.3ds`.
+For larger scenes, [import via Blender](docs/INTERFACES.md#blender-scene-import). Mote can preview **BLEND, FBX, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ** using a separately installed Blender. Choose **Load Preview** only for trusted sources. Select the camera, materials and lighting, then click **Import Scene**. This path evaluates a static mesh snapshot. It approximates complex shaders and lighting. Its output is a normal Mote scene, ready to render without Blender.
+
+```sh
+build/mote-render import-scene "/path/to/room.blend" >build/room.mote
+build/mote-render render build/room.mote --preset Balanced --output build/room-render
+```
+
+The Galleria fixture command also generates `Arcade.obj` and its material library. For a 3DS example, run `python3 fixtures/knot.py build/models` and open `build/models/Knot.3ds`.
 
 The app, CLI and MCP share [import controls and reports](docs/INTERFACES.md#obj-and-gltf-import). The model importers supply two studio lights. OBJ and 3DS use diffuse materials. For glTF, you can use the first perspective camera. A [layered build](docs/MATERIALS.md) maps base colour, metalness and roughness to OpenPBR. The baseline approximates glTF materials with diffuse or conductor shading. Animation and source lighting remain unsupported.
 
@@ -119,7 +126,7 @@ For thickness-dependent jade glass, run `python3 fixtures/atelier.py --tinted > 
 
 To generate a ready-to-open **Blender demonstration**, run `python3 blender/atelier.py` and use the printed Open Atelier.command launcher. It loads the engine before opening the saved .blend. Append `--tinted` to the Python command for the absorbing bowl.
 
-Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison) to measure setup, GPU commands and image differences with `mote_status` and `mote_compare`. See [CLI, Blender and MCP](docs/INTERFACES.md) for formats, host limits and exact commands. Load `blender/mote_engine.py` using Blender's `--python` switch to register Mote in one session. Start `python3 tools/mote_mcp.py` from a local MCP client. Its [twelve core tools and optional 3DS, OBJ, glTF and MaterialX tools](docs/INTERFACES.md#mcp) expose all 14 standalone render settings and let clients inspect and edit private revisions of named snapshots. For example, set `--depth 16 --roulette 4 --sampler independent` in the CLI or pass the equivalent settings to `mote_validate` and `mote_render`. With the optional USD build the operator can [freeze trusted USD stages at startup](docs/INTERFACES.md#mcp). Use [operator PNG import](docs/INTERFACES.md#operator-png-import) to freeze named files for texture edits. Live host control and USD layer editing remain open.
+Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-and-linear-comparison) to measure setup, GPU commands and image differences with `mote_status` and `mote_compare`. See [CLI, Blender and MCP](docs/INTERFACES.md) for formats, host limits and exact commands. Load `blender/mote_engine.py` using Blender's `--python` switch to register Mote in one session. Start `python3 tools/mote_mcp.py` from a local MCP client. Its [twelve core tools and optional model, scene and MaterialX tools](docs/INTERFACES.md#mcp) expose all 14 standalone render settings and let clients inspect and edit private revisions of named snapshots. For example, set `--depth 16 --roulette 4 --sampler independent` in the CLI or pass the equivalent settings to `mote_validate` and `mote_render`. With the optional USD build the operator can [freeze trusted USD stages at startup](docs/INTERFACES.md#mcp). Use [operator PNG import](docs/INTERFACES.md#operator-png-import) to freeze named files for texture edits. Live host control and USD layer editing remain open.
 
 ## Regression tests
 

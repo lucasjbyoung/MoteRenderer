@@ -2,6 +2,7 @@
 #include "renderer.h"
 #include "output.h"
 #include "import_model.h"
+#include "scene_import.h"
 #include "preset.h"
 #include "geometry_output.h"
 
@@ -167,6 +168,15 @@ static void report(NSError **error,const std::exception &e) {
 + (NSDictionary *)surfaceSockets { return controls()[@"openpbr"][@"sockets"] ?: @{}; }
 + (NSDictionary *)validatedPreset:(NSDictionary *)document error:(NSError **)error {
     try { return presetDocument(document); }
+    catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSDictionary *)sceneOptions { return controls()[@"import_scene"]; }
++ (NSDictionary *)sceneSource:(NSString *)path job:(MRJob *)job error:(NSError **)error {
+    try { return exchange::sceneSource(path, ^bool(){ return job.cancelled; }); }
+    catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSDictionary *)sceneVariant:(NSDictionary *)source settings:(NSDictionary *)settings error:(NSError **)error {
+    try { return exchange::sceneVariant(source,settings); }
     catch (const std::exception &e) { report(error,e); return nil; }
 }
 + (NSDictionary *)importOptionsForFile:(NSString *)file { return controls()[exchange::nameFor(file)]; }

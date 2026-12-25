@@ -51,6 +51,8 @@ inline NSDictionary *controls() {
             @"shift":@{@"type":@"array",@"items":@{@"type":@"number"},@"minItems":@2,@"maxItems":@2,
                        @"default":@[@0,@0],@"description":@"XY offset in camera half-spans."},
             @"radius":@{@"type":@"number",@"minimum":@0,@"default":@0,@"description":@"Pupil radius in metres. Zero is pinhole."},
+            @"near_clip":@{@"type":@"number",@"minimum":@0,@"maximum":@1000000,@"default":@0,
+                           @"description":@"Primary visibility starts at this axial distance in metres. Zero disables clipping."},
             @"focus":@{@"type":@"number",@"default":@0,@"description":@"Axial metres. Must be positive with nonzero radius."}
         });
         NSDictionary *light=record(@"center u v emission",@{
@@ -68,11 +70,16 @@ inline NSDictionary *controls() {
             return @{@"type":@"array",@"items":entry,@"minItems":@1,@"description":description};
         };
         auto name=@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"description":@"UV primvar name, up to 128 UTF-8 bytes."};
+        auto meshArray=[&](NSDictionary *plain,NSString *layout) {
+            auto packed=record(@"count zlib",@{@"count":integer(1,134217728,nil,@"Number of scalar indices or vectors."),
+                @"zlib":@{@"type":@"string",@"contentEncoding":@"base64",@"description":layout}});
+            return @{@"oneOf":@[plain,packed],@"description":@"JSON or base64 zlib data. Little endian, 512 MiB aggregate unpacked budget."};
+        };
         auto uv=record(@"name values indices",@{
-            @"name":name,@"values":list(@{@"type":@"array",@"minItems":@2,@"maxItems":@2,@"items":@{@"type":@"number"}},@"UV pairs, lower left origin."),
-            @"indices":list(index,@"One UV index per triangle corner.")});
-        auto normals=record(@"values indices",@{@"values":list(vector(@"Object-space shading normal."),@"Nonzero normals."),
-                                        @"indices":list(index,@"One normal index per triangle corner.")});
+            @"name":name,@"values":meshArray(list(@{@"type":@"array",@"minItems":@2,@"maxItems":@2,@"items":@{@"type":@"number"}},@"UV pairs, lower left origin."),@"Float32 pairs."),
+            @"indices":meshArray(list(index,@"One UV index per triangle corner."),@"UInt32 indices.")});
+        auto normals=record(@"values indices",@{@"values":meshArray(list(vector(@"Object-space shading normal."),@"Nonzero normals."),@"Float32 triples."),
+                                        @"indices":meshArray(list(index,@"One normal index per triangle corner."),@"UInt32 indices.")});
         auto rgb=@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1}};
         auto environment=record(@"width height pixels",@{
             @"width":integer(1,4096,nil,@"Latitude-longitude columns, up to 1,048,576 total pixels."),
@@ -187,8 +194,8 @@ inline NSDictionary *controls() {
                     @"description":@"Limit in world metres for each evaluated offset. Zero uses actual bounds. Exceeding the limit rejects the scene."}
             }),
             @"uv_sets":list(uv,@"Named face-varying coordinates."),@"normals":normals,
-            @"vertices":@{@"type":@"array",@"items":vector(@"Local position in metres."),@"minItems":@3},
-            @"indices":@{@"type":@"array",@"items":index,@"minItems":@3,@"description":@"Flat triples of local vertex indices."}
+            @"vertices":meshArray(@{@"type":@"array",@"items":vector(@"Local position in metres."),@"minItems":@3},@"Float32 triples."),
+            @"indices":meshArray(@{@"type":@"array",@"items":index,@"minItems":@3,@"description":@"Flat triples of local vertex indices."},@"UInt32 indices.")
         });
         NSDictionary *instance=record(@"mesh material",@{
             @"mesh":index,@"material":index,
@@ -294,6 +301,12 @@ inline NSDictionary *controls() {
 #else
             @"auxiliary_images":@NO
 #endif
+        };
+        result[@"import_scene"]=@{
+            @"camera":integer(0,4096,@0,@"Zero selects the active or first perspective camera, or a fitted view. Positive indices select named cameras."),
+            @"view":option(@[@"camera",@"fit"],@"Use a scene camera or frame the entire model."),
+            @"lighting":option(@[@"preview",@"source"],@"Soft inspection light or translated rectangular emitters."),
+            @"shading":option(@[@"mapped",@"solid",@"clay"],@"Use supported packed colour maps, material colours only or neutral clay.")
         };
         result[@"import_3ds"]=@{
             @"units":option(@[@"m",@"cm",@"mm",@"in",@"ft"],@"Metres, centimetres, millimetres, inches or feet per source unit."),

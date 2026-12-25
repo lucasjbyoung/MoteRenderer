@@ -49,7 +49,9 @@ struct Shot {
     }
     var triangles: Int {
         let meshes = scene["meshes"] as? [Record] ?? []
-        let counts = meshes.map { ($0["indices"] as? NSArray)?.count ?? 0 }
+        let counts = meshes.map { mesh in
+            (mesh["indices"] as? NSArray)?.count ?? (mesh["indices"] as? Record)?["count"] as? Int ?? 0
+        }
         return instances.reduce(0) { $0 + counts[$1["mesh"] as! Int] / 3 }
     }
 }
@@ -120,7 +122,9 @@ final class Workspace: ObservableObject {
     @Published private(set) var start = Date()
     @Published private(set) var firstPreview: Double?
     @Published private(set) var modified = false
-    @Published var importer: ModelImport?
+    @Published var importer: ModelImport? {
+        willSet { if newValue !== importer { importer?.cancel() } }
+    }
     @Published var presetSheet = false
     @Published var presetLibrary = PresetLibrary()
     @Published var savingPreset = false
@@ -208,19 +212,22 @@ final class Workspace: ObservableObject {
     }
     func choose() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = (["mote"] + ModelImport.formats.keys.sorted() + (Self.hasUSD ? ["usd","usda","usdc"] : [])).compactMap { UTType(filenameExtension:$0) }
+        p.allowedContentTypes = (["mote"] + ModelImport.extensions).compactMap { UTType(filenameExtension:$0) }
         p.canChooseDirectories = false
         p.allowsMultipleSelection = false
         p.prompt = "Open Scene"
         if p.runModal() == .OK, let url = p.url { open(url) }
     }
-    private func confirmUSD() -> Bool {
+    private func confirmUSD(_ url:URL) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Open this USD stage?"
         alert.informativeText = "USD can read files referenced by this stage. Only open stages from sources you trust."
-        alert.addButton(withTitle:"Open")
+        alert.addButton(withTitle:"Open with OpenUSD")
         alert.addButton(withTitle:"Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
+        alert.addButton(withTitle:"Preview via Blender…")
+        let answer = alert.runModal()
+        if answer == .alertThirdButtonReturn { importer = ModelImport(url:url,external:true) }
+        return answer == .alertFirstButtonReturn
     }
     func accept(_ session: ModelImport) {
         guard session === importer, !session.busy, session.error == nil, let converted = session.converted else { return }
@@ -229,19 +236,28 @@ final class Workspace: ObservableObject {
     }
     func open(_ url: URL,converted: ModelConversion? = nil) {
         let ext = url.pathExtension.lowercased()
+        if converted == nil {
+            let nativeStage = Self.hasUSD && ["usd","usda","usdc"].contains(ext)
+            let size = (try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0
+            if (ModelImport.bridgeFormats[ext] != nil && !nativeStage) ||
+                (ext == "obj" && size > 32*1024*1024) || (nativeStage && size > 128*1024*1024) {
+                importer = ModelImport(url:url,external:true)
+                return
+            }
+        }
         if ModelImport.formats[ext] != nil && converted == nil {
             importer = ModelImport(url:url)
             return
         }
         if ext != "mote" && converted == nil {
             guard Self.hasUSD && ["usd","usda","usdc"].contains(ext) else {
-                error = Self.hasUSD ? "Choose a Mote, 3DS, OBJ, glTF, GLB or USD file." : "Choose a Mote, 3DS, OBJ, glTF or GLB file. USD needs the optional USD build."
+                error = "Choose a Mote, 3DS, OBJ, glTF, GLB, BLEND, FBX, ABC, PLY, STL or USD scene."
                 return
             }
             let testStage = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"].map {
                 URL(fileURLWithPath:$0).appendingPathComponent("studio.usda")
             }
-            if !(testing && url == testStage) && !confirmUSD() { return }
+            if !(testing && url == testStage) && !confirmUSD(url) { return }
         }
         if (modified || surfaceDraft != nil) && !testing {
             let a = NSAlert()

@@ -71,10 +71,12 @@ inline Framing boundsForView(const Geometry &g,NSNumber *target,const ViewBounds
     return bounds;
 }
 inline NSDictionary *cameraRecord(Camera c) {
-    return @{@"eye":components3(asDouble(c.eye)),@"forward":components3(asDouble(c.forward)),
+    NSMutableDictionary *record=[@{@"eye":components3(asDouble(c.eye)),@"forward":components3(asDouble(c.forward)),
              @"right":components3(asDouble(c.right)),@"up":components3(asDouble(c.up)),
              @"focus":@(double(c.focus)),@"radius":@(double(c.radius)),
-             @"shift":@[@(double(c.shiftX)),@(double(c.shiftY))]};
+             @"shift":@[@(double(c.shiftX)),@(double(c.shiftY))]} mutableCopy];
+    if (c.nearClip) record[@"near_clip"]=@(double(c.nearClip));
+    return record;
 }
 
 // Re-orthogonalise after each rotation. Retain the camera's handedness,

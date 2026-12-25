@@ -2,6 +2,7 @@
 #include "output.h"
 #include "geometry_output.h"
 #include "import_model.h"
+#include "scene_import.h"
 #include "preset.h"
 #include "comparison.h"
 #include "image.h"
@@ -29,6 +30,10 @@ mote-render schema
 mote-render preset NAME [--preset BUILTIN_OR_FILE] [--scene-size] [render options except --output]
 mote-render preset-check FILE.motepreset
     Write a validated version 1 preset to stdout. Explicit settings override the preset.
+mote-render import-scene TRUSTED_MODEL [--view camera|fit] [--camera N] [--lighting preview|source]
+    [--shading mapped|solid|clay] [--report]
+    Runs a separate installed Blender on trusted BLEND, FBX, OBJ, USD, USDZ, PLY, STL or ABC.
+    Camera zero uses the active or first perspective view. See --report for numbered views.
 mote-render import-obj MODEL.obj [--units m|cm|mm|in|ft] [--up-axis y|z] [--normals authored|smooth|flat]
     [--colour-space linear|srgb] [--view perspective|front|top] [--textures relative|ignore] [--relink INDEX FILE.png]... [--report]
 mote-render import-gltf MODEL.gltf|MODEL.glb [--units m|cm|mm|in|ft] [--up-axis y|z] [--view perspective|front|top|camera]
@@ -96,7 +101,7 @@ static void stop(int) { interrupted=1; }
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
     if (argc==2 && action=="--help") { puts(usage); return 0; }
-    if (action=="import-3ds" || action=="import-obj" || action=="import-gltf" || action=="navigate") {
+    if (action=="import-scene" || action=="import-3ds" || action=="import-obj" || action=="import-gltf" || action=="navigate") {
         check(argc>=3,usage);
         bool importing=action!="navigate",report=false;
         NSString *section=[[NSString stringWithUTF8String:action.c_str()] stringByReplacingOccurrencesOfString:@"-" withString:@"_"];
@@ -132,7 +137,15 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             }
         }
         NSDictionary *result;
-        if (importing) {
+        if (action=="import-scene") {
+            check(!links.count,"Scene conversion does not take relink arguments");
+            auto file=[NSString stringWithUTF8String:argv[2]];
+            check(file.length,"Invalid model path");
+            auto converted=exchange::sceneVariant(exchange::sceneSource(file),args);
+            auto checkScene=decodeSnapshot(converted[@"snapshot"]);
+            configureRender(checkScene,resolvedOptions(@"render",@{}));
+            result=report?converted:converted[@"snapshot"];
+        } else if (importing) {
             auto file=[NSString stringWithUTF8String:argv[2]];
             check(file && [exchange::nameFor(file) isEqual:section],"Model extension does not match import command");
             auto converted=exchange::convert(file,args,links);

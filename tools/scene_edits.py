@@ -147,6 +147,8 @@ def inspect(doc, pointer, offset=0, limit=64):
     if not isinstance(value, list):
         if offset:
             raise ValueError("Offset requires an array")
+        if isinstance(value, str) and len(value)>PAGE_BYTES:
+            return {"length":len(value),"hint":"Use snapshot view for chunked bytes"}
         if len(json.dumps(value)) > PAGE_BYTES:
             return {"keys": list(value), "hint": "Select a field using a more specific path"}
         return {"value": value}
@@ -186,7 +188,7 @@ def apply(doc, change):
         parent[key] = change["value"]
 
 
-def edit(source, target, changes, validate, dry_run):
+def edit(source, target, changes, validate, dry_run, max_scene=MAX_SCENE):
     # Only mutate this fresh decode. No shared scene state changes before native validation.
     doc = json.loads(source.read_bytes())
     for i, change in enumerate(changes):
@@ -195,8 +197,8 @@ def edit(source, target, changes, validate, dry_run):
         except ValueError as error:
             raise ValueError(f"Change {i} at {change['path']}: {error}") from error
     data = json.dumps(doc, allow_nan=False, separators=(",", ":")).encode()
-    if len(data) > MAX_SCENE:
-        raise ValueError("Edited snapshot exceeds 8 MiB")
+    if len(data) > max_scene:
+        raise ValueError("Edited snapshot exceeds the session size limit")
     staging = target.with_suffix(".pending.mote")
     try:
         staging.write_bytes(data)

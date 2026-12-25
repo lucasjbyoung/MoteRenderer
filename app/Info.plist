@@ -41,6 +41,60 @@
             <key>LSHandlerRank</key><string>Alternate</string>
             <key>LSItemContentTypes</key><array><string>public.geometry-definition-format</string></array>
         </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Blender scene</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>org.blenderfoundation.blender.file</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>FBX</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>com.autodesk.mac.fbx</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Alembic</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.alembic</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>STL</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.standard-tesselated-geometry-format</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>PLY</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.polygon-file-format</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>USD</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>com.pixar.universal-scene-description</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>USD ASCII</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>com.pixar.universal-scene-description-utf8</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>USD binary</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>com.pixar.universal-scene-description-binary</string></array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>USDZ</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>com.pixar.universal-scene-description-mobile</string></array>
+        </dict>
     </array>
     <key>UTImportedTypeDeclarations</key>
     <array>

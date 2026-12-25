@@ -1,5 +1,7 @@
 # Standalone OpenUSD and host boundaries
 
+For [Blender-assisted USD, USDA, USDC and USDZ import](INTERFACES.md#blender-scene-import), use `import-scene` or the Mac import preview. This route freezes evaluated meshes, cameras and preview materials using Blender’s own USD libraries. It has [separate measurements](RESULTS.md#large-scene-interchange). It provides no evidence for Hydra translation or host ABI compatibility.
+
 ## Reproduce locally
 
 Tested 2026-12-23 on the [results machine](RESULTS.md). No host SDK, host preferences or global plugin registration. From the repository root use existing CMake, Ninja and oneTBB in /opt/homebrew/opt/tbb. The optional scripts fetch pinned upstream OpenSubdiv and OpenUSD archives and verify SHA-256 before extraction. Both SDK builds and Python environments stay in ignored build/. Expect multiple GiB and several minutes of compilation. See [third-party terms](DEPENDENCIES.md). Neither SDK may be injected into Solaris or Maya.

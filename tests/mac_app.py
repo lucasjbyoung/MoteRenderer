@@ -32,7 +32,9 @@ def window(work):
     start = time.monotonic()
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
-    if "--field" in sys.argv:
+    if "--exchange" in sys.argv:
+        args.extend(["--exchange",Path(sys.argv[sys.argv.index("--exchange")+1]).resolve(strict=True)])
+    elif "--field" in sys.argv:
         subprocess.run([sys.executable,root/"fixtures/interchange.py",work,"--field"],check=True)
         args.extend(["--field",work/"Field.glb"])
     elif "--launch-model" in sys.argv:
@@ -52,7 +54,7 @@ def window(work):
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
                     subprocess.run(["screencapture", "-x", "-o", "-l", str(number), path], check=True)
-                if line.startswith(("Surface ", "Field ", "Preset ", "RENDER ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                if line.startswith(("External ", "Surface ", "Field ", "Preset ", "RENDER ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
             assert proc.wait(timeout=5) == 0, "".join(log[-20:])
         finally:
@@ -60,7 +62,9 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
-    if "--field" in sys.argv:
+    if "--exchange" in sys.argv:
+        checks = ("CHECK ExternalRender","RENDER External","Mote Metal samples=")
+    elif "--field" in sys.argv:
         checks = ("Field frame", "CHECK Field", "Mote Metal samples=[0,2)")
     else:
         if "--launch-model" in sys.argv:
@@ -77,7 +81,7 @@ def direct(work, name, scene, **settings):
     program = root / "build/mote-render-usd" if scene.suffix == ".usda" else cli
     subprocess.run([program, "render", scene, "--format", "all", "--output", dest, *opts],
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
-    exts = ["rgba"]
+    exts = ["rgba","geom"] if name == "external" else ["rgba"]
     if name == "baseline":
         exts += ["png", "geom"]
         if (dest / "frame.exr").exists():
@@ -85,6 +89,11 @@ def direct(work, name, scene, **settings):
     for ext in exts:
         actual = (work / (name+"."+ext)).read_bytes()
         reference = (dest / ("frame."+ext)).read_bytes()
+        if actual != reference and len(actual) == len(reference) and ext in ("rgba","geom"):
+            stride = 16 if ext == "rgba" else 32
+            changed = [i//stride for i in range(0,len(actual),stride)
+                       if actual[i:i+stride] != reference[i:i+stride]]
+            raise AssertionError((name,ext,len(changed),"changed pixels, first indices",changed[:8]))
         assert actual == reference and len(reference), (name, ext, len(actual), len(reference))
     info = json.loads((dest/"result.json").read_text())
     print(f'{name} CLI {info["render_ms"]:.2f} ms, app equals CLI {", ".join(exts)} PASS')
@@ -131,6 +140,9 @@ def run():
     with tempfile.TemporaryDirectory(prefix="mote-app-", dir=root/"build") as tmp:
         work = Path(tmp)
         window(work)
+        if "--exchange" in sys.argv:
+            direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry")
+            return
         if "--field" in sys.argv:
             source = work/"Field.glb"
             settings = dict(backend="metal", spp=32, seed=42, aovs="geometry")

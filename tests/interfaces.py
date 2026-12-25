@@ -180,6 +180,58 @@ def filter_preview(work,frame,texture,checker):
     print("Mapped Metal preview pipeline changes, geometry reuse and raw replay PASS")
 
 
+def packed_test():
+    import base64
+    import zlib
+
+    def encode(values,code):
+        a = array(code,values)
+        return dict(count=len(a)//3 if code=="f" else len(a),
+                    zlib=base64.b64encode(zlib.compress(a.tobytes())).decode())
+
+    doc = json.loads(STUDIO.read_bytes())
+    for mesh in doc["meshes"]:
+        mesh["vertices"] = encode([v for point in mesh["vertices"] for v in point],"f")
+        mesh["indices"] = encode(mesh["indices"],"I")
+    scene = work/"packed.mote"
+    scene.write_text(json.dumps(doc))
+    for backend in ("metal","cpu"):
+        original = render("array-"+backend,backend,spp=3,aovs=True)
+        assert original == render("packed-"+backend,backend,spp=3,scene=scene,aovs=True)
+        assert (work/("array-"+backend)/"frame.geom").read_bytes() == (work/("packed-"+backend)/"frame.geom").read_bytes()
+    mesh = doc["meshes"][0]
+    ix = mesh["indices"]
+    bad = dict(ix,zlib=base64.b64encode(base64.b64decode(ix["zlib"])+b"x").decode())
+    for wrong in (None, {},dict(ix,count=0),dict(ix,count=True),dict(ix,count=ix["count"]+1),dict(ix,count=2**31),
+                  dict(ix,extra=0),dict(ix,zlib="%%%"),bad,encode([0,1,2**32-1],"I")):
+        mesh["indices"] = wrong
+        scene.write_text(json.dumps(doc))
+        command("validate",scene,fail=True)
+    print("Packed and JSON mesh arrays, lengths, corrupt data, overrun, index and size limits PASS")
+
+
+def clip_mcp_test():
+    # This independent session leaves the existing 32-job control suite intact.
+    from presets import server
+    with server(work) as c:
+        def clip(op,**args):
+            return dict(op=op,path="/camera/near_clip",**args)
+        for invalid in (-1,True,1000001):
+            c.call("edit",scene="studio",changes=[clip("add",value=invalid)],error=True)
+        cut = c.call("edit",scene="studio",changes=[clip("add",value=50)])["revision"]
+        assert c.call("inspect",scene="studio",revision=cut,path="/camera/near_clip")["value"]==50
+        pose = c.call("navigate",scene="studio",revision=cut,yaw=10,dry_run=True)
+        assert pose["camera"]["near_clip"]==50
+        original = c.call("edit",scene="studio",revision=cut,changes=[clip("remove")])["revision"]
+        for backend in ("cpu","metal"):
+            for rev in (cut,original):
+                job = c.call("render",scene="studio",backend=backend,revision=rev,spp=2,aovs="geometry")["job"]
+                assert c.wait(job)["state"]=="complete"
+                assert any(c.read(job,"geom")) == (rev==original)
+                assert any(array("f",c.read(job,"rgba"))[::4]) == (rev==original)
+        print("MCP near clip edit, invalid inputs, navigation, geometry and beauty reset PASS")
+
+
 def geometry_test():
     # Shifted pinhole ray intercepts at z=0 are -1.5,-.5,.5,1.5,2.5.
     # The second object is hidden by a front-facing light. The last ray
@@ -212,7 +264,16 @@ def geometry_test():
         command("render", scene, "--aovs", "geometry", "--format", "raw", "--backend", backend,
                 "--spp", "1", "--seed", "87", "--output", path)
         assert (path / "frame.geom").read_bytes() == raw and not (path / "frame.geometry.exr").exists()
-    print("Geometry depth, normals, IDs, misses, two-sided lights, seed and lens invariance PASS")
+        # Clip both foreground lights at z=1. The off-axis ray to the
+        # back-facing light travels over 1.5 m, but axial depth is only 1.
+        clipped = dict(data,camera=dict(data["camera"],near_clip=1.5))
+        scene.write_text(json.dumps(clipped))
+        render(label+"-cut",backend=backend,scene=scene,aovs=True)
+        raw = (work/(label+"-cut")/"frame.geom").read_bytes()
+        hits = list(struct.iter_unpack("<4f4I",raw))
+        assert [h[4] for h in hits]==[0,1,2,3,0] and all(h[7]==0 for h in hits)
+        assert all(abs(h[0]-2)<1e-5 for h in hits[1:4])
+    print("Geometry depth, axial clipping, normals, IDs, misses, two-sided lights, seed and lens invariance PASS")
 
 
 def stage_units(usd):
@@ -593,7 +654,7 @@ def controls_test(c, tools):
     fields = schema["snapshot"]["properties"]
     assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment".split())
     assert fields["lights"]["items"] == fields["light"]
-    groups = dict(camera="eye forward right up shift radius focus", light="center u v emission",
+    groups = dict(camera="eye forward right up shift radius focus near_clip", light="center u v emission",
                   environment="width height pixels rotation intensity sampling",
                   medium="extinction albedo g", materials="kind color alpha ior absorption maps",
                   textures="width height tiles space wrap filter bias missing",
@@ -622,7 +683,7 @@ def controls_test(c, tools):
     c.call("inspect",scene="bad",view="snapshot",error=True)
     assert c.call("inspect", scene="studio")["value"] == original
     resolved = c.call("inspect", scene="studio", view="resolved")["value"]
-    assert resolved["camera"] == dict(original["camera"], shift=[0,0], radius=0, focus=0)
+    assert resolved["camera"] == dict(original["camera"], shift=[0,0], radius=0, focus=0, near_clip=0)
     assert resolved["instances"][0]["mask"] == 255 and resolved["materials"] == original["materials"]
     assert "mask" not in c.call("inspect", scene="studio", path="/instances/0")["value"]
     assert set(c.call("validate", scene="studio", depth=1)["inactive"]) == {"light_sampling", "roulette","min_spp","pilot_spp"}
@@ -741,7 +802,7 @@ def controls_test(c, tools):
     full = json.loads(STUDIO.read_text())
     full.update(width=64, height=48,
                 camera=dict(eye=[1.4,1.2,4.8], forward=[-.28,0,-.96], right=[.48,0,-.14],
-                            up=[0,.375,0], shift=[.02,.04], radius=.025, focus=5),
+                            up=[0,.375,0], shift=[.02,.04], radius=.025, focus=5, near_clip=.125),
                 light=dict(center=[1,4,-.5], u=[.9,0,0], v=[0,0,1], emission=[20,16,12]))
     full["environment"] = dict(width=2,height=1,pixels=[[.1,.25,.4],[3,.2,.1]],
                                rotation=25,intensity=.3,sampling="uniform")
@@ -1050,6 +1111,8 @@ def mcp():
             assert len(tools) == 12+int("mote_materialx" in tools)
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
+            assert "mote_import_scene" not in tools
+            assert c.call("describe",section="import_scene")["import_scene"]==json.loads(command("schema"))["import_scene"]
             c.send("tools/call", {"name": "unknown"}, error=-32602)
             assert c.call("info")["scenes"] == ["studio", "bad"]
             assert c.call("validate", scene="studio")["valid"]
@@ -1114,6 +1177,16 @@ def mcp():
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
     if "--usd" not in sys.argv:
+        if "--packed" in sys.argv or len(sys.argv) == 1:
+            packed_test()
+            clip_mcp_test()
+            if "--packed" in sys.argv:
+                geometry_test()
+                sys.exit(0)
+        if "--exchange" in sys.argv:
+            from scene_exchange import exercise
+            exercise(work,command)
+            sys.exit(0)
         if "--presets" in sys.argv or len(sys.argv) == 1:
             from presets import exercise as presets_test
             presets_test(work,command)

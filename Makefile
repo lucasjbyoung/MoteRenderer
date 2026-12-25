@@ -1,6 +1,6 @@
 CXX = clang++
 FLAGS = -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -fobjc-arc
-LIBS = -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO
+LIBS = -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO -lz
 HAVE_EXR := $(shell pkg-config --exists OpenEXR 2>/dev/null && echo yes)
 ifeq ($(HAVE_EXR),yes)
 EXR_FLAGS = -DMOTE_EXR $(shell pkg-config --cflags OpenEXR)
@@ -110,7 +110,7 @@ build/hdMote/hdMote.dylib: build/usd-delegate.o build/usd-translate.o build/usd-
 	mkdir -p build/hdMote/resources
 	cp usd/plugInfo.json build/hdMote/
 	cp src/trace.h src/geometry.h src/transport.h $(SHADING) src/path.h src/path.metal $(PBR_SHADER) build/hdMote/resources/
-	$(CXX) -dynamiclib $(filter %.o,$^) -o $@ $(USD_LIBS) $(EXR_LIBS) -framework Foundation
+	$(CXX) -dynamiclib -lz $(filter %.o,$^) -o $@ $(USD_LIBS) $(EXR_LIBS) -framework Foundation
 
 build/mote-usd: build/usd-cli.o build/usd-translate.o build/usd-renderer.o $(PBR_USD) usd/output.mm src/output.h
 	$(CXX) $(FLAGS) $(filter %.o,$^) usd/output.mm -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS)
@@ -158,7 +158,7 @@ build/viewPlugin/hdMote.dylib: build/view-delegate.o build/view-translate.o buil
 	mkdir -p build/viewPlugin/resources
 	cp usd/plugInfo.json build/viewPlugin/
 	cp src/trace.h src/geometry.h src/transport.h $(SHADING) src/path.h src/path.metal $(PBR_SHADER) build/viewPlugin/resources/
-	$(CXX) -dynamiclib $(filter %.o,$^) -o $@ $(subst $(USD_ROOT),$(VIEW_ROOT),$(USD_LIBS)) $(EXR_LIBS) -lusd_python -lusd_boost $(shell $(VIEW_PYTHON) -c 'import sysconfig,os; print(os.path.join(sysconfig.get_config_var("LIBDIR"),sysconfig.get_config_var("LDLIBRARY")))')
+	$(CXX) -dynamiclib -lz $(filter %.o,$^) -o $@ $(subst $(USD_ROOT),$(VIEW_ROOT),$(USD_LIBS)) $(EXR_LIBS) -lusd_python -lusd_boost $(shell $(VIEW_PYTHON) -c 'import sysconfig,os; print(os.path.join(sysconfig.get_config_var("LIBDIR"),sysconfig.get_config_var("LDLIBRARY")))')
 
 VIEW_RUN = HOME="$(CURDIR)/build/viewHome" DYLD_LIBRARY_PATH="$(VIEW_ROOT)/lib" \
 	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(VIEW_ROOT)/lib/python" \
@@ -228,7 +228,7 @@ test-record:
 	@exit 1
 endif
 
-MODEL_HEADERS = src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
+MODEL_HEADERS = src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
 CLI_SRC = $(MODEL_HEADERS) src/render_options.h src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
 build/mote-render: $(CLI_SRC) $(PBR_DEPS)
 	mkdir -p build
@@ -238,7 +238,10 @@ build/mote-render-usd: $(CLI_SRC) $(if $(PBR_SRC),build/pbr-model.o) build/usd-s
 	$(CXX) $(FLAGS) $(PBR_FLAGS) -DMOTE_USD src/cli.mm src/snapshot.mm $(filter %.o,$^) -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS)
 
 BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
-.PHONY: test-blender test-blender-ui
+.PHONY: test-blender test-blender-ui test-exchange
+test-exchange: build/mote-render
+	BLENDER="$(BLENDER)" python3 tests/interfaces.py --exchange
+
 ifeq ($(HAVE_EXR),yes)
 build/pass-test: tests/passes.cpp Makefile
 	mkdir -p build

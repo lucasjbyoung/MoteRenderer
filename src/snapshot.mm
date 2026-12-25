@@ -4,6 +4,7 @@
 #include "controls.h"
 #include <array>
 #include <filesystem>
+#include <zlib.h>
 
 namespace mote {
 namespace {
@@ -49,19 +50,53 @@ std::string attributeName(id value) {
     check(text.size()==[value lengthOfBytesUsingEncoding:NSUTF8StringEncoding] && text.size()<=128,"Invalid UV name");
     return text;
 }
-Primvar readPrimvar(NSDictionary *d,bool normal) {
-    Primvar p;
-    for (id x in array(d[@"values"])) {
-        if (normal) p.values.push_back(vector3(x));
-        else {
-            auto xy=array(x,2);
-            p.values.push_back(vec(scalar(xy[0]),scalar(xy[1]),0));
-        }
+// Packed v1 arrays expand into the same vectors as JSON arrays. Bound the
+// aggregate expansion before allocating, even for a tiny compressed stream.
+struct MeshReader {
+    size_t remaining=512ull*1024*1024;
+    template<class T> std::vector<T> unpack(NSDictionary *d,unsigned width) {
+        uint n=indexValue(d[@"count"]);
+        id encoded=d[@"zlib"];
+        check(d.count==2 && n && n<=remaining/(sizeof(T)*width) && [encoded isKindOfClass:NSString.class],
+              "Invalid or oversized packed mesh");
+        std::vector<T> raw(size_t(n)*width);
+        uLongf bytes=raw.size()*sizeof(T);
+        remaining-=bytes;
+        NSData *data=[[NSData alloc] initWithBase64EncodedString:encoded options:0];
+        uLong used=data.length;
+        check(data && uncompress2(reinterpret_cast<Bytef *>(raw.data()),&bytes,
+              static_cast<const Bytef *>(data.bytes),&used)==Z_OK &&
+              bytes==raw.size()*sizeof(T) && used==data.length,"Bad compressed mesh stream");
+        return raw;
     }
-    check(!p.values.empty(),"Missing attribute values");
-    for (id v in array(d[@"indices"])) p.indices.push_back(indexValue(v));
-    return p;
-}
+    std::vector<uint> indices(id values) {
+        if ([values isKindOfClass:NSDictionary.class]) return unpack<uint>(values,1);
+        std::vector<uint> ix;
+        for (id x in array(values)) ix.push_back(indexValue(x));
+        return ix;
+    }
+    std::vector<float3> vectors(id values,unsigned width) {
+        std::vector<float3> v;
+        if ([values isKindOfClass:NSDictionary.class]) {
+            auto flat=unpack<float>(values,width);
+            v.reserve(flat.size()/width);
+            for (size_t i=0;i<flat.size();i+=width)
+                v.push_back(vec(flat[i],flat[i+1],width==3?flat[i+2]:0));
+        } else for (id x in array(values)) {
+            if (width==3) v.push_back(vector3(x));
+            else {
+                auto xy=array(x,2);
+                v.push_back(vec(scalar(xy[0]),scalar(xy[1]),0));
+            }
+        }
+        return v;
+    }
+    Primvar primvar(NSDictionary *d,bool normal) {
+        auto p=Primvar{vectors(d[@"values"],normal?3:2),indices(d[@"indices"])};
+        check(!p.values.empty(),"Missing attribute values");
+        return p;
+    }
+};
 #ifdef MOTE_PBR
 #include "graph_reader.h"
 #endif
@@ -154,7 +189,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     NSArray *offset=array(c[@"shift"] ?: @[@0,@0],2);
     r.camera={vector3(c[@"eye"]),vector3(c[@"forward"]),vector3(c[@"right"]),vector3(c[@"up"]),
               float(scalar(c[@"radius"] ?: @0)),float(scalar(c[@"focus"] ?: @0)),
-              float(scalar(offset[0])),float(scalar(offset[1]))};
+              float(scalar(offset[0])),float(scalar(offset[1])),float(scalar(c[@"near_clip"] ?: @0))};
     if (d[@"environment"]) {
         auto e=object(d[@"environment"],@"environment");
         auto &env=s.environment;
@@ -232,12 +267,11 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
                                float(scalar(m[@"ior"] ?: @1)),uint(kind),0,
                                m[@"absorption"]?vector3(m[@"absorption"]):vec(0)});
     }
+    MeshReader reader;
     for (id item in array(d[@"meshes"])) {
         auto mesh=object(item,@"meshes");
-        std::vector<float3> v;
-        std::vector<uint> ix;
-        for (id x in array(mesh[@"vertices"])) v.push_back(vector3(x));
-        for (id x in array(mesh[@"indices"])) ix.push_back(indexValue(x));
+        auto v=reader.vectors(mesh[@"vertices"],3);
+        auto ix=reader.indices(mesh[@"indices"]);
         uint meshID=s.geometry.add(v,ix);
         if (mesh[@"refinement"]) {
             auto fields=object(mesh[@"refinement"],@"meshes.refinement");
@@ -267,7 +301,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             r.error=distance(@"target_displacement_error");
             r.validate();
         }
-        if (mesh[@"normals"]) s.surfaces.meshes[meshID].normals=readPrimvar(object(mesh[@"normals"],@"meshes.normals"),true);
+        if (mesh[@"normals"]) s.surfaces.meshes[meshID].normals=reader.primvar(object(mesh[@"normals"],@"meshes.normals"),true);
         if (mesh[@"uv_sets"]) {
             auto sets=array(mesh[@"uv_sets"]);
             check(sets.count>0,"Empty UV set list");
@@ -275,7 +309,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             for (id entry in sets) {
                 auto set=object(entry,@"meshes.uv_sets");
                 auto name=attributeName(set[@"name"]);
-                check(uv.emplace(name,readPrimvar(set,false)).second,"Duplicate UV name");
+                check(uv.emplace(name,reader.primvar(set,false)).second,"Duplicate UV name");
             }
         }
     }

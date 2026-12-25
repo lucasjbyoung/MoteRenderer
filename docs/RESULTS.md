@@ -1117,3 +1117,50 @@ Open work includes larger production files, memory pressure, more exporters, alp
 | Peak child RSS, MiB | 289.0 / 289.0 | 298.5 / 288.5 |
 
 The timing reduction applies to main-thread framing. Worker times exclude drawable presentation and show no reliable improvement. This measures repeated geometry and pre-displacement bounds. Large unique meshes and displaced bounds need separate checks.
+
+## Large scene interchange
+
+2026-12-25 · Same Apple M5 Max and Xcode build as [the preset tests](#render-presets-and-material-editing). Optional external evaluator Blender 5.3.1 arm64, build `6dba84d904e6`, with its own Python and NumPy. See [import controls, route selection and limitations](INTERFACES.md#blender-scene-import). The Blender path is an explicit local conversion step. All the images below were traced by Mote. No DCC SDK enters the core.
+
+### Public controls and regressions
+
+- `make -j5 test-exchange` generated ten versions of an original eight-triangle scene in a separate factory-startup process. BLEND, FBX, Alembic, USD, USDA, USDC, USDZ, OBJ, PLY and STL all retained the triangle count and expected metre bounds to within 0.00001 m. Conversion took 681–838 ms per file including startup on one run. Metal rendered nonempty beauty and geometry for each at 96 × 72, 8 spp, seed 42. USD, USDZ and USDC matched exactly in raw beauty. A separately registered Blender file was removed after MCP startup. Selecting camera 2, the supported source light and clay in MCP matched the CLI snapshot, raw RGBA and geometry for CPU and Metal separately. The original revision replayed unchanged. Invalid variants, fit and dry run checked. The same test passed in a clean index export built with `HAVE_EXR=no` and without layered shading.
+- `python3 tests/interfaces.py --packed` checks packed and JSON geometry equivalence, malformed base64 and zlib, short and trailing streams, bounds, indices and oversize declarations. A shifted five-pixel camera clips two foreground lights at 1.5 m. The oblique light lies more than 1.5 m along the ray but only 1 m down the optical axis. Both backends returned the expected background IDs and 2 m depths. MCP exercises zero default, 50 m cutoff, invalid edits, camera navigation and reset with raw beauty and geometry checks. Use a fresh MCP session for these submissions to retain the original job cap.
+- `make -j4 test` passed. Sphere, room, thin lens and fog relative linear L2 remained 0.00005036, 0.00000104, 0.00000030 and 0.00000040. Inspected PNGs and RGB half EXRs. `make test-cli-usd`, `make test-record`, `make test-viewer`, `make test-blender`, `make test-blender-ui`, `make test-app`, `make app-usd` and `python3 tests/mac_app.py --launch-model` passed. The two Hydra targets require system libz for their snapshot bridge. Rebuild old plug-ins and shaders together. No change to the reference thresholds.
+
+### Private interior test
+
+An operator-provided interior came in four compatible representations. The inputs, snapshots, texture data, renders and window images are local only. No redistribution rights are inferred. A separate C4D document and a RAR containing MAX data were outside the readers tested. Source OBJ referenced an unsuffixed material library while both downloaded files had a numeric suffix. The temporary alias kept the originals intact.
+
+Each conversion began with 234 evaluated mesh objects and 6,827,335 triangles. All produced 326 mesh parts by material and 6,827,175 triangles after discarding 160 collapsed or sub-threshold faces. No polygon reduction. Bounds spanned about 9.905 × 5.082 × 13.495 m. Eight perspective cameras survived BLEND, FBX and USDC. OBJ had no camera. Counts and timings cover this one file set.
+
+| Input | Source MiB | Snapshot MiB | CLI import with report, s | Selected view | Load ms | Render ms including load | Total ms |
+|---|---:|---:|---:|---|---:|---:|---:|
+| BLEND | 413.6 | 94.65 | 5.94 | Active camera 2 | 683.48 | 1,153.59 | 1,219.24 |
+| FBX | 180.9 | 75.18 | 4.64 | Camera 2 | 504.04 | 912.23 | 980.43 |
+| USDC | 420.4 | 75.03 | 4.85 | Camera 2 | 512.46 | 939.45 | 1,003.78 |
+| OBJ | 573.5 | 74.65 | 5.97 | Fitted exterior | 508.42 | 879.52 | 917.08 |
+
+One run per format using `import-scene FILE --report` then a frozen variant and `render` at 512 × 512, 32 spp, seed 42, stratified Metal, depth 10, power selection, geometry and all formats. The square test films preserve the imported spans. The converted FBX and USDC camera aspects differed from the BLEND film. The fit sees the outer walls of the enclosed OBJ. Do not use these unaligned images as a numerical comparison.
+
+For a matched view, replace all materials with RGB 0.55 diffuse, use the identical active Blender camera, 1.27 m axial near clip and one preview light in each snapshot. Keep 512 × 512, 32 spp and all other controls unchanged. Compare the original linear RGB and pinhole axial depth planes with BLEND before tone mapping.
+
+| Format | Relative RGB L2 | Median absolute depth error | Pixels within 1 mm |
+|---|---:|---:|---:|
+| USDC | 0 | 0 m | 262,144 / 262,144 |
+| FBX | 0.00393167 | 0.0000002384 m | 262,144 / 262,144 |
+| OBJ | 0.01339099 | 0.0000004768 m | 262,142 / 262,144 |
+
+These are measured differences on one view. The readers all used the same Blender evaluation process. They do not establish equivalence of the original shaders, lights or USD render delegates.
+
+`python3 tests/mac_app.py --exchange FILE.blend` exercised the load prompt, preview, camera change, reset, acceptance, Metal rendering and saved-scene replay. The active 960 × 960 frame at 32 spp took 1,696.88 ms after conversion, with 892.37 ms of GPU work. Conversion took 5,376.99 ms. Peak child RSS was 1,786.7 MiB. Initial stdio startup exceeded the 10 s client timeout when piping the 95 MiB conversion through a text buffer. Streaming the archive to local disk and avoiding duplicate validation brought one run to 7.93 s. Using `--blender-scene` and `--max-scene-mib 128`, the MCP variant matched the CLI 512 × 512 raw beauty and geometry byte for byte. Startup cost depends on machine load and scene size.
+
+**Lighting and materials.** The BLEND preview used 19 packed base colour maps. External images referenced by other versions were unavailable on this route. The active camera initially looked at a wall until the imported axial clipping plane was honoured. Only one of six source lights translated. Its 480 × 480, 64 spp render was nearly black with opaque approximations of the glazing. A separate private lighting study used three manually placed rectangular lights, the same camera, 1,024 × 1,024 Metal, 1,024 spp, seed 42, depth 10 and geometry. One run under concurrent test load took 39.65 s including output, with 37.67 s in beauty commands and 651,201,088 bytes of acceleration structures. Inspected the image and checked the RGB half EXR and geometry EXR. This study is relit and has simplified materials. No source-lighting parity claim.
+
+### Ordering and large-scene replay
+
+Blender's FBX reader returned the same set of mesh records in different orders. The adapter now sorts the evaluated parts before numbering them and remaps material and image bindings. Two fresh FBX conversions produced byte-identical archives. The generated FBX test now compares both complete conversions. Snapshot IDs remain local to a conversion. The order of evaluation can still matter at the image and light limits.
+
+The first 960 × 540, 32 spp Metal app and CLI replays differed at two FBX pixels and one USDC pixel. Four fresh CLI renders of the very same saved FBX snapshot produced three distinct raw beauty files with identical geometry. Requesting fast acceleration builds still produced two different images over ten trials. That experimental setting was discarded.
+
+After sorting, repeated the app's exchange checks with the default cameras at 32 spp, seed 42, depth 10 and preview lighting. BLEND (960 × 960), FBX (960 × 540) and OBJ (960 × 600) matched their saved-scene CLI renders byte for byte. All four geometry films matched. USDC (960 × 540) failed the strict beauty check at one pixel, maximum component difference 1.19209e−7 and linear RGB relative L2 4.96917e−10. The test reports the pixel count and first indices without changing the acceptance criterion. The BLEND MCP recheck took 7.56 s to initialise and matched both 512 × 512 films.

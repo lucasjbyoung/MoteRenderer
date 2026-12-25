@@ -31,9 +31,10 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         float t;
         uint emitter;
         uint visibilityMask=depth?SecondaryRayMask:CameraRayMask;
-        Contact hit=closest(world,data,o,d,visibilityMask,t,emitter);
+        float nearT=depth?0x1p-126f:cameraMinimum(s.camera,d);
+        Contact hit=closest(world,data,o,d,visibilityMask,nearT,t,emitter);
 #ifdef MOTE_LAYERED
-        hit=covered(world,data,Query{o,d,0x1p-126f,t,visibilityMask,0},hit,s,depth,key,0,spread);
+        hit=covered(world,data,Query{o,d,nearT,t,visibilityMask,0},hit,s,depth,key,0,spread);
         OpenPBR_PreparedBsdf prepared;
         Interior materialVolume{};
         bool solid=false;

@@ -29,6 +29,10 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 @end
 
 @interface MREngine : NSObject
++ (NSDictionary<NSString *,NSDictionary *> *)sceneOptions;
++ (nullable NSDictionary<NSString *,id> *)sceneSource:(NSString *)path job:(MRJob *)job error:(NSError **)error;
++ (nullable NSDictionary<NSString *,id> *)sceneVariant:(NSDictionary<NSString *,id> *)source
+                                              settings:(NSDictionary<NSString *,id> *)settings error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)importOptionsForFile:(NSString *)file NS_SWIFT_NAME(importOptions(file:));
 + (nullable NSDictionary<NSString *,id> *)convertModel:(NSString *)path
                                              settings:(NSDictionary<NSString *,id> *)settings

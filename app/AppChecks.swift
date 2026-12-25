@@ -521,6 +521,36 @@ import AppKit
             try await save("usd",.rgba)
         }
     }
+    func external() async throws {
+        guard let session = model.importer else { throw AppError("Expected a scene import session") }
+        try await wait("trust prompt") { self.app.window.attachedSheet?.isVisible == true }
+        try require(session.external && !session.started && !session.busy && session.converted == nil,
+                    "Opened an external file without an explicit request")
+        session.start()
+        try await wait("external preview") { !session.busy }
+        guard let first = session.converted else { throw AppError(session.error ?? "Missing external preview") }
+        let views = first.report["views"] as! [Record]
+        let active = first.report["selected"] as! Int
+        print(String(format:"External conversion %.2f ms, %d cameras",first.elapsed*1000,views.count-1))
+        try await mark("External")
+        if views.count > 2 {
+            session.selectCamera(active == 1 ? 2 : 1)
+            try await wait("alternate camera") { !session.busy }
+            try require(session.converted?.image.rgba != first.image.rgba && session.error == nil,"Camera switch")
+            session.reset()
+            try await wait("restore camera") { !session.busy }
+            try require(session.converted?.image.rgba == first.image.rgba,"Reset external view")
+        }
+        model.live = false
+        model.accept(session)
+        let image = try await finished("External")
+        try require(model.triangleCount == first.report["triangles"] as? Int && image.geometry != nil,
+                    "Lost packed mesh counts or geometry")
+        try await save("external",.mote)
+        try await save("external",.rgba)
+        try image.geometry!.write(to:folder.appendingPathComponent("external.geom"))
+        try await mark("ExternalRender")
+    }
     func field() async throws {
         guard let first = model.importer else { throw AppError("Expected Field GLB") }
         try await wait("Field preview") { !first.busy && app.window.attachedSheet?.isVisible == true }
@@ -565,8 +595,9 @@ import AppKit
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
-            if CommandLine.arguments.contains("--field") {
-                try await field()
+            if CommandLine.arguments.contains("--field") || CommandLine.arguments.contains("--exchange") {
+                if CommandLine.arguments.contains("--field") { try await field() }
+                else { try await external() }
                 print("Mote app PASS")
                 fflush(stdout)
                 NSApp.terminate(nil)
