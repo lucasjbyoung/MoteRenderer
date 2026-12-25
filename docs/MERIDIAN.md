@@ -31,7 +31,7 @@ Run `python3 bench/shutter.py "$DIR/Meridian-animated.mote"` for the independent
 
 After the animated bake, run `python3 bench/particles.py --meridian "$DIR/Meridian-animated.mote"`. The printed directory includes `Dust.mote`, a still-matching version with the original mesh grains, and `Meridian Motion.mote`. The second shot opens at frame 41 with a 480 × 288 gate and four shutter slices. It replaces 280 mesh grains with actual spherical particles and deterministic drift in metres per second. Keep the original clockwork, lens, material and camera controls. The particle drift does not loop. The [measurements](RESULTS.md#analytic-points) include both this shot and a one-million-instance grid.
 
-After `make app-usd` run `python3 -u tests/mac_app.py --meridian "$PARTICLE_DIR/Meridian Motion.mote"`. This substitutes the lighter particle study for the shearing-plane input to the Mac scrub and export check. The harness uses a temporary file named `pennant.mote`, so the render log calls the two frames Pennant. Check the final fractional-frame comparison for the source name.
+After `make app-usd` run `python3 -u tests/mac_app.py --meridian "$PARTICLE_DIR/Meridian Motion.mote"`. This substitutes the lighter particle study for the shearing-plane input to the Mac scrub and export check. The harness uses a temporary copy with the original filename and exercises the [scene drop](RESULTS.md#macbook-air-motion-check) after a particle edit and undo. Compare the opening frame’s linear colour and geometry to the CLI. The subsequent fractional-frame check adds motion vectors.
 
 ## Control through MCP
 

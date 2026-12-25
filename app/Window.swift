@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 private struct Header: View {
     @ObservedObject var model: Workspace
@@ -267,9 +266,57 @@ private struct Status: View {
     }
 }
 
+// Keep one AppKit destination above the SwiftUI and Metal view hierarchy.
+// Only the file URL needs to outlive the drag session.
+final class SceneDropView: NSView {
+    let model: Workspace
+
+    init(model:Workspace,size:NSSize) {
+        self.model = model
+        super.init(frame:NSRect(origin:.zero,size:size))
+        let root = NSHostingView(rootView:WorkspaceView(model:model))
+        root.sizingOptions = []
+        root.frame = bounds
+        root.autoresizingMask = [.width,.height]
+        addSubview(root)
+        registerForDraggedTypes([.fileURL])
+    }
+    required init?(coder:NSCoder) { nil }
+
+    private func scene(_ sender:NSDraggingInfo) -> URL? {
+        guard sender.draggingSourceOperationMask.contains(.copy),
+              let window, window.attachedSheet == nil, !model.saving,
+              let urls = sender.draggingPasteboard.readObjects(forClasses:[NSURL.self],
+                  options:[.urlReadingFileURLsOnly:true]) as? [NSURL],
+              let url = urls.first?.filePathURL, url.isFileURL,
+              Workspace.sceneExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+        return url
+    }
+    override func draggingEntered(_ sender:NSDraggingInfo) -> NSDragOperation {
+        model.dropURL = scene(sender)
+        if model.dropURL != nil { sender.numberOfValidItemsForDrop = 1 }
+        return draggingUpdated(sender)
+    }
+    override func draggingUpdated(_ sender:NSDraggingInfo) -> NSDragOperation {
+        model.dropURL != nil && sender.draggingSourceOperationMask.contains(.copy) ? .copy : []
+    }
+    override func draggingExited(_ sender:NSDraggingInfo?) { model.dropURL = nil }
+    override func draggingEnded(_ sender:NSDraggingInfo) { model.dropURL = nil }
+    override func performDragOperation(_ sender:NSDraggingInfo) -> Bool {
+        defer { model.dropURL = nil }
+        guard let url = scene(sender), model.dropURL == url else { return false }
+        // Finish AppKit's drag tracking before presenting any discard or trust prompt.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window else { return }
+            window.makeKeyAndOrderFront(nil)
+            self.model.open(url)
+        }
+        return true
+    }
+}
+
 struct WorkspaceView: View {
     @ObservedObject var model: Workspace
-    @State private var dropping = false
     var body: some View {
         VStack(spacing:0) {
             Header(model:model)
@@ -317,16 +364,20 @@ struct WorkspaceView: View {
             } else { Status(model:model) }
         }
         .font(Theme.body).foregroundStyle(Theme.text).tint(Theme.accent)
-        .background(Theme.base).ignoresSafeArea()
-        .overlay { if dropping { RoundedRectangle(cornerRadius:14).strokeBorder(Theme.accent,lineWidth:3) } }
-        .onDrop(of:[UTType.fileURL],isTargeted:$dropping) { items in
-            guard let first = items.first else { return false }
-            first.loadDataRepresentation(forTypeIdentifier:UTType.fileURL.identifier) { item,_ in
-                guard let data = item, let url = URL(dataRepresentation:data,relativeTo:nil), url.isFileURL else { return }
-                DispatchQueue.main.async { model.open(url) }
+        .background(Theme.base)
+        .overlay {
+            if let name = model.dropURL?.lastPathComponent {
+                RoundedRectangle(cornerRadius:14).strokeBorder(Theme.accent,lineWidth:3)
+                    .overlay {
+                        Label("Open " + name,systemImage:"folder.badge.plus")
+                            .font(.headline).foregroundStyle(Theme.text)
+                            .lineLimit(1).truncationMode(.middle).padding(.horizontal,20).padding(.vertical,12)
+                            .background(.regularMaterial,in:Capsule()).shadow(radius:10).padding(32)
+                    }
+                    .allowsHitTesting(false)
             }
-            return true
         }
+        .ignoresSafeArea()
         .sheet(item:$model.finishing) { FinishSheet(session:$0) }
         .sheet(isPresented:$model.presetSheet) { PresetSheet(model:model) }
         .sheet(item:$model.importer,onDismiss:{

@@ -4,7 +4,7 @@ Use the project root on an Apple Silicon Mac. The core works without Blender, US
 
 ## macOS app
 
-Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mote.app" fixtures/studio.mote` to open an existing document through macOS. The app has one workspace. The document menu lists recent files and the five bundled examples. Finder drops open the first file. A malformed snapshot leaves the previous scene and completed image available.
+Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mote.app" fixtures/studio.mote` to open an existing document through macOS. The app has one workspace. The document menu lists recent files and seven bundled examples. Drag a supported file from Finder onto the image. A border and filename identify the first file Mote will open. Move out of the window to cancel. Finish any export or open sheet before dropping another scene. The same import and unsaved-edit prompts apply as with ⌘O. A malformed snapshot leaves the previous scene and completed image available.
 
 | Action | Shortcut |
 | --- | --- |

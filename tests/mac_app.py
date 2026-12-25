@@ -35,13 +35,15 @@ def window(work):
     deformation = root / "fixtures/pennant.mote"
     if "--meridian" in sys.argv:
         deformation = Path(sys.argv[sys.argv.index("--meridian")+1]).resolve(strict=True)
-    shutil.copyfile(deformation, work / "pennant.mote")
+    drop = work / "Drop scenes" / deformation.name
+    drop.parent.mkdir()
+    shutil.copyfile(deformation, drop)
     if "openpbr=1" in subprocess.check_output([cli, "info"], text=True):
         glaze = json.loads(subprocess.check_output([sys.executable, root/"fixtures/glaze.py"]))
         glaze.update(width=160, height=100)
         (work/"glaze.mote").write_text(json.dumps(glaze))
     env = dict(os.environ, MOTE_APP_CHECKS=str(work))
-    capture = env.get("MOTE_CAPTURE") == "1"
+    capture = env.get("MOTE_CAPTURE")
     start = time.monotonic()
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
@@ -62,13 +64,13 @@ def window(work):
                 if line.startswith("WINDOW "):
                     number = int(line.split()[1])
                     print(f"Process to window {1000*(time.monotonic()-start):.2f} ms")
-                if line.startswith("CHECK ") and capture:
+                if line.startswith("CHECK ") and capture in ("1", line.split()[1]):
                     out = root / "build/app-captures"
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
                     target = int(line.split()[2]) if line.startswith("CHECK Timings ") else number
                     subprocess.run(["screencapture", "-x", "-o", "-l", str(target), path], check=True)
-                if line.startswith(("External ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                if line.startswith(("Mac scene drop", "External ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
             assert proc.wait(timeout=5) == 0, "".join(log[-20:])
         finally:
@@ -85,8 +87,15 @@ def window(work):
         assert (out/"frame.rgba").read_bytes()==(work/"shutter.rgba").read_bytes()
         assert (out/"frame.motion").read_bytes()==(work/"shutter-set/frame.motion").read_bytes()
         print("Mac shutter, motion vectors and pixel filter match CLI PASS")
+        assert "Mac scene drop after Particles PASS" in text
+        out = work/"drop-direct"
+        subprocess.run([cli,"render",drop,"--spp","32","--aovs","geometry",
+                        "--format","raw","--output",out],check=True,stdout=subprocess.DEVNULL)
+        for fmt in ("rgba","geom"):
+            assert (out/f"frame.{fmt}").read_bytes()==(work/f"drop.{fmt}").read_bytes(), fmt
+        print("Mac dropped scene matches CLI", deformation.name, "PASS")
         out = work/"pennant-direct"
-        subprocess.run([cli,"render",work/"pennant.mote","--time","2.5","--spp","32",
+        subprocess.run([cli,"render",drop,"--time","2.5","--spp","32",
                         "--aovs","motion","--format","raw","--output",out],check=True,stdout=subprocess.DEVNULL)
         for fmt in ("rgba","geom","motion"):
             assert (out/f"frame.{fmt}").read_bytes()==(work/"pennant-set"/f"frame.{fmt}").read_bytes(), fmt

@@ -93,6 +93,7 @@ struct AppError: LocalizedError {
 // The model is owned by the main thread. Workers only receive immutable values.
 final class Workspace: ObservableObject {
     static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles"]
+    static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
     static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
     static var hasUSD: Bool { FileManager.default.isExecutableFile(atPath: usd.path) }
@@ -119,6 +120,7 @@ final class Workspace: ObservableObject {
     private var savedRevision = 0
     private var revision = 0
     @Published private(set) var source: URL?
+    @Published var dropURL: URL?
     @Published private(set) var shot = Shot(scene:[:],options:Shot.defaults)
     @Published private(set) var triangleCount = 0
     @Published var finishing: FinishSession?
@@ -264,7 +266,7 @@ final class Workspace: ObservableObject {
     }
     func choose() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = (["mote"] + ModelImport.extensions).compactMap { UTType(filenameExtension:$0) }
+        p.allowedContentTypes = Self.sceneExtensions.compactMap { UTType(filenameExtension:$0) }
         p.canChooseDirectories = false
         p.allowsMultipleSelection = false
         p.prompt = "Open Scene"

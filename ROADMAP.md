@@ -68,7 +68,7 @@ The [Mac workspace](docs/INTERFACES.md#macos-app) uses the [existing renderer an
 
 ### Open a scene and render
 
-- [x] Native window with light and dark appearances, Finder document opening, file drops, recents, five bundled scenes, collapsible panels, a neutral image canvas, native menus and keyboard shortcuts.
+- [x] Native window with light and dark appearances, Finder document opening, file drops, recents, seven bundled scenes, collapsible panels, a neutral image canvas, native menus and keyboard shortcuts.
 - [x] Open `.mote` snapshots and expose the existing optional OpenUSD loader for trusted `.usd`, `.usda` and `.usdc` stages. Adjust the camera, lights, object placement, visibility, basic materials, resolution and sampling. Undo, redo and reset.
 - [x] Show progressive images, separate loading, preparation, sampling and saving, and report the actual backend, elapsed time and sample budget. Estimate remaining time for longer fixed-sample jobs. Cancel and restart while retaining the last completed image.
 - [x] Inspect linear pixels, switch between beauty and geometry passes, pick objects and compare two frames with an A/B wipe. Save a reusable scene, export PNG, linear RGBA32F and optional OpenEXR. Reveal the output in Finder.
@@ -119,7 +119,8 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 - [x] [Repeat Studio after relaunch on the 8 GiB Air](docs/RESULTS.md#macbook-air-repeat-launches). Record Atelier completion separately from the instrumented Studio checks.
 - [x] [Notarise the private motion preview](docs/RESULTS.md#private-motion-archive), verify the stapled app after extraction and replay the packaged Meridian and Silk scenes on the development Mac.
 - [x] [Deliver private previews through Taildrop](docs/MAC.md#private-preview-delivery) using a checkout-local device pairing. Keep the recipient separate from the public update feed.
-- [ ] On the 8 GiB M2 Air, measure first and repeat frames in Meridian Motion, pause and resume frames 39–43, scrub Silk and undo a shared shape change in Particles. Record timing, responsiveness and any memory warnings.
+- [x] [Test the motion preview on the 8 GiB M2 Air](docs/RESULTS.md#macbook-air-motion-check). Meridian Motion took 4.64 s and 4.48 s. The tester reported success for range controls, Silk and Particles.
+- [ ] Repeat the Finder drag from Particles to Meridian on the Air. Confirm the filename appears on hover, frame 41 opens on release and dragging away leaves Particles open.
 - [x] [Batch Metal mesh builds and reuse unchanged meshes](docs/RESULTS.md#metal-mesh-builds) when moving objects or changing visibility. Verify fresh versus cached colour and picking.
 - [x] Compare [all four presets on Atelier](docs/RESULTS.md#atelier-render-presets) at 960 × 600. Measure pilot cost, total render time, raw replay and error against an independent seed.
 - [ ] Measure error near glass and on the surrounding floor at equal render time. Compare adaptive allocation to fixed budgets across multiple seeds before changing defaults.
@@ -139,7 +140,7 @@ Target a dependable static still-image workflow. Judge it on three tasks.
 
 ## Next handover
 
-Use the [shot plan](docs/SHOTS.md) in parallel with the engineering items below. The initial native frame, shutter, point, host transfer and [fixed-topology cloth](docs/RESULTS.md#deforming-cloth) paths are in place. The [portable Mac test](docs/RESULTS.md#portable-motion-check) still needs an 8 GiB M2 run. Keep machine-specific signing details and generated scenes out of Git. Next independent geometry work covers tapered strand intersection, groom interchange and fibre transport. Preserve the pinned cloth and particle references. Follow with nested media, focused-light transport and compositing. See the [remaining capability gaps](docs/FEATURES.md#mote-evidence-for-these-workflows).
+Use the [shot plan](docs/SHOTS.md) in parallel with the engineering items below. The initial native frame, shutter, point, host transfer and [fixed-topology cloth](docs/RESULTS.md#deforming-cloth) paths are in place. The [8 GiB Air test](docs/RESULTS.md#macbook-air-motion-check) found a scene-opening issue on drop. Keep the desktop pasteboard test and confirm the Finder gesture on the Air. Keep machine-specific signing details and generated scenes out of Git. Next independent geometry work covers tapered strand intersection, groom interchange and fibre transport. Preserve the pinned cloth and particle references. Follow with nested media, focused-light transport and compositing. See the [remaining capability gaps](docs/FEATURES.md#mote-evidence-for-these-workflows).
 
 Use the [material and texture comparison](docs/RESULTS.md#source-images-and-principled-materials) to investigate high energy samples, missing normal maps, transformed UVs, material groups and selected lighting differences. Keep Mapped as the default. Extend display views and colour-only denoising with guides and compare detail retention over several seeds. Reduce first-view setup and memory in Explore. Preserve the [camera-only restart tests](docs/RESULTS.md#camera-only-restarts), including the forced rebuild for adaptive geometry. Measure texture and geometry memory across import, final film and Explore. Keep the [format matrix](docs/INTERFACES.md#blender-scene-import), native readers and [render set replay](docs/RESULTS.md#render-presets-and-material-editing) intact. Keep all downloaded geometry, maps, conversions and private renders outside public commits.
 

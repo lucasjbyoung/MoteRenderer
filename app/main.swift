@@ -24,9 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.collectionBehavior = [.fullScreenPrimary]
         window.delegate = self
         model.documentWindow = window
-        let root = NSHostingView(rootView:WorkspaceView(model:model))
-        root.sizingOptions = []
-        window.contentView = root
+        window.contentView = SceneDropView(model:model,size:size)
         window.center()
         window.makeKeyAndOrderFront(nil)
         alignTitlebar()
@@ -55,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         #endif
         #endif
-        let path = CommandLine.arguments.dropFirst().first(where:{(["mote"] + ModelImport.extensions).contains(URL(fileURLWithPath:$0).pathExtension.lowercased())})
+        let path = CommandLine.arguments.dropFirst().first(where:{Workspace.sceneExtensions.contains(URL(fileURLWithPath:$0).pathExtension.lowercased())})
         model.open(pending ?? path.map { URL(fileURLWithPath:$0) } ?? Workspace.example("Atelier"))
         if model.testing, let path = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"] {
             Task { @MainActor in await AppChecks(app:self,folder:URL(fileURLWithPath:path)).run() }

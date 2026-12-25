@@ -1,5 +1,26 @@
 import AppKit
 
+// Simulate only the drag session. The pasteboard, window and destination are real.
+private final class FileDrag: NSObject, NSDraggingInfo {
+    var draggingDestinationWindow: NSWindow?
+    var draggingLocation = NSPoint.zero
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    var draggingSourceOperationMask: NSDragOperation = .copy
+    let draggingSequenceNumber = 1
+    let draggingSource: Any? = nil
+    let draggedImage: NSImage? = nil
+    let draggedImageLocation = NSPoint.zero
+    var draggingFormation = NSDraggingFormation.default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight = NSSpringLoadingHighlight.none
+    func resetSpringLoading() {}
+    func slideDraggedImage(to:NSPoint) {}
+    func enumerateDraggingItems(options:NSDraggingItemEnumerationOptions = [], for:NSView?, classes:[AnyClass],
+                                searchOptions:[NSPasteboard.ReadingOptionKey:Any] = [:],
+                                using block:(NSDraggingItem,Int,UnsafeMutablePointer<ObjCBool>) -> Void) {}
+}
+
 // Exercise the real window, worker and Metal drawable in an isolated launch.
 // The harness supplies an empty scratch directory and an original USD fixture.
 @MainActor final class AppChecks {
@@ -89,7 +110,8 @@ import AppKit
         print("CHECK",name)
         fflush(stdout)
         // Optional screenshots are taken by the local developer, outside CI.
-        if ProcessInfo.processInfo.environment["MOTE_CAPTURE"] == "1" {
+        if let capture = ProcessInfo.processInfo.environment["MOTE_CAPTURE"],
+           capture == "1" || capture == name.split(separator:" ").first.map(String.init) {
             try await Task.sleep(nanoseconds:950_000_000)
         }
     }
@@ -417,6 +439,70 @@ import AppKit
         model.undo(); model.undo(); model.undo()
         try require(!model.modified && model.shot.spp == starter.spp,"Restore original shot")
     }
+    func dropAfterParticles(_ url:URL) async throws -> MRImage {
+        try await settle()
+        guard let root = app.window.contentView as? SceneDropView,
+              let surface = film(in:root) else { throw AppError("Missing drop destination or film") }
+        let drag = FileDrag()
+        drag.draggingDestinationWindow = app.window
+        let board = drag.draggingPasteboard
+        defer { board.releaseGlobally() }
+        let rect = surface.convert(surface.bounds,to:nil)
+        drag.draggingLocation = NSPoint(x:rect.midX,y:rect.midY)
+        // A child claiming file drops here would hide the destination over the image.
+        var target = root.hitTest(root.convert(drag.draggingLocation,from:nil))
+        while let view = target, !view.registeredDraggedTypes.contains(.fileURL) { target = view.superview }
+        try require(target === root,"File drop intercepted over the film")
+        func put(_ urls:[URL]) throws {
+            board.clearContents()
+            try require(board.writeObjects(urls.map { $0 as NSURL }),"Write file pasteboard")
+        }
+        for rejected in [[folder.appendingPathComponent("note.txt")],
+                         [URL(string:"https://example.invalid/scene.mote")!]] {
+            try put(rejected)
+            try require(root.draggingEntered(drag).isEmpty && model.dropURL == nil &&
+                        !root.performDragOperation(drag),"Accepted invalid drop")
+        }
+        try put([url,Workspace.example("Studio")])
+        drag.numberOfValidItemsForDrop = 2
+        drag.draggingSourceOperationMask = .move
+        try require(root.draggingEntered(drag).isEmpty,"Offered to move a scene")
+        drag.draggingSourceOperationMask = .copy
+        try require(root.draggingEntered(drag) == .copy && drag.numberOfValidItemsForDrop == 1 &&
+                    model.dropURL == url,"Missing first-file drop hint")
+        try await mark("Drop")
+        root.draggingExited(drag)
+        try require(model.dropURL == nil && model.exampleName == "Particles" && model.selection == .particle(0)
+                    && !model.modified && model.canRedo,"Cancelled drag changed Particles")
+        let invalid = folder.appendingPathComponent("Invalid scene.mote")
+        try Data("{}".utf8).write(to:invalid)
+        try put([invalid])
+        let previous = model.completed?.image
+        try require(root.draggingEntered(drag) == .copy && root.performDragOperation(drag),"Missing validation")
+        try await wait("invalid drop") { model.error != nil }
+        try require(model.exampleName == "Particles" && model.completed?.image === previous &&
+                    model.canRedo && !model.loading,"Invalid drop replaced the document")
+        model.error = nil
+        try put([url])
+        // A live edit or undo can still be rendering when the user drops a file.
+        model.render()
+        try require(model.rendering,"Particle render was not active")
+        lastSample = 0
+        try require(root.draggingEntered(drag) == .copy && root.prepareForDragOperation(drag) &&
+                    root.performDragOperation(drag),"Rejected scene over Particles")
+        root.draggingEnded(drag)
+        board.clearContents()
+        try await wait("drop opens scene") { model.source == url && !model.loading }
+        let result = try await finished(url.lastPathComponent)
+        try require(model.dropURL == nil && model.selection == nil && model.panel == .render &&
+                    !model.canUndo && !model.canRedo && model.previous == nil,"Stale particle state")
+        try await wait("dropped image presented") { lastSample == result.samples && lastPass == 0 }
+        try result.rgba.write(to:folder.appendingPathComponent("drop.rgba"))
+        try result.geometry!.write(to:folder.appendingPathComponent("drop.geom"))
+        print("Mac scene drop after Particles PASS",url.lastPathComponent,model.shot.time)
+        return result
+    }
+
     func exercise() async throws {
         let opened = Date()
         model.presented = { [weak self] n,channel in
@@ -649,13 +735,14 @@ import AppKit
         model.render()
         let spheres = try await finished("Shape undo")
         try require(before.rgba == spheres.rgba && before.geometry == spheres.geometry,"Shape undo")
-        let flag = folder.appendingPathComponent("pennant.mote")
-        if FileManager.default.fileExists(atPath:flag.path) {
-            model.open(flag)
-            let centre = try await finished("Pennant")
+        let drops = try FileManager.default.contentsOfDirectory(at:folder.appendingPathComponent("Drop scenes"),
+                                                                includingPropertiesForKeys:nil,options:.skipsHiddenFiles)
+        try require(drops.count == 1,"Expected one scene for drop test")
+        if let flag = drops.first {
+            let centre = try await dropAfterParticles(flag)
             model.edit { $0.options["aovs"] = "motion" }
             model.seek(2.5)
-            let half = try await finished("Pennant 2.5")
+            let half = try await finished(flag.lastPathComponent + " 2.5")
             try require(centre.rgba != half.rgba && centre.geometry != half.geometry,"Deformed surface did not move")
             let set = folder.appendingPathComponent("pennant-set")
             model.saveSet(to:set)

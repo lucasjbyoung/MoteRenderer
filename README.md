@@ -25,13 +25,13 @@ make -j4 app
 open build/Mote.app
 ```
 
-Mote opens **Atelier** and starts rendering. Click the elapsed time in the status bar to [inspect and copy the timings](docs/INTERFACES.md#performance-and-linear-comparison) for the finished frame. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. The scene outline, inspector and five example scenes each collapse to leave more room for the image.
+Mote opens **Atelier** and starts rendering. Click the elapsed time in the status bar to [inspect and copy the timings](docs/INTERFACES.md#performance-and-linear-comparison) for the finished frame. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. The scene outline, inspector and seven example scenes each collapse to leave more room for the image.
 
 For repeatable renders of overlapping surfaces, set **Render → Hit order → Stable**. This spends extra GPU time resolving equal-distance intersections. The default is **Fast**. The same [setting](docs/INTERFACES.md#hit-order) works in presets, on the CLI and through MCP.
 
 Select **Explore** (⌘4) to orbit, pan and dolly. Press **F** to frame the selected object or the scene. **Return** or Escape restores your render. **Use View** makes the new angle an undoable camera edit. For static geometry, Explore [keeps mesh and texture buffers on the GPU](docs/RESULTS.md#camera-only-restarts) while you move. Moving or hiding objects [reuses unchanged meshes](docs/RESULTS.md#metal-mesh-builds).
 
-Open a `.mote` scene or preview a static [3D Studio model](docs/INTERFACES.md#3d-studio-import), [Wavefront OBJ with MTL, glTF or GLB](docs/INTERFACES.md#obj-and-gltf-import). Check the size, up axis, camera and texture links before selecting **Import Scene**. Try the original Galleria sculpture and choose **From scene** in the camera menu to see its elevation.
+Drop a `.mote` scene onto the rendered image or use **File → Open Scene…** (⌘O). The border and filename show which file will open. Drag it back out to cancel. You can also preview a static [3D Studio model](docs/INTERFACES.md#3d-studio-import), [Wavefront OBJ with MTL, glTF or GLB](docs/INTERFACES.md#obj-and-gltf-import). Check the size, up axis, camera and texture links before selecting **Import Scene**. Try the original Galleria sculpture and choose **From scene** in the camera menu to see its elevation.
 
 ```sh
 python3 fixtures/interchange.py build/models
@@ -146,7 +146,7 @@ Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-
 
 ## Regression tests
 
-The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. [8 GiB MacBook Air M2 checks](docs/RESULTS.md#macbook-air-repeat-launches) on macOS 27.4 covered the standalone Studio render, Metal replay, laptop layout and Atelier completion on earlier builds. The [notarised motion preview](docs/RESULTS.md#private-motion-archive) passed its extracted-app tests on the M5 Max and [private delivery](docs/MAC.md#private-preview-delivery) completed. The M2 motion test is pending. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
+The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. [8 GiB MacBook Air M2 checks](docs/RESULTS.md#macbook-air-repeat-launches) on macOS 27.4 covered the standalone Studio render, Metal replay, laptop layout and Atelier completion on earlier builds. The [notarised motion preview](docs/RESULTS.md#private-motion-archive) passed its extracted-app tests on the M5 Max and [private delivery](docs/MAC.md#private-preview-delivery) completed. [Air preview 5](docs/RESULTS.md#macbook-air-motion-check) rendered Meridian Motion in 4.64 s and 4.48 s. A Finder drop from Particles needs a repeat on the Air with the new window handler. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
 
 ```sh
 make test
