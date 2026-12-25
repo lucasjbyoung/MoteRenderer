@@ -132,8 +132,10 @@ def exercise(work, command):
     flags=[arg for k,v in options.items() for arg in ("--"+k.replace("_","-"),str(v))]
     shot=json.loads(command("navigate",converted,*flags))
     assert shot["settings"]==options and shot["camera"]["eye"]!=native()["camera"]["eye"]
+    assert json.loads(command("navigate",converted,"--yaw","-2.5e+1","--pan-x",".03"))["settings"]["yaw"]==-25
     for args in [("--frame","selection"),("--target","0"),("--frame","selection","--target","4"),
-                 ("--pitch","nan"),("--yaw","400"),("--dolly","0")]:
+                 ("--pitch","nan"),("--yaw","400"),("--dolly","0"),
+                 *(("--yaw",bad) for bad in (""," 1","+1","1 ","1,5","-0X1p1","0x1","1e309","1e-999","-.","inf","1.2x"))]:
         command("navigate",converted,*args,fail=True)
     fit = json.loads(command("navigate",converted,"--frame","scene"))["camera"]
     assert fit["shift"] == [0,0]

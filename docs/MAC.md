@@ -22,7 +22,24 @@ Rows describe the compiled paths. Consult [import limits](INTERFACES.md#obj-and-
 
 ## Hardware and operating system
 
-One development machine was tested, an Apple M5 Max on macOS 27.4 with Xcode 27.3. The app needs a Metal display even when using the CPU reference. The mesh GPU backend requires Metal ray tracing. The optional package was checked for arm64. Local SDK-free and updater-linked executables both reported a minimum macOS version of 27.4 in their Mach-O build commands. Earlier systems and other GPU generations are unverified. Recheck the effective deployment target for each candidate, including nested code. Match the minimum OS recorded in the appcast to the tested build.
+One development machine was tested, an Apple M5 Max on macOS 27.4 with Xcode 27.3. The app needs a Metal display even when using the CPU reference. The mesh GPU backend requires Metal ray tracing. The optional package was checked for arm64. Ordinary SDK-free and updater-linked executables on this Mac reported a minimum macOS version of 27.4. A separate [compatibility build](RESULTS.md#mac-deployment-targets) targets 15.0. Earlier systems and other GPU generations are unverified. The packaging script checks the arm64 load command against an explicit target and sets `LSMinimumSystemVersion`. The test feeds use the same minimum version. Recheck the effective deployment target for each candidate, including nested code.
+
+Use a fresh source tree for each deployment target to avoid cached objects from another target. These commands exercise the baseline without optional libraries.
+
+```sh
+export MACOSX_DEPLOYMENT_TARGET=15.0
+make -j4 HAVE_EXR=no app test
+python3 tests/mac_app.py
+```
+
+The optional update checks below also inherit the environment setting. Run them individually on a desktop with the [pinned Sparkle archive](DEPENDENCIES.md#mac-updater-selection). The first check uses Blender for finishing.
+
+```sh
+python3 tests/updates.py
+python3 tests/private_upgrade.py --relaunch
+```
+
+Inspect an app by setting `APP` to its absolute path.
 
 ```sh
 vtool -show-build "$APP/Contents/MacOS/Mote"

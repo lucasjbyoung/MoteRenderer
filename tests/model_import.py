@@ -277,6 +277,15 @@ def exercise(work,command):
         fn(doc)
         test.write_text(json.dumps(doc))
         command("import-gltf",test,fail=True)
+    # Signed integers, fractions and exponents must agree across deployment targets.
+    decimal=work/"decimal.obj"
+    def text(value):
+        decimal.write_text(f"v {value} 0 0\nv 1 0 0\nv 0 +.5e+1 0\nf +1 +2 +3\n")
+    text("+.125")
+    assert convert(decimal)["report"]["bounds"]==[[0,0,0],[1,5,0]]
+    for bad in ("+-1","0x1p-1","1e+","1e-900","0,1","1.25f","NaN","-Infinity"):
+        text(bad)
+        command("import-obj",decimal,fail=True)
     command("import-obj",paper,"--normals","wrong",fail=True)
     command("import-gltf",cards,"--shading","wrong",fail=True)
     command("import-gltf",cards,"--relink","1",folder/"maps/info.png",fail=True)

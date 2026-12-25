@@ -1,5 +1,8 @@
 # Local development bundle. No host SDK and no changes to /Applications.
 APP_DIR = build/Mote.app/Contents
+# Unlike clang, this Swift driver otherwise links for the build Mac even
+# when the caller supplies an earlier deployment target in the environment.
+APP_TARGET = $(if $(MACOSX_DEPLOYMENT_TARGET),-target arm64-apple-macosx$(MACOSX_DEPLOYMENT_TARGET))
 APP_OBJ = build/app/Bridge.o build/app/snapshot.o build/app/renderer.o $(if $(PBR_SRC),build/pbr-model.o)
 APP_HEADERS = $(MODEL_HEADERS) $(CORE) $(PBR_DEPS) src/geometry_output.h src/output.h src/controls.h src/render_options.h src/metal.h app/Bridge.h Makefile app/App.mk
 APP_SWIFT = $(wildcard app/*.swift)
@@ -14,7 +17,7 @@ build/app/%.o: src/%.mm $(APP_HEADERS)
 	$(CXX) $(FLAGS) $(PBR_FLAGS) -c $< -o $@
 
 build/app/Mote: $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
-	swiftc -swift-version 5 -O -whole-module-optimization -import-objc-header app/Bridge.h $(UPDATE_FLAGS) $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) -o $@
+	swiftc $(APP_TARGET) -swift-version 5 -O -whole-module-optimization -import-objc-header app/Bridge.h $(UPDATE_FLAGS) $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) -o $@
 
 .PHONY: app app-usd test-app
 app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.metal $(APP_SHADERS) app/Info.plist

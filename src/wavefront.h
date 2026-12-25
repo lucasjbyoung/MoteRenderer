@@ -28,9 +28,16 @@ inline Text pathText(Text s) {
 template<class T> T number(const Text &s) {
     T value{};
     auto first=s.data(),end=first+s.size();
-    if (first!=end && *first=='+') ++first;
-    auto r=std::from_chars(first,end,value);
-    check(r.ec==std::errc() && r.ptr==end && std::isfinite(double(value)),"Invalid Wavefront number");
+    if (first!=end && *first=='+') {
+        ++first;
+        check(first!=end && *first!='-',"Invalid Wavefront sign");
+    }
+    if constexpr (std::is_same_v<T,double>) {
+        check(decimal(first,value),"Invalid Wavefront number");
+    } else {
+        auto r=std::from_chars(first,end,value);
+        check(r.ec==std::errc() && r.ptr==end,"Invalid Wavefront index");
+    }
     return value;
 }
 inline int index(const Text &s,size_t count) {

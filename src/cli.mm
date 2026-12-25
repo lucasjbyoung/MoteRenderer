@@ -139,9 +139,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             } else if ([spec[@"type"] isEqual:@"integer"]) args[key]=@(number(argv[i]));
             else {
                 double v;
-                auto end=argv[i]+strlen(argv[i]);
-                auto r=std::from_chars(argv[i],end,v);
-                check(r.ec==std::errc() && r.ptr==end,"Expected number");
+                check(exchange::decimal(argv[i],v),"Expected number");
                 args[key]=@(v);
             }
         }

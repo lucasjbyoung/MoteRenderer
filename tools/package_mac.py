@@ -2,6 +2,7 @@
 import argparse
 import base64
 import hashlib
+import os
 from pathlib import Path
 import plistlib
 import re
@@ -34,6 +35,20 @@ def unpack(destination,fetch=False):
     destination.mkdir()
     run("tar","xf",archive,"-C",destination)
     run("codesign","--verify","--deep","--strict",destination/"Sparkle.framework")
+
+
+def minimum_os(app):
+    output = subprocess.check_output(["vtool","-arch","arm64","-show-build",app/"Contents/MacOS/Mote"],text=True)
+    version, = re.findall(r"^\s*minos\s+([0-9]+(?:\.[0-9]+){1,2})\s*$",output,re.M)
+    def components(value):
+        parts = tuple(map(int,value.split(".")))
+        return parts+(0,)*(3-len(parts))
+    if components(version)<(15,0,0):
+        raise ValueError("The current Metal compiler options require macOS 15 or newer")
+    requested = os.environ.get("MACOSX_DEPLOYMENT_TARGET")
+    if requested and components(version)!=components(requested):
+        raise ValueError(f"Requested macOS {requested}, but the arm64 executable targets {version}")
+    return version
 
 
 def build(work,checks=False,fetch=False,upgrade=False):
@@ -77,6 +92,8 @@ def stage(app,sdk,out,feed,public_key,version,number,checks=False):
     contents = out/"Contents"
     info = contents/"Info.plist"
     settings = plistlib.loads(info.read_bytes())
+    settings["LSMinimumSystemVersion"] = minimum_os(out)
+    print("App deployment target",settings["LSMinimumSystemVersion"])
     if checks:
         settings["CFBundleIdentifier"] += ".Rehearsal"
     settings.update(CFBundleVersion=str(number),CFBundleShortVersionString=version,

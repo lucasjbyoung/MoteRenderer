@@ -145,6 +145,7 @@ def exercise(app,sdk,work,identity=None,profile=None,relaunch=False):
 <sparkle:bundleIdentifier>{identifier}</sparkle:bundleIdentifier>
 <item><title>Mote {number}</title><sparkle:version>{number}</sparkle:version>
 <sparkle:shortVersionString>{VERSIONS[number-1]}</sparkle:shortVersionString>{channel}
+<sparkle:minimumSystemVersion>{package.minimum_os(apps[number-1])}</sparkle:minimumSystemVersion>
 <description>Private installation test.</description>
 <enclosure url="{endpoint}/{archive.name}" {sig} type="application/octet-stream"/></item>
 </channel></rss>''')

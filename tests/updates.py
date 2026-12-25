@@ -69,12 +69,14 @@ def exercise(app,sdk,work):
             assert 'sparkle:edSignature="' in sig and str(archive.stat().st_size) in sig
             return f"""<item><title>Mote {version}</title>
             <sparkle:version>{number}</sparkle:version>
+            <sparkle:minimumSystemVersion>{package.minimum_os(target)}</sparkle:minimumSystemVersion>
             <sparkle:shortVersionString>{version}</sparkle:shortVersionString>
             {channel}<description>Private update rehearsal.</description>
             <enclosure url="{endpoint}/{archive.name}" {sig} type="application/octet-stream" /></item>"""
         release = item("0.2.0",2)
         beta = item("0.3.0-beta.1",3,"<sparkle:channel>beta</sparkle:channel>")
-        future = beta.replace("<item>","<item><sparkle:minimumSystemVersion>99.0</sparkle:minimumSystemVersion>").replace(
+        future = beta.replace(f"<sparkle:minimumSystemVersion>{package.minimum_os(installed)}<",
+                              "<sparkle:minimumSystemVersion>99.0<").replace(
             "<sparkle:channel>beta</sparkle:channel>","")
         def signed(items,identifier="com.moterenderer.Mote.Rehearsal"):
             path = work/"appcast.xml"

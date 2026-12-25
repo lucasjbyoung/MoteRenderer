@@ -2,12 +2,43 @@
 #include "studio_io.h"
 #include <charconv>
 #include <sstream>
+#include <cerrno>
+#include <cstring>
+#include <type_traits>
+#if defined(__APPLE__) && __MAC_OS_X_VERSION_MIN_REQUIRED < 260000
+#include <xlocale.h>
+#endif
 
 namespace mote::exchange {
 namespace fs=std::filesystem;
 constexpr size_t MiB=1024*1024;
 constexpr unsigned packedOffset=4096;
 
+// Both callers pass NUL-terminated text. Parsing a mesh must never change
+// the host's locale or accept a locale-specific decimal separator.
+inline bool decimal(const char *text,double &value) {
+#if defined(__APPLE__) && __MAC_OS_X_VERSION_MIN_REQUIRED < 260000
+    // Floating-point std::from_chars requires macOS 26. Match its general
+    // decimal grammar, excluding strtod's whitespace, +, hex and specials.
+    const char *first=text+(*text=='-');
+    if (!((*first>='0' && *first<='9') || *first=='.') ||
+        (*first=='0' && (first[1]=='x' || first[1]=='X'))) return false;
+    struct NumericLocale {
+        locale_t handle=newlocale(LC_NUMERIC_MASK,"C",nullptr);
+        ~NumericLocale() { if (handle) freelocale(handle); }
+    };
+    static const NumericLocale classic;
+    if (!classic.handle) return false;
+    char *end=nullptr;
+    errno=0;
+    value=strtod_l(text,&end,classic.handle);
+    return end!=text && !*end && std::isfinite(value) && !(errno==ERANGE && value==0);
+#else
+    auto end=text+std::strlen(text);
+    auto r=std::from_chars(text,end,value);
+    return r.ec==std::errc() && r.ptr==end && std::isfinite(value);
+#endif
+}
 inline NSString *nameFor(NSString *file) {
     NSString *ext=file.pathExtension.lowercaseString;
     if ([ext isEqual:@"3ds"]) return @"import_3ds";
