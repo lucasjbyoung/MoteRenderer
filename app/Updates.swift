@@ -85,6 +85,12 @@ import SwiftUI
                  immediateInstallationBlock handler:@escaping () -> Void) -> Bool {
         // Sparkle has already staged an install. Changing channels cannot revoke it.
         pending = true
+        #if MOTE_PRIVATE_UPGRADE
+        if ProcessInfo.processInfo.environment["MOTE_HOP"] == "restart" {
+            installForTest = handler
+            return true
+        }
+        #endif
         return false
     }
     func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
@@ -120,6 +126,7 @@ import SwiftUI
     }
 
     #if MOTE_PRIVATE_UPGRADE
+    private(set) var installForTest: (() -> Void)?
     func runBackgroundCheck() { updater.checkForUpdatesInBackground() }
     #endif
 

@@ -1,12 +1,16 @@
 // Only compiled into disposable test clients. Run via tests/private_upgrade.py.
 import SwiftUI
 
+var privateUpgradeRestart: Bool {
+    Bundle.main.bundleIdentifier?.hasPrefix("com.moterenderer.Mote.PrivateUpgrade.") == true &&
+    Bundle.main.object(forInfoDictionaryKey:"MoteProbeRelaunch") as? Bool == true
+}
+
 @MainActor func privateUpgrade(_ model: Workspace, _ center: UpdateCenter) async {
     do {
         guard let identifier = Bundle.main.bundleIdentifier,
               identifier.hasPrefix("com.moterenderer.Mote.PrivateUpgrade."),
-              let root = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"],
-              let phase = ProcessInfo.processInfo.environment["MOTE_HOP"],
+              let phase = privateUpgradeRestart ? "reopened" : ProcessInfo.processInfo.environment["MOTE_HOP"],
               let build = Int(center.build), (1...3).contains(build) else { throw AppError("Missing test context") }
         func wait(_ ready:()->Bool) async throws {
             let until = Date().addingTimeInterval(35)
@@ -22,14 +26,15 @@ import SwiftUI
         model.open(Workspace.example("Studio"))
         try await wait { model.completed != nil || model.error != nil }
         guard let image = model.completed?.image else { throw AppError(model.error ?? "No film") }
-        try image.rgba.write(to:URL(fileURLWithPath:root).appendingPathComponent(phase+".rgba"),options:.withoutOverwriting)
+        let folder = Bundle.main.bundleURL.deletingLastPathComponent()
+        try image.rgba.write(to:folder.appendingPathComponent(phase+".rgba"),options:.withoutOverwriting)
         if phase == "offline" {
             try model.presetLibrary.save(RenderPreset("Upgrade reference",shot:model.shot,fixedSize:true))
         }
         guard model.presetLibrary.saved.count == 1, let item = model.presetLibrary.saved.first,
               item.name == "Upgrade reference", item.matches(model.shot) else { throw AppError("Preset lost") }
         print("Studio",center.version,build,image.width,image.height,image.samples)
-        if phase == "final" {
+        if phase == "final" || phase == "reopened" {
             center.scheduled = false
             UserDefaults.standard.removePersistentDomain(forName:identifier)
         } else if phase != "offline" {
@@ -39,9 +44,16 @@ import SwiftUI
             center.scheduled = true
             center.automatic = true
             guard center.scheduled && center.automatic else { throw AppError("Auto installation unavailable") }
-            center.runBackgroundCheck()
+            // On first opt-in, wait for Sparkle's own schedule. Later hops
+            // explicitly check again without waiting for the normal interval.
+            if phase == "missing" {
+                guard center.lastCheck == nil else { throw AppError("Unexpected previous check") }
+                print("Waiting for automatic first check")
+            } else {
+                center.runBackgroundCheck()
+            }
             try await wait { center.pending || center.lastEvent == "failed" }
-            if phase == "missing" || phase == "corrupt" {
+            if ["missing","interrupted","corrupt"].contains(phase) {
                 try await wait { center.canSwitch || center.pending }
                 guard !center.pending && center.lastEvent == "failed" else { throw AppError("Bad archive accepted") }
                 center.scheduled = false
@@ -56,6 +68,15 @@ import SwiftUI
         }
         print("Private upgrade PASS",phase)
         fflush(stdout)
+        if phase == "restart" {
+            guard let install = center.installForTest else { throw AppError("Missing install callback") }
+            install()
+            return
+        }
+        if phase == "reopened" {
+            guard build == 3 else { throw AppError("Wrong app reopened") }
+            try Data(center.version.utf8).write(to:folder.appendingPathComponent("reopened.ok"),options:.atomic)
+        }
         NSApp.terminate(nil)
     } catch {
         print("Private upgrade failed",error.localizedDescription)

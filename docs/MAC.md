@@ -1,0 +1,44 @@
+# Mac build and distribution checks
+
+The [development app](../README.md) and the [optional package](INTERFACES.md#mac-package-and-updates) use the same renderer. The package exercises a smaller set of features so it can move away from the build machine. No public binary or production update feed is configured.
+
+## What the builds contain
+
+| Capability | Local checkout | Portable test package |
+| --- | --- | --- |
+| CPU reference, Metal rendering and progressive preview | Yes | Yes |
+| Studio, Atelier, Inlay, Orbit and Jade examples | Bundled | Bundled |
+| Mote snapshot, static 3DS, OBJ with MTL, glTF and GLB | Native readers | Same readers |
+| [BLEND, FBX, ABC, PLY, STL, USD, USDA, USDC and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
+| Direct stage loading for trusted USD, USDA and USDC | Optional upstream SDK via `make app-usd` | Excluded |
+| OpenPBR and supported MaterialX graphs | Optional layered build | Excluded |
+| PNG, linear RGBA32F, geometry and sampling data | Yes | Yes |
+| OpenEXR including geometry or sampling channels | Optional local libraries | Excluded |
+| AgX, Standard, Neutral and optional HDR denoising | Installed Blender | Installed Blender |
+| CLI, MCP, live Blender engine and Hydra plugins | Separate targets | Outside the app |
+| Release and Beta checks | Rebuild from source | Sparkle 2, private test feed only |
+
+Rows describe the compiled paths. Consult [import limits](INTERFACES.md#obj-and-gltf-import), [Blender conversion limits](INTERFACES.md#blender-scene-import) and [measured results](RESULTS.md#private-mac-upgrades) for actual coverage. A reader accepting a file does not guarantee its materials, lighting or animation match the source. Only open trusted scenes with an external converter.
+
+## Hardware and operating system
+
+One development machine was tested, an Apple M5 Max on macOS 27.4 with Xcode 27.3. The app needs a Metal display even when using the CPU reference. The mesh GPU backend requires Metal ray tracing. The optional package was checked for arm64. Local SDK-free and updater-linked executables both reported a minimum macOS version of 27.4 in their Mach-O build commands. Earlier systems and other GPU generations are unverified. Recheck the effective deployment target for each candidate, including nested code. Match the minimum OS recorded in the appcast to the tested build.
+
+```sh
+vtool -show-build "$APP/Contents/MacOS/Mote"
+otool -L "$APP/Contents/MacOS/Mote"
+codesign --verify --strict --deep "$APP"
+xcrun stapler validate "$APP"
+spctl --assess --type execute -vv "$APP"
+```
+
+Run the last two checks on a notarised candidate. The development app is signed ad hoc and can link libraries in its original build environment.
+
+## Remaining release evidence
+
+1. On a clean Apple Silicon Mac without this checkout, Homebrew or developer SDKs, check launch from the delivered archive with the normal download attributes. Record OS, GPU and display size. Disconnect networking and render Studio with both backends. Reopen a saved snapshot and fixed-size preset. Compare linear beauty and geometry to the same build, settings and hardware reference. Exercise cancellation, a missing map, file relinking, Explore and export.
+2. Verify clear errors for missing optional components. On a second system with a supported Blender installation, check trusted conversion and the finish pass. Confirm the bundled script is used. Verify the notices in the actual archive. Review the licensing and redistribution obligations of every additional library before changing this package profile.
+3. Rehearse migration with different renderer revisions and real settings. Test the scheduled interval, cancellation and restart deferral with an edit, active render and export. Verify the new process and the restored project. Repeat the [private upgrade checks](INTERFACES.md#mac-package-and-updates) before candidate approval.
+4. Public distribution requires a release decision, a persistent update signing key under the maintainer’s control, a signed HTTPS feed, release notices and a reviewed build number. Keep GitHub binaries separate from source pushes. Test the exact downloadable archive before adding its entry to the feed. Preserve the last known working asset and publish a higher build for any fix.
+
+The disposable clients use random identifiers and temporary keys. Never ship them or reuse the private fixture version numbers as evidence of an actual public release.

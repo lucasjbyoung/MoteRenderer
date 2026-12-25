@@ -52,6 +52,9 @@ struct PresetLibrary {
     static let factory = (RenderPreset.registry["builtins"] as! [Record]).map { try! RenderPreset($0) }
     var items: [RenderPreset] { Self.factory + saved }
     static var location: URL {
+        #if MOTE_PRIVATE_UPGRADE
+        if privateUpgradeRestart { return Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Presets") }
+        #endif
         if CommandLine.arguments.contains("--app-test"), let work = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"] {
             return URL(fileURLWithPath:work).appendingPathComponent("Presets")
         }

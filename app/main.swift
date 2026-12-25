@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         #endif
         updates.start()
         #if MOTE_PRIVATE_UPGRADE
-        if model.testing {
+        if model.testing || privateUpgradeRestart {
             Task { @MainActor in await privateUpgrade(model,updates) }
             return
         }

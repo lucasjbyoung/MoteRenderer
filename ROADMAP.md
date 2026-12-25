@@ -87,7 +87,8 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 - [x] Add **Mote → Check for Updates…** and **Settings → Updates** with the installed version, last check, release notes, separate automatic check and installation preferences, and a persistent channel picker. Keep manual checks available when scheduled checks are off.
 - [x] Default to **Release**. Allow **Beta** to receive eligible newer prereleases and stable builds. Switching back stops beta offers and waits for a newer stable build. Exclude branch builds and ordinary CI artifacts.
 - [x] Sign and notarise three test apps. Verify [private upgrades](docs/RESULTS.md#private-mac-upgrades), failed downloads, bad signatures, pending channel lock, preserved settings and presets, launch without a feed, and Metal replay after installation on quit. Probe OS eligibility and test deferral during edits, renders and exports separately.
-- [ ] Test automatic relaunch, interrupted transfer recovery, real scheduling and a migration between renderer versions. Verify the release build on a separate Mac without network access.
+- [x] Verify [Sparkle relaunch, interrupted download recovery and the first scheduled check](docs/RESULTS.md#sparkle-relaunch-and-recovery) with private Developer ID builds, Apple notarisation and reference renders.
+- [ ] Test later scheduled checks over time and migration between renderer versions. Verify the release build on a separate Mac without network access. See the [build matrix and checks](docs/MAC.md).
 - [ ] With separate publication approval, publish the verified asset on a tagged GitHub release or prerelease. Test the uploaded asset before advertising it in the update feed. Confirm a real upgrade, relaunch and reference render before claiming automatic updates work.
 
 ### Acceptance checks
@@ -107,7 +108,7 @@ Target a dependable static still-image workflow. Judge it on three tasks.
 
 1. **Open a furnished interior.** Preserve the authored camera, smooth normals, texture placement, glazing and supported source lighting. Identify missing assets and unsupported nodes by name. Compare with an independently authored reference under matched lighting. Record any manual repair.
 2. **Make and replay an edit.** Change a material, move the camera and render again. Measure first useful pixel, edit latency, peak memory and error at equal time. Save the scene and preset, reopen them and reproduce the linear image through CLI and MCP.
-3. **Deliver the app.** Exercise the [release and update checks](#mac-releases-and-updates) on a clean Mac. Publish the supported import, output and hardware matrix with known omissions. Keep the broader [production targets](docs/PARITY.md#what-remains) tracked separately.
+3. **Deliver the app.** Exercise the [release and update checks](#mac-releases-and-updates) on a clean Mac. Verify the [current build matrix](docs/MAC.md) and publish the supported import, output and hardware matrix with known omissions. Keep the broader [production targets](docs/PARITY.md#what-remains) tracked separately.
 
 ## Next handover
 

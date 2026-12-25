@@ -75,12 +75,14 @@ def notarize(apps,profile,work):
     print("Tickets stapled and verified",flush=True)
 
 
-def client(app,sdk,work,identifier,feed,public,build,identity):
+def client(app,sdk,work,identifier,feed,public,build,identity,relaunch):
     bundle = work/"clients"/str(build)/"Mote.app"
     package.stage(app,sdk,bundle,feed,public,VERSIONS[build-1],build,checks=True)
     path = bundle/"Contents/Info.plist"
     info = plistlib.loads(path.read_bytes())
     info["CFBundleIdentifier"] = identifier
+    if relaunch and build==3:
+        info["MoteProbeRelaunch"] = True
     for field in ("CFBundleDocumentTypes","UTExportedTypeDeclarations","UTImportedTypeDeclarations"):
         info.pop(field,None)
     path.write_bytes(plistlib.dumps(info))
@@ -92,7 +94,7 @@ def client(app,sdk,work,identifier,feed,public,build,identity):
     return bundle
 
 
-def exercise(app,sdk,work,identity=None,profile=None):
+def exercise(app,sdk,work,identity=None,profile=None,relaunch=False):
     pub,sign = disposable_signer(sdk)
     identifier = "com.moterenderer.Mote.PrivateUpgrade."+uuid.uuid4().hex
     routes = {}
@@ -106,19 +108,23 @@ def exercise(app,sdk,work,identity=None,profile=None):
             if self.path not in routes:
                 self.send_error(404)
                 return
-            data = routes[self.path]
+            data,truncate = routes[self.path]
             self.send_response(200)
             self.send_header("Content-Type","application/rss+xml" if self.path.endswith(".xml") else "application/zip")
             self.send_header("Cache-Control","no-store")
             self.send_header("Content-Length",str(len(data)))
             self.end_headers()
-            self.wfile.write(data)
+            if truncate:
+                self.wfile.write(data[:len(data)//2])
+                self.close_connection = True
+            else:
+                self.wfile.write(data)
 
     with HTTPServer(("127.0.0.1",0),Handler,bind_and_activate=False) as server:
         server.server_bind()
         endpoint = f"http://127.0.0.1:{server.server_port}"
         feed = endpoint+"/appcast.xml"
-        apps = [client(app,sdk,work,identifier,feed,pub.decode(),n,identity) for n in range(1,4)]
+        apps = [client(app,sdk,work,identifier,feed,pub.decode(),n,identity,relaunch) for n in range(1,4)]
         if profile:
             notarize(apps,profile,work)
         archives = []
@@ -143,10 +149,12 @@ def exercise(app,sdk,work,identity=None,profile=None):
 <enclosure url="{endpoint}/{archive.name}" {sig} type="application/octet-stream"/></item>
 </channel></rss>''')
             sign(xml)
-            routes["/appcast.xml"] = xml.read_bytes()
+            routes["/appcast.xml"] = (xml.read_bytes(),False)
             data = archive.read_bytes()
             if phase != "missing":
-                routes["/"+archive.name] = data if phase != "corrupt" else data[:-1]+bytes([data[-1]^1])
+                if phase == "corrupt":
+                    data = data[:-1]+bytes([data[-1]^1])
+                routes["/"+archive.name] = (data,phase=="interrupted")
 
         moved = work/"installed"
         command("ditto","-x","-k",archives[0],moved)
@@ -156,7 +164,7 @@ def exercise(app,sdk,work,identity=None,profile=None):
                     "--spp","128","--aovs","geometry","--format","raw","--output",work/"control",
                     stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         reference = (work/"control/frame.rgba").read_bytes()
-        env = dict(os.environ,MOTE_APP_CHECKS=str(work),PATH="/usr/bin:/bin:/usr/sbin:/sbin")
+        env = dict(os.environ,MOTE_APP_CHECKS=str(moved),PATH="/usr/bin:/bin:/usr/sbin:/sbin")
         for name in list(env):
             if name.startswith(("DYLD_","PXR_","PYTHON")):
                 del env[name]
@@ -179,11 +187,11 @@ def exercise(app,sdk,work,identity=None,profile=None):
             print(proc.stdout.strip(),requests,flush=True)
             if proc.returncode or f"Private upgrade PASS {phase}" not in proc.stdout:
                 raise RuntimeError(f"Test client failed at {phase}")
-            if phase in ("missing","corrupt"):
-                code = 2001 if phase == "missing" else 4005
+            if phase in ("missing","interrupted","corrupt"):
+                code = 4005 if phase == "corrupt" else 2001
                 assert f"Check error SUSparkleErrorDomain {code} " in proc.stdout
             assert "Mote Metal samples=" in proc.stderr+proc.stdout
-            assert (work/(phase+".rgba")).read_bytes() == reference
+            assert (moved/(phase+".rgba")).read_bytes() == reference
             if phase not in ("offline","final"):
                 assert "/appcast.xml" in requests and f"/Mote-{before+1}.zip" in requests
             deadline = time.monotonic()+60
@@ -194,13 +202,14 @@ def exercise(app,sdk,work,identity=None,profile=None):
             print("Build %d -> %d verified in %.2f s"%(before,after,time.perf_counter()-start),flush=True)
 
         launch("offline",1,1)
-        saved, = (work/"Presets").glob("*.motepreset")
+        saved, = (moved/"Presets").glob("*.motepreset")
         original = saved.read_bytes()
         server.server_activate()
         worker = threading.Thread(target=server.serve_forever,daemon=True)
         worker.start()
         try:
-            for phase,before,after in (("missing",1,1),("corrupt",1,1),("beta",1,2),("release",2,3)):
+            for phase,before,after in (("missing",1,1),("interrupted",1,1),("corrupt",1,1),
+                                       ("beta",1,2),("restart" if relaunch else "release",2,3)):
                 offer(before+1,phase)
                 launch(phase,before,after)
                 assert saved.read_bytes()==original
@@ -208,7 +217,17 @@ def exercise(app,sdk,work,identity=None,profile=None):
             server.shutdown()
             worker.join()
         server.server_close()
-        launch("final",3,3)
+        if relaunch:
+            # The new app is launched solely by Sparkle, without our process environment.
+            marker = moved/"reopened.ok"
+            deadline = time.monotonic()+45
+            while not marker.exists() and time.monotonic()<deadline:
+                time.sleep(.1)
+            assert marker.read_text()==VERSIONS[2]
+            assert (moved/"reopened.rgba").read_bytes()==reference
+            print("Sparkle relaunch, preset and linear Metal replay PASS")
+        else:
+            launch("final",3,3)
         assert saved.read_bytes()==original
         print("Private Sparkle installation and linear replay PASS")
 
@@ -217,6 +236,7 @@ if __name__ == "__main__":
     if not __debug__:
         sys.exit("Run without Python optimisation so all checks are active")
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--relaunch",action="store_true",help="Let Sparkle reopen the new app on the last hop")
     parser.add_argument("--developer-id",help="Developer ID Application certificate fingerprint")
     parser.add_argument("--notarize-with",metavar="PROFILE",help="Send private signed test apps to Apple using a Keychain profile")
     args = parser.parse_args()
@@ -231,4 +251,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=package.BUILD) as tmp:
         app,sdk = package.build(Path(tmp),upgrade=True)
         with tempfile.TemporaryDirectory(prefix="mote-private-") as moved:
-            exercise(app,sdk,Path(moved),args.developer_id,args.notarize_with)
+            exercise(app,sdk,Path(moved),args.developer_id,args.notarize_with,args.relaunch)
