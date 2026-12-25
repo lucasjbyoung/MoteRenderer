@@ -3,27 +3,31 @@
 namespace mote {
 namespace {
 bool equal(float3 a,float3 b) { return a.x==b.x && a.y==b.y && a.z==b.z; }
-bool sameGeometry(const Geometry &a,const Geometry &b) {
+bool sameMeshes(const Geometry &a,const Geometry &b) {
     if (a.indices!=b.indices || a.meshes.size()!=b.meshes.size() ||
-        a.instances.size()!=b.instances.size() || a.vertices.size()!=b.vertices.size()) return false;
+        a.vertices.size()!=b.vertices.size()) return false;
     for (size_t i=0;i<a.meshes.size();i++) {
         auto x=a.meshes[i],y=b.meshes[i];
         if (x.firstVertex!=y.firstVertex || x.count!=y.count || x.index!=y.index || x.triangles!=y.triangles)
             return false;
     }
+    for (size_t i=0;i<a.vertices.size();i++) if (!equal(a.vertices[i],b.vertices[i])) return false;
+    return true;
+}
+bool sameInstances(const Geometry &a,const Geometry &b) {
+    if (a.instances.size()!=b.instances.size()) return false;
     for (size_t i=0;i<a.instances.size();i++) {
         auto x=a.instances[i],y=b.instances[i];
         if (x.mesh!=y.mesh || x.mask!=y.mask || !equal(x.x,y.x) || !equal(x.y,y.y) ||
             !equal(x.z,y.z) || !equal(x.p,y.p)) return false;
     }
-    for (size_t i=0;i<a.vertices.size();i++) if (!equal(a.vertices[i],b.vertices[i])) return false;
     return true;
 }
 struct StaticGeometry {
-    const Geometry source;
     Acceleration accel;
     Buffer meshes;
-    StaticGeometry(const Device &device,const Geometry &g):source(g),accel(device,g),meshes(device.upload(g.meshes)) {}
+    StaticGeometry(const Device &device,const Geometry &g,const StaticGeometry *prior):
+        accel(device,g,prior?&prior->accel:nullptr),meshes(prior?prior->meshes:device.upload(g.meshes)) {}
 };
 }
 struct MetalCache::Impl {
@@ -96,13 +100,22 @@ struct MetalCache::Impl {
     }
 #endif
     Pipeline basic[2]={},measuredPipeline[8]={},compactPipeline=nil,geometryPipeline[2]={};
+    Geometry sourceGeometry;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
-    std::shared_ptr<StaticGeometry> acquire(const Geometry &g,bool &reused) {
-        reused=current && sameGeometry(current->source,g);
-        if (!reused)
-            current=std::make_shared<StaticGeometry>(device,g);
-        else puts("Metal reused static geometry and acceleration structures");
+    std::shared_ptr<StaticGeometry> acquire(const Geometry &g,GpuProfile &profile) {
+        profile.meshesReused=current && sameMeshes(sourceGeometry,g);
+        profile.reused=profile.meshesReused && sameInstances(sourceGeometry,g);
+        if (profile.reused) {
+            puts("Metal reused static geometry and acceleration structures");
+        } else {
+            auto next=std::make_shared<StaticGeometry>(device,g,profile.meshesReused?current.get():nullptr);
+            if (profile.meshesReused) {
+                sourceGeometry.instances=g.instances;
+                puts("Metal reused mesh acceleration structures and rebuilt instances");
+            } else sourceGeometry=Geometry(g);
+            current=std::move(next);
+        }
         return current;
     }
 };
@@ -207,7 +220,7 @@ class MetalRenderer final:public Renderer {
     }
 public:
     MetalRenderer(Snapshot s,std::shared_ptr<MetalCache::Impl> c,ShaderSetup setup,double displacementMs,uint displacementCommands):
-        Renderer(std::move(s)),context(std::move(c)),geometry(context->acquire(scene.geometry,gpuProfile.reused)),
+        Renderer(std::move(s)),context(std::move(c)),geometry(context->acquire(scene.geometry,gpuProfile)),
         objects(context->device.upload(scene.geometry.instances)),materials(context->device.upload(scene.materials)),
         previous(context->device.allocate(size*sizeof(float3))),next(context->device.allocate(size*sizeof(float3))),
         lights(scene.lights.empty()?objects:context->device.upload(scene.lights)) {
@@ -221,6 +234,7 @@ public:
         if (!gpuProfile.reused) {
             gpuProfile.accelerationMs=geometry->accel.gpuMs;
             gpuProfile.accelerationWallMs=geometry->accel.wallMs;
+            gpuProfile.accelerationCommands=geometry->accel.commands;
             gpuProfile.scratchBytes=geometry->accel.scratchPeak;
         }
         gpuProfile.displacementMs=displacementMs;

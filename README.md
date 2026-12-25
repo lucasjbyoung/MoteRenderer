@@ -19,7 +19,7 @@ Mote opens **Atelier** and starts rendering. Click the elapsed time in the statu
 
 For repeatable renders of overlapping surfaces, set **Render → Hit order → Stable**. This spends extra GPU time resolving equal-distance intersections. The default is **Fast**. The same [setting](docs/INTERFACES.md#hit-order) works in presets, on the CLI and through MCP.
 
-Select **Explore** (⌘4) to orbit, pan and dolly. Press **F** to frame the selected object or the scene. **Return** or Escape restores your render. **Use View** makes the new angle an undoable camera edit. For static geometry, Explore now [keeps mesh and texture buffers on the GPU](docs/RESULTS.md#camera-only-restarts) while you move.
+Select **Explore** (⌘4) to orbit, pan and dolly. Press **F** to frame the selected object or the scene. **Return** or Escape restores your render. **Use View** makes the new angle an undoable camera edit. For static geometry, Explore [keeps mesh and texture buffers on the GPU](docs/RESULTS.md#camera-only-restarts) while you move. Moving or hiding objects [reuses unchanged meshes](docs/RESULTS.md#metal-mesh-builds).
 
 Open a `.mote` scene or preview a static [3D Studio model](docs/INTERFACES.md#3d-studio-import), [Wavefront OBJ with MTL, glTF or GLB](docs/INTERFACES.md#obj-and-gltf-import). Check the size, up axis, camera and texture links before selecting **Import Scene**. Try the original Galleria sculpture and choose **From scene** in the camera menu to see its elevation.
 
@@ -39,7 +39,7 @@ The Galleria fixture command also generates `Arcade.obj` and its material librar
 
 The app, CLI and MCP share [import controls and reports](docs/INTERFACES.md#obj-and-gltf-import). The model importers supply two studio lights. OBJ and 3DS use diffuse materials. For glTF and GLB, select **From scene**, then choose a named perspective shot under **Source view**. Check the [near and far planes](docs/RESULTS.md#camera-selection-and-clipping) in the Camera inspector. Use **UV transform → Source** to preserve [texture placement](docs/RESULTS.md#gltf-texture-placement) or **Identity** to inspect the selected UVs. A [layered build](docs/MATERIALS.md) maps base colour, metalness and roughness to OpenPBR. The baseline approximates glTF materials with diffuse or conductor shading. The native 3DS, OBJ and glTF importers omit animation and source lighting.
 
-In the **Render** inspector, choose **Draft**, **Balanced**, **Adaptive** or **Final**. Click **+** to save your settings, or open **Manage Presets** to exchange [`.motepreset` files](docs/INTERFACES.md#render-presets) with the CLI and MCP. Use **Export → Render Set** to save a finished frame with the settings that produced it. Tick the scene option for a self-contained replay with embedded assets.
+In the **Render** inspector, choose **Draft**, **Balanced**, **Adaptive** or **Final**. See [Atelier render times and image error](docs/RESULTS.md#atelier-render-presets) for a full-resolution comparison. Click **+** to save your settings, or open **Manage Presets** to exchange [`.motepreset` files](docs/INTERFACES.md#render-presets) with the CLI and MCP. Use **Export → Render Set** to save a finished frame with the settings that produced it. Tick the scene option for a self-contained replay with embedded assets.
 
 With the layered build, select a material in the outline to edit [OpenPBR inputs](docs/INTERFACES.md#editing-openpbr-materials). On a textured glTF model, try changing the base colour to tint the map while keeping the texture connected.
 
@@ -136,7 +136,7 @@ Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-
 
 ## Regression tests
 
-The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. A separate [8 GiB MacBook Air M2 check](docs/RESULTS.md#macbook-air-studio-check) on macOS 27.4 verified the standalone Studio render, Metal replay and laptop layout. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
+The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. [8 GiB MacBook Air M2 checks](docs/RESULTS.md#macbook-air-repeat-launches) on macOS 27.4 covered the standalone Studio render, Metal replay, laptop layout and Atelier completion on earlier builds. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
 
 ```sh
 make test

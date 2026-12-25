@@ -93,33 +93,51 @@ struct Acceleration {
     NSMutableArray<id<MTLAccelerationStructure>> *bottom;
     AS top;
     Buffer vertices,indices;
-    size_t scratchPeak=0, storage=0;
+    size_t scratchPeak=0, storage=0, meshStorage=0;
     double gpuMs=0,wallMs=0;
-    AS build(const Device& d, MTLAccelerationStructureDescriptor *desc) {
-        @autoreleasepool {
-            auto sizes=[d.gpu accelerationStructureSizesWithDescriptor:desc];
-            auto result=[d.gpu newAccelerationStructureWithSize:sizes.accelerationStructureSize];
-            auto scratch=[d.gpu newBufferWithLength:std::max<NSUInteger>(1,sizes.buildScratchBufferSize)
-                                           options:MTLResourceStorageModePrivate];
-            check(result && scratch,"AS allocation");
-            auto cmd=[d.queue commandBuffer];
-            auto encoder=[cmd accelerationStructureCommandEncoder];
-            check(encoder!=nil,"AS encoder allocation");
-            [encoder buildAccelerationStructure:result descriptor:desc scratchBuffer:scratch scratchBufferOffset:0];
-            [encoder endEncoding];
-            scratchPeak=std::max<size_t>(scratchPeak,scratch.allocatedSize);
-            storage+=result.allocatedSize;
-            gpuMs+=finish(cmd);
-            return result;
-        }
+    uint commands=0;
+    struct Build {
+        AS result;
+        MTLAccelerationStructureDescriptor *descriptor;
+        size_t offset;
+    };
+    // Zero starts a new batch. A single large mesh keeps its original
+    // working space. Every job reserves at least one byte.
+    static constexpr size_t scratchOffset(size_t count,size_t used,size_t next) {
+        constexpr size_t budget=8*1024*1024,alignment=256;
+        if (!count || count>=32 || used>=budget) return 0;
+        size_t offset=(used+alignment-1)/alignment*alignment;
+        return next<=budget-offset?offset:0;
     }
-    Acceleration(const Device &d,const Geometry& g) {
-        auto start=Time::now();
-        g.validate();
+    // Builds within one encoder may overlap. Give each a disjoint scratch
+    // range and wait for the whole group before reusing any storage.
+    void submit(const Device &d,const std::vector<Build> &group,size_t bytes) { @autoreleasepool {
+        auto scratch=[d.gpu newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
+        check(scratch!=nil,"AS scratch allocation");
+        auto cmd=[d.queue commandBuffer];
+        auto encoder=[cmd accelerationStructureCommandEncoder];
+        check(encoder!=nil,"AS encoder allocation");
+        for (const auto &job:group)
+            [encoder buildAccelerationStructure:job.result descriptor:job.descriptor
+                                  scratchBuffer:scratch scratchBufferOffset:job.offset];
+        [encoder endEncoding];
+        scratchPeak=std::max<size_t>(scratchPeak,scratch.allocatedSize);
+        gpuMs+=finish(cmd);
+        ++commands;
+    }}
+    AS allocate(const Device &d,NSUInteger bytes) {
+        auto result=[d.gpu newAccelerationStructureWithSize:bytes];
+        check(result!=nil,"AS allocation");
+        storage+=result.allocatedSize;
+        return result;
+    }
+    void buildMeshes(const Device &d,const Geometry& g) {
         vertices=d.upload(g.vertices);
         indices=d.upload(g.indices);
         bottom=[NSMutableArray array];
-        for (auto m:g.meshes) {
+        std::vector<Build> group;
+        size_t bytes=0;
+        for (auto m:g.meshes) { @autoreleasepool {
             auto tri=[MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
             tri.vertexBuffer=vertices;
             tri.vertexBufferOffset=m.firstVertex*sizeof(float3);
@@ -132,9 +150,36 @@ struct Acceleration {
             tri.opaque=YES;
             auto mesh=[MTLPrimitiveAccelerationStructureDescriptor descriptor];
             mesh.geometryDescriptors=@[tri];
-            [bottom addObject:build(d,mesh)];
-        }
+            auto sizes=[d.gpu accelerationStructureSizesWithDescriptor:mesh];
+            size_t required=std::max<NSUInteger>(1,sizes.buildScratchBufferSize);
+            check(required<=d.gpu.maxBufferLength,"Mesh scratch buffer too large");
+            size_t offset=scratchOffset(group.size(),bytes,required);
+            if (!offset && !group.empty()) {
+                submit(d,group,bytes);
+                group.clear();
+            }
+            auto result=allocate(d,sizes.accelerationStructureSize);
+            [bottom addObject:result];
+            group.push_back({result,mesh,offset});
+            bytes=offset+required;
+        }}
+        submit(d,group,bytes);
+    }
+    // The caller compares all vertex data, indices and mesh ranges before
+    // passing a prior build. An older renderer may still use its original top.
+    Acceleration(const Device &d,const Geometry& g,const Acceleration *prior=nullptr) {
+        auto start=Time::now();
+        g.validate();
+        if (prior) {
+            vertices=prior->vertices;
+            indices=prior->indices;
+            bottom=prior->bottom;
+            storage=prior->meshStorage;
+        } else buildMeshes(d,g);
+        meshStorage=storage;
+        // Every referenced mesh is complete before the instance build.
         std::vector<MTLAccelerationStructureInstanceDescriptor> instances;
+        instances.reserve(g.instances.size());
         for (auto a:g.instances) {
             MTLAccelerationStructureInstanceDescriptor entry{};
             float3 cols[]={a.x,a.y,a.z,a.p};
@@ -150,12 +195,15 @@ struct Acceleration {
         scene.instancedAccelerationStructures=bottom;
         scene.instanceDescriptorBuffer=d.upload(instances);
         scene.instanceCount=instances.size();
-        top=build(d,scene);
+        auto sizes=[d.gpu accelerationStructureSizesWithDescriptor:scene];
+        check(sizes.buildScratchBufferSize<=d.gpu.maxBufferLength,"Instance scratch buffer too large");
+        top=allocate(d,sizes.accelerationStructureSize);
+        submit(d,{{top,scene,0}},std::max<NSUInteger>(1,sizes.buildScratchBufferSize));
         wallMs=ms(start);
-        printf("AS meshes=%zu instances=%zu build wall=%.3f ms commands=%.3f ms AS=%zu scratchMax=%zu input=%zu deviceNow=%zu bytes\n",
+        printf("AS meshes=%zu instances=%zu build wall=%.3f ms commands=%.3f ms AS=%zu scratchMax=%zu input=%zu deviceNow=%zu bytes submissions=%u\n",
                g.meshes.size(),instances.size(),wallMs,gpuMs,storage,scratchPeak,
                size_t(vertices.allocatedSize+indices.allocatedSize+scene.instanceDescriptorBuffer.allocatedSize),
-               size_t(d.gpu.currentAllocatedSize));
+               size_t(d.gpu.currentAllocatedSize),commands);
     }
     void bind(Encoder enc,uint slot) const {
         [enc setAccelerationStructure:top atBufferIndex:slot];

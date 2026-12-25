@@ -159,8 +159,8 @@ struct GpuProfile {
     ShaderSetup shaders{};
     double accelerationMs=0,accelerationWallMs=0,displacementMs=0,beautyMs=0,geometryMs=0;
     size_t accelerationBytes=0,scratchBytes=0,textureBytes=0;
-    uint beautyCommands=0,geometryCommands=0,displacementCommands=0;
-    bool reused=false;
+    uint beautyCommands=0,geometryCommands=0,displacementCommands=0,accelerationCommands=0;
+    bool reused=false,meshesReused=false;
     bool layered=false;
     int specialization=-1;
 };
@@ -213,9 +213,10 @@ public:
         gpuProfile.beautyMs=gpuProfile.geometryMs=0;
         gpuProfile.beautyCommands=gpuProfile.geometryCommands=0;
         gpuProfile.accelerationMs=gpuProfile.accelerationWallMs=gpuProfile.displacementMs=0;
-        gpuProfile.displacementCommands=0;
+        gpuProfile.displacementCommands=gpuProfile.accelerationCommands=0;
         gpuProfile.scratchBytes=0;
         gpuProfile.reused=gpuProfile.accelerationBytes!=0;
+        gpuProfile.meshesReused=gpuProfile.reused;
         return true;
     }
     bool pass(uint count) {

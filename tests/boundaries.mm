@@ -209,6 +209,28 @@ static void adaptive(MetalCache &cache) {
 
 int main() { @autoreleasepool { try {
     MetalCache cache("src");
+    {
+        auto scene=plate();
+        auto first=cache.create(scene);
+        auto before=first->readGeometry();
+        scene.geometry.instances[0].p.z=-1;
+        auto second=cache.create(scene);
+        check(second->gpuStats().meshesReused && !second->gpuStats().reused &&
+              second->gpuStats().accelerationCommands==1,"Expected instance-only build");
+        auto moved=second->readGeometry();
+        // Replacing the cache must leave both live renderers intact.
+        auto other=room(8,8);
+        other.geometry.vertices[0].x-=.1f;
+        auto replacement=cache.create(other);
+        check(!replacement->gpuStats().meshesReused,"Stale vertex data");
+        auto after=first->readGeometry();
+        auto stillMoved=second->readGeometry();
+        for (size_t i=0;i<before.size();i++)
+            check(std::abs(before[i].z-1)<1.e-6f && before[i].z==after[i].z &&
+                  std::abs(moved[i].z-2)<1.e-6f && moved[i].z==stillMoved[i].z,
+                  "Instance update changed a live renderer");
+        puts("Independent live instance structures PASS");
+    }
     sharedEdge();
     subdivision();
     adaptive(cache);
@@ -306,7 +328,8 @@ int main() { @autoreleasepool { try {
             check(kept->restartCamera(lens) && !kept->gpuStats().beautyCommands,"Restart failed");
             auto reset=kept->gpuStats();
             check(!reset.shaders.libraries && !reset.shaders.pipelines && !reset.shaders.pipelineMs &&
-                  !reset.shaders.libraryMs && !reset.accelerationWallMs,"Stale setup times after restart");
+                  !reset.shaders.libraryMs && !reset.accelerationWallMs && !reset.accelerationCommands,
+                  "Stale setup times after restart");
             bool empty=false;
             try { kept->read(); } catch (const std::runtime_error &) { empty=true; }
             check(empty && fresh->pass(6) && kept->pass(2) && kept->pass(4),"Invalid viewport publication");

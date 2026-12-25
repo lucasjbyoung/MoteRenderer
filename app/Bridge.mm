@@ -79,6 +79,7 @@ static void report(NSError **error,const std::exception &e) {
         _pipelinesCreated=stats.shaders.pipelines;
         _accelerationWallMilliseconds=stats.accelerationWallMs;
         _accelerationReused=stats.reused;
+        _meshesReused=stats.meshesReused;
     }
     return self;
 }

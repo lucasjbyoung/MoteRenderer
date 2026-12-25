@@ -25,9 +25,9 @@ Rows describe the compiled paths. Consult [import limits](INTERFACES.md#obj-and-
 | Machine | OS | Evidence |
 | --- | --- | --- |
 | Apple M5 Max, 128 GiB | macOS 27.4 | Development suite with Xcode 27.3, native window tests, [portable upgrades](RESULTS.md#sparkle-relaunch-and-recovery) and Studio check |
-| Apple M2 MacBook Air, 8 GiB | macOS 27.4 | [Reported Studio check](RESULTS.md#macbook-air-studio-check) on a separate Mac. CPU and Metal displayed, repeat matched, smooth view and controls visible at 1710 × 1107 points |
+| Apple M2 MacBook Air, 8 GiB | macOS 27.4 | [Studio checks](RESULTS.md#macbook-air-studio-check) and [two timed launches](RESULTS.md#macbook-air-repeat-launches). Exact in-process Metal replay, smooth view, controls visible at 1710 × 1107 points and a reported 73 s Atelier render |
 
-The Air used a private, notarised diagnostic build of the portable baseline with the updater omitted. It opened Studio and ran CPU and Metal checks automatically. The normal app opens Atelier. Installation environment, offline behaviour, larger scenes, export, Blender and updates remain unverified on the Air.
+The Air used two private, notarised diagnostic builds of the portable baseline with the updater omitted. Both opened Studio and ran CPU and Metal checks automatically. A [third private preview](RESULTS.md#metal-mesh-builds) opens Atelier normally and includes Galleria and Field as separate GLB examples. It also omits the updater. Its extracted archive passed checks on the M5 Max. The new mesh path, installation environment, offline behaviour, larger imports, export, Blender and updates remain unverified on the Air.
 
 The app needs a Metal display even when using the CPU reference. The mesh GPU backend requires Metal ray tracing. The optional package was checked for arm64. Ordinary SDK-free and updater-linked executables on this Mac reported a minimum macOS version of 27.4. A separate [compatibility build](RESULTS.md#mac-deployment-targets) targets 15.0. Runtime checks on macOS 15 and additional GPU generations remain open. The packaging script checks the arm64 load command against an explicit target and sets `LSMinimumSystemVersion`. The test feeds use the same minimum version. Recheck the effective deployment target for each candidate, including nested code.
 

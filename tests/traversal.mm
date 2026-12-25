@@ -1,6 +1,16 @@
 #include "../src/metal.h"
 using namespace mote;
 
+// Check the memory boundary independently of hardware-specific AS sizes.
+constexpr size_t scratchBudget=8*1024*1024;
+static_assert(Acceleration::scratchOffset(0,0,scratchBudget+1)==0);
+static_assert(Acceleration::scratchOffset(1,1,1)==256);
+static_assert(Acceleration::scratchOffset(31,512,1)==512);
+static_assert(Acceleration::scratchOffset(32,512,1)==0);
+static_assert(Acceleration::scratchOffset(1,257,scratchBudget-512)==512);
+static_assert(Acceleration::scratchOffset(1,257,scratchBudget-511)==0);
+static_assert(Acceleration::scratchOffset(1,scratchBudget+1,1)==0);
+
 // World-space double precision plane intersection followed by a Gram solve.
 // No shared transform or traversal arithmetic with the device.
 static Contact reference(const Geometry &g,Query q,bool direct) {
@@ -39,6 +49,7 @@ int main() { @autoreleasepool { try {
     auto start=Time::now();
     Device d(@[@"trace.h",@"geometry.h",@"geometry.metal"]);
     Acceleration as(d,g);
+    check(as.commands==2,"Expected one mesh batch and one instance build");
     for (bool direct:{true,false}) {
         std::vector<Query> rays;
         auto cast=[&](float x,float y,uint mask=255,float nearT=0,float farT=20) {

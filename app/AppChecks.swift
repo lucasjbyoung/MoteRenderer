@@ -469,6 +469,11 @@ import AppKit
         try await checkPresets()
         model.toggleVisibility(1)
         try require(model.shot.instances[1]["mask"] as? Int == 0,"Visibility edit")
+        model.render()
+        let hidden = try await finished("Visibility")
+        try require(hidden.meshesReused && !hidden.accelerationReused && hidden.rgba != reused.rgba &&
+                    TimingReport(model.completed!,device:model.deviceName).text.contains("Instance build"),
+                    "Instance update rebuilt meshes or kept stale visibility")
         model.undo()
         try require(model.shot.instances[1]["mask"] == nil && !model.modified,"Visibility undo")
         model.edit { $0.scene["width"] = 640; $0.scene["height"] = 480 }

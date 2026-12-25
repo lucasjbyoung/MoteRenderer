@@ -716,6 +716,8 @@ def controls_test(c, tools):
     assert c.call("describe",section="performance")["performance"]==schema["performance"]==native["performance"]
     assert set(schema["performance"]["metal"]["shaders"])=={"libraries","library_ms","pipelines","pipeline_ms"}
     assert "acceleration_wall_ms" in schema["performance"]["metal"]
+    assert "acceleration_commands" in schema["performance"]["metal"]
+    assert "meshes_reused" in schema["performance"]["metal"]
     assert c.call("describe", section="render")["render"] == schema["render"]
     assert "render" not in c.call("describe", section="snapshot")
     native["render"]["format"]["default"] = "all"  # preserve MCP's original output set
@@ -810,6 +812,8 @@ def controls_test(c, tools):
         performance.verify(direct)
         if backend=="metal":
             for report in (direct,result):
+                assert report["performance"]["metal"]["acceleration_commands"]==2
+                assert not report["performance"]["metal"]["meshes_reused"]
                 timings=report["performance"]["metal"]["shaders"]
                 assert timings["libraries"]==1 and timings["pipelines"]==2
         assert result["sample_stats"] == direct["sample_stats"]

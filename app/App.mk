@@ -17,7 +17,10 @@ build/app/%.o: src/%.mm $(APP_HEADERS)
 	$(CXX) $(FLAGS) $(PBR_FLAGS) -c $< -o $@
 
 build/app/Mote: $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
-	swiftc $(APP_TARGET) -swift-version 5 -O -whole-module-optimization -import-objc-header app/Bridge.h $(UPDATE_FLAGS) $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) -o $@
+	@# swiftc can leave an executable even after diagnosing an input changed during the build.
+	mkdir -p build/app/link
+	swiftc $(APP_TARGET) -swift-version 5 -O -whole-module-optimization -import-objc-header app/Bridge.h $(UPDATE_FLAGS) $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) -o build/app/link/Mote
+	mv build/app/link/Mote $@
 
 .PHONY: app app-usd test-app
 app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.metal $(APP_SHADERS) app/Info.plist

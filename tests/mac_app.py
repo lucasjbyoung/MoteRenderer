@@ -79,7 +79,8 @@ def window(work):
     else:
         if "--launch-model" in sys.argv:
             assert "Cancelled initial model preview" in text
-        checks = ("Mote Metal samples=[0,13)", "Mote Metal geometry pixels=307200", "CHECK Light", "CHECK Compare", "CHECK Timings")
+        checks = ("Mote Metal samples=[0,13)", "Mote Metal geometry pixels=307200", "CHECK Light", "CHECK Compare",
+                  "CHECK Timings", "RENDER Visibility", "Metal reused mesh acceleration structures and rebuilt instances")
     for token in ("Metal RT device=", "Mote app PASS", *checks):
         assert token in text, token
     print("Peak child RSS %.1f MiB" % (resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2**20))

@@ -2,6 +2,8 @@
 import json
 import math
 from pathlib import Path
+import runpy
+import struct
 import subprocess
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -23,8 +25,14 @@ def verify(info,log=None):
     assert (gpu["geometry_ms"]>0)==geometry
     assert gpu["acceleration_bytes"]>0
     if gpu["acceleration_reused"]:
+        assert gpu["meshes_reused"]
         assert gpu["scratch_peak_bytes"]==gpu["acceleration_ms"]==gpu["acceleration_wall_ms"]==0
+        assert gpu["acceleration_commands"]==0
     else:
+        if gpu["meshes_reused"]:
+            assert gpu["acceleration_commands"]==1
+        else:
+            assert gpu["acceleration_commands"]>=2
         assert gpu["acceleration_ms"]>0 and gpu["scratch_peak_bytes"]>0
         assert 0<gpu["acceleration_wall_ms"]<=perf["setup_ms"]
     shaders=gpu["shaders"]
@@ -41,6 +49,7 @@ def verify(info,log=None):
         builds=[line for line in log.splitlines() if line.startswith("AS meshes=")]
         assert len(builds)==int(not gpu["acceleration_reused"])
         if builds:
+            assert int(builds[0].split("submissions=")[1])==gpu["acceleration_commands"]
             assert abs(float(builds[0].split("wall=")[1].split()[0])-gpu["acceleration_wall_ms"])<=.000501
         for group,prefix in (("beauty","Mote Metal samples="),("geometry","Mote Metal geometry ")):
             times=[float(line.split("command=")[1].split()[0]) for line in log.splitlines() if line.startswith(prefix)]
@@ -51,6 +60,22 @@ def verify(info,log=None):
 
 def exercise(work,command):
     check_comparison(work,command)
+    mesh_grid=runpy.run_path(str(ROOT/"fixtures/mesh_grid.py"))["scene"]
+    for width,height,commands in ((8,4,2),(11,3,3),(13,5,4)):
+        source=work/f"grid-{width}.mote"
+        source.write_text(json.dumps(mesh_grid(width,height)))
+        for backend in ("cpu","metal"):
+            target=work/f"grid-{width}-{backend}"
+            log=command("render",source,"--backend",backend,"--spp","4","--aovs","geometry",
+                        "--format","raw","--output",target)
+            report=json.loads((target/"result.json").read_text())
+            verify(report,log)
+            if backend=="metal":
+                assert report["performance"]["metal"]["acceleration_commands"]==commands
+            records=list(struct.iter_unpack("<4f4I",(target/"frame.geom").read_bytes()))
+            assert [r[4] for r in records]==list(range(width*height,0,-1))
+            assert all(abs(r[0]-1)<1.e-5 and r[5:]==(1,1,0) for r in records)
+    print("32, 33 and 65 meshes, reverse instance order, axial depths and full ID coverage PASS")
     folder=work/"timings"
     folder.mkdir()
     source=folder/"scene.mote"
@@ -61,15 +86,32 @@ def exercise(work,command):
     log=command("render",source,"--backend","metal","--spp","65","--aovs","geometry","--format","raw","--output",out)
     direct=json.loads((out/"result.json").read_text())
     verify(direct,log)
-    assert not direct["performance"]["metal"]["acceleration_reused"]
+    assert not direct["performance"]["metal"]["meshes_reused"]
     with subprocess.Popen([ROOT/"build/mote-render","--preview-session"],cwd=folder,text=True,
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
         try:
             # Introduce geometry output separately from geometry and shader reuse.
-            for i,aovs in enumerate(("none","geometry","geometry","geometry")):
+            for i,expected_commands in enumerate((2,0,0,2,1,0,1,1,1,2)):
+                aovs="geometry" if i else "none"
                 if i==3:
                     doc["meshes"][0]["vertices"][0][0]-=.1
+                elif i==4:
+                    doc["instances"][1]["transform"][3][0]+=.5
+                elif i==5:
+                    doc["instances"][1]["material"]=0
+                elif i==6:
+                    doc["instances"][1]["visibility"]={"camera":False}
+                elif i==7:
+                    doc["instances"][1]["mesh"]=0
+                elif i==8:
+                    doc["instances"].pop()
+                elif i==9:
+                    doc["meshes"][0]["indices"]=[1,2,3,1,3,0]
+                if i>=3:
                     source.write_text(json.dumps(doc))
+                    out=folder/f"fresh-{i}"
+                    command("render",source,"--backend","metal","--spp","65","--aovs","geometry",
+                            "--format","raw","--output",out)
                 proc.stdin.write(f"65 42 {aovs}\n")
                 proc.stdin.flush()
                 lines=[]
@@ -82,13 +124,14 @@ def exercise(work,command):
                 info=json.loads((dest/"result.json").read_text())
                 verify(info,"".join(lines))
                 gpu=info["performance"]["metal"]
-                assert gpu["acceleration_reused"]==(i in (1,2))
+                assert gpu["acceleration_commands"]==expected_commands
+                assert gpu["acceleration_reused"]==(expected_commands==0)
+                assert gpu["meshes_reused"]==(expected_commands<2)
                 assert gpu["shaders"]["libraries"]==int(i==0)
                 assert gpu["shaders"]["pipelines"]==int(i<2)
-                if i<3:
-                    assert (dest/"frame.rgba").read_bytes()==(out/"frame.rgba").read_bytes()
-                    if i:
-                        assert (dest/"frame.geom").read_bytes()==(out/"frame.geom").read_bytes()
+                assert (dest/"frame.rgba").read_bytes()==(out/"frame.rgba").read_bytes()
+                if i:
+                    assert (dest/"frame.geom").read_bytes()==(out/"frame.geom").read_bytes()
                 print(f"Profile draw {i} setup {info['performance']['setup_ms']:.3f} ms "
                       f"GPU beauty {info['performance']['metal']['beauty_ms']:.3f} ms")
         finally:
@@ -97,7 +140,6 @@ def exercise(work,command):
 
 
 def check_comparison(work,command):
-    import struct
     def make(name,w,h,rows):
         folder=work/name
         folder.mkdir()

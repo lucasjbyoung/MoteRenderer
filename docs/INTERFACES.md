@@ -283,6 +283,14 @@ Click the elapsed time in the Mac app’s status bar after a render. **Copy** co
 
 On Metal inspect `performance.metal`. The nested `shaders` record gives host wall times `library_ms` and `pipeline_ms` and object counts `libraries` and `pipelines`. These include reading shader sources, creating libraries, selecting and specialising functions and creating compute pipelines. A new object can still benefit from the system cache. `acceleration_wall_ms` covers geometry validation, uploads, acceleration builds and waits. It includes the GPU work measured by `acceleration_ms`. These measurements overlap the wall stages. Use [the Studio benchmark](RESULTS.md#metal-startup-timings) to separate first use from repeat renders.
 
+`acceleration_commands` counts completed build command buffers. `meshes_reused` and `acceleration_reused` distinguish three paths in a persistent renderer. Fresh CLI and MCP jobs each start a new process.
+
+| Meshes reused | Acceleration reused | Build work | Mac timing panel |
+| --- | --- | --- | --- |
+| No | No | One or more mesh batches, then instances | Acceleration build |
+| Yes | No | One instance build | Instance build |
+| Yes | Yes | No build commands | Acceleration build shown as Reused |
+
 The remaining Metal times use command-buffer timestamps inside the wall stages. Beauty includes pilot sampling and queue compaction. Displacement includes the final device evaluations. Acceleration reuse reports zero build time and scratch allocation for that draw. Acceleration bytes, build scratch peak and atlas texel bytes are partial counters with different lifetimes. They cannot establish the total memory peak. Base jobs using sample tracking report `mapped.anisotropic` and `mapped.glass_footprints`. Layered jobs use the `layered` object and additionally report `procedural`. The flags identify the shader selected for the entire scene. They do not count individual ray events.
 
 To measure the three-light OpenPBR scene over stdio run [the quality benchmark](../bench/quality.py) with `python3 bench/quality.py`. Add `--large` to save a 960 × 600 preview and linear files under the printed build directory and verify a standalone replay. See [the measured sample budgets](RESULTS.md#studio-convergence-over-mcp).

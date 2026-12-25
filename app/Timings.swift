@@ -23,7 +23,8 @@ struct TimingReport {
         if metal {
             items.append(("Shader libraries",setup(image.librariesCreated,image.libraryMilliseconds)))
             items.append(("Compute pipelines",setup(image.pipelinesCreated,image.pipelineMilliseconds)))
-            items.append(("Acceleration build",image.accelerationReused ? "Reused" : ms(image.accelerationWallMilliseconds)))
+            let build = image.meshesReused && !image.accelerationReused ? "Instance build" : "Acceleration build"
+            items.append((build,image.accelerationReused ? "Reused" : ms(image.accelerationWallMilliseconds)))
             items.append(("GPU shading",ms(image.gpuMilliseconds)))
         }
         rows = items

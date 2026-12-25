@@ -1447,7 +1447,68 @@ The updated portable diagnostic used the same Studio settings. Apple accepted th
 | Second | 42.9 ms | 0.61 ms | 0.47 ms | 10.73 ms | 10.2 ms |
 | Third | 50.2 ms | 0.65 ms | 0.43 ms | 11.54 ms | 14.6 ms |
 
-The library measurement includes source reads and the driver call. Each launch created a library even though the measured duration fell sharply across launches. Each in-process repeat reported zero creation times and counts, reused geometry and matched the first frame. All three runs gave CPU vs Metal relative linear RGB L2 8.35851e-08. Repeat on the Air before attributing its initial delay. Preserve the first report separately from later relaunches.
+The library measurement includes source reads and the driver call. Each launch created a library even though the measured duration fell sharply across launches. Each in-process repeat reported zero creation times and counts, reused geometry and matched the first frame. All three runs gave CPU vs Metal relative linear RGB L2 8.35851e-08. See the [separate Air follow-up](#macbook-air-repeat-launches).
 
 - Ran `make -j5 test`, `python3 tests/interfaces.py --performance`, `--minify --stress`, `--detail`, `build/boundaries` and `make -j5 test-usd` including the primvar check. Verified library and pipeline counts, GPU and wall logs, cache hits, camera resets, displacement, geometry-only pipeline creation, invalidated geometry and CLI/MCP replay. Blender 5.3.1 passed `make test-blender` and `make test-blender-ui` including viewport edits in an isolated session.
 - Ran `make -j5 app-usd` and `MOTE_CAPTURE=1 python3 tests/mac_app.py`. Inspected the timing popover and tested copying through a private pasteboard. Sixteen CLI and eleven MCP frame comparisons passed. In a fresh source tree, `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no app test` and `python3 tests/mac_app.py --launch-model` passed with twelve CLI and nine MCP comparisons. Inspected both sets of sphere and room previews and the native RGB half EXR headers. No timing limit or image threshold changed.
+
+### MacBook Air repeat launches
+
+Two reports from the private **Air test 2** build on an 8 GiB Apple M2 MacBook Air, macOS 27.4 (26D5036l), 1710 × 1107 points. The diagnostic used the `0a375ef` renderer, before the mesh changes below. Studio at 160 × 120, 128 spp, seed 42. CPU, first Metal and repeat Metal all reached the display.
+
+| Measured time in ms | First run | Report after restart |
+| --- | ---: | ---: |
+| CPU elapsed | 534.8 | 551.2 |
+| Metal elapsed | 127.2 | 148.3 |
+| First preview | 86.0 | 109.5 |
+| Library creation | 2.24 | 0.81 |
+| Pipeline creation | 1.74 | 0.32 |
+| Acceleration build wall | 57.94 | 82.88 |
+| GPU shading | 52.6 | 54.1 |
+| Repeat elapsed | 40.9 | 51.5 |
+| Repeat preview | 12.2 | 17.2 |
+| Repeat GPU shading | 32.9 | 35.3 |
+
+Both launches created one library and two pipelines, built geometry and then reused all three on repeat with zero creation or build time. Both reported CPU linear RGB mean 0.0862801, relative linear RGB L2 9.41849e-08 against Metal, zero ID mismatches and identical in-process Metal replay. Peak app RSS was 125 and 134 MiB respectively.
+
+The earlier [2,018.2 ms first render](#macbook-air-studio-check) did not recur. Its cause is unknown. Geometry setup was the largest measured setup cost on both new launches. The intervals overlap. The tester also reported **1 min 13 s** for Atelier. The app opens that example at 960 × 600 and 1,024 spp by default. The actual settings, timing breakdown and output for that run were not supplied. Treat this as a completion report only.
+
+### Metal mesh builds
+
+Apple M5 Max, 128 GiB, macOS 27.4, Xcode 27.3. Ran `python3 bench/acceleration.py BEFORE/mote-render AFTER/mote-render` with a saved `0a375ef` CLI and the [batched build](DESIGN.md#mesh-acceleration-builds) on the same system with matching shaders. Seed 42 and geometry passes throughout. Ten pairs of fresh processes per scene with alternating order, discarding the first pair from the medians. The build wall time includes validation, uploads and command waits. GPU build time is included in the wall time. Each cell shows the serial result followed by the new result.
+
+| Scene | Meshes | Render ms | Build wall ms | Build GPU ms | Build submissions | Peak scratch bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Studio 160 × 120, 128 spp | 2 | 82.464 → 83.837 | 12.004 → 12.258 | 0.474 → 0.542 | 3 → 2 | 256 → 512 |
+| Atelier 960 × 600, 2 spp | 5 | 117.995 → 114.497 | 17.515 → 15.059 | 2.593 → 1.915 | 6 → 2 | 1,114,112 → 1,261,568 |
+| [Grid](../fixtures/mesh_grid.py) 32 × 32, 4 spp | 1,024 | 245.036 → 87.584 | 177.602 → 22.776 | 57.016 → 3.826 | 1,025 → 33 | 32,768 → 32,768 |
+
+The original submission count follows from its one command per mesh plus one for instances. The new renderer reports the count. In all 60 renders the raw RGBA and geometry files were byte-identical to the corresponding scene reference. The grid hits all 1,024 instances in reverse ID order. This synthetic workload isolates submission overhead. Studio was slightly slower, Atelier saved about 2.5 ms of setup and both needed more scratch. Scratch reports the largest individual allocation, excluding resident geometry and other driver memory. No M2 speedup or change to the 73 s Atelier result has been established.
+
+For each scene, ran one persistent preview worker per version. After an initial draw, translated the last instance by 0.03 m along X nine times. Same settings except Atelier at 160 × 100. **Median acceleration build wall** fell from 0.901 to 0.388 ms for Studio, 4.382 to 0.849 ms for Atelier and 173.541 to 0.871 ms for the grid. The new path submitted one instance build on each edit. All 30 poses including the initial frames agreed byte for byte across versions in colour and picking data. The edit timings exclude shading and presentation.
+
+**Regression checks**
+
+- Ran `make -j5 test` and `python3 tests/interfaces.py --minify --stress`. Sphere and room relative linear RGB L2 were 0.00005036 and 0.00000104. Inspected sphere and room previews from both builds and the RGB half EXR headers. EXR readback passed for 64,000 and 19,200 pixels. No image thresholds changed.
+- Ran the traversal, boundary and profile checks with Metal API validation. The 32, 33 and 65 mesh grids covered every ID and depth on both backends. The new CLI and MCP reports agreed on fresh builds. Preview checks covered cache hits, vertex and index changes, transforms, masks, materials, mesh rebinding and removing an instance. Two active renderers kept independent depth results after replacing the cache.
+- Ran `make -j5 app-usd` and `python3 tests/mac_app.py`. A visibility edit changed the image and the panel showed **Instance build**. Undo restored the mask. Swift now links to a staging path so a failed compiler invocation cannot publish a stale executable as a successful build.
+- Built an isolated arm64 baseline with `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app`. The third private preview uses the normal app launch with no updater, direct USD SDK, OpenEXR or layered material SDK. Apple accepted the private Developer ID submission with zero issues. After extracting the ZIP, verified file contents and permissions, signature, stapled ticket and Gatekeeper assessment. The archive stays local.
+- Ran the `tests/mac_app.py` window harness against the extracted app with `--launch-model` and `--field` on macOS 27.4. Galleria opened for import. The main sequence passed twelve CLI and nine MCP comparisons. Field used 512 instances of one mesh, 1,130,496 instanced triangles. It rendered at 960 × 600, 32 spp in 113.56 ms, with a peak child RSS of 294.7 MiB. Cached framing and selection matched independent scans, and the resulting film matched CLI and MCP. These checks do not cover macOS 15 runtime or a fresh download on the Air.
+- Ran `make -j5 test-usd`, `make -j5 test-cli-usd`, `make -j5 test-record` and `make -j5 test-viewer` with the upstream SDKs. Checked Metal command logs and image comparisons. The headless integration suite took the instance-only path ten times. Isolated Blender 5.3.1 passed `make -j5 test-blender` and `make -j5 test-blender-ui` with EXR pass checks and a visible viewport edit.
+
+### Atelier render presets
+
+Ran `python3 bench/presets.py --cli PATH/TO/mote-render` with the arm64 portable baseline on the M5 Max above. Used [Atelier](../fixtures/atelier.py) at its original 960 × 600, the shared Metal presets and geometry output. Only the output format was overridden to raw. The reference used Final with 8,192 spp and seed 2026. Each candidate used seed 42. Compared scene-linear RGB before display processing against the same reference. This measures sampling differences within Mote. The reference contains residual noise and shares the same integrator.
+
+Each preset occupied each position once in four rotations, launching a fresh process for every draw. Medians exclude output encoding. Repeats matched raw RGBA byte for byte. All geometry buffers matched the reference. The fixture and the scene bundled in the private preview parsed to identical snapshots.
+
+| Preset | Mean samples per pixel | Pilot samples per pixel | Render ms | GPU beauty ms | Relative RGB L2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Draft | 8 | 0 | 126.82 | 23.95 | 0.5653669 |
+| Balanced | 128 | 0 | 482.40 | 374.72 | 0.1420084 |
+| Adaptive | 445.16 | 16 | 2,672.45 | 2,525.05 | 0.0893375 |
+| Final | 1,024 | 0 | 3,163.71 | 3,021.73 | 0.0524670 |
+
+Balanced took about 15% of Final's time with about 2.7 times its error. Adaptive used most of its 512-sample ceiling on this scene and saved only 16% of Final's time. For this view, try Balanced when adjusting lighting and Final for the finished image. These figures describe a single scene and seed on the development Mac. They give no timing estimate for the Air. The default still opens Atelier at 1,024 spp.
+
+Rendered the extracted app’s Atelier snapshot with all four presets using the baseline CLI with PNG output. The 128-sample preview has obvious speckling around the glass bowl, its pedestal and the floor. This is reduced and still visible at 1,024 samples. Separately, `python3 bench/atelier.py` at 320 × 200 across three seeds gave stratified RMS relative L2 of 0.2867034, 0.1450283 and 0.0735167 at 32, 128 and 512 spp. Median GPU times were 9.010, 43.079 and 214.196 ms.
