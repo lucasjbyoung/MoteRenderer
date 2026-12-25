@@ -146,7 +146,7 @@ Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-
 
 ## Regression tests
 
-The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. [8 GiB MacBook Air M2 checks](docs/RESULTS.md#macbook-air-repeat-launches) on macOS 27.4 covered the standalone Studio render, Metal replay, laptop layout and Atelier completion on earlier builds. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
+The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. [8 GiB MacBook Air M2 checks](docs/RESULTS.md#macbook-air-repeat-launches) on macOS 27.4 covered the standalone Studio render, Metal replay, laptop layout and Atelier completion on earlier builds. The [notarised motion preview](docs/RESULTS.md#private-motion-archive) passed its extracted-app tests on the M5 Max. The M2 motion test is pending. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
 
 ```sh
 make test

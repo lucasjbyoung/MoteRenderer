@@ -117,6 +117,8 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 - [x] Compare [original OBJ, glTF and GLB fixtures](fixtures/interchange.py) with a hand-built scene, independent exports and the app, CLI and MCP films.
 - [x] [Measure first and repeated Metal setup](docs/RESULTS.md#metal-startup-timings) separately from shading in the Mac app, CLI and MCP. Preserve byte-identical Studio output across fresh processes and cache hits.
 - [x] [Repeat Studio after relaunch on the 8 GiB Air](docs/RESULTS.md#macbook-air-repeat-launches). Record Atelier completion separately from the instrumented Studio checks.
+- [x] [Notarise the private motion preview](docs/RESULTS.md#private-motion-archive), verify the stapled app after extraction and replay the packaged Meridian and Silk scenes on the development Mac.
+- [ ] On the 8 GiB M2 Air, measure first and repeat frames in Meridian Motion, pause and resume frames 39–43, scrub Silk and undo a shared shape change in Particles. Record timing, responsiveness and any memory warnings.
 - [x] [Batch Metal mesh builds and reuse unchanged meshes](docs/RESULTS.md#metal-mesh-builds) when moving objects or changing visibility. Verify fresh versus cached colour and picking.
 - [x] Compare [all four presets on Atelier](docs/RESULTS.md#atelier-render-presets) at 960 × 600. Measure pilot cost, total render time, raw replay and error against an independent seed.
 - [ ] Measure error near glass and on the surrounding floor at equal render time. Compare adaptive allocation to fixed budgets across multiple seeds before changing defaults.
