@@ -66,7 +66,8 @@ def window(work):
         checks = ("CHECK ExternalRender","RENDER External fast","RENDER External stable",
                   "Mote Metal stable hit order","Mote Metal samples=")
     elif "--field" in sys.argv:
-        checks = ("Field frame", "CHECK Field", "Mote Metal samples=[0,2)")
+        checks = ("Field frame", "CHECK Field", "Mote Metal samples=[0,2)", "Mote Metal reused viewport scene")
+        assert text.count("Mote Metal reused viewport scene") >= 10
     else:
         if "--launch-model" in sys.argv:
             assert "Cancelled initial model preview" in text

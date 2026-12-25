@@ -82,6 +82,8 @@ Click **Explore** or press ⌘4. During a render, choose **Keep Rendering** or *
 
 The preview uses Metal even with CPU selected for final rendering. It caps the longer side at 640 pixels, takes two samples per pixel during motion and refines to 256 when stationary. The time in the footer measures the latest update through UI publication. Geometry picking resumes at 32 samples. **Return** or Escape restores the render and image transform. **Use View** applies the camera in one undoable edit and respects Live updates. **Set & Render** (⌘R) applies it and renders immediately. Exports still use the completed film or the committed camera.
 
+On an unchanged scene, camera motion reuses prepared buffers and resets accumulation. The [benchmarks](RESULTS.md#camera-only-restarts) separate this saving from Metal kernel time. Camera-dependent refinement and displaced geometry require new setup.
+
 ### 3D Studio import
 
 Open a trusted `.3ds` file via ⌘O, a file drop or the command below. Review the 480 × 300 preview, mesh counts, warnings, diffuse maps and physical dimensions. File conventions vary. Compare the size in metres against a known measurement since the fitted camera can mask a scale change. Adjust scene settings and use the link button to choose an opaque RGB PNG. **Reset** clears overrides. **Import Scene** accepts the previewed conversion, then renders at 960 × 600 and 32 samples per pixel. Cancel or a failed conversion leaves the previous scene alone. **Reimport 3D Studio** in the title menu starts again from disk. Export a `.mote` copy to preserve the geometry, inline pixels and camera. Source labels, import choices and warnings stay outside snapshot v1.

@@ -19,7 +19,7 @@ Mote opens **Atelier** and starts rendering. Pick an object in the finished imag
 
 For repeatable renders of overlapping surfaces, set **Render → Hit order → Stable**. This spends extra GPU time resolving equal-distance intersections. The default is **Fast**. The same [setting](docs/INTERFACES.md#hit-order) works in presets, on the CLI and through MCP.
 
-Select **Explore** (⌘4) to orbit, pan and dolly. Press **F** to frame the selected object or the scene. **Return** or Escape restores your render. **Use View** makes the new angle an undoable camera edit.
+Select **Explore** (⌘4) to orbit, pan and dolly. Press **F** to frame the selected object or the scene. **Return** or Escape restores your render. **Use View** makes the new angle an undoable camera edit. For static geometry, Explore now [keeps mesh and texture buffers on the GPU](docs/RESULTS.md#camera-only-restarts) while you move.
 
 Open a `.mote` scene or preview a static [3D Studio model](docs/INTERFACES.md#3d-studio-import), [Wavefront OBJ with MTL, glTF or GLB](docs/INTERFACES.md#obj-and-gltf-import). Check the size, up axis, camera and texture links before selecting **Import Scene**. Try the original Galleria sculpture and choose **From scene** in the camera menu to see its elevation.
 

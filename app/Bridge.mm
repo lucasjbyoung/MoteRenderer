@@ -98,7 +98,7 @@ static void report(NSError **error,const std::exception &e) {
 @end
 
 // The decoded snapshot is immutable while dragging. Move only a camera on
-// the main thread. The serial worker copies the scene for its next Metal job.
+// the main thread. The serial worker can reset the film on a prepared scene.
 @implementation MRViewport {
     std::unique_ptr<Snapshot> sceneData;
     std::unique_ptr<ViewBounds> bounds;
@@ -128,9 +128,13 @@ static void report(NSError **error,const std::exception &e) {
 }
 - (MRImage *)previewWith:(MetalCache *)cache pose:(MRPose *)pose samples:(uint)samples {
     if (pose!=last || samples<=published) {
-        Snapshot s=*sceneData;
-        s.settings.camera=[pose lens];
-        active=cache->create(std::move(s));
+        if (!active || !active->restartCamera([pose lens])) {
+            Snapshot s=*sceneData;
+            s.settings.camera=[pose lens];
+            active=cache->create(std::move(s));
+        } else {
+            puts("Mote Metal reused viewport scene");
+        }
         last=pose;
         published=0;
         picking=nil;

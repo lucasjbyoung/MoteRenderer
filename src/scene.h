@@ -132,6 +132,18 @@ struct Snapshot {
     SurfaceData surfaces;
     Environment environment;
     SamplingPolicy policy{};
+    static bool orthogonal(float3 a,float3 b) {
+        return finite3(a) && finite3(b) && length(a)>1e-6f && length(b)>1e-6f &&
+               std::abs(dot(normalize(a),normalize(b)))<1e-5f;
+    }
+    static void validateCamera(const Camera &c) {
+        check(std::isfinite(c.radius) && c.radius>=0 && std::isfinite(c.focus) &&
+              (c.radius==0 || c.focus>0),"Invalid lens");
+        check(c.nearClip>=0 && c.nearClip<=1.e6f,"Invalid near clip distance");
+        check(std::isfinite(c.shiftX) && std::isfinite(c.shiftY),"Invalid film shift");
+        check(finite3(c.eye) && orthogonal(c.forward,c.up) && orthogonal(c.forward,c.right) &&
+              orthogonal(c.up,c.right) && std::abs(length(c.forward)-1)<1e-5f,"Invalid camera");
+    }
     void validate() const {
         geometry.validate();
         std::vector<bool> checked(geometry.meshes.size());
@@ -171,17 +183,7 @@ struct Snapshot {
         auto s=settings;
         check(s.width && s.height && size_t(s.width)*s.height<=UINT_MAX && s.depth>0 && s.depth<=64 &&
               s.roulette>0,"Invalid film or depth");
-        auto orthogonal=[](float3 a,float3 b) {
-            return finite3(a) && finite3(b) && length(a)>1e-6f && length(b)>1e-6f &&
-                   std::abs(dot(normalize(a),normalize(b)))<1e-5f;
-        };
-        auto c=s.camera;
-        check(std::isfinite(c.radius) && c.radius>=0 && std::isfinite(c.focus) &&
-              (c.radius==0 || c.focus>0),"Invalid lens");
-        check(c.nearClip>=0 && c.nearClip<=1.e6f,"Invalid near clip distance");
-        check(std::isfinite(c.shiftX) && std::isfinite(c.shiftY),"Invalid film shift");
-        check(finite3(c.eye) && orthogonal(c.forward,c.up) && orthogonal(c.forward,c.right) &&
-              orthogonal(c.up,c.right) && std::abs(length(c.forward)-1)<1e-5f,"Invalid camera");
+        validateCamera(s.camera);
         check(policy.ceiling<=65536 && policy.noise<=1000 &&
               (!policy.noise || (policy.minimum>0 && policy.minimum<=policy.ceiling &&
                 policy.pilot>=4 && policy.pilot<=256)),"Invalid adaptive sampling settings");

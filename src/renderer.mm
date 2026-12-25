@@ -120,7 +120,7 @@ class MetalRenderer final:public Renderer {
         Buffer output=context->device.allocate(size*sizeof(GeometrySample));
         auto cmd=[context->device.queue commandBuffer];
         auto enc=[cmd computeCommandEncoder];
-        bind(enc,scene.settings,output);
+        bind(enc,frame,output);
         dispatch(enc,pipe,size);
         double gpu=finish(cmd);
         ++gpuProfile.geometryCommands;

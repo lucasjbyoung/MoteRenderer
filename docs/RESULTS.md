@@ -1301,3 +1301,20 @@ The packaged Studio render (160 × 120, 128 spp, Metal, geometry) matched a fres
 This measured discovery, settings and callback behaviour on one development machine. No archive was served to the installer. Signature enforcement at installation, paused downloads, pending installs, offline launch on a second Mac, notarisation, relaunch and preservation of user files across upgrades remain open. No public asset or live appcast was created.
 
 Also built the normal staging profile without the rehearsal flag against a temporary public key and reserved invalid example domain. Staging and signature checks passed. Ran `make -j5 app-usd`, `python3 tests/mac_app.py --field` and `make -j5 test`. Inspected the native preview PNGs and RGB half EXRs. The development executable has no Sparkle link.
+
+## Camera-only restarts
+
+2026-12-25 · M5 Max, macOS 27.4, Xcode 27.3, layered build. Run `make -f bench/poses.mk build/poses-bench`, then `/usr/bin/time -l build/poses-bench FILE.mote` from the root. The two [interior variants](#source-images-and-principled-materials) used source lighting, Stable hits, depth 10, seed 42, 640² and 2 spp. Nine horizontal film shifts from −0.06 to +0.06 in 0.015 increments. Alternate order per pair. Both paths reuse warm Metal pipelines and acceleration structures. Recreate copies the decoded scene and constructs a renderer per pose. Reset retains the renderer. Wall time ends after reading linear colour. The first view includes preparation after decoding. Peak RSS covers the whole comparison.
+
+| Variant | First view ms | Recreate median wall / Metal ms | Reset median wall / Metal ms | Process peak RSS bytes |
+|---|---:|---:|---:|---:|
+| Mapped | 1645 | 390.04 / 74.55 | 66.88 / 66.16 | 7,630,520,320 |
+| OpenPBR | 6909 | 632.18 / 302.85 | 273.44 / 271.01 | 7,505,428,480 |
+
+For each variant all nine linear RGB films and three pinhole passes matched exactly. Most of the saving came from avoiding work outside the integration pass. First-view compilation and upload are still expensive. These are local timings under varying concurrent load. Do not infer a kernel speedup or a memory reduction from this comparison.
+
+The 512-instance Field check (`make -j5 app-usd`, `python3 tests/mac_app.py --field`) measured median motion from worker to publication at 12.00 ms before and 7.15 ms after. Entry varied from 162 to 193 ms. The test requires reuse across ten moves and compares framing to independent CLI scans. CPU and Metal tests in `build/boundaries` checked three poses, two consecutive passes per pose against a fresh six-sample run, with and without moments. Verified picking, invalid cameras, cancellation and rejection of adaptive sampling and screen-dependent geometry.
+
+`make -j4 test-record`, `make test-viewer` and `make test-cli-usd` passed. Observed Metal output for the 597 × 540 viewer edits and final CLI half versus usdrecord float linear RGB relative L2 of 0.00021261. Hydra retains its existing update path.
+
+Ran `make -j5 test`, `make build/boundaries && ./build/boundaries`, `python3 tests/mac_app.py`, `make test-blender` and `make test-blender-ui`. Results included Metal command logs, preset, CLI and MCP replay, app camera return and the isolated Blender viewport edit. Inspected the original PNGs and half EXRs.

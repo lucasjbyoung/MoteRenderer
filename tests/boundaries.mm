@@ -1,6 +1,7 @@
 #include "../src/renderer.h"
 #include "../src/fixture.h"
 #include <cstdio>
+#include <cstring>
 
 using namespace mote;
 
@@ -170,6 +171,8 @@ static void adaptive(MetalCache &cache) {
     s.settings.camera.up=vec(0,1,0);
     r.target=0; r.pixels=36;
     check(prepareCPU(s).detail.triangles==4,"Screen-space length");
+    check(!CpuRenderer(s).restartCamera(s.settings.camera) &&
+          !cache.create(s)->restartCamera(s.settings.camera),"Reused camera-dependent refinement");
     s.settings.camera.eye.z=2;
     check(prepareCPU(s).detail.triangles==2,"Camera move");
     s.settings.width=s.settings.height=64;
@@ -281,6 +284,49 @@ int main() { @autoreleasepool { try {
         check(blue>0 && red/blue>=std::exp(-4*std::sqrt(.25*.25+.0002))-1e-5 &&
               red/blue<=std::exp(-1.)+1e-5,"Rough interior Beer bounds");
     }
+    // A camera-only restart keeps immutable buffers and resets sample indices,
+    // linear radiance, moments and the separate pinhole pass.
+    for (bool metal:{false,true}) for (bool stats:{false,true}) {
+        auto scene=room(40,30);
+        scene.stableHits=true;
+        if (stats) scene.policy={32,1,0,0};
+        auto create=[&]()->std::unique_ptr<Renderer> {
+            if (metal) return cache.create(scene);
+            return std::make_unique<CpuRenderer>(scene);
+        };
+        auto kept=create();
+        check(kept->pass(7),"Initial viewport pass");
+        auto old=kept->readGeometry();
+        Camera initial=scene.settings.camera;
+        for (float shift:{.25f,-.1f,0.f}) {
+            Camera &lens=scene.settings.camera;
+            lens.shiftX=shift;
+            lens.eye.x=initial.eye.x+shift;
+            auto fresh=create();
+            check(kept->restartCamera(lens) && !kept->gpuStats().beautyCommands,"Restart failed");
+            bool empty=false;
+            try { kept->read(); } catch (const std::runtime_error &) { empty=true; }
+            check(empty && fresh->pass(6) && kept->pass(2) && kept->pass(4),"Invalid viewport publication");
+            auto expected=fresh->read(),actual=kept->read();
+            auto g=fresh->readGeometry(),h=kept->readGeometry();
+            check(!memcmp(g.data(),h.data(),h.size()*sizeof(GeometrySample)),"Stale viewport picking");
+            check(bool(memcmp(old.data(),h.data(),h.size()*sizeof(GeometrySample)))==(shift!=0),"Pose had wrong effect");
+            for (size_t i=0;i<actual.size();++i)
+                check(length(actual[i]-expected[i])==0,"Stale viewport colours");
+            if (stats) {
+                auto a=fresh->readMoments(),b=kept->readMoments();
+                check(!memcmp(a.data(),b.data(),a.size()*sizeof(Moment)),"Stale viewport moments");
+            }
+        }
+        Camera bad=initial;
+        bad.forward=vec(0);
+        bool invalid=false;
+        try { kept->restartCamera(bad); } catch (const std::runtime_error &) { invalid=true; }
+        check(invalid,"Invalid camera accepted");
+        kept->cancel();
+        check(!kept->restartCamera(initial),"Revived a cancelled film");
+        printf("%s camera restart, moments=%u and picking match fresh renders PASS\n",metal?"Metal":"CPU",unsigned(stats));
+    }
     // A partial sample range never changes the chosen per-pixel budget.
     // Stopping a later submission must retain the published film and moments.
     auto measured=room(16,12);
@@ -303,6 +349,7 @@ int main() { @autoreleasepool { try {
         bool rejected=false;
         try { all->pass(1); } catch (const std::runtime_error &) { rejected=true; }
         check(rejected,"Adaptive ceiling not enforced");
+        check(!split->restartCamera(measured.settings.camera),"Reused adaptive sampling plan");
         split->cancel();
         check(!split->pass(1) && split->readMoments()[0].mean==b[0].mean,"Adaptive cancellation");
         printf("%s adaptive 3 + 14 + 24, variance, ceiling and cancellation PASS\n",metal?"Metal":"CPU");

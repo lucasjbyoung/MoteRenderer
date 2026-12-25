@@ -165,6 +165,7 @@ class Renderer {
     std::atomic<bool> stopped{false};
 protected:
     const Snapshot scene;
+    Settings frame;
     LightDistribution distribution{};
     SurfaceBuffers attributes;
     std::vector<SkyCell> sky;
@@ -178,7 +179,7 @@ protected:
     bool cancelled() const { return stopped.load(); }
 public:
     const size_t size;
-    explicit Renderer(Snapshot s):scene(renderVisibility(std::move(s))),size(size_t(scene.settings.width)*scene.settings.height) {
+    explicit Renderer(Snapshot s):scene(renderVisibility(std::move(s))),frame(scene.settings),size(size_t(scene.settings.width)*scene.settings.height) {
         scene.validate();
         distribution=lightDistribution(scene);
         sky=scene.environment.prepare(distribution);
@@ -192,9 +193,26 @@ public:
         std::lock_guard<std::mutex> lock(publication);
         stopped=true;
     }
+    // Submit only between completed passes on the owning thread. Both
+    // kernels ignore the previous film and moments at sample zero. Reject
+    // geometry that may have been prepared for the previous camera.
+    bool restartCamera(const Camera &camera) {
+        std::lock_guard<std::mutex> lock(publication);
+        if (cancelled() || scene.detail.adaptive || scene.detail.displaced || scene.policy.noise) return false;
+        Snapshot::validateCamera(camera);
+        frame.camera=camera;
+        spp=0;
+        gpuProfile.beautyMs=gpuProfile.geometryMs=0;
+        gpuProfile.beautyCommands=gpuProfile.geometryCommands=0;
+        gpuProfile.accelerationMs=gpuProfile.displacementMs=0;
+        gpuProfile.displacementCommands=0;
+        gpuProfile.scratchBytes=0;
+        gpuProfile.reused=gpuProfile.accelerationBytes!=0;
+        return true;
+    }
     bool pass(uint count) {
         if (cancelled()) return false;
-        auto config=scene.settings;
+        auto config=frame;
         config.first=spp;
         config.count=count;
         check(count>0 && count<=UINT_MAX-spp,"Invalid sample range");
@@ -246,16 +264,16 @@ class CpuRenderer final:public Renderer {
     }
     void geometryPass(GeometryFilm &out) override {
         auto data=tables();
-        const auto &s=scene.settings;
+        const auto &s=frame;
         for (uint i=0;i<size && !cancelled();++i) out[i]=geometrySample(world,data,s.camera,s.width,s.height,i);
     }
     bool run(Settings s) override {
         auto data=tables();
         for (uint i=0;i<size;++i) {
             if (cancelled()) return false;
-            auto sum=previous[i];
+            auto sum=s.first?previous[i]:vec(0);
             if (scene.policy.ceiling) {
-                auto record=current[i];
+                auto record=s.first?current[i]:Moment{};
                 measuredPath(world,data,s,scene.policy,i,record,sum);
                 updated[i]=record;
             } else for (uint j=0;j<s.count;++j) sum+=path<true>(world,data,s,i,s.first+j);
