@@ -1144,6 +1144,8 @@ def mcp():
             assert len(tools) == 12+int("mote_materialx" in tools)
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
+            assert "mote_finish" not in tools
+            assert "finish" not in c.call("describe")
             assert "mote_import_scene" not in tools
             assert c.call("describe",section="import_scene")["import_scene"]==json.loads(command("schema"))["import_scene"]
             c.send("tools/call", {"name": "unknown"}, error=-32602)
@@ -1225,6 +1227,10 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             if "--packed" in sys.argv:
                 geometry_test()
                 sys.exit(0)
+        if "--finish" in sys.argv:
+            from finishing import exercise
+            exercise(work,command,ROOT,STUDIO)
+            sys.exit(0)
         if "--exchange" in sys.argv:
             from scene_exchange import exercise
             exercise(work,command)

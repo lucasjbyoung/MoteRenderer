@@ -1263,3 +1263,20 @@ Higher chart resolution made a small difference from 0.122224 with Source above.
 The app check with `python3 tests/mac_app.py --exchange FILE` took 15.27 s to convert, 2.43 s for Fast and 2.54 s for Stable (960², 32 spp). Peak child RSS 5482 MiB. Stable raw colour and geometry matched the standalone CLI byte for byte.
 
 Ran `make -j5 test`, `make test-blender`, `make test-blender-ui`, `make -j5 app-usd` and inspected PNG and EXR controls. The isolated viewport edit test passed. In a fresh indexed copy without optional SDKs, `make -j5 HAVE_EXR=no test app` and `make HAVE_EXR=no test-exchange` completed the native fallback and ten-format tests.
+
+## Display views and denoising
+
+2026-12-25 · M5 Max, macOS 27.4, Xcode 27.3. The optional [finish job](INTERFACES.md#finish-a-render) ran through stock Blender 5.3.1, PyOpenColorIO 2.5.0 and Open Image Denoise 2.5.0. No changes to render samples or the original linear output.
+
+- `make test-finish` exercised a 160 × 120 Metal Studio render at 8 spp against 512 spp, same seed 42 and depth 10. Linear mean absolute RGB error was 0.003150 raw, 0.001472 with CPU OIDN and 0.001478 with Metal OIDN. The +1 EV Standard ramp matched analytic sRGB within one byte. Default AgX kept the raw frame bit exact. Khronos PBR Neutral at −0.75 EV with 25% CPU denoising matched the independently mixed film within 1e−5 and the MCP job byte for byte. Tested discovery, stale source rejection, invalid options, cancellation and separate output reads.
+- For the private Mapped interior use the [source image settings](#source-images-and-principled-materials) at 32 and 512 spp, `--format raw`, then time `build/mote-render finish LOW --denoise DEVICE --output NEW` and compare `build/mote-render compare HIGH NEW`. Default AgX at zero exposure. The table compares scene-linear output before the display transform. Wall time includes a fresh process. The original scene and reference both use Metal Fast.
+
+| 384² processing | Wall s | Filter ms | View ms | Linear RGB RMSE vs 512 spp |
+|---|---:|---:|---:|---:|
+| Off | 0.80 | — | 23.47 | 0.112945 |
+| CPU | 0.91 | 44.52 | 25.57 | 0.064840 |
+| Metal | 0.98 | 145.05 | 22.92 | 0.064860 |
+
+The first separate Metal filter probe took 2708 ms. Startup, compilation, working set and cache state matter. The larger Mapped 1024² at 2048 spp took 114.50 s to render and 1622 ms for the Metal filter. A 768² OpenPBR 512 spp version took 107.80 s and 1154 ms respectively under concurrent load. Inspected the AgX previews at +0.5 EV. Fabric and reflection detail can soften. These are single runs with a finite, correlated reference and different costs. They do not establish an equal-time advantage or physical agreement with another renderer.
+
+`make -j5 test`, `make test-exchange`, `make -j5 app-usd` and `MOTE_FINISH_CHECK=1 python3 tests/mac_app.py` passed. Inspected the sheet, two native controls and EXR headers. At 640 × 480, 128 spp, 75% Metal and +0.5 EV the Mac export buffers exactly matched CLI RGBA and PNG. The test checks the data passed to the save panel and retains the original source. It does not automate the system file picker.

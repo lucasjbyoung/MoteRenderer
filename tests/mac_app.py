@@ -158,6 +158,17 @@ def run():
             direct(work,"Field",source,**settings)
             replay(work,[("Field",source,settings)])
             return
+        if os.environ.get("MOTE_FINISH_CHECK") == "1":
+            capture = root/"build/app-captures"
+            capture.mkdir(exist_ok=True)
+            shutil.copyfile(work/"finish-sheet.png",capture/"Finish.png")
+            (work/"result.json").write_text('{"width":640,"height":480}')
+            shutil.copyfile(work/"baseline.rgba",work/"frame.rgba")
+            subprocess.run([cli,"finish",work,"--output",work/"display","--denoise","metal","--mix","75","--exposure",".5"],
+                           check=True,timeout=30,stdout=subprocess.DEVNULL)
+            for ext in ("png","rgba"):
+                assert (work/("finish-frame."+ext)).read_bytes()==(work/"display"/("frame."+ext)).read_bytes()
+            print("Finish app matches CLI display and linear data PASS")
         render_set = work/"render-set"
         preset = render_set/"render.motepreset"
         opts = json.loads(preset.read_bytes())["settings"]

@@ -45,6 +45,8 @@ With the layered build, select a material in the outline to edit [OpenPBR inputs
 
 Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when built with it. With the [standalone OpenUSD SDK](docs/USD.md), `make app-usd` adds trusted USD stage import. See the [keyboard shortcuts and limitations](docs/INTERFACES.md#macos-app) and [render comparisons](docs/RESULTS.md#native-macos-workspace).
 
+After rendering, choose **Export → Finish with Blender…** for [AgX, Standard or Khronos PBR Neutral](docs/INTERFACES.md#finish-a-render), exposure and optional CPU or Metal denoising. Save a display PNG or a separate linear frame. The original render stays intact. Requires Blender 5.3.1 as tested. CLI and opt-in MCP jobs provide the same controls.
+
 Local development builds update by rebuilding from source. The [Mac release plan](ROADMAP.md#mac-releases-and-updates) includes manual checks, optional automatic installation and Release or Beta channels for downloadable builds. Sparkle 2 is selected for this work. Integration is pending.
 
 ## Licensing

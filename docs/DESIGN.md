@@ -55,6 +55,12 @@ The first non-final batch produces a preview. Later previews use at least 100 ms
 
 Translate each import into a validated snapshot plus a report of resolved assets, conversions and unsupported features. Keep optional format readers separate from rendering. Reuse the [standalone USD translation](USD.md#translation-contract). Give CLI, app and MCP callers the same conversion rules while preserving the [operator-controlled MCP catalogue](INTERFACES.md#mcp). Loading a new scene must leave the open document intact if validation fails.
 
+### Display processing
+
+Pass an immutable copy of the final linear beauty to [finish](../src/finish.h), with validated settings and dimensions. Use the [isolated Blender process](../src/scene_import.h) with a fixed entry point and a new private directory. No artist file or startup scene is passed to this operation. Only the [adapter](../blender/mote_engine.py) loads the optional dependencies. Request an explicit OIDN device with separate RGB float buffers and the RT HDR filter. Preserve alpha, mix in scene-linear space and write that film before applying the exposure multiplier and OCIO display processor to an independent RGB buffer. Clip and round once for the tagged sRGB PNG. Keep the original beauty available for raw comparisons, render replay and later edits.
+
+The [Mac sheet](../app/Finish.swift) pins the completed frame and disables stale exports. Cancellation invalidates the job identity. CLI output uses a fresh staging directory and atomic publication. In MCP the operator explicitly enables the fixed processing job. It shares the single-job queue, session limits, cancellation and output access. Inputs can only be completed source renders in the session. This path cannot select a file, command, executable or configuration.
+
 ### Mac update delivery
 
 For [downloadable builds](../ROADMAP.md#mac-releases-and-updates), use [Sparkle 2](DEPENDENCIES.md#mac-updater-selection) inside the Mac app only. Keep update checks out of rendering, the CLI, MCP jobs and host plug-ins. Launch and rendering must work offline. Never accept an update URL or executable from a scene, preset or rendering request.

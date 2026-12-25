@@ -2,7 +2,7 @@
 #include "renderer.h"
 #include "output.h"
 #include "import_model.h"
-#include "scene_import.h"
+#include "finish.h"
 #include "preset.h"
 #include "geometry_output.h"
 
@@ -172,6 +172,11 @@ static void report(NSError **error,const std::exception &e) {
 }
 + (NSUInteger)snapshotLimit { return snapshotBytes; }
 + (NSDictionary *)sceneOptions { return controls()[@"import_scene"]; }
++ (NSDictionary *)finishOptions { return controls()[@"finish"]; }
++ (NSDictionary *)finish:(MRImage *)image settings:(NSDictionary *)settings job:(MRJob *)job error:(NSError **)error {
+    try { return exchange::finish(image.rgba,image.width,image.height,settings,^bool(){ return job.cancelled; }); }
+    catch (const std::exception &e) { report(error,e); return nil; }
+}
 + (NSDictionary *)sceneSource:(NSString *)path job:(MRJob *)job error:(NSError **)error {
     try { return exchange::sceneSource(path, ^bool(){ return job.cancelled; }); }
     catch (const std::exception &e) { report(error,e); return nil; }

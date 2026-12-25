@@ -20,6 +20,7 @@ private struct Header: View {
             Tool("sidebar.right","Toggle inspector (⌘2)") { model.showRight.toggle() }
             VerticalRule().frame(height:20)
             Menu {
+                Button("Finish with Blender…") { model.finishRender() }.disabled(!model.canFinish)
                 Button("Render Set…") { model.exportSet() }.disabled(model.completed == nil)
                 Divider()
                 ForEach([Output.png,.exr,.rgba,.mote],id:\.self) { type in
@@ -315,6 +316,7 @@ struct WorkspaceView: View {
             }
             return true
         }
+        .sheet(item:$model.finishing) { FinishSheet(session:$0) }
         .sheet(isPresented:$model.presetSheet) { PresetSheet(model:model) }
         .sheet(item:$model.importer,onDismiss:{
             // A model opened from Finder can be the very first document.

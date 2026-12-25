@@ -111,6 +111,14 @@ final class Workspace: ObservableObject {
     @Published private(set) var source: URL?
     @Published private(set) var shot = Shot(scene:[:],options:Shot.defaults)
     @Published private(set) var triangleCount = 0
+    @Published var finishing: FinishSession?
+    var canFinish: Bool { completed != nil && !saving && !loading && !rendering && finishing == nil }
+    func finishRender() {
+        guard canFinish, let image = completed?.image else { return }
+        let session = FinishSession(image,title:title)
+        finishing = session
+        session.update()
+    }
     @Published private(set) var completed: ResultFrame?
     @Published private(set) var previous: ResultFrame?
     @Published private(set) var preview: MRImage?

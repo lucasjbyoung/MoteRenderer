@@ -1392,10 +1392,121 @@ def exchange_file(source, destination):
         json.dump(dict(snapshot=doc,report=report),stream,allow_nan=False,separators=(",",":"))
 
 
+def denoise_rgb(data, device):
+    """Run OIDN's colour-only HDR filter on a distinct, explicit device."""
+    import ctypes as ct
+    start = time.perf_counter()
+    lib = Path(bpy.app.binary_path).parents[1]/"Resources/lib/libOpenImageDenoise.dylib"
+    api = ct.CDLL(str(lib))
+    P, I, S, C = ct.c_void_p, ct.c_int, ct.c_size_t, ct.c_char_p
+
+    def function(name, result, *args):
+        fn = getattr(api, "oidn"+name)
+        fn.argtypes, fn.restype = args, result
+        return fn
+
+    error = function("GetDeviceError", I, P, ct.POINTER(C))
+    dev = function("NewDevice", P, I)({"cpu":1, "metal":5}[device])
+    def check_error():
+        msg = C()
+        if error(dev,ct.byref(msg)):
+            raise RuntimeError(msg.value.decode(errors="replace") if msg.value else "OIDN failed")
+
+    check_error()
+    if not dev:
+        raise RuntimeError("OIDN device unavailable")
+    buffers = []
+    filt = None
+    try:
+        function("CommitDevice",None,P)(dev)
+        check_error()
+        get = function("GetDeviceInt",I,P,C)
+        version = get(dev,b"version")
+        if version//10000 != 2:
+            raise RuntimeError("Expected OIDN 2")
+        filt = function("NewFilter",P,P,C)(dev,b"RT")
+        check_error()
+        h,w,channels = data.shape
+        assert channels==3 and data.dtype==np.float32 and data.flags.c_contiguous
+        out = np.empty_like(data)
+        for name in (b"color",b"output"):
+            buf = function("NewBuffer",P,P,S)(dev,data.nbytes)
+            check_error()
+            buffers.append(buf)
+            function("SetFilterImage",None,P,C,P,I,S,S,S,S,S)(filt,name,buf,3,w,h,0,0,0)
+            check_error()
+        function("WriteBuffer",None,P,S,S,P)(buffers[0],0,data.nbytes,data.ctypes.data)
+        function("SetFilterBool",None,P,C,ct.c_bool)(filt,b"hdr",True)
+        function("CommitFilter",None,P)(filt)
+        check_error()
+        function("ExecuteFilter",None,P)(filt)
+        check_error()
+        function("ReadBuffer",None,P,S,S,P)(buffers[1],0,out.nbytes,out.ctypes.data)
+        check_error()
+        return out, dict(oidn=version,filter="RT HDR",device=device,
+                         denoise_ms=1000*(time.perf_counter()-start))
+    finally:
+        if filt:
+            function("ReleaseFilter",None,P)(filt)
+        for buf in buffers:
+            function("ReleaseBuffer",None,P)(buf)
+        function("ReleaseDevice",None,P)(dev)
+
+
+def finish_frame(folder):
+    import PyOpenColorIO as ocio
+    import struct
+    import zlib
+    spec = json.loads((folder/"request.json").read_text())
+    w,h,settings = spec["width"],spec["height"],spec["settings"]
+    raw = np.fromfile(folder/"source.rgba",dtype="<f4").reshape(h,w,4)
+    if not np.isfinite(raw).all():
+        raise ValueError("Non-finite source")
+    report = dict(spec,blender=bpy.app.version_string,ocio=ocio.__version__)
+    if settings["denoise"]!="off":
+        color = np.ascontiguousarray(raw[:,:,:3])
+        result,metrics = denoise_rgb(np.maximum(color,0),settings["denoise"])
+        if not np.isfinite(result).all():
+            raise ValueError("Non-finite denoised frame")
+        mix = settings["mix"]/100
+        raw[:,:,:3] = color*(1-mix)+np.maximum(result,0)*mix
+        report.update(metrics)
+    raw.tofile(folder/"frame.rgba")
+    start = time.perf_counter()
+    display = "sRGB"
+    view = {"agx":"AgX","standard":"Standard","neutral":"Khronos PBR Neutral"}[settings["view"]]
+    config = ocio.GetCurrentConfig()
+    src = config.getColorSpace("scene_linear").getName()
+    if src!="Linear Rec.709":
+        raise RuntimeError("Expected Blender linear Rec.709")
+    transform = ocio.DisplayViewTransform(src=src,display=display,view=view)
+    apply = config.getProcessor(transform).getDefaultCPUProcessor()
+    pixels = np.ascontiguousarray(raw[:,:,:3]*np.float32(2**settings["exposure"]))
+    apply.applyRGB(pixels)
+    if not np.isfinite(pixels).all():
+        raise ValueError("Non-finite display transform")
+    report.update(source=src,display=display,transform=view,display_ms=1000*(time.perf_counter()-start))
+
+    def chunk(kind,data):
+        return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data))
+    rows = np.zeros((h,1+3*w),np.uint8)
+    rows[:,1:] = np.rint(255*np.clip(pixels,0,1)).reshape(h,3*w)
+    with (folder/"frame.png").open("xb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+        f.write(chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0)))
+        f.write(chunk(b"sRGB",b"\x00"))
+        f.write(chunk(b"IDAT",zlib.compress(rows.tobytes(),3)))
+        f.write(chunk(b"IEND",b""))
+    (folder/"result.json").write_text(json.dumps(report,allow_nan=False,sort_keys=True))
+
+
 if __name__ == "__main__":
     import sys
-    if "--" in sys.argv and sys.argv[sys.argv.index("--")+1:][:1] == ["--mote-exchange"]:
-        src, dst = sys.argv[sys.argv.index("--")+2:]
+    args = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else []
+    if args == ["--mote-finish"]:
+        finish_frame(Path.cwd())
+    elif args[:1] == ["--mote-exchange"]:
+        src, dst = args[1:]
         exchange_file(Path(src),Path(dst))
     else:
         register()

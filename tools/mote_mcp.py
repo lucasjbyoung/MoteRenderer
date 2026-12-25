@@ -32,7 +32,7 @@ def choice(*values):
 MODEL_TYPES = {".3ds":"3ds", ".obj":"obj", ".gltf":"gltf", ".glb":"gltf"}
 
 
-def definitions(scenes, controls, textures, environments, layered, comparison, schema, models, pngs):
+def definitions(scenes, controls, textures, environments, layered, comparison, schema, models, pngs, finishing):
     job = integer(1, 32)
     source = {"scene": choice(*scenes), "revision": dict(integer(0, scene_edits.MAX_REVISIONS), default=0,
               description="Immutable session revision. Zero selects the operator's original.")}
@@ -112,6 +112,13 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
             f"Convert a frozen {kind.upper()} model. Use dry_run to preview settings, bounds, "
             "map status, approximations and skipped data. Each conversion starts from the original.",
             parameters, ["scene"])
+    if finishing:
+        specs["mote_describe"][1]["section"]["enum"].append("finish")
+        specs["mote_finish"] = (
+            "Finish a completed raw or all render with the operator's installed Blender. "
+            "Returns a separate job for mote_status, mote_cancel, mote_compare and mote_output. "
+            "The PNG uses the selected display view. RGBA stays linear with optional denoising.",
+            {"job":job, **schema["finish"]}, ["job"])
     if layered:
         specs["mote_describe"][1]["section"]["enum"].append("openpbr")
         if MX_PYTHON.is_file():
@@ -193,14 +200,14 @@ def content(value, error=False):
 
 
 class Job:
-    def __init__(self, folder, scene, settings, flags):
+    def __init__(self, folder, scene, settings, flags, action):
         self.folder = folder
         self.log = folder / "render.log"
         self.out = folder / "out"
         self.data = dict(settings, state="running", completed=0)
         folder.mkdir()
         with self.log.open("w") as log:
-            self.child = subprocess.Popen([CLI, "render", scene, "--output", self.out, *flags],
+            self.child = subprocess.Popen([CLI, action, scene, "--output", self.out, *flags],
                                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
 
     def status(self):
@@ -252,7 +259,7 @@ class Job:
 
 class Server:
     def __init__(self, folder, sources, max_pixels=1048576, textures=(), environments=(), presets=(), preset_store=None,
-                 blender_scenes=(), max_scene_mib=8):
+                 blender_scenes=(), max_scene_mib=8, finishing=False):
         self.folder = folder
         self.schema = json.loads(cli("schema"))
         maximum = self.schema["max_scene_bytes"]//(1024*1024)
@@ -272,7 +279,7 @@ class Server:
             snapshot = folder / f"scene-{len(self.scenes)}.mote"
             kind = MODEL_TYPES.get(source.suffix.lower())
             if source in blender_scenes:
-                # Only the operator can start Blender. Freeze the evaluated
+                # Only the operator selects Blender scenes. Freeze the evaluated
                 # result and all camera variants before accepting tool calls.
                 if source.suffix.lower() == ".moteimport":
                     raise ValueError("Expected an original scene")
@@ -370,7 +377,7 @@ class Server:
         self.controls["format"]["default"] = "all"
         self.revisions = {}
         self.tools = definitions(self.scenes, self.controls, self.textures, self.environments, "openpbr" in self.schema, self.schema["comparison"],
-                                 self.schema, self.models, self.pngs)
+                                 self.schema, self.models, self.pngs, finishing)
         self.jobs = {}
         self.state = "new"
 
@@ -388,7 +395,7 @@ class Server:
             if "job" in args:
                 job = self.jobs.get(args["job"])
                 if (args["action"] != "save" or "base" in args or "document" in args or
-                        not job or job.status()["state"] != "complete"):
+                        not job or "source_job" in job.data or job.status()["state"] != "complete"):
                     raise ValueError("Save from one completed job without a base or document")
                 changes = args.get("settings", {})
                 if ("width" in changes) != ("height" in changes):
@@ -409,7 +416,17 @@ class Server:
             for key in ("render","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
+            if "mote_finish" in self.tools and section in ("all","finish"):
+                result["finish"] = self.schema["finish"]
             return content(result)
+        if name == "mote_finish":
+            source = self.jobs.get(args["job"])
+            if (not source or source.status()["state"] != "complete" or
+                    "source_job" in source.data or "rgba" not in source.data["outputs"]):
+                raise ValueError("Expected a completed source render with raw or all output")
+            settings = {k:args.get(k,v["default"]) for k,v in self.schema["finish"].items()}
+            flags = [token for k,v in settings.items() for token in ("--"+k,str(v))]
+            return self.start_job("finish",source.out,dict(source_job=args["job"],settings=settings),flags)
         if "scene" in args:
             label, rev = args["scene"], args.get("revision", 0)
             scene = self.scenes[label]
@@ -554,14 +571,7 @@ class Server:
                         lines.append(line)
                 validation["report"]="\n".join(lines)
                 return content(validation)
-            if len(self.jobs) == self.limits["jobs"]:
-                raise ValueError("Session full. Start a new session.")
-            if any(j.status()["state"] == "running" for j in self.jobs.values()):
-                raise ValueError("One active job per session")
-            n = len(self.jobs)+1
-            settings["job"] = n
-            self.jobs[n] = Job(self.folder / str(n), scene, settings, flags)
-            return content(self.jobs[n].data)
+            return self.start_job("render",scene,settings,flags)
         if name=="mote_compare":
             outputs=[]
             for key in ("reference","candidate"):
@@ -579,6 +589,16 @@ class Server:
         if name == "mote_output":
             return job.output(args["format"], args.get("offset", 0))
         return content(job.status())
+
+    def start_job(self, action, scene, settings, flags):
+        if len(self.jobs) == self.limits["jobs"]:
+            raise ValueError("Session full. Start a new session.")
+        if any(j.status()["state"] == "running" for j in self.jobs.values()):
+            raise ValueError("One active job per session")
+        n = len(self.jobs)+1
+        settings["job"] = n
+        self.jobs[n] = Job(self.folder / str(n), scene, settings, flags, action)
+        return content(self.jobs[n].data)
 
     def handle(self, request):
         if not isinstance(request, dict) or request.get("jsonrpc") != "2.0" or not isinstance(request.get("method"), str):
@@ -641,6 +661,8 @@ if __name__ == "__main__":
                         help="Freeze a .mote file, trusted 3DS/OBJ/glTF/GLB model with local dependencies or trusted USD stage by filename stem")
     parser.add_argument("--blender-scene", type=Path, action="append", default=[],
                         help="Evaluate a trusted scene once using installed Blender at startup")
+    parser.add_argument("--enable-finishing", action="store_true",
+                        help="Allow optional display and denoise jobs via the installed offline Blender adapter")
     parser.add_argument("--max-scene-mib", type=int, default=8, help="Snapshot and revision size cap in MiB, up to the native limit (default 8)")
     parser.add_argument("--texture", action="append", nargs=2, metavar=("SPACE","IMAGE"), default=[],
                         help="Freeze a PNG (srgb, linear or raw) or EXR (hdr) for mote_edit")
@@ -654,4 +676,4 @@ if __name__ == "__main__":
     opts = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mote-mcp-") as folder:
         Server(Path(folder), opts.scene or ([] if opts.blender_scene else [ROOT / "fixtures/studio.mote"]), opts.max_pixels, opts.texture, opts.environment,
-               opts.preset, opts.preset_store, opts.blender_scene, opts.max_scene_mib).serve()
+               opts.preset, opts.preset_store, opts.blender_scene, opts.max_scene_mib, opts.enable_finishing).serve()

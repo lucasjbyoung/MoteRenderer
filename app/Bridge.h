@@ -30,6 +30,9 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 
 @interface MREngine : NSObject
 @property(class,nonatomic,readonly) NSUInteger snapshotLimit;
++ (NSDictionary<NSString *,NSDictionary *> *)finishOptions;
++ (nullable NSDictionary<NSString *,NSData *> *)finish:(MRImage *)image settings:(NSDictionary<NSString *,id> *)settings
+                                                    job:(MRJob *)job error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)sceneOptions;
 + (nullable NSDictionary<NSString *,id> *)sceneSource:(NSString *)path job:(MRJob *)job error:(NSError **)error;
 + (nullable NSDictionary<NSString *,id> *)sceneVariant:(NSDictionary<NSString *,id> *)source

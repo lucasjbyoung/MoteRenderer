@@ -3,43 +3,36 @@
 #include <chrono>
 #include <thread>
 
-// A trusted operator selects the source. Only the external process loads a
-// DCC. Neither a .mote file nor an MCP request can launch a converter.
+// Only trusted local code supplies host arguments. The temporary working
+// directory is private. Never run scripts from an imported asset.
 namespace mote::exchange {
-inline NSDictionary *sceneSource(NSString *path,bool (^cancelled)()=nil) {
-    NSString *ext=path.pathExtension.lowercaseString;
-    auto file=fs::absolute(path.fileSystemRepresentation);
-    check(fs::is_regular_file(file),"Expected a local scene file");
-    if ([ext isEqual:@"moteimport"]) {
-        NSData *bytes=dataFor(file,snapshotBytes);
-        return [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
+struct BlenderScratch {
+    std::string path;
+    NSString *folder;
+    BlenderScratch() {
+        auto scratch=[NSTemporaryDirectory() stringByAppendingPathComponent:@"mote-scene-XXXXXX"];
+        std::string dir=scratch.fileSystemRepresentation;
+        check(mkdtemp(dir.data()),"Cannot create a private staging folder");
+        path=dir;
+        folder=[NSString stringWithUTF8String:path.c_str()];
     }
-    check([@[@"blend",@"fbx",@"obj",@"abc",@"ply",@"stl",@"usd",@"usda",@"usdc",@"usdz"] containsObject:ext],
-          "Unsupported Blender scene format");
-    check(fs::file_size(file)<=2ull*1024*MiB,"Scene exceeds the 2 GiB converter limit");
+    ~BlenderScratch() { std::error_code ec; fs::remove_all(path,ec); }
+};
+
+inline void runBlender(NSString *folder,NSArray *arguments,const char *failure,bool (^cancelled)()) {
     NSString *host=NSProcessInfo.processInfo.environment[@"BLENDER"] ?: @"/Applications/Blender.app/Contents/MacOS/Blender";
     NSString *root=NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent;
     if ([NSBundle.mainBundle.bundlePath.pathExtension isEqual:@"app"])
         root=NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent;
     auto script=[root.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"blender/mote_engine.py"];
     check(host.isAbsolutePath && [NSFileManager.defaultManager isExecutableFileAtPath:host],
-          "Install Blender or set BLENDER to its executable for this optional import.");
+          "Install Blender or set BLENDER to its executable for this optional operation.");
     check([NSFileManager.defaultManager isReadableFileAtPath:script],"Keep this build beside the Mote Blender adapter.");
-    auto scratch=[NSTemporaryDirectory() stringByAppendingPathComponent:@"mote-scene-XXXXXX"];
-    std::string dir=scratch.fileSystemRepresentation;
-    check(mkdtemp(dir.data()),"Cannot create a scene staging folder");
-    struct Cleanup {
-        std::string path;
-        ~Cleanup() { std::error_code ec; fs::remove_all(path,ec); }
-    } cleanup{dir};
-    auto folder=[NSString stringWithUTF8String:dir.c_str()];
-    auto result=[folder stringByAppendingPathComponent:@"scene.json"];
     auto task=[NSTask new];
     task.executableURL=[NSURL fileURLWithPath:host];
     task.currentDirectoryURL=[NSURL fileURLWithPath:folder];
-    task.arguments=@[@"--background",@"--factory-startup",@"--offline-mode",@"--disable-autoexec",
-                     @"--python-exit-code",@"1",@"--python",script,@"--",@"--mote-exchange",
-                     [NSString stringWithUTF8String:file.c_str()],result];
+    task.arguments=[@[@"--background",@"--factory-startup",@"--offline-mode",@"--disable-autoexec",
+                     @"--python-exit-code",@"1",@"--python",script,@"--"] arrayByAddingObjectsFromArray:arguments];
     task.environment=@{@"TMPDIR":folder,@"BLENDER_USER_RESOURCES":folder,@"PYTHONDONTWRITEBYTECODE":@"1",
                        @"HOME":folder,@"PATH":@"/usr/bin:/bin"};
     task.standardInput=NSFileHandle.fileHandleWithNullDevice;
@@ -52,11 +45,29 @@ inline NSDictionary *sceneSource(NSString *path,bool (^cancelled)()=nil) {
         if (stop || std::chrono::steady_clock::now()>until) {
             [task terminate];
             [task waitUntilExit];
-            throw std::runtime_error(stop?"Import cancelled":"Blender conversion timed out");
+            throw std::runtime_error(stop?"Operation cancelled":"Blender operation timed out");
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
     }
-    check(task.terminationStatus==0,"Blender could not convert the file. Check the file, referenced assets and supported mesh types.");
+    check(task.terminationStatus==0,failure);
+}
+
+inline NSDictionary *sceneSource(NSString *path,bool (^cancelled)()=nil) {
+    NSString *ext=path.pathExtension.lowercaseString;
+    auto file=fs::absolute(path.fileSystemRepresentation);
+    check(fs::is_regular_file(file),"Expected a local scene file");
+    if ([ext isEqual:@"moteimport"]) {
+        NSData *bytes=dataFor(file,snapshotBytes);
+        return [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
+    }
+    check([@[@"blend",@"fbx",@"obj",@"abc",@"ply",@"stl",@"usd",@"usda",@"usdc",@"usdz"] containsObject:ext],
+          "Unsupported Blender scene format");
+    check(fs::file_size(file)<=2ull*1024*MiB,"Scene exceeds the 2 GiB converter limit");
+    BlenderScratch scratch;
+    auto folder=scratch.folder;
+    auto result=[folder stringByAppendingPathComponent:@"scene.json"];
+    runBlender(folder,@[@"--mote-exchange",[NSString stringWithUTF8String:file.c_str()],result],
+               "Blender could not convert the file. Check the file, referenced assets and supported mesh types.",cancelled);
     NSData *bytes=dataFor(result.fileSystemRepresentation,snapshotBytes);
     return [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
 }
@@ -95,7 +106,7 @@ inline NSDictionary *sceneVariant(NSDictionary *source,NSDictionary *args) {
         NSArray *bindings=report[@"principled"];
         check([bindings isKindOfClass:NSArray.class] && bindings.count==[doc[@"materials"] count],
               "Reimport the original scene to evaluate Principled materials");
-        auto materials=[doc[@"materials"] mutableCopy];
+        NSMutableArray *materials=[doc[@"materials"] mutableCopy];
         NSUInteger changed=0;
         for (NSUInteger i=0;i<bindings.count;++i) {
             if (bindings[i]==NSNull.null) continue;
@@ -157,7 +168,7 @@ inline NSDictionary *sceneVariant(NSDictionary *source,NSDictionary *args) {
         NSMutableArray *meshes=[NSMutableArray array];
         for (id item in doc[@"meshes"]) {
             check([item isKindOfClass:NSDictionary.class],"Invalid imported mesh");
-            auto mesh=[item mutableCopy];
+            NSMutableDictionary *mesh=[item mutableCopy];
             [mesh removeObjectForKey:@"normals"];
             [meshes addObject:mesh];
         }

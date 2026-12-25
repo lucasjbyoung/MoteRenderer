@@ -228,7 +228,7 @@ test-record:
 	@exit 1
 endif
 
-MODEL_HEADERS = src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
+MODEL_HEADERS = src/finish.h src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
 CLI_SRC = $(MODEL_HEADERS) src/render_options.h src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
 build/mote-render: $(CLI_SRC) $(PBR_DEPS)
 	mkdir -p build
@@ -238,7 +238,10 @@ build/mote-render-usd: $(CLI_SRC) $(if $(PBR_SRC),build/pbr-model.o) build/usd-s
 	$(CXX) $(FLAGS) $(PBR_FLAGS) -DMOTE_USD src/cli.mm src/snapshot.mm $(filter %.o,$^) -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS)
 
 BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
-.PHONY: test-blender test-blender-ui test-exchange
+.PHONY: test-blender test-blender-ui test-exchange test-finish
+test-finish: build/mote-render
+	BLENDER="$(BLENDER)" python3 tests/interfaces.py --finish
+
 test-exchange: build/mote-render
 	BLENDER="$(BLENDER)" python3 tests/interfaces.py --exchange
 

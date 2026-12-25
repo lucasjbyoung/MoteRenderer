@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return false
     }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
-        if model.saving && !model.testing {
+        if (model.saving || model.finishing?.saving == true || model.finishing?.busy == true) && !model.testing {
             let a = NSAlert()
             a.messageText = "Wait for the export to finish before quitting."
             a.runModal()
@@ -93,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(withTitle:"Open Scene…",action:#selector(openScene),keyEquivalent:"o")
         file.addItem(withTitle:"Save Scene As…",action:#selector(saveScene),keyEquivalent:"S")
         file.addItem(.separator())
+        file.addItem(withTitle:"Finish with Blender…",action:#selector(finish),keyEquivalent:"")
         file.addItem(withTitle:"Export PNG…",action:#selector(png),keyEquivalent:"s")
         if MREngine.hasEXR() { file.addItem(withTitle:"Export OpenEXR…",action:#selector(exr),keyEquivalent:"e") }
         file.addItem(.separator())
@@ -127,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.mainMenu = bar
     }
     func validateMenuItem(_ item:NSMenuItem) -> Bool {
+        if item.action == #selector(finish) { return model.canFinish && window.attachedSheet == nil }
         if item.action == #selector(frameView) {
             return model.exploring && !(window.firstResponder is NSTextView) && window.attachedSheet == nil
         }
@@ -134,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc func openScene() { model.choose() }
     @objc func saveScene() { if model.source != nil { model.export(.mote) } }
+    @objc func finish() { model.finishRender() }
     @objc func png() { if model.completed != nil { model.export(.png) } }
     @objc func exr() { if model.completed != nil { model.export(.exr) } }
     @objc func undo(_ sender:Any?) { model.undo() }

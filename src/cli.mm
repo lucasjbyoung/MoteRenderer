@@ -2,7 +2,7 @@
 #include "output.h"
 #include "geometry_output.h"
 #include "import_model.h"
-#include "scene_import.h"
+#include "finish.h"
 #include "preset.h"
 #include "comparison.h"
 #include "image.h"
@@ -46,6 +46,9 @@ mote-render import-3ds MODEL.3ds [--units m|cm|mm|in|ft] [--scale-mode multiply|
 mote-render navigate SCENE.mote [--frame keep|scene|selection] [--target INDEX] [--yaw DEGREES]
     [--pitch DEGREES] [--pan-x WIDTHS] [--pan-y HEIGHTS] [--dolly FACTOR]
     Writes the resolved settings and camera to stdout.
+mote-render finish RESULT_DIR --output NEW_DIRECTORY [--view agx|standard|neutral]
+    [--exposure STOPS] [--denoise off|metal|cpu] [--mix PERCENT]
+    Uses a separate installed Blender. Writes a display PNG and separate linear frame.
 mote-render compare REFERENCE_DIR CANDIDATE_DIR [--region X Y WIDTH HEIGHT]
 mote-render environment MAP.exr
 mote-render texture IMAGE.png [--space srgb|linear|raw]
@@ -101,15 +104,21 @@ static void stop(int) { interrupted=1; }
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
     if (argc==2 && action=="--help") { puts(usage); return 0; }
-    if (action=="import-scene" || action=="import-3ds" || action=="import-obj" || action=="import-gltf" || action=="navigate") {
+    if (action=="import-scene" || action=="import-3ds" || action=="import-obj" || action=="import-gltf" || action=="navigate" || action=="finish") {
         check(argc>=3,usage);
-        bool importing=action!="navigate",report=false;
+        bool finishing=action=="finish",importing=!finishing && action!="navigate",report=false;
+        fs::path output;
         NSString *section=[[NSString stringWithUTF8String:action.c_str()] stringByReplacingOccurrencesOfString:@"-" withString:@"_"];
         auto args=[NSMutableDictionary dictionary],links=[NSMutableDictionary dictionary];
         for (int i=3;i<argc;++i) {
             std::string option=argv[i];
             if (option=="--report" && importing && !report) { report=true; continue; }
             check(option.rfind("--",0)==0 && option.find('_')==std::string::npos && ++i<argc,usage);
+            if (option=="--output" && finishing) {
+                check(output.empty() && *argv[i],"Expected one output directory");
+                output=argv[i];
+                continue;
+            }
             bool packed=option=="--relink-packed" && action=="import-gltf";
             if ((option=="--relink" || packed) && importing) {
                 unsigned slot=number(argv[i]);
@@ -137,6 +146,25 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             }
         }
         NSDictionary *result;
+        if (finishing) {
+            check(!output.empty(),"--output required");
+            std::signal(SIGINT,stop);
+            std::signal(SIGTERM,stop);
+            FilmReader input(argv[2]);
+            Staging staging(output);
+            auto pixels=[NSMutableData dataWithLength:size_t(input.width)*input.height*16];
+            check(pixels && input.input.read((char *)pixels.mutableBytes,pixels.length),"Cannot read source film");
+            auto files=exchange::finish(pixels,input.width,input.height,args,^bool(){return interrupted!=0;});
+            for (NSString *name in files) {
+                auto path=staging.dir/name.UTF8String;
+                check([files[name] writeToFile:[NSString stringWithUTF8String:path.c_str()] atomically:NO],"Finish write failed");
+            }
+            check(!interrupted,"Finish cancelled");
+            staging.publish(output);
+            NSData *info=files[@"result.json"];
+            check(fwrite(info.bytes,1,info.length,stdout)==info.length,"Finish report failed");
+            return 0;
+        }
         if (action=="import-scene") {
             check(!links.count,"Scene conversion does not take relink arguments");
             auto file=[NSString stringWithUTF8String:argv[2]];

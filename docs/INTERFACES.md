@@ -236,6 +236,28 @@ Run the binary from any directory in the source checkout. Metal sources are reso
 
 Build `make build/mote-render-usd` with the separate [headless SDK](USD.md) for the same options on .usd, .usda or .usdc. The initial USD film is 160 × 120. Only this standalone loader performs [stage units and up-axis conversion](USD.md#translation-contract). Use trusted stages. Asset resolution is outside the snapshot interface. Verify with `make test-cli-usd`. The Blender worker and MCP render jobs use the host-free executable. `./build/mote-render-usd snapshot fixtures/lens-zup-cm.usda` writes the converted static snapshot as JSON to stdout. The conversion retains evaluated geometry, material values, camera and emitters. It drops USD identity, history, layers and authored structure.
 
+### Finish a render
+
+Choose **File → Finish with Blender…** or open the **Export** menu after a render. This starts a separate offline Blender process with [the same installation requirements as scene import](#blender-scene-import). Changes take effect on **Update Preview**. **Reset** restores the controls. Save an 8-bit sRGB PNG or top-first linear float32 RGBA. The main viewer, previous render, normal exports and render presets keep their original behaviour.
+
+```sh
+build/mote-render render fixtures/studio.mote --spp 32 --format raw --output build/original
+build/mote-render finish build/original --view agx --exposure 0.5 --denoise metal --mix 75 --output build/display
+build/mote-render compare build/original build/display
+python3 tools/mote_mcp.py --enable-finishing
+```
+
+| CLI and MCP control | Default | Behaviour |
+|---|---|---|
+| `view` | `agx` | AgX, `standard` or `neutral` (Khronos PBR Neutral) on Blender’s sRGB display |
+| `exposure` | 0 | −10 to +10 stops before the view, PNG only |
+| `denoise` | `off` | `metal` or `cpu` for OIDN RT HDR with colour only. Failure on the chosen device fails the job |
+| `mix` | 100 | Integer percent denoised colour, inactive when off. Applies to both outputs |
+
+Use `mote_describe` with `{"section":"finish"}` when enabled. After rendering `raw` or `all`, call `mote_finish` with e.g. `{"job":1,"denoise":"metal","mix":75,"exposure":0.5}`. Use the returned **new** job number for `mote_status`, `mote_cancel`, `mote_output` (`rgba` or `png`) or `mote_compare`. A finish job cannot feed another finish or a render preset. Reapply the settings to the original. Every job counts towards the session cap. No source path can be passed. A completed report includes dimensions, resolved settings, view, versions and stage times. CLI output contains `frame.rgba`, `frame.png` and `result.json`. Run `make test-finish` for the optional checks.
+
+The source uses linear Rec.709 primaries. Denoising clamps negative RGB inputs to zero for filtering. View and exposure leave the linear RGB and alpha untouched. With denoising off, the complete linear output is byte-identical. The PNG is opaque RGB. There is no temporal processing, albedo or normal guidance, arbitrary colour configuration or per-pass processing.
+
 ### Performance and linear comparison
 
 Use `build/mote-render schema` or `mote_describe` sections `performance` and `comparison`. No profiling switch is needed. Completed native result.json and `mote_status` include `performance`. The wall stages `load_ms`, `setup_ms`, `integration_ms` and `resolve_ms` add to `render_ms`. Integration includes lazy pipeline setup and batch completion checks. Resolve includes the optional geometry pass. `write_ms` is separate and excludes metadata serialization, final publication and process overhead.
@@ -428,7 +450,8 @@ Server 0.7.0 exposes twelve baseline tools and adds `mote_import_3ds`, `mote_imp
 | mote_inspect | scene, optional revision, path, view, offset and limit. Default view authored preserves omitted fields. resolved fills optional camera, material and instance defaults. [snapshot](#saving-a-revision) returns exact .mote bytes. Omit path for root. Follow next for arrays, default 64 and maximum 1,024 items per page. Large items return a hint to select a narrower path |
 | mote_edit | scene, optional revision and dry_run, and 1–256 ordered changes. Check the whole edited copy. On success return a new revision, or null for a dry run |
 | mote_navigate | scene, optional revision, dry_run, frame, target, yaw, pitch, pan_x, pan_y, dolly. Returns effective settings and camera, publishing a revision unless previewing |
-| mote_import_scene | Optional. scene, camera, view, lighting, shading and dry_run. Returns [frozen Blender conversion](#blender-scene-import) metadata and optional revision |
+| mote_finish | Optional. job, view, exposure, denoise and mix. Start a separate [processing job](#finish-a-render) |
+| mote_import_scene | Optional. scene, camera, view, lighting, shading, normals and dry_run. Returns [frozen Blender conversion](#blender-scene-import) metadata and optional revision |
 | mote_import_3ds | Optional. scene, units, scale_mode, up_axis, coordinates, view, textures, relink and dry_run. Returns a [conversion report](#3d-studio-import) and optional revision |
 | mote_import_obj | Optional. scene, units, up_axis, view, textures, normals, colour_space, relink and dry_run. Returns an [OBJ report](#obj-and-gltf-import) and optional revision |
 | mote_import_gltf | Optional. scene, units, up_axis, view, textures, shading, relink, relink_packed and dry_run. Returns a [glTF or GLB report](#obj-and-gltf-import) and optional revision |

@@ -373,6 +373,12 @@ inline NSDictionary *controls() {
         auto real=[](double lo,double hi,double initial,NSString *description) {
             return @{@"type":@"number",@"minimum":@(lo),@"maximum":@(hi),@"default":@(initial),@"description":description};
         };
+        result[@"finish"]=@{
+            @"view":option(@[@"agx",@"standard",@"neutral"],@"Blender OCIO view on the sRGB display. Only affects the PNG."),
+            @"exposure":real(-10,10,0,@"Display exposure in stops before the view. Does not change the linear film."),
+            @"denoise":option(@[@"off",@"metal",@"cpu"],@"Optional Open Image Denoise colour-only HDR filter in linear light."),
+            @"mix":integer(0,100,@100,@"Percent denoised colour mixed into the linear output. Inactive with denoising off.")
+        };
         result[@"navigate"]=@{
             @"frame":option(@[@"keep",@"scene",@"selection"],@"Keep the lens and pivot, or fit visible bounds and reset film shift."),
             @"target":integer(0,UINT_MAX,nil,@"Zero-based instance index, required only with selection."),

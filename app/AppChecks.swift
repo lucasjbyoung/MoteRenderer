@@ -425,6 +425,30 @@ import AppKit
         try require(model.shot.width == 640 && model.modified,"Redo failed")
         model.render()
         let studio = try await finished("Baseline")
+        if ProcessInfo.processInfo.environment["MOTE_FINISH_CHECK"] == "1" {
+            model.finishRender()
+            guard let session = model.finishing else { throw AppError("Missing finish sheet") }
+            try await wait("display view") { !session.busy && app.window.attachedSheet != nil }
+            try require(session.ready && session.files["frame.rgba"] == studio.rgba,session.error ?? "Display changed the film")
+            session.settings.denoise = "metal"
+            session.settings.exposure = 0.5
+            session.settings.mix = 75
+            try require(!session.ready,"Stale output enabled")
+            session.update()
+            try await wait("Metal finish") { !session.busy }
+            try require(session.ready && session.files["frame.rgba"] != studio.rgba,session.error ?? "Missing filter effect")
+            for (name,data) in session.files { try data.write(to:folder.appendingPathComponent("finish-"+name)) }
+            try await settle()
+            if let view = app.window.attachedSheet?.contentView,
+               let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) {
+                view.cacheDisplay(in:view.bounds,to:bitmap)
+                try bitmap.representation(using:.png,properties:[:])?.write(to:folder.appendingPathComponent("finish-sheet.png"))
+            }
+            model.finishing = nil
+            try await wait("close finishing sheet") { app.window.attachedSheet == nil }
+            try require(model.completed?.image === studio,"Finish replaced the source")
+            print("Finish preview, Metal, save data and unchanged source PASS")
+        }
         try await save("baseline",.rgba)
         try await save("baseline",.png)
         if MREngine.hasEXR() { try await save("baseline",.exr) }
