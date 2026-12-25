@@ -267,6 +267,34 @@ inline NSDictionary *controls() {
                                              @"variant_scope":@[@"node",@"nodedef"],@"precedence":@"Last matching variant per shader"}},
                              @"max_registers":@64,@"max_live_values":@63,@"max_nodes":@256,@"backends":@[@"cpu",@"metal"]};
 #endif
+        // Store every render control except an optional film-size pair. Presets
+        // never carry a scene, output path, deployment-specific tool or job ID.
+        auto profile=[&](NSString *name,int samples,int noise) {
+            auto values=[NSMutableDictionary dictionary];
+            for (NSString *k in render) if (render[k][@"default"]) values[k]=render[k][@"default"];
+            values[@"format"]=@"all"; values[@"aovs"]=@"geometry";
+            values[@"spp"]=@(samples); values[@"noise_permille"]=@(noise);
+            return @{@"version":@1,@"name":name,@"settings":values};
+        };
+        auto required=[NSMutableArray array];
+        for (NSString *k in render) if (render[k][@"default"]) [required addObject:k];
+        [required sortUsingSelector:@selector(compare:)];
+        auto nameSpec=@{@"type":@"string",@"minLength":@1,@"maxLength":@64,
+                        @"description":@"Preset name. No surrounding spaces or control characters."};
+        result[@"preset"]=@{
+            @"version":@1,@"max_bytes":@16384,@"max_saved":@64,
+            @"document":record(@"version name settings",@{@"version":@{@"const":@1},@"name":nameSpec,
+                @"settings":record([required componentsJoinedByString:@" "],render)}),
+            @"builtins":@[profile(@"Draft",8,0),profile(@"Balanced",128,0),
+                          profile(@"Adaptive",512,35),profile(@"Final",1024,0)],
+            @"resolution":@"Omit both width and height to keep the scene size. Supply both to override it.",
+            @"precedence":@"Explicit job options override a preset. A preset replaces all other job defaults.",
+#ifdef MOTE_EXR
+            @"auxiliary_images":@YES
+#else
+            @"auxiliary_images":@NO
+#endif
+        };
         result[@"import_3ds"]=@{
             @"units":option(@[@"m",@"cm",@"mm",@"in",@"ft"],@"Metres, centimetres, millimetres, inches or feet per source unit."),
             @"scale_mode":option(@[@"multiply",@"divide",@"ignore"],@"Multiply by the file master scale, divide by it, or ignore it. Check the resulting dimensions."),

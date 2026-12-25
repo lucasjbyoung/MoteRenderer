@@ -40,16 +40,33 @@ struct Framing {
         return 1.08*radius()*sqrt(1+half*half)/half;
     }
 };
-inline Framing boundsForView(const Geometry &g,NSNumber *target) {
+// Build once on the viewport worker. Only referenced vertices contribute.
+// The CLI keeps its one-shot scan and does not allocate a per-instance table.
+struct ViewBounds {
+    Framing scene;
+    std::vector<Framing> objects;
+};
+inline Framing measureBounds(const Geometry &g,NSNumber *target,ViewBounds *cache=nullptr) {
     Framing bounds;
+    if (cache) cache->objects.resize(g.instances.size());
     for (uint i=0;i<g.instances.size();++i) {
         const auto &a=g.instances[i];
         if (target && i!=target.unsignedIntValue) continue;
         if (!a.mask || (a.hidden&CameraRayMask)) continue;
         auto mesh=g.meshes[a.mesh];
+        Framing part;
         for (size_t j=0;j<3ull*mesh.triangles;++j)
-            bounds.include(asDouble(point(a,g.vertices[mesh.firstVertex+g.indices[mesh.index+j]])));
+            part.include(asDouble(point(a,g.vertices[mesh.firstVertex+g.indices[mesh.index+j]])));
+        if (cache) cache->objects[i]=part;
+        bounds.include(part.lo); bounds.include(part.hi);
     }
+    return bounds;
+}
+inline Framing boundsForView(const Geometry &g,NSNumber *target,const ViewBounds *cache=nullptr) {
+    Framing bounds;
+    if (!cache) bounds=measureBounds(g,target);
+    else if (!target) bounds=cache->scene;
+    else if (target.unsignedIntValue<cache->objects.size()) bounds=cache->objects[target.unsignedIntValue];
     check(std::isfinite(bounds.radius()) && bounds.radius()>0,"No visible geometry to frame");
     return bounds;
 }
@@ -62,7 +79,7 @@ inline NSDictionary *cameraRecord(Camera c) {
 
 // Re-orthogonalise after each rotation. Retain the camera's handedness,
 // authored field of view and aspect ratio even after thousands of gestures.
-inline Camera navigate(Camera c,const Geometry &geometry,NSDictionary *options) {
+inline Camera navigate(Camera c,const Geometry &geometry,NSDictionary *options,const ViewBounds *cache=nullptr) {
     NSString *mode=options[@"frame"];
     bool fit=![mode isEqual:@"keep"];
     check([mode isEqual:@"selection"]==(options[@"target"]!=nil),"Only frame selection requires target");
@@ -75,7 +92,7 @@ inline Camera navigate(Camera c,const Geometry &geometry,NSDictionary *options) 
     double d=c.focus;
     double3 eye=asDouble(c.eye);
     if (fit || d<=0) {
-        auto bounds=boundsForView(geometry,options[@"target"]);
+        auto bounds=boundsForView(geometry,options[@"target"],cache);
         if (fit) {
             d=bounds.distance(w,h);
             eye=bounds.centre()-f*d;

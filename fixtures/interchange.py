@@ -177,6 +177,35 @@ def gallery(folder):
     (folder/"Gallery.gltf").write_text(json.dumps(doc))
 
 
+def field(folder):
+    """One indexed surface reused at 512 poses. 1,130,496 visible triangles."""
+    folder=Path(folder)
+    folder.mkdir(parents=True,exist_ok=True)
+    points,indices,normals=orb(.33,0,0,0)
+    pos=b"".join(pack("<3f",*p) for p in points)
+    axes=b"".join(pack("<3f",*p) for p in normals)
+    faces=pack("<"+"H"*len(indices),*indices)
+    data=pos+axes+faces
+    nodes=[]
+    for y in range(16):
+        for x in range(32):
+            h=cos(x*.47+y*.55)*sin(y*.7)
+            nodes.append(dict(mesh=0,name=f"Orb {y+1:02d} · {x+1:02d}",
+                              translation=[(x-15.5)*.85,(y-7.5)*.85,h*1.8],
+                              scale=[1,.86,.9+h*.4]))
+    doc=dict(asset={"version":"2.0"},scene=0,scenes=[dict(nodes=list(range(len(nodes))))],
+             buffers=[dict(byteLength=len(data))],
+             bufferViews=[dict(buffer=0,byteLength=len(pos)),dict(buffer=0,byteOffset=len(pos),byteLength=len(axes)),
+                          dict(buffer=0,byteOffset=len(pos)+len(axes),byteLength=len(faces))],
+             accessors=[dict(bufferView=0,componentType=5126,count=len(points),type="VEC3",min=[-.33]*3,max=[.33]*3),
+                        dict(bufferView=1,componentType=5126,count=len(points),type="VEC3"),
+                        dict(bufferView=2,componentType=5123,count=len(indices),type="SCALAR")],
+             materials=[dict(name="Lagoon",pbrMetallicRoughness=dict(baseColorFactor=[.092,.54,.53,1],
+                                                                   metallicFactor=.68,roughnessFactor=.24))],
+             meshes=[dict(primitives=[dict(attributes=dict(POSITION=0,NORMAL=1),indices=2,material=0)])],nodes=nodes)
+    (folder/"Field.glb").write_bytes(glb(doc,data))
+
+
 def write(folder):
     folder=Path(folder)
     folder.mkdir(parents=True,exist_ok=True)
@@ -185,4 +214,4 @@ def write(folder):
 
 
 if __name__=="__main__":
-    write(sys.argv[1])
+    (field if '--field' in sys.argv else write)(sys.argv[1])

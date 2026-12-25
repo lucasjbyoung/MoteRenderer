@@ -2,6 +2,8 @@
 #include "renderer.h"
 #include "output.h"
 #include "import_model.h"
+#include "preset.h"
+#include "geometry_output.h"
 
 using namespace mote;
 
@@ -32,7 +34,25 @@ static void report(NSError **error,const std::exception &e) {
 - (bool)cancelled { return stopped.load(); }
 @end
 
-@implementation MRImage
+@implementation MRImage {
+    MomentFilm sampling;
+}
+- (void)retainSampling:(MomentFilm &&)moments {
+    sampling=std::move(moments);
+}
+- (BOOL)writePassesAt:(NSString *)folder format:(NSString *)format error:(NSError **)error {
+    try {
+        std::filesystem::path dir(folder.fileSystemRepresentation);
+        if (_geometry) {
+            GeometryFilm pixels(_width*_height);
+            check(_geometry.length==pixels.size()*sizeof(GeometrySample),"Incomplete geometry pass");
+            memcpy(pixels.data(),_geometry.bytes,_geometry.length);
+            saveGeometry(dir,pixels,uint(_width),uint(_height),format.UTF8String);
+        }
+        if (!sampling.empty()) saveSampling(dir,sampling,uint(_width),uint(_height),format.UTF8String);
+        return YES;
+    } catch (const std::exception &e) { report(error,e); return NO; }
+}
 - (instancetype)initWithRenderer:(Renderer &)renderer width:(uint)w height:(uint)h samples:(uint)n geometry:(bool)geometry reuse:(NSData *)existing {
     if ((self=[super init])) {
         _width=w; _height=h; _samples=n;
@@ -80,6 +100,7 @@ static void report(NSError **error,const std::exception &e) {
 // the main thread. The serial worker copies the scene for its next Metal job.
 @implementation MRViewport {
     std::unique_ptr<Snapshot> sceneData;
+    std::unique_ptr<ViewBounds> bounds;
     // The following state belongs exclusively to the engine's serial queue.
     std::unique_ptr<Renderer> active;
     MRPose *last;
@@ -122,9 +143,17 @@ static void report(NSError **error,const std::exception &e) {
     picking=image.geometry;
     return image;
 }
+- (BOOL)prepareFramingWithError:(NSError **)error {
+    try {
+        auto index=std::make_unique<ViewBounds>();
+        index->scene=measureBounds(sceneData->geometry,nil,index.get());
+        bounds=std::move(index);
+        return YES;
+    } catch (const std::exception &e) { report(error,e); return NO; }
+}
 - (MRPose *)moveFrom:(MRPose *)base options:(NSDictionary *)options error:(NSError **)error {
     try {
-        auto camera=navigate([base lens],sceneData->geometry,resolvedOptions(@"navigate",options));
+        auto camera=navigate([base lens],sceneData->geometry,resolvedOptions(@"navigate",options),bounds.get());
         return [[MRPose alloc] initWithCamera:camera];
     } catch (const std::exception &e) { report(error,e); return nil; }
 }
@@ -134,6 +163,12 @@ static void report(NSError **error,const std::exception &e) {
     std::unique_ptr<MetalCache> cache;
 }
 + (NSDictionary *)options { return controls()[@"render"]; }
++ (NSDictionary *)presetRegistry { return controls()[@"preset"]; }
++ (NSDictionary *)surfaceSockets { return controls()[@"openpbr"][@"sockets"] ?: @{}; }
++ (NSDictionary *)validatedPreset:(NSDictionary *)document error:(NSError **)error {
+    try { return presetDocument(document); }
+    catch (const std::exception &e) { report(error,e); return nil; }
+}
 + (NSDictionary *)importOptionsForFile:(NSString *)file { return controls()[exchange::nameFor(file)]; }
 + (NSDictionary *)convertModel:(NSString *)path settings:(NSDictionary *)settings
                        links:(NSDictionary *)links error:(NSError **)error {
@@ -178,7 +213,8 @@ static void report(NSError **error,const std::exception &e) {
         configureRender(snapshot,options);
         uint w=snapshot.settings.width,h=snapshot.settings.height,spp=[options[@"spp"] unsignedIntValue];
         bool measured=snapshot.policy.ceiling!=0;
-        bool geometry=[options[@"aovs"] isEqual:@"geometry"];
+        bool all=[options[@"aovs"] isEqual:@"all"];
+        bool geometry=all || [options[@"aovs"] isEqual:@"geometry"];
         std::shared_ptr<Renderer> renderer;
         if ([options[@"backend"] isEqual:@"metal"]) {
             renderer=[self deviceCache]->create(std::move(snapshot));
@@ -200,12 +236,16 @@ static void report(NSError **error,const std::exception &e) {
                 reported=Clock::now();
             }
         }}
+        MomentFilm moments;
         if (measured) {
-            for (auto m:renderer->readMoments())
+            moments=renderer->readMoments();
+            for (auto m:moments)
                 check(m.count && m.count==m.target && m.count<=spp,"Incomplete sampling film");
         }
         check(!job.cancelled,"Cancelled");
-        return [[MRImage alloc] initWithRenderer:*renderer width:w height:h samples:spp geometry:geometry reuse:nil];
+        MRImage *result=[[MRImage alloc] initWithRenderer:*renderer width:w height:h samples:spp geometry:geometry reuse:nil];
+        if (all || [options[@"aovs"] isEqual:@"sampling"]) [result retainSampling:std::move(moments)];
+        return result;
     } catch (const std::exception &e) { report(error,e); return nil; }
 }
 @end

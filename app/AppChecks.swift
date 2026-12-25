@@ -247,6 +247,126 @@ import AppKit
         _ = try await finished(title)
         try await save(title,.rgba)
         try await save(title,.mote)
+        if !SurfaceInput.all.isEmpty && file != "Arcade.obj" {
+            try await checkSurface(title)
+        }
+    }
+    func checkSurface(_ title:String) async throws {
+        let linked = title == "Cards", index = linked ? 0 : 3
+        let original = model.completed!.image
+        let before = model.shot.materials[index]
+        let label = title+"-surface"
+        try require(SurfaceInput.all.count == 41 && !model.live,"OpenPBR registry")
+        model.select(.material(index))
+        let start = Date()
+        model.editInput(index,"base_color",[0.06,0.34,0.78])
+        model.editInput(index,"base_metalness",0.25)
+        model.editInput(index,"specular_roughness",0.58)
+        model.editInput(index,"coat_weight",0.65)
+        model.editInput(index,"geometry_thin_walled",true)
+        model.editInput(index,"geometry_tangent",[1.0,0.0,0.0])
+        // Submitting during validation must render the proposed settings.
+        model.render()
+        try await wait("validate material") { model.surfaceDraft == nil }
+        print(String(format:"Surface %@ validation and debounce %.2f ms",title,-start.timeIntervalSinceNow*1000))
+        let changed = try await finished(label)
+        try require(changed.rgba != original.rgba,"Material edit did not change film")
+        try await save(label,.mote)
+        try await save(label,.rgba)
+        try await mark(linked ? "Mapped" : "Surface")
+        let valid = model.shot.materials[index]
+        model.editInput(index,"geometry_tangent",[0.0,0.0,0.0])
+        try await wait("reject zero axis") { model.error != nil }
+        try require(model.completed?.image === changed && NSDictionary(dictionary:valid).isEqual(to:model.shot.materials[index]),
+                    "Rejected input changed document")
+        model.error = nil
+        model.undo()
+        try require(NSDictionary(dictionary:before).isEqual(to:model.shot.materials[index]),"Material undo")
+        model.undo(true)
+        model.editInput(index,"coat_weight",nil)
+        try await wait("reset coat") { model.surfaceDraft == nil }
+        let inputs = model.shot.materials[index]["inputs"] as! Record
+        try require(inputs["coat_weight"] == nil,"Reset changed other inputs")
+        model.undo()
+        model.undo()
+        model.editInput(index,"coat_weight",0.45)
+        model.applyPreset(PresetLibrary.factory[0])
+        try await wait("material and preset") { model.surfaceDraft == nil }
+        let combined = model.shot.materials[index]["inputs"] as! Record
+        try require(combined["coat_weight"] as? Double == 0.45 && model.shot.spp == 8,"Lost concurrent edit")
+        model.undo(); model.undo()
+        try require(NSDictionary(dictionary:before).isEqual(to:model.shot.materials[index]) && model.shot.spp == 32,
+                    "Failed to undo concurrent edits")
+        model.panel = .render
+    }
+    func checkPresets() async throws {
+        let starter = model.shot
+        let current = model.completed!.image
+        var shot = starter
+        shot.scene["width"] = 192; shot.scene["height"] = 144
+        shot.options.merge(["spp":24,"seed":151,"sampler":"independent","depth":8,"min_spp":3,
+                            "noise_permille":50,"pilot_spp":8,"light_sampling":"uniform","roulette":4,
+                            "format":"all","aovs":"all"]) { _,new in new }
+        let start = Date()
+        let preset = try RenderPreset("Evening review",shot:shot,fixedSize:true)
+        try model.presetLibrary.save(preset)
+        let file = model.presetLibrary.saved[0].url!
+        do {
+            try model.presetLibrary.save(preset)
+            throw AppError("Accepted duplicate preset")
+        } catch let e as AppError { try require(e.message == "That name is in use.","Duplicate preset") }
+        let reloaded = try RenderPreset(file:file)
+        try require(reloaded.matches(shot),"Preset changed during load")
+        model.applyPreset(reloaded)
+        try require(reloaded.matches(model.shot) && model.modified,"Failed preset edit")
+        print(String(format:"Preset write, read and apply %.2f ms",-start.timeIntervalSinceNow*1000))
+        model.savingPreset = false
+        model.presetSheet = true
+        try await wait("preset sheet") { app.window.attachedSheet?.isVisible == true }
+        try await settle()
+        try await mark("Presets")
+        model.presetSheet = false
+        try await wait("dismiss preset sheet") { app.window.attachedSheet == nil }
+        model.undo()
+        try require(!model.modified && model.shot.width == starter.width && model.shot.spp == starter.spp,"Preset undo")
+        model.undo(true)
+        try require(reloaded.matches(model.shot),"Preset redo")
+        let broken = folder.appendingPathComponent("broken.motepreset")
+        try Data("{\"version\":1}".utf8).write(to:broken)
+        do {
+            let invalid = try RenderPreset(file:broken)
+            model.applyPreset(invalid)
+        } catch { }
+        try require(reloaded.matches(model.shot) && model.completed?.image === current,"Bad preset replaced active shot")
+        model.render()
+        _ = try await finished("Preset")
+        model.applyPreset(PresetLibrary.factory[0])
+        try require(model.shot.spp == 8 && model.shot.width == 192,"Inherited resolution")
+        let images = folder.appendingPathComponent("images-only")
+        model.saveSet(to:images)
+        try await wait("images without source") { !model.saving }
+        try require(model.lastExport == images &&
+                    !FileManager.default.fileExists(atPath:images.appendingPathComponent("scene.mote").path),
+                    "Render set exposed scene without opt-in")
+        model.applyPreset(nil)
+        let out = folder.appendingPathComponent("render-set")
+        model.saveSet(to:out,includeScene:true)
+        try await wait("export render set") { !model.saving }
+        try require(model.lastExport == out,"Missing render set")
+        let exported = try RenderPreset(file:out.appendingPathComponent("render.motepreset"))
+        try require(exported.matches(shot),"Export used pending settings")
+        model.saveSet(to:out)
+        try await wait("reject existing set") { !model.saving }
+        try require(model.error != nil,"Replaced an existing render set")
+        model.error = nil
+        try require(model.shot.width == starter.width && model.shot.spp == starter.spp,"Reset preset")
+        let copy = try RenderPreset(preset.name,shot:model.shot,fixedSize:false)
+        try model.presetLibrary.save(copy,replace:true)
+        try require(model.presetLibrary.saved.first?.size == "Scene size","Preset overwrite")
+        try model.presetLibrary.remove(model.presetLibrary.saved[0])
+        try require(!FileManager.default.fileExists(atPath:file.path),"Preset removal")
+        model.undo(); model.undo(); model.undo()
+        try require(!model.modified && model.shot.spp == starter.spp,"Restore original shot")
     }
     func exercise() async throws {
         let opened = Date()
@@ -293,6 +413,7 @@ import AppKit
         model.open(Workspace.example("Studio"))
         _ = try await finished("Studio")
         model.live = false
+        try await checkPresets()
         model.toggleVisibility(1)
         try require(model.shot.instances[1]["mask"] as? Int == 0,"Visibility edit")
         model.undo()
@@ -317,6 +438,26 @@ import AppKit
         try await wait("cancellation") { !model.rendering }
         try require(model.phase == "Cancelled" && model.frame === studio,"Partial image replaced completed frame")
         print(String(format:"Cancelled after %d spp in %.2f ms",model.samples,-stop.timeIntervalSinceNow*1000))
+        // Exercise both buttons on the actual interruption sheet.
+        model.render()
+        try await wait("render before exploring") { model.preview != nil }
+        for choice in [0,1] {
+            model.explore()
+            try await wait("interruption sheet") { self.app.window.attachedSheet?.isVisible == true }
+            guard let prompt = model.interruption else { throw AppError("Expected render confirmation") }
+            try await settle()
+            prompt.buttons[choice].performClick(nil)
+            try await wait("interruption decision") { model.interruption == nil }
+            if choice == 0 {
+                try require(model.rendering && !model.exploring && model.preview != nil,"Keep Rendering stopped the job")
+            }
+        }
+        let switchTime = Date()
+        try await wait("interrupted view") { model.viewImage != nil }
+        print(String(format:"Free view after interruption %.2f ms",-switchTime.timeIntervalSinceNow*1000))
+        model.leaveView()
+        try require(!model.rendering && model.phase == "Cancelled" && model.frame === studio &&
+                    model.shot.spp == 65536,"Interrupted render displaced the last film or settings")
         // Replace an active render with two edits inside the debounce interval.
         model.render()
         try await wait("second partial render") { model.preview != nil }
@@ -380,9 +521,57 @@ import AppKit
             try await save("usd",.rgba)
         }
     }
+    func field() async throws {
+        guard let first = model.importer else { throw AppError("Expected Field GLB") }
+        try await wait("Field preview") { !first.busy && app.window.attachedSheet?.isVisible == true }
+        guard let converted = first.converted else { throw AppError(first.error ?? "Field preview") }
+        print(String(format:"Field conversion %.2f ms",converted.elapsed*1000))
+        model.live = false
+        model.accept(first)
+        let saved = try await finished("Field")
+        try require(model.triangleCount == 1130496 && model.shot.instances.count == 512,"Instance count")
+        try await save("Field",.rgba)
+        let started = Date()
+        model.explore()
+        try await wait("Field view") { model.viewImage != nil }
+        print(String(format:"Field Explore entry %.2f ms",-started.timeIntervalSinceNow*1000))
+        var framing = [Double](), latency = [Double]()
+        for n in 0..<10 {
+            let before = model.viewImage
+            let begin = Date()
+            model.moveView(["frame":"scene","yaw":1.0],dragging:true)
+            framing.append(-begin.timeIntervalSinceNow*1000)
+            try await wait("Field motion") { model.viewImage !== before && model.viewImage?.samples == 2 }
+            latency.append(model.viewElapsed*1000)
+            try require(model.viewPose != nil,"Field pose "+String(n))
+        }
+        func median(_ times:[Double]) -> Double { (times.sorted()[4]+times.sorted()[5])/2 }
+        print(String(format:"Field frame main thread %.3f ms, 2 spp worker to publication %.2f ms",
+                     median(framing),median(latency)))
+        try await wait("Field settle") { (model.viewImage?.samples ?? 0) >= 32 }
+        try await mark("Field")
+        let initial = model.viewImage
+        for target in ["scene","object"] {
+            model.resetView()
+            if target == "object" { model.select(.object(245)); model.frameView() }
+            else { model.moveView(["frame":"scene","yaw":11.0]) }
+            let view = model.viewPose!.camera
+            try JSONSerialization.data(withJSONObject:view).write(to:folder.appendingPathComponent(target+".json"))
+        }
+        try await wait("Field focus") { model.viewImage !== initial && model.viewImage?.samples == 32 }
+        model.leaveView()
+        try require(model.completed?.image === saved,"Field changed the render")
+    }
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
+            if CommandLine.arguments.contains("--field") {
+                try await field()
+                print("Mote app PASS")
+                fflush(stdout)
+                NSApp.terminate(nil)
+                return
+            }
             if let first = model.importer {
                 try await wait("launch preview") { app.window.attachedSheet?.isVisible == true && !first.busy }
                 try require(first.converted != nil && model.source == nil,"Unexpected launch document")

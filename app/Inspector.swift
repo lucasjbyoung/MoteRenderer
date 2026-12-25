@@ -159,6 +159,7 @@ struct Inspector: View {
         }
     }
     @ViewBuilder var renderPanel: some View {
+        PresetBar(model:model)
         InspectorGroup(title:"Engine",icon:"cpu") {
             HStack(spacing:3) {
                 ForEach(["metal","cpu"],id:\.self) { backend in
@@ -233,10 +234,19 @@ struct Inspector: View {
             SettingRow(title:"Light sampling") { menu("light_sampling","Light sampling") }
         }
         InspectorGroup(title:"Passes",icon:"square.3.layers.3d") {
-            SettingRow(title:"Geometry passes") {
-                Toggle("Geometry passes",isOn:Binding(get:{model.useGeometry},set:{set("aovs",$0 ? "geometry" : "none")}))
-                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
+            SettingRow(title:"Auxiliary") {
+                Choices(label:"Auxiliary passes",selected:option("aovs").capitalized,names:["None","Geometry","Sampling","All"]) { value in
+                    model.edit(scene:false) { shot in
+                        shot.options["aovs"] = value.lowercased()
+                        if !MREngine.hasEXR(), value != "None", shot.options["format"] as? String == "images" { shot.options["format"] = "all" }
+                    }
+                }
             }
+            SettingRow(title:"Render set") {
+                let names = !MREngine.hasEXR() && option("aovs") != "none" ? ["Raw","All"] : ["Images","Raw","All"]
+                Choices(label:"Render set format",selected:option("format").capitalized,names:names) { set("format",$0.lowercased()) }
+            }
+            Text("Export a render set to save the chosen passes and settings.").font(.caption).foregroundStyle(Theme.muted)
         }
     }
 
@@ -336,10 +346,11 @@ struct Inspector: View {
                     material(i,"absorption",next.map { max(0,$0) })
                 }
             }
-            if kind == "OpenPBR" {
-                Text("Edit the full graph through the MaterialX tools or MCP.").font(Theme.label).foregroundStyle(Theme.muted)
+            if kind == "OpenPBR" && model.surfaceDraft != nil {
+                ProgressView().controlSize(.small)
             }
         }
+        if kind == "OpenPBR" { SurfaceEditor(model:model,index:i).id(i) }
     }
     @ViewBuilder var properties: some View {
         switch model.selection {

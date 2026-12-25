@@ -27,7 +27,7 @@ class Client:
         else:
             return reply["result"]
 
-    def call(self, name, error=False, **args):
+    def call(self, name, /, error=False, **args):
         reply = self.send("tools/call", dict(name="mote_"+name, arguments=args))
         assert bool(reply.get("isError")) == error, str(reply)[:200]
         block = reply["content"][0]

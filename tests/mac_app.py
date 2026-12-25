@@ -32,7 +32,10 @@ def window(work):
     start = time.monotonic()
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
-    if "--launch-model" in sys.argv:
+    if "--field" in sys.argv:
+        subprocess.run([sys.executable,root/"fixtures/interchange.py",work,"--field"],check=True)
+        args.extend(["--field",work/"Field.glb"])
+    elif "--launch-model" in sys.argv:
         args.append(work / "Galleria.glb")
     with subprocess.Popen(args, env=env, cwd=work,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
@@ -49,7 +52,7 @@ def window(work):
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
                     subprocess.run(["screencapture", "-x", "-o", "-l", str(number), path], check=True)
-                if line.startswith(("RENDER ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                if line.startswith(("Surface ", "Field ", "Preset ", "RENDER ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
             assert proc.wait(timeout=5) == 0, "".join(log[-20:])
         finally:
@@ -57,10 +60,13 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
-    if "--launch-model" in sys.argv:
-        assert "Cancelled initial model preview" in text
-    for token in ("Metal RT device=", "Mote Metal samples=[0,13)", "Mote Metal geometry pixels=307200",
-                  "Mote app PASS", "CHECK Light", "CHECK Compare"):
+    if "--field" in sys.argv:
+        checks = ("Field frame", "CHECK Field", "Mote Metal samples=[0,2)")
+    else:
+        if "--launch-model" in sys.argv:
+            assert "Cancelled initial model preview" in text
+        checks = ("Mote Metal samples=[0,13)", "Mote Metal geometry pixels=307200", "CHECK Light", "CHECK Compare")
+    for token in ("Metal RT device=", "Mote app PASS", *checks):
         assert token in text, token
     print("Peak child RSS %.1f MiB" % (resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2**20))
 
@@ -95,7 +101,22 @@ def replay(work, cases):
                                            clientInfo=dict(name="mac-app", version="1")))
             client.send("notifications/initialized", notify=True)
             for name, scene, settings in cases:
-                job = client.call("render", scene=scene.stem, format="raw", **settings)["job"]
+                revision = 0
+                if name.endswith("-surface"):
+                    # Make the same edits on the frozen source via MCP paths.
+                    linked = scene.stem == "Cards"
+                    index = 0 if linked else 3
+                    prefix = f"/materials/{index}/"
+                    edits = []
+                    for key, value in [("base_color",[.06,.34,.78]),("base_metalness",.25),("specular_roughness",.58)]:
+                        node = "tint" if key=="base_color" else key
+                        path = f"nodes/{node}/inputs/in2" if linked else "inputs/"+key
+                        edits.append(dict(op="replace",path=prefix+path,value=value))
+                    for key,value in [("geometry_tangent",[1,0,0]),("coat_weight",.65),("geometry_thin_walled",True)]:
+                        edits.append(dict(op="add",path=prefix+"inputs/"+key,value=value))
+                    revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/(name+".mote")).read_bytes())
+                job = client.call("render", scene=scene.stem, revision=revision, format="raw", **settings)["job"]
                 result = client.wait(job)
                 assert result["state"] == "complete", result
                 for ext in (["rgba", "geom"] if name == "baseline" else ["rgba"]):
@@ -110,6 +131,31 @@ def run():
     with tempfile.TemporaryDirectory(prefix="mote-app-", dir=root/"build") as tmp:
         work = Path(tmp)
         window(work)
+        if "--field" in sys.argv:
+            source = work/"Field.glb"
+            settings = dict(backend="metal", spp=32, seed=42, aovs="geometry")
+            converted = work/"field.mote"
+            converted.write_bytes(subprocess.check_output([cli,"import-gltf",source]))
+            for tag,flags in [("scene",["--frame","scene","--yaw","11"]),
+                              ("object",["--frame","selection","--target","245"])]:
+                view = json.loads(subprocess.check_output([cli,"navigate",converted,*flags]))
+                assert json.loads((work/(tag+".json")).read_bytes()) == view["camera"]
+            print("Field cached frame and selection equal independent CLI scans PASS")
+            direct(work,"Field",source,**settings)
+            replay(work,[("Field",source,settings)])
+            return
+        render_set = work/"render-set"
+        preset = render_set/"render.motepreset"
+        opts = json.loads(preset.read_bytes())["settings"]
+        assert opts["spp"] == 24 and opts["aovs"] == "all" and opts["width"] == 192
+        original = render_set/"scene.mote"
+        assert json.loads(original.read_bytes()) == dict(json.loads(studio.read_bytes()), width=192, height=144)
+        subprocess.run([cli,"render",original,"--preset",preset,"--output",work/"preset-replay"],
+                       check=True,stdout=subprocess.DEVNULL,timeout=30)
+        expected = {f.name:f.read_bytes() for f in (work/"preset-replay").glob("frame.*")}
+        assert {"frame.stats","frame.geom","frame.rgba","frame.png"} <= expected.keys()
+        assert expected == {f.name:f.read_bytes() for f in render_set.glob("frame.*")}
+        print("Preset replay matches app render set",sorted(expected),"PASS")
         edited = json.loads(studio.read_text())
         edited.update(width=640, height=480)
         edited["camera"]["shift"] = [.21, -.12]
@@ -155,6 +201,22 @@ def run():
             assert snapshot == json.loads((work/(name+".mote")).read_text())
             direct(work,name,source,**settings)
             cases.append((name,source,settings))
+            if name != "Arcade" and (work/"glaze.mote").exists():
+                label = name+"-surface"
+                copy = work/(label+".mote")
+                doc = json.loads(copy.read_bytes())
+                material = snapshot["materials"][0 if name=="Cards" else 3]
+                params = material["inputs"]
+                params.update(coat_weight=.65, geometry_thin_walled=True, geometry_tangent=[1,0,0])
+                for key,val in [("base_color",[.06,.34,.78]),("base_metalness",.25),("specular_roughness",.58)]:
+                    if name=="Cards":
+                        node = params[key]["node"]
+                        material["nodes"][node]["inputs"]["in2"] = val
+                    else:
+                        params[key] = val
+                assert doc == snapshot
+                direct(work,label,copy,**settings)
+                cases.append((label,source,settings))
         replay(work,cases)
 
 

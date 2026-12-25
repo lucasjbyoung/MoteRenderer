@@ -2,6 +2,7 @@
 #include "output.h"
 #include "geometry_output.h"
 #include "import_model.h"
+#include "preset.h"
 #include "comparison.h"
 #include "image.h"
 #include "sky_input.h"
@@ -25,6 +26,9 @@ void writeSnapshot(const Snapshot &);
 using namespace mote;
 static const char *usage=R"(mote-render info
 mote-render schema
+mote-render preset NAME [--preset BUILTIN_OR_FILE] [--scene-size] [render options except --output]
+mote-render preset-check FILE.motepreset
+    Write a validated version 1 preset to stdout. Explicit settings override the preset.
 mote-render import-obj MODEL.obj [--units m|cm|mm|in|ft] [--up-axis y|z] [--normals authored|smooth|flat]
     [--colour-space linear|srgb] [--view perspective|front|top] [--textures relative|ignore] [--relink INDEX FILE.png]... [--report]
 mote-render import-gltf MODEL.gltf|MODEL.glb [--units m|cm|mm|in|ft] [--up-axis y|z] [--view perspective|front|top|camera]
@@ -42,7 +46,7 @@ mote-render environment MAP.exr
 mote-render texture IMAGE.png [--space srgb|linear|raw]
 mote-render texture IMAGE.exr --space hdr
 mote-render validate SCENE [render options except --output]
-mote-render render SCENE --output NEW_DIRECTORY [--backend metal|cpu]
+mote-render render SCENE --output NEW_DIRECTORY [--preset BUILTIN_OR_FILE] [--scene-size] [--backend metal|cpu]
     [--spp 1..65536] [--seed UINT32] [--format images|raw|all]
     [--width PIXELS --height PIXELS] [--light-sampling power|uniform] [--aovs none|geometry|sampling|all]
     [--noise-permille 0..1000] [--min-spp 1..65536] [--pilot-spp 4..256]
@@ -193,8 +197,9 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         putchar('\n');
         return 0;
     }
-    if (argc==2 && action=="schema") {
-        NSData *json=[NSJSONSerialization dataWithJSONObject:controls() options:NSJSONWritingSortedKeys error:nullptr];
+    if ((argc==2 && action=="schema") || (argc==3 && action=="preset-check")) {
+        NSDictionary *doc=action=="schema"?controls():readPreset([NSString stringWithUTF8String:argv[2]]);
+        NSData *json=[NSJSONSerialization dataWithJSONObject:doc options:NSJSONWritingSortedKeys error:nullptr];
         check(json!=nil,"Control schema encoding failed");
         fwrite(json.bytes,1,json.length,stdout);
         putchar('\n');
@@ -235,15 +240,21 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         return 0;
     }
 #endif
-    check((validate && argc>=3 && argc%2==1) || (action=="render" && argc>=5 && argc%2==1),usage);
+    bool composing=action=="preset",sceneSize=false;
+    check(((validate || composing) && argc>=3) || (action=="render" && argc>=5),usage);
+    NSDictionary *base=nil;
     NSDictionary *registry=controls()[@"render"];
     NSMutableDictionary *options=[NSMutableDictionary dictionary];
     fs::path target;
     std::set<std::string> seen;
-    for (int i=3;i<argc;i+=2) {
-        std::string key=argv[i],v=argv[i+1];
+    for (int i=3;i<argc;++i) {
+        std::string key=argv[i];
         check(seen.insert(key).second,"Repeated option");
-        if (key=="--output") { check(!validate,"No validation output"); target=v; continue; }
+        if (key=="--scene-size") { sceneSize=true; continue; }
+        check(++i<argc,usage);
+        std::string v=argv[i];
+        if (key=="--preset") { base=findPreset([NSString stringWithUTF8String:argv[i]]); continue; }
+        if (key=="--output") { check(!validate && !composing,"No output directory for this command"); target=v; continue; }
         check(key.rfind("--",0)==0 && key.find('_')==std::string::npos,"Invalid option");
         std::replace(key.begin(),key.end(),'-','_');
         NSString *name=[NSString stringWithUTF8String:key.c_str()+2];
@@ -260,18 +271,31 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             options[name]=@(value);
         }
     }
+    dimensionPair(options);
+    check(!sceneSize || !options[@"width"],"Do not combine scene size with fixed dimensions");
+    if (base) {
+        NSMutableDictionary *settings=[base[@"settings"] mutableCopy];
+        if (sceneSize) [settings removeObjectsForKeys:@[@"width",@"height"]];
+        [settings addEntriesFromDictionary:options];
+        options=settings;
+    }
+    options=renderSettings(options);
+    if (composing) {
+        auto name=[NSString stringWithUTF8String:argv[2]];
+        check(name,"Invalid preset name");
+        auto doc=presetDocument(@{@"version":@1,@"name":name,@"settings":options});
+        auto json=[NSJSONSerialization dataWithJSONObject:doc options:NSJSONWritingSortedKeys error:nullptr];
+        check(json && fwrite(json.bytes,1,json.length,stdout)==json.length,"Preset output failed");
+        putchar('\n');
+        return 0;
+    }
     check(validate || !target.empty(),"--output required");
-    for (NSString *name in registry)
-        if (!options[name] && registry[name][@"default"]) options[name]=registry[name][@"default"];
     std::string backend=[options[@"backend"] UTF8String],format=[options[@"format"] UTF8String];
     std::string aovs=[options[@"aovs"] UTF8String];
     uint spp=[options[@"spp"] unsignedIntValue],seed=[options[@"seed"] unsignedIntValue];
     bool stats=aovs=="sampling" || aovs=="all";
     uint noise=[options[@"noise_permille"] unsignedIntValue];
     uint w=[options[@"width"] unsignedIntValue],h=[options[@"height"] unsignedIntValue];
-#ifndef MOTE_EXR
-    check(aovs=="none" || format!="images","Auxiliary images require OpenEXR, choose raw or all");
-#endif
     auto start=Clock::now();
     auto ext=fs::path(argv[2]).extension();
     Snapshot s;

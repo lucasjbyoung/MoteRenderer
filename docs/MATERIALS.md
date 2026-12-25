@@ -6,6 +6,7 @@ Use the optional layered build to render an OpenPBR Surface on CPU or Metal. The
 
 | Entry point | Supported path | Boundary |
 |---|---|---|
+| [Mac material inspector](INTERFACES.md#editing-openpbr-materials) | All 41 socket controls, literal edits and glTF base colour, metalness and roughness multipliers | Other connected inputs display their source node. No graph rewiring |
 | Native CLI and MCP | Typed OpenPBR graphs, scalar and vector displacement, numeric edits, connections, role-checked images, all 41 sockets | Bounded RGB program and one UV set per material |
 | MaterialX CLI and MCP | Version 1.39 XML through the pinned SDK, standard node graphs, interfaces, image labels, canonical export | Selected terminal or bounded look, optional approximate Standard Surface conversion, no XML-driven file reads or executable code |
 | Standalone USD and Hydra | Explicit mtlx terminal, direct pattern nodes, primvars, PNG and linear EXR, optional external XML via upstream usdMtlx | Separate parser. Fewer defaults and compound nodes than the XML route |

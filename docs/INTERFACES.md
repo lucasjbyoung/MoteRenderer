@@ -21,14 +21,64 @@ Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mo
 
 - **Render** selects Metal or the CPU reference. The display itself requires Metal. The [registry](../src/controls.h) supplies the same seed, sampler, depth, roulette, adaptive and light sampling settings as the CLI. External scenes start at 32 samples per pixel. The bundled still lifes use 1,024 and Studio uses 128. The app enables geometry passes initially. The film keeps the authored frustum when changing resolution. The lock uses the original aspect ratio.
 - **Live updates** submits the latest edit after 350 ms of inactivity. Turn it off to make a group of changes before rendering. Undo retains up to 32 edits. Reset restores the original scene and initial settings. The progress count in adaptive mode is a ceiling across pixels. Pilot work contributes time but no beauty samples. The remaining time estimate is for fixed sampling only.
-- **Camera** adjusts eye, horizontal field of view, film shift, focus and pupil radius. **Selection** edits object translation, material assignment and ray visibility, rectangle position and RGB emission, and basic surface properties. Changes to a shared material affect all its users. The colour picker converts to linear RGB. Glass absorption is per metre. OpenPBR graphs render with the optional layered build. Use the [MaterialX tools](MATERIALS.md) to author them.
+- **Camera** adjusts eye, horizontal field of view, film shift, focus and pupil radius. **Selection** edits object translation, material assignment and ray visibility, rectangle position and RGB emission, and basic surface properties. Changes to a shared material affect all its users. The colour picker converts to linear RGB. Glass absorption is per metre. Use the layered build to [edit OpenPBR inputs](#editing-openpbr-materials) and the [MaterialX tools](MATERIALS.md) to author graphs.
 - **Image** supports pinch, double click, zoom buttons and dragging a magnified image. Hover to inspect scene-linear RGB. The beauty menu also shows normals, compressed depth and false-colour object and material IDs from the pinhole [geometry passes](#geometry-passes). A click on a finished image with geometry selects the centre-ray object. IDs are local to this scene. Zoom and exposure are display controls. After a second same-size beauty frame, use the split rectangle and drag to compare the previous and current images.
 - **Export** writes the last completed beauty, even while a replacement is in progress. PNG uses the standard Reinhard and sRGB preview. EXR uses RGB half and the raw file is little-endian RGBA32F with opaque alpha. Display EV, wipes and auxiliary visualisations stay out of the exports. Click the saved filename to reveal it. A `.mote` copy stores the current [v1 snapshot](#snapshot-v1), including camera and resolution. It omits job settings, history and view state. The purple dot marks unsaved scene edits.
 - **Automation** uses that snapshot and the same render settings with the [CLI](#cli) or [MCP](#mcp). Register a saved scene explicitly with `--scene`. The app adds no renderer parameters or network service. MCP works with its own authorised scene catalogue and jobs. It cannot drive a running app window.
 
+### Render presets
+
+The app, CLI and [MCP server](#mcp) share [the same presets](../src/controls.h) and [native validation](../src/preset.h). **Draft** takes 8 samples per pixel, **Balanced** 128 and **Final** 1,024. **Adaptive** has a ceiling of 512 spp, a 16-sample pilot, a 4-sample minimum and a noise target of 35 per mille. All four use Metal, stratification, seed 42, depth 10, roulette from 3, power-weighted light sampling, geometry passes, all available formats and the current scene size. These starting points carry no convergence guarantee.
+
+- In **Render**, pick a preset or use **+** to save the current settings. Include resolution for a fixed image size. Otherwise the preset keeps the current dimensions. A size change preserves the camera frustum and marks the scene edited. Undo reverses the whole application. **Reset Render Settings** restores the initial options and dimensions while keeping camera, lights and materials.
+- **Manage Presets** opens the library. Review settings before applying, import a copy, export a file, replace a saved entry with the current options or delete it. The app keeps up to 64 custom files in `~/Library/Application Support/Mote/Presets/`. Reopening the manager reloads the library and reports skipped files. A saved scene retains its dimensions. Save the job settings separately to reuse them.
+- In **Passes**, choose auxiliary data and output formats. **Export → Render Set** creates a new folder with `render.motepreset` and the chosen `frame.*` files from the last completed render. Geometry enables picking. With `format=all`, `aovs=all` and OpenEXR, expect PNG, RGBA, RGB EXR, raw and EXR geometry, and raw and EXR sampling statistics. Without OpenEXR, auxiliary output requires `raw` or `all`. Individual exports remain available. Check **Include the scene and its embedded assets for replay** to add `scene.mote` from that same completed job. The default omits the source. Check rights to any included assets before sharing.
+
+From the repository root, compose, inspect and use a preset as follows.
+
+```sh
+build/mote-render preset "Dailies" --preset Adaptive --spp 128 --min-spp 16 --aovs all >build/Dailies.motepreset
+build/mote-render preset-check build/Dailies.motepreset
+build/mote-render validate fixtures/studio.mote --preset build/Dailies.motepreset
+build/mote-render render fixtures/studio.mote --preset build/Dailies.motepreset --spp 64 --output build/review
+```
+
+Use a fresh output directory. Explicit flags take precedence regardless of their position. Use `--width` and `--height` together, or `--scene-size` to ignore stored dimensions. Without a base the CLI starts from [render defaults](#render-controls) including `format=images` and `aovs=none`. A version 1 `.motepreset` is a JSON object with exactly `version`, `name` and `settings`. Use a nonempty name of at most 64 UTF-16 units without control characters or surrounding whitespace. Include all 12 non-size controls and optionally the size pair. The file limit is 16 KiB. The preset cannot set scene paths, output destinations, display exposure or camera transforms.
+
+MCP advertises the catalogue through `mote_info.presets` and the schema via `mote_describe` with `section=preset`. Clients use labels. The operator can pin read-only files at startup using repeated `--preset` flags. Saving is session-only unless the operator grants read, create, replace and delete access to `*.motepreset` files in an existing dedicated directory.
+
+```sh
+mkdir -p build/mcp-presets
+python3 tools/mote_mcp.py --scene fixtures/studio.mote --preset build/Dailies.motepreset --preset-store build/mcp-presets
+```
+
+Example tool arguments in order, using the completed job number returned by `mote_render` in place of `1`.
+
+| Tool | Arguments |
+|---|---|
+| `mote_preset` | `{"action":"list"}` |
+| `mote_preset` | `{"action":"save","name":"Review","base":"Dailies","settings":{"spp":64},"dry_run":true}` |
+| `mote_preset` | `{"action":"save","name":"Review","base":"Dailies","settings":{"spp":64}}` |
+| `mote_preset` | `{"action":"inspect","name":"Review"}` |
+| `mote_validate` | `{"scene":"studio","preset":"Review","scene_size":true,"seed":7}` |
+| `mote_render` | `{"scene":"studio","preset":"Review","scene_size":true,"seed":7}` |
+| `mote_status` | `{"job":1}` |
+| `mote_preset` | `{"action":"save","job":1,"name":"Review","replace":true}` |
+| `mote_preset` | `{"action":"remove","name":"Review","dry_run":true}` |
+
+`inspect` returns a portable `document`. Supply that whole object to `save`, or use a new name and partial `settings` over a `base`, completed `job` or MCP defaults. Use `scene_size:true` to omit dimensions. Changing a saved preset requires `replace:true`. Remove `dry_run` from the last call to delete it. Built-ins and pinned files are immutable. Jobs freeze resolved settings and preserve their own scene revision. A later replacement or deletion leaves the job unchanged.
+
+Use one writer per directory. The server loads up to 64 saved files at startup and rejects invalid files, symlinks and duplicate names in the store. It checks for changed file contents before replacement or deletion. There is no live directory synchronisation or interprocess locking. MCP has no automatic access to the app library.
+
+### Editing OpenPBR materials
+
+In a [layered build](MATERIALS.md), choose an OpenPBR material in the outline. Nine groups expose the 41 registered inputs. Enter linear RGB values, use the colour picker, set a scalar or flag, or override a geometric direction with a nonzero vector. Reset an authored literal to use the renderer default. Changes affect all users of the material. A short batch of changes is checked on a worker before it enters the undo history. A render request during validation waits for the result. Invalid edits leave the previous scene and film intact.
+
+Linked inputs display the node name. For Mote’s glTF multiply nodes the base colour, metalness and roughness controls change the texture multiplier. For example, on the Cards fixture use `mote_edit` with `{"op":"replace","path":"/materials/0/nodes/tint/inputs/in2","value":[0.06,0.34,0.78]}` in `changes`. Use `/materials/0/inputs/coat_weight` to add or replace a literal. Other graph connections are read-only in this inspector. Use the [graph tools](MATERIALS.md) for rewiring.
+
 ### Explore
 
-After rendering, click **Explore** or press ⌘4. Choose **Orbit**, **Pan** or **Dolly** and drag the image. Pinch to dolly. The inspector shows a reference to the last completed render, precise steps, eye position and focus. **Reset view** starts again at the render camera. Click an object in the settled preview or outline, then press **F** or double-click to frame it. **Entire scene** fits visible mesh bounds. This uses original mesh points before displacement. No light geometry enters the bounds.
+Click **Explore** or press ⌘4. During a render, choose **Keep Rendering** or **Stop & Explore**. Stopping discards the unfinished samples. Returning keeps the last completed film. Start a new render to sample again. Choose **Orbit**, **Pan** or **Dolly** and drag the image. Pinch to dolly. The inspector shows a reference to the last completed render, precise steps, eye position and focus. **Reset view** starts again at the render camera. Click an object in the settled preview or outline, then press **F** or double-click to frame it. **Entire scene** fits visible mesh bounds. This uses original mesh points before displacement. No light geometry enters the bounds.
 
 The preview uses Metal even with CPU selected for final rendering. It caps the longer side at 640 pixels, takes two samples per pixel during motion and refines to 256 when stationary. The time in the footer measures the latest update through UI publication. Geometry picking resumes at 32 samples. **Return** or Escape restores the render and image transform. **Use View** applies the camera in one undoable edit and respects Live updates. **Set & Render** (⌘R) applies it and renders immediately. Exports still use the completed film or the committed camera.
 
@@ -109,7 +159,7 @@ Only operator-registered PNG labels for the matching role are offered. `dry_run`
 
 `make app-usd` adds the existing local headless USD executable to the bundle. Use Open or drop a trusted `.usd`, `.usda` or `.usdc` stage, confirm access to referenced files and export a converted snapshot if needed. The [standalone translation limits](USD.md#translation-contract) apply. The helper still depends on the separately built local libraries. `make app` and `make test-app` rebuild the normal bundle without the USD helper.
 
-On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed by `python3 tests/mac_app.py`. Use `python3 tests/mac_app.py --launch-model` to exercise cancelling the initial GLB preview and returning to Atelier. Keep the test window visible and run GUI suites one at a time. `MOTE_CAPTURE=1 python3 tests/mac_app.py` optionally saves eleven window captures to ignored `build/app-captures/`. The [test driver](../app/AppChecks.swift) targets its own window in an isolated run, renders the examples and exercises cancellation, edits, failed opens and export. [Python](../tests/mac_app.py) compares results to independent CLI and MCP runs. See [measurements](RESULTS.md#native-macos-workspace).
+On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed by `python3 tests/mac_app.py`. Use `python3 tests/mac_app.py --launch-model` to exercise cancelling the initial GLB preview and returning to Atelier. Use `python3 tests/mac_app.py --field` separately for [instanced framing](RESULTS.md#large-scene-framing). Keep the test window visible and run GUI suites one at a time. `MOTE_CAPTURE=1 python3 tests/mac_app.py` optionally saves 14 window captures in the layered build or 12 in the baseline to ignored `build/app-captures/`. The [test driver](../app/AppChecks.swift) targets its own window in an isolated run, renders the examples and exercises cancellation, edits, failed opens and export. [Python](../tests/mac_app.py) compares results to independent CLI and MCP runs. See [measurements](RESULTS.md#native-macos-workspace).
 
 The app has one render camera and two completed frames. General asset repair, graph editing, multi-document workflows, display colour management beyond sRGB, comprehensive accessibility testing and binary distribution remain open.
 
@@ -300,12 +350,12 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.5.0 exposes eleven baseline tools and adds `mote_import_3ds`, `mote_import_obj` and `mote_import_gltf` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.6.0 exposes twelve baseline tools and adds `mote_import_3ds`, `mote_import_obj` and `mote_import_gltf` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|
-| mote_info | Build capabilities, scene names and origins, frozen texture and environment names, session limits, revision list and schema version |
-| mote_describe | Optional section all, render, snapshot, comparison, performance, import_3ds, import_obj, import_gltf, navigate or openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
+| mote_info | Build capabilities, scene names and origins, frozen texture and environment names, preset catalogue, session limits, revision list and schema version |
+| mote_describe | Optional section all, render, preset, snapshot, comparison, performance, import_3ds, import_obj, import_gltf, navigate or openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
 | mote_inspect | scene, optional revision, path, view, offset and limit. Default view authored preserves omitted fields. resolved fills optional camera, material and instance defaults. [snapshot](#saving-a-revision) returns exact .mote bytes. Omit path for root. Follow next for arrays, default 64 and maximum 1,024 items per page. Large items return a hint to select a narrower path |
 | mote_edit | scene, optional revision and dry_run, and 1–256 ordered changes. Check the whole edited copy. On success return a new revision, or null for a dry run |
 | mote_navigate | scene, optional revision, dry_run, frame, target, yaw, pitch, pan_x, pan_y, dolly. Returns effective settings and camera, publishing a revision unless previewing |
@@ -313,7 +363,8 @@ Server 0.5.0 exposes eleven baseline tools and adds `mote_import_3ds`, `mote_imp
 | mote_import_obj | Optional. scene, units, up_axis, view, textures, normals, colour_space, relink and dry_run. Returns an [OBJ report](#obj-and-gltf-import) and optional revision |
 | mote_import_gltf | Optional. scene, units, up_axis, view, textures, shading, relink, relink_packed and dry_run. Returns a [glTF or GLB report](#obj-and-gltf-import) and optional revision |
 | mote_materialx | Optional. scene and action library, looks, inspect, apply or export. Select one terminal or a [look](MATERIALS.md#looks-and-collections) with geometry mappings. Discover categories and definitions, bind labelled textures, validate XML and edit a private revision. [Examples and limits](MATERIALS.md#materialx-workflow-over-mcp) |
-| mote_validate | scene, optional revision and render settings. Returns validity, native report, resolved render settings and common inactive controls with reasons |
+| mote_preset | action list, inspect, save or remove. [Use a document, settings, base or completed job](#render-presets). Supports dry_run and explicit replacement |
+| mote_validate | scene, optional revision, preset, scene_size and render settings. Returns validity, native report, resolved render settings and common inactive controls with reasons |
 | mote_render | Same arguments as validate. Starts a job tied to that immutable revision and returns its number and settings |
 | mote_status | job, returns completed samples, state, settings, performance, available diagnostics and outputs |
 | mote_compare | reference and candidate job numbers, optional region. Returns [linear RGB error metrics](#performance-and-linear-comparison) |

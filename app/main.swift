@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenPrimary]
         window.delegate = self
+        model.documentWindow = window
         let root = NSHostingView(rootView:WorkspaceView(model:model))
         root.sizingOptions = []
         window.contentView = root
@@ -64,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             a.runModal()
             return .terminateCancel
         }
-        if model.modified && !model.testing {
+        if (model.modified || model.surfaceDraft != nil) && !model.testing {
             let a = NSAlert()
             a.messageText = "Discard unsaved scene edits and quit?"
             a.addButton(withTitle:"Cancel")

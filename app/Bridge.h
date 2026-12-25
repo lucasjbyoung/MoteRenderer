@@ -11,6 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,readonly,nullable) NSData *geometry;
 @property(nonatomic,readonly) NSUInteger width, height, samples;
 @property(nonatomic,readonly) double gpuMilliseconds;
+- (BOOL)writePassesAt:(NSString *)folder format:(NSString *)format error:(NSError **)error;
 - (BOOL)encodeAt:(NSString *)stem error:(NSError **)error;
 @end
 
@@ -21,6 +22,7 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 
 @interface MRViewport : NSObject
 @property(nonatomic,readonly) MRPose *initial;
+- (BOOL)prepareFramingWithError:(NSError **)error;
 - (nullable instancetype)initWithScene:(NSDictionary<NSString *,id> *)scene
                               settings:(NSDictionary<NSString *,id> *)settings error:(NSError **)error;
 - (nullable MRPose *)moveFrom:(MRPose *)base options:(NSDictionary<NSString *,id> *)options error:(NSError **)error;
@@ -35,6 +37,9 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 - (nullable MRImage *)preview:(MRViewport *)viewport pose:(MRPose *)pose
                       samples:(NSUInteger)samples error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)options;
++ (NSDictionary<NSString *,id> *)presetRegistry;
++ (nullable NSDictionary<NSString *,id> *)validatedPreset:(NSDictionary<NSString *,id> *)document error:(NSError **)error;
++ (NSDictionary<NSString *,NSDictionary *> *)surfaceSockets;
 + (BOOL)hasEXR;
 + (BOOL)validate:(NSDictionary<NSString *,id> *)scene error:(NSError **)error;
 - (nullable MRImage *)render:(NSDictionary<NSString *,id> *)scene

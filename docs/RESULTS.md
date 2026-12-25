@@ -1092,3 +1092,28 @@ From a clean source export without optional SDKs, `make -j5 HAVE_EXR=no test-app
 Sphere and room relative linear L2 were 0.00005036 and 0.00000104. The half EXR checks passed for 64,000 and 19,200 pixels. `python3 bench/atelier.py --glaze` gave relative RMS L2 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp against 8,192 spp at 320 × 200. All four 720 × 450 replays at 64 spp matched. The convergence run overlapped the separate screen capture run, so its timing is excluded.
 
 Open work includes larger production files, memory pressure, more exporters, alpha, normal maps, original light rigs, deformation and animation. Neither identical input mappings nor film replay within Mote establish visual parity with another renderer.
+
+## Render presets and material editing
+
+2026-12-25 · Apple M5 Max, 128 GiB, arm64 macOS 27.4, Xcode 27.3, Apple Clang 21 `-O2 -ffp-contract=off` with ARC, Swift 6.4.4 in Swift 5 mode `-O`, Python 3.13.12, layered build with OpenEXR 3.5.5. Local wall times include scheduling and other work on the machine. Timings below are observations, never test thresholds.
+
+- `python3 tests/interfaces.py --presets` and `make -j5 test` passed. [The preset suite](../tests/presets.py) covers all 14 settings, four defaults, changed output, explicit overrides, invalid combinations, completed job capture, immutable names, dry runs, replacement, deletion, restart and disk changes. Studio at 96 × 72, 16 spp, seed 4294967295, independent, uniform, depth 6, roulette 5, minimum 3, pilot 7, noise 70 per mille and all passes matched byte for byte between CLI and MCP for each backend separately.
+- `make -j5 test-app` exercised the real window. Studio preset write, read and apply took 0.96 ms. 192 × 144 Metal at 24 spp maximum, seed 151, independent, uniform, depth 8, roulette 4, minimum 3, pilot 8 and noise 50 per mille took 23.77 ms total. After switching presets and resetting, re-rendering the opt-in scene and settings from **Render Set** reproduced all seven files byte for byte. The default export omitted source. An existing folder survived repeat export. Invalid and duplicate presets left the active shot intact. The harness uses an isolated library.
+- Cards and Galleria at 960 × 600, 32 spp Metal, seed 42, geometry passes. Edited linear base colour (0.06, 0.34, 0.78), metalness 0.25, roughness 0.58, coat weight 0.65, thin wall enabled and tangent (1, 0, 0). Validation with debounce took 69.03 and 72.59 ms. Total renders took 149.32 and 219.04 ms. Films changed from the originals. Independent MCP edits of the source graphs matched both saved snapshots and both raw app and CLI films. The mapped graph retained its links. Zero tangent rejected, reset, undo, redo and a simultaneous preset change passed. The test checks 41 exposed sockets and exercises six, with no claim of general graph editing.
+- On Studio, 640 × 480 Metal with a 65,536 spp request, **Keep Rendering** preserved the active job. **Stop & Explore** reached the first free view in 22.89 ms after sheet dismissal. Returning preserved the previous 128 spp image and the requested budget. No sample resumption.
+- `make -j5 test-cli-usd`, `make -j5 test-record`, `make -j5 test-viewer`, `make -j5 test-blender`, `make -j5 test-blender-ui` and `python3 tests/studio_exchange.py` passed in their isolated environments. Original sphere, room, thin lens and fog relative linear L2 were 0.00005036, 0.00000104, 0.00000030 and 0.00000040. Both previews and RGB half EXR headers checked. `python3 bench/atelier.py --glaze` at 320 × 200 versus 8,192 spp returned RMS relative L2 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp. Median Metal times 103.944, 357.312 and 1,455.253 ms. No error limit changes.
+- `make -j5 app-usd`, `python3 tests/mac_app.py --launch-model` and `python3 tests/mac_app.py --field` passed, including a real USD render. A clean index export with `make -j5 HAVE_EXR=no test-app` also passed. A supplementary screen capture run lost access to a window mid-run. The complete in-app checks and file comparisons passed independently of capture.
+
+### Large scene framing
+
+`python3 fixtures/interchange.py build/models --field` generates Field. `python3 tests/mac_app.py --field` opens it separately. One indexed 2,208-triangle mesh, 512 transformed instances, 1,130,496 instanced faces. The 960 × 600, 32 spp Metal image with seed 42 and geometry passes matched CLI and MCP exactly. Scene fit with 11° yaw and object 245 matched CLI camera records. Two launches per version, each with ten successive scene fits plus 1° yaw at 640 × 400.
+
+| Observation | Before | Cached |
+|---|---|---|
+| Main-thread median per fit and submission, ms | 2.643 / 2.616 | 0.039 / 0.042 |
+| Worker through UI publication at 2 spp, median ms | 9.63 / 9.21 | 10.00 / 9.40 |
+| Explore entry, ms | 117.29 / 119.57 | 105.67 / 110.76 |
+| GLB conversion, ms | 9.25 / 9.44 | 9.58 / 9.41 |
+| Peak child RSS, MiB | 289.0 / 289.0 | 298.5 / 288.5 |
+
+The timing reduction applies to main-thread framing. Worker times exclude drawable presentation and show no reliable improvement. This measures repeated geometry and pre-displacement bounds. Large unique meshes and displaced bounds need separate checks.

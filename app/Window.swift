@@ -20,6 +20,8 @@ private struct Header: View {
             Tool("sidebar.right","Toggle inspector (⌘2)") { model.showRight.toggle() }
             VerticalRule().frame(height:20)
             Menu {
+                Button("Render Set…") { model.exportSet() }.disabled(model.completed == nil)
+                Divider()
                 ForEach([Output.png,.exr,.rgba,.mote],id:\.self) { type in
                     if type == .mote { Divider() }
                     Button(type.label + "…") { model.export(type) }
@@ -121,10 +123,10 @@ private struct ViewControls: View {
             Button { model.explore() } label: {
                 HStack(spacing:6) {
                     Image(systemName:"rotate.3d").font(.system(size:13,weight:.medium))
-                    Text("Explore").font(Theme.label)
+                    Text(model.rendering ? "Explore…" : "Explore").font(Theme.label)
                 }.padding(.horizontal,9).frame(height:27).foregroundStyle(Theme.accent).well()
-            }.buttonStyle(.plain).help("Orbit, pan and dolly in a free view (⌘4)")
-                .disabled(model.rendering || model.loading || model.source == nil)
+            }.buttonStyle(.plain).help(model.rendering ? "Stop this render to explore the scene (⌘4)" : "Orbit, pan and dolly in a free view (⌘4)")
+                .disabled(model.loading || model.source == nil || model.surfaceDraft != nil)
             VerticalRule().frame(height:17)
             HStack(spacing:0) {
                 Tool("minus","Zoom out",size:11) { model.zoom = max(1,model.zoom/1.25) }.disabled(model.zoom <= 1)
@@ -313,6 +315,7 @@ struct WorkspaceView: View {
             }
             return true
         }
+        .sheet(isPresented:$model.presetSheet) { PresetSheet(model:model) }
         .sheet(item:$model.importer,onDismiss:{
             // A model opened from Finder can be the very first document.
             if model.source == nil && !model.loading && model.importer == nil && model.error == nil {

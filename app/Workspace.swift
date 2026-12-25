@@ -44,6 +44,7 @@ struct Shot {
     static var defaults: Record {
         var defaults = registry.compactMapValues { $0["default"] }
         defaults["aovs"] = "geometry"
+        defaults["format"] = "all"
         return defaults
     }
     var triangles: Int {
@@ -95,6 +96,11 @@ final class Workspace: ObservableObject {
     private var generation = 0
     private var job: MRJob?
     private var pending: DispatchWorkItem?
+    private let surfaceQueue = DispatchQueue(label:"Mote.Surface",qos:.userInitiated)
+    private var surfaceCheck: DispatchWorkItem?
+    private var surfaceGeneration = 0
+    private var renderAfterSurface = false
+    @Published private(set) var surfaceDraft: [Int:Record]?
     private var undoStack: [Shot] = []
     private var redoStack: [Shot] = []
     private var original: Shot?
@@ -115,7 +121,12 @@ final class Workspace: ObservableObject {
     @Published private(set) var firstPreview: Double?
     @Published private(set) var modified = false
     @Published var importer: ModelImport?
+    @Published var presetSheet = false
+    @Published var presetLibrary = PresetLibrary()
+    @Published var savingPreset = false
     @Published private(set) var importReport: Record?
+    private var objectLabels: [String] = []
+    private var materialLabels: [String] = []
     @Published var selection: Selection?
     @Published var panel = Panel.render
     @Published var pass = Pass.beauty
@@ -142,6 +153,8 @@ final class Workspace: ObservableObject {
     @Published private(set) var viewPose: MRPose?
     @Published private(set) var viewElapsed = 0.0
     @Published var gesture = ViewGesture.orbit
+    weak var documentWindow: NSWindow?
+    private(set) var interruption: NSAlert?
     private var viewport: MRViewport?
     private var renderingView = false
     private var requestedView: (MRPose, Int)?
@@ -149,18 +162,18 @@ final class Workspace: ObservableObject {
     private var savedPass = Pass.beauty
     private var savedZoom = 1.0
     private var savedPan = CGSize.zero
-    var canUndo: Bool { !undoStack.isEmpty }
+    var canUndo: Bool { surfaceDraft != nil || !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
     var basis = CGSize(width:1,height:1)
     var canCompare: Bool {
         guard let a = completed?.image, let b = previous?.image else { return false }
         return !exploring && !rendering && a.width == b.width && a.height == b.height && pass == .beauty
     }
-    var useGeometry: Bool { shot.options["aovs"] as? String == "geometry" }
+    var useGeometry: Bool { ["geometry","all"].contains(shot.options["aovs"] as? String ?? "") }
     var isAtelier: Bool { ["Atelier","Jade","Inlay"].contains(exampleName ?? "") }
 
     func objectName(_ i: Int) -> String {
-        if let names = importReport?["objects"] as? [String], names.indices.contains(i) { return names[i] }
+        if objectLabels.indices.contains(i) { return objectLabels[i] }
         if isAtelier {
             return ["Backdrop","Left plinth","Left trim","Right plinth","Right trim","Fluted vase","Glass bowl","Brass sphere","Clay sphere","Small sphere"][i]
         }
@@ -169,8 +182,8 @@ final class Workspace: ObservableObject {
         return "Object \(i+1)"
     }
     func materialName(_ i: Int) -> String {
-        if let names = importReport?["materials"] as? [String], names.indices.contains(i) {
-            return "\(names[i]) · \(i+1)"
+        if materialLabels.indices.contains(i) {
+            return "\(materialLabels[i]) · \(i+1)"
         }
         if isAtelier {
             return ["Midnight","Slate","Brass",exampleName == "Atelier" ? "Clear glass" : "Jade glass",
@@ -230,7 +243,7 @@ final class Workspace: ObservableObject {
             }
             if !(testing && url == testStage) && !confirmUSD() { return }
         }
-        if modified && !testing {
+        if (modified || surfaceDraft != nil) && !testing {
             let a = NSAlert()
             a.messageText = "Discard unsaved scene edits?"
             a.informativeText = "Choose Cancel to keep working or save a copy."
@@ -249,9 +262,13 @@ final class Workspace: ObservableObject {
                 let title = url.deletingPathExtension().lastPathComponent
                 let demo = Self.examples.contains(title) && url == Self.example(title)
                 if demo { next.options["spp"] = title == "Studio" ? 128 : 1024 }
+                // Bridge label arrays once, away from the outline and the main thread.
+                let objects = converted?.report["objects"] as? [String] ?? []
+                let materials = converted?.report["materials"] as? [String] ?? []
                 let triangles = next.triangles
                 DispatchQueue.main.async { [self, next] in
                     guard generation == token else { return }
+                    objectLabels = objects; materialLabels = materials
                     selection = nil; panel = .render; importReport = converted?.report
                     shot = next; original = next; triangleCount = triangles
                     basis = CGSize(width:next.width,height:next.height)
@@ -311,7 +328,30 @@ final class Workspace: ObservableObject {
     // A free view lives outside the render film, undo stack and saved document.
     // There is at most one submitted Metal preview and one pending pose.
     func explore() {
-        guard !exploring, !rendering, !loading, source != nil else { return }
+        guard !exploring, !loading, source != nil, surfaceDraft == nil, interruption == nil else { return }
+        guard rendering else { enterView(); return }
+        guard let documentWindow, documentWindow.attachedSheet == nil else { return }
+        let token = generation
+        let alert = NSAlert()
+        alert.messageText = "Stop rendering and explore?"
+        alert.informativeText = "The unfinished samples will be discarded. " + (completed == nil
+            ? "Return to the camera to start a new render."
+            : "Your last completed image will still be available.")
+        alert.addButton(withTitle:"Keep Rendering")
+        let stop = alert.addButton(withTitle:"Stop & Explore")
+        stop.hasDestructiveAction = true
+        interruption = alert
+        alert.beginSheetModal(for:documentWindow) { [weak self] choice in
+            guard let self else { return }
+            self.interruption = nil
+            // A confirmation only applies to the job that opened the sheet.
+            guard choice == .alertSecondButtonReturn, self.generation == token,
+                  self.surfaceDraft == nil else { return }
+            self.enterView()
+        }
+    }
+    private func enterView() {
+        if rendering { phase = "Cancelled" }
         invalidate()
         savedPass = pass; savedZoom = zoom; savedPan = pan
         pass = .beauty; comparing = false; fit(); exploring = true
@@ -319,6 +359,7 @@ final class Workspace: ObservableObject {
         queue.async { [self] in
             do {
                 let session = try MRViewport(scene:request.scene,settings:request.settings)
+                try session.prepareFraming()
                 DispatchQueue.main.async { [self] in
                     guard exploring && token == generation else { return }
                     viewport = session
@@ -404,7 +445,54 @@ final class Workspace: ObservableObject {
             edit { $0.scene["camera"] = pose.camera }
         }
     }
+    // Validate a batch of literal edits on the renderer's native snapshot path.
+    // A rejected edit never changes the document, history or completed film.
+    func editInput(_ index:Int,_ key:String,_ value:Any?) {
+        guard !exploring && !loading, source != nil,
+              let field = SurfaceInput.all.first(where:{$0.id == key}) else { return }
+        var draft = surfaceDraft ?? [:]
+        let materials = shot.materials
+        guard materials.indices.contains(index), materials[index]["kind"] as? String == "open_pbr_surface" else { return }
+        var material = draft[index] ?? materials[index]
+        do { try field.assign(value,in:&material) }
+        catch { self.error = error.localizedDescription; return }
+        draft[index] = material
+        validateSurface(draft)
+    }
+    private func validateSurface(_ draft:[Int:Record]) {
+        surfaceDraft = draft
+        var candidate = shot.scene
+        var materials = shot.materials
+        for (index,material) in draft { materials[index] = material }
+        candidate["materials"] = materials
+        surfaceCheck?.cancel()
+        pending?.cancel()
+        surfaceGeneration += 1
+        let token = surfaceGeneration
+        let task = DispatchWorkItem { [weak self,candidate,materials] in
+            do {
+                try MREngine.validate(candidate)
+                DispatchQueue.main.async {
+                    guard let self, token == self.surfaceGeneration else { return }
+                    let submit = self.renderAfterSurface
+                    self.surfaceDraft = nil
+                    self.edit { $0.scene["materials"] = materials }
+                    if submit { self.render() }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard let self, token == self.surfaceGeneration else { return }
+                    self.surfaceDraft = nil; self.surfaceCheck = nil; self.renderAfterSurface = false
+                    self.error = error.localizedDescription
+                }
+            }
+        }
+        surfaceCheck = task
+        surfaceQueue.asyncAfter(deadline:.now()+0.06,execute:task)
+    }
     func invalidate() {
+        surfaceGeneration += 1; surfaceCheck?.cancel(); surfaceCheck = nil; renderAfterSurface = false
+        if surfaceDraft != nil { surfaceDraft = nil }
         leaveView()
         generation += 1; pending?.cancel(); pending = nil
         job?.cancel(); job = nil
@@ -416,6 +504,7 @@ final class Workspace: ObservableObject {
         phase = "Cancelling"; job?.cancel()
     }
     func render() {
+        if surfaceDraft != nil { renderAfterSurface = true; return }
         guard source != nil && !loading else { return }
         if exploring {
             guard viewPose != nil else { return }
@@ -469,12 +558,24 @@ final class Workspace: ObservableObject {
         undoStack.append(shot)
         if undoStack.count > 32 { undoStack.removeFirst() }
         redoStack.removeAll()
+        // An unrelated edit can arrive before the material check completes.
+        // Recheck the pending sockets against the new scene and keep a queued render.
+        let draft = surfaceDraft, submit = renderAfterSurface
         body(&shot)
         if scene { revision += 1; shot.revision = revision }
         changed()
+        if let draft {
+            renderAfterSurface = submit
+            validateSurface(draft)
+        }
     }
     func undo(_ redo: Bool = false) {
         guard !exploring && !loading else { return }
+        if surfaceDraft != nil {
+            surfaceCheck?.cancel(); surfaceCheck = nil; surfaceGeneration += 1
+            surfaceDraft = nil; renderAfterSurface = false
+            return
+        }
         if redo {
             guard let next = redoStack.popLast() else { return }
             undoStack.append(shot); shot = next
@@ -484,8 +585,23 @@ final class Workspace: ObservableObject {
         }
         changed()
     }
+    func applyPreset(_ preset: RenderPreset?) {
+        guard let original else { return }
+        var values = preset?.settings ?? original.options
+        let width = values.removeValue(forKey:"width") as? Int ?? (preset == nil ? original.width : shot.width)
+        let height = values.removeValue(forKey:"height") as? Int ?? (preset == nil ? original.height : shot.height)
+        let resize = width != shot.width || height != shot.height
+        guard resize || !NSDictionary(dictionary:values).isEqual(to:shot.options) else { return }
+        edit(scene:resize) { copy in
+            copy.options = values
+            if resize { copy.scene["width"] = width; copy.scene["height"] = height }
+        }
+    }
     func restore() {
-        if let original { edit(scene:false) { $0 = original } }
+        if let original {
+            surfaceDraft = nil
+            edit(scene:false) { $0 = original }
+        }
     }
     func toggleVisibility(_ index:Int) {
         let mask = original?.instances[index]["mask"] as? Int ?? 255
@@ -509,6 +625,46 @@ final class Workspace: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.35,execute:work)
         }
     }
+    func exportSet() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Export Here"
+        panel.message = "Choose a location for a new folder with the last completed render and its settings."
+        let include = NSButton(checkboxWithTitle:"Include the scene and its embedded assets for replay",target:nil,action:nil)
+        include.sizeToFit()
+        panel.accessoryView = include
+        panel.isAccessoryViewDisclosed = true
+        guard panel.runModal() == .OK, let parent = panel.url else { return }
+        var counter = 1
+        var name = title + " Render"
+        while FileManager.default.fileExists(atPath:parent.appendingPathComponent(name).path) {
+            counter += 1
+            name = title + " Render " + String(counter)
+        }
+        saveSet(to:parent.appendingPathComponent(name),includeScene:include.state == .on)
+    }
+    func saveSet(to url:URL,includeScene:Bool = false) {
+        guard !saving, let frame = completed else { return }
+        guard !url.resolvingSymlinksInPath().path.hasPrefix(Bundle.main.bundlePath + "/") else {
+            error = "Choose a folder outside the Mote application."
+            return
+        }
+        let file = source
+        saving = true
+        DispatchQueue.global(qos:.userInitiated).async {
+            do {
+                try frame.writeSet(to:url,includeScene:includeScene)
+                DispatchQueue.main.async { [self] in
+                    saving = false
+                    if file == source { lastExport = url }
+                }
+            } catch {
+                DispatchQueue.main.async { [self] in saving = false; self.error = error.localizedDescription }
+            }
+        }
+    }
     func export(_ type: Output) {
         guard !saving else { return }
         let panel = NSSavePanel()
@@ -518,6 +674,7 @@ final class Workspace: ObservableObject {
         save(type,to:url)
     }
     func save(_ type: Output,to url: URL) {
+        if type == .mote && surfaceDraft != nil { error = "Wait for material validation before saving the scene."; return }
         guard !saving else { return }
         guard !url.resolvingSymlinksInPath().path.hasPrefix(Bundle.main.bundlePath + "/") else {
             error = "Choose a folder outside the Mote application."

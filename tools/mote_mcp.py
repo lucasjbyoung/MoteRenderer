@@ -9,9 +9,9 @@ import sys
 import tempfile
 
 if __package__:
-    from . import scene_edits
+    from . import scene_edits, render_presets
 else:
-    import scene_edits
+    import scene_edits, render_presets
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "build/mote-render"
@@ -51,7 +51,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "navigate")}, []),
+                          {"section": choice("all", "render", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "navigate")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -79,6 +79,17 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                          "offset": integer(0, 2**31-1)}, ["job", "format"]),
     }
     dry = {"type":"boolean", "default":False}
+    preset_name = schema["preset"]["document"]["properties"]["name"]
+    for key in ("mote_validate", "mote_render"):
+        specs[key][1].update(preset=preset_name, scene_size=dict(dry,
+            description="Ignore preset resolution and use the scene size. Excludes width and height."))
+    specs["mote_preset"] = (
+        "List, inspect, save or remove render presets. Inspect returns a portable document. "
+        "Save takes a name and partial settings over an optional base preset or completed job, or a complete document. "
+        "Set replace explicitly to update a saved preset. Disk changes require an operator-enabled store.",
+        dict(action=choice("list","inspect","save","remove"), name=preset_name, base=preset_name, job=job,
+             settings=dict(type="object",properties=controls,required=[],additionalProperties=False),
+             document=schema["preset"]["document"],scene_size=dry,replace=dry,dry_run=dry), ["action"])
     specs["mote_navigate"] = (
         "Orbit, pan, dolly or fit a revision's render camera. Frame selection requires a zero-based target "
         "instance. Preview with dry_run or publish a new revision. The source remains unchanged.",
@@ -240,7 +251,7 @@ class Job:
 
 
 class Server:
-    def __init__(self, folder, sources, max_pixels=1048576, textures=(), environments=()):
+    def __init__(self, folder, sources, max_pixels=1048576, textures=(), environments=(), presets=(), preset_store=None):
         self.folder = folder
         self.scenes = {}
         self.validated_sources = set()
@@ -330,6 +341,7 @@ class Server:
                            revisions=scene_edits.MAX_REVISIONS, concurrent_jobs=1,
                            refinement=self.schema["refinement_limits"])
         # Preserve the original MCP default (all files) and expose the effective value.
+        self.presets = render_presets.Library(self.schema["preset"], cli, folder, presets, preset_store)
         self.controls = self.schema["render"]
         self.controls["format"]["default"] = "all"
         self.revisions = {}
@@ -348,14 +360,29 @@ class Server:
 
     def call(self, name, args):
         validate(self.tools[name]["inputSchema"], args)
+        if name == "mote_preset":
+            if "job" in args:
+                job = self.jobs.get(args["job"])
+                if (args["action"] != "save" or "base" in args or "document" in args or
+                        not job or job.status()["state"] != "complete"):
+                    raise ValueError("Save from one completed job without a base or document")
+                changes = args.get("settings", {})
+                if ("width" in changes) != ("height" in changes):
+                    raise ValueError("Specify width and height together")
+                settings = {k: job.data[k] for k in self.controls}
+                if args.get("scene_size"):
+                    del settings["width"], settings["height"]
+                args = dict(args, settings={**settings, **changes})
+                del args["job"]
+            return content(self.presets.action(args))
         if name == "mote_info":
             return content(dict(build=cli("info"), scenes=list(self.scenes), origins=self.origins, textures=list(self.textures),
-                                environments=list(self.environments), limits=self.limits,
+                                environments=list(self.environments), limits=self.limits, presets=self.presets.catalogue(),
                                 revisions=list(self.revisions.values()), schema_version=self.schema["version"]))
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","navigate"):
+            for key in ("render","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","navigate"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             return content(result)
@@ -468,11 +495,10 @@ class Server:
                 if not dry:
                     self.revisions[new] = record
                 return content(dict(record, valid=True, dry_run=dry, report=report))
-            settings = {key: args.get(key, spec.get("default")) for key, spec in self.controls.items()}
-            if ("width" in args) != ("height" in args):
-                raise ValueError("Specify width and height together")
-            doc = json.loads(scene.read_bytes()) if "width" not in args or name == "mote_validate" else None
-            if "width" not in args:
+            overrides = {k:args[k] for k in self.controls if k in args}
+            settings = self.presets.merge(args.get("preset"), overrides, args.get("scene_size",False))
+            doc = json.loads(scene.read_bytes()) if "width" not in settings or name == "mote_validate" else None
+            if "width" not in settings:
                 if not isinstance(doc, dict) or not {"width", "height"} <= doc.keys():
                     raise ValueError("Invalid snapshot dimensions")
                 for axis in ("width", "height"):
@@ -486,6 +512,8 @@ class Server:
             if settings["width"] * settings["height"] > self.limits["max_pixels"]:
                 raise ValueError("Film exceeds the session pixel limit")
             settings.update(scene=label, revision=rev)
+            if "preset" in args:
+                settings["preset"] = args["preset"]
             if name == "mote_validate":
                 validation=dict(valid=True,report=report,settings=settings,inactive=scene_edits.inactive(doc,settings))
                 lines=[]
@@ -543,7 +571,7 @@ class Server:
                     not isinstance(params.get("clientInfo"), dict) or not isinstance(params.get("capabilities"), dict)):
                 return failure(ident, -32602, "Invalid initialize")
             self.state = "initializing"
-            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.5.0"))
+            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.6.0"))
         elif self.state != "ready":
             return failure(ident, -32600, "Initialize the session first")
         elif method == "tools/list":
@@ -586,7 +614,12 @@ if __name__ == "__main__":
                         help="Freeze a PNG (srgb, linear or raw) or EXR (hdr) for mote_edit")
     parser.add_argument("--environment", action="append", type=Path, metavar="EXR", default=[],
                         help="Freeze a linear RGB lat-long OpenEXR map for mote_edit")
+    parser.add_argument("--preset", type=Path, action="append", default=[],
+                        help="Freeze one local .motepreset document as a read-only starting point")
+    parser.add_argument("--preset-store", type=Path,
+                        help="Allow saving, replacing and removing presets in this existing dedicated directory")
     parser.add_argument("--max-pixels", type=int, default=1048576, help="Session film cap, up to native CLI maximum")
     opts = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mote-mcp-") as folder:
-        Server(Path(folder), opts.scene or [ROOT / "fixtures/studio.mote"], opts.max_pixels, opts.texture, opts.environment).serve()
+        Server(Path(folder), opts.scene or [ROOT / "fixtures/studio.mote"], opts.max_pixels, opts.texture, opts.environment,
+               opts.preset, opts.preset_store).serve()

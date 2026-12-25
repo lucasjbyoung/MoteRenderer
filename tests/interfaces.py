@@ -613,7 +613,7 @@ def controls_test(c, tools):
     assert native["render"] == schema["render"]
     for op in ("mote_render", "mote_validate"):
         exposed = tools[op]["inputSchema"]["properties"]
-        assert {k:v for k,v in exposed.items() if k not in ("scene","revision")} == schema["render"]
+        assert {k:v for k,v in exposed.items() if k not in ("scene","revision","preset","scene_size")} == schema["render"]
     original = json.loads(STUDIO.read_text())
     assert "snapshot" in tools["mote_inspect"]["inputSchema"]["properties"]["view"]["enum"]
     assert c.snapshot("studio")==STUDIO.read_bytes()
@@ -1047,7 +1047,7 @@ def mcp():
             c.send("notifications/initialized", notify=True)
             assert c.send("ping") == {}
             tools = {t["name"]:t for t in c.send("tools/list")["tools"]}
-            assert len(tools) == 11+int("mote_materialx" in tools)
+            assert len(tools) == 12+int("mote_materialx" in tools)
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
             c.send("tools/call", {"name": "unknown"}, error=-32602)
@@ -1114,6 +1114,11 @@ def mcp():
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
     if "--usd" not in sys.argv:
+        if "--presets" in sys.argv or len(sys.argv) == 1:
+            from presets import exercise as presets_test
+            presets_test(work,command)
+            if "--presets" in sys.argv:
+                sys.exit(0)
         from studio_import import exercise as studio_tests
         studio_tests(work,command)
         if "--studio" in sys.argv:

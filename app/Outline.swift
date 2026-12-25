@@ -58,7 +58,8 @@ struct Swatch: View {
     var body: some View {
         let color = shade(material)
         let glass = material["kind"] as? String == "dielectric"
-        let metal = material["kind"] as? String == "conductor"
+        let metal = material["kind"] as? String == "conductor" ||
+            ((material["inputs"] as? Record)?["base_metalness"] as? Double ?? 0) >= 0.5
         Circle().fill(color)
             .overlay(Circle().fill(RadialGradient(colors:glass ?
                 [.white,.black.opacity(0.8),.black.opacity(0.52),.white.opacity(0.65)] :
