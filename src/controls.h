@@ -254,9 +254,9 @@ inline NSDictionary *controls() {
         NSDictionary *time=@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000,
                               @"description":@"Frame time including fractional frames. Defaults to authored frame or start."};
         NSDictionary *stride=integer(1,2000000,@1,@"Distance between output frames.");
-        NSDictionary *key=record(@"time value",@{@"time":time,@"value":@{@"description":@"A scalar, linear RGB, position or four affine columns matching path."}});
+        NSDictionary *key=record(@"time value",@{@"time":time,@"value":@{@"description":@"A scalar, linear RGB, position, four affine columns or complete array of position or unit normal triples matching path."}});
         NSDictionary *track=record(@"path keys",@{
-            @"path":@{@"type":@"string",@"description":@"Animated property. /camera/{pose,eye,focus,radius}, /instances/{index or @id}/{transform,mask}, /materials/index/{color,emission}, /light or /lights/index with center, emission, intensity or irradiance."},
+            @"path":@{@"type":@"string",@"description":@"Animated property. /camera/{pose,eye,focus,radius}, /instances/{index or @id}/{transform,mask}, /meshes/index/{vertices,normals/values} for fixed topology, /materials/index/{color,emission}, /light or /lights/index with center, emission, intensity or irradiance."},
             @"interpolation":option(@[@"linear",@"hold"],@"Translation and scale interpolate linearly, rotation by shortest arc. Masks require hold."),
             @"keys":@{@"type":@"array",@"minItems":@1,@"maxItems":@65536,@"items":key}});
         NSDictionary *offset=@{@"type":@"number",@"minimum":@(-10),@"maximum":@10,

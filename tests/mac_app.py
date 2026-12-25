@@ -30,6 +30,7 @@ def window(work):
     texture["extensions"] = {"KHR_texture_transform":dict(scale=[-.75,.8],offset=[.8,.15],rotation=.15)}
     cards.write_text(json.dumps(scene))
     shutil.copyfile(root / "fixtures/studio.usda", work / "studio.usda")
+    shutil.copyfile(root / "fixtures/pennant.mote", work / "pennant.mote")
     if "openpbr=1" in subprocess.check_output([cli, "info"], text=True):
         glaze = json.loads(subprocess.check_output([sys.executable, root/"fixtures/glaze.py"]))
         glaze.update(width=160, height=100)
@@ -79,6 +80,12 @@ def window(work):
         assert (out/"frame.rgba").read_bytes()==(work/"shutter.rgba").read_bytes()
         assert (out/"frame.motion").read_bytes()==(work/"shutter-set/frame.motion").read_bytes()
         print("Mac shutter, motion vectors and pixel filter match CLI PASS")
+        out = work/"pennant-direct"
+        subprocess.run([cli,"render",work/"pennant.mote","--time","2.5","--spp","32",
+                        "--aovs","motion","--format","raw","--output",out],check=True,stdout=subprocess.DEVNULL)
+        for fmt in ("rgba","geom","motion"):
+            assert (out/f"frame.{fmt}").read_bytes()==(work/"pennant-set"/f"frame.{fmt}").read_bytes(), fmt
+        print("Mac deformation at fractional frame matches CLI PASS")
     if "--exchange" in sys.argv:
         checks = ("CHECK ExternalRender","RENDER External fast","RENDER External stable",
                   "Mote Metal stable hit order","Mote Metal samples=")

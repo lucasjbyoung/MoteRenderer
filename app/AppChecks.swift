@@ -649,6 +649,19 @@ import AppKit
         model.render()
         let spheres = try await finished("Shape undo")
         try require(before.rgba == spheres.rgba && before.geometry == spheres.geometry,"Shape undo")
+        let flag = folder.appendingPathComponent("pennant.mote")
+        if FileManager.default.fileExists(atPath:flag.path) {
+            model.open(flag)
+            let centre = try await finished("Pennant")
+            model.edit { $0.options["aovs"] = "motion" }
+            model.seek(2.5)
+            let half = try await finished("Pennant 2.5")
+            try require(centre.rgba != half.rgba && centre.geometry != half.geometry,"Deformed surface did not move")
+            let set = folder.appendingPathComponent("pennant-set")
+            model.saveSet(to:set)
+            try await wait("Deformation export") { !model.saving }
+            try require(model.lastExport == set,"Deformation export")
+        }
         let layered = folder.appendingPathComponent("glaze.mote")
         if FileManager.default.fileExists(atPath:layered.path) {
             model.open(layered)

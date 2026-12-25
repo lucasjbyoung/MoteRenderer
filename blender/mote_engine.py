@@ -345,6 +345,71 @@ def snapshot(graph):
     return data
 
 
+def deformation_shot(context, first, last):
+    """Collect an evaluated, fixed-topology clip. Caller owns cache preparation and file output."""
+    from fractions import Fraction
+    scene = context.scene
+    require(type(first) is int and type(last) is int and -1000000 <= first < last <= 1000000
+            and last-first < 65536, "Expected a contiguous deformation range")
+    original, sub = scene.frame_current, scene.frame_subframe
+    reference, witnesses, samples = None, None, {}
+    budget = 0
+    try:
+        for frame in range(first, last+1):
+            scene.frame_set(frame)
+            graph = context.evaluated_depsgraph_get()
+            evaluated = graph.scene_eval
+            # Avoid retaining Blender's transient dependency graph objects.
+            identities = [(item.object.original.name_full, tuple(item.persistent_id))
+                          for item in graph.object_instances if item.show_self]
+            require(witnesses is None or witnesses == identities, "Object identities changed in deformation shot")
+            witnesses = identities
+            sample = snapshot(graph)
+            settings = evaluated.render
+            cam = evaluated.camera
+            require(cam and cam.data.type == "PERSP", "Select a perspective camera")
+            w = settings.resolution_x*settings.resolution_percentage//100
+            h = settings.resolution_y*settings.resolution_percentage//100
+            proj = cam.calc_matrix_camera(graph, x=w, y=h, scale_x=settings.pixel_aspect_x,
+                                          scale_y=settings.pixel_aspect_y)
+            camera = camera_frame(cam.matrix_world, proj, evaluated.unit_settings.scale_length, cam.data)
+            sample.update(width=w, height=h, camera=camera)
+            for index, mesh in enumerate(sample["meshes"]):
+                if "primitive" in mesh:
+                    continue
+                for field, values in (("vertices", mesh.pop("vertices")),
+                                      ("normals/values", mesh.get("normals", {}).pop("values", None))):
+                    if values is None:
+                        continue
+                    path = f"/meshes/{index}/{field}"
+                    keys = samples.setdefault(path, [])
+                    require(len(keys)==frame-first and (not keys or len(keys[0]["value"])==len(values)),
+                            "Vertex or normal counts changed in deformation shot")
+                    budget += len(values)
+                    require(budget<=4000000, "Split the clip into smaller deformation ranges")
+                    keys.append(dict(time=frame, value=values))
+            require(reference is None or reference==sample,
+                    "Deformation capture requires fixed topology, UVs, bindings, transforms, camera and lighting")
+            reference = sample
+    finally:
+        scene.frame_set(original, subframe=sub)
+    tracks = []
+    for path, keys in samples.items():
+        require(len(keys)==last-first+1, "Missing deformation sample")
+        _, _, index, field = path.split("/",3)
+        mesh = reference["meshes"][int(index)]
+        initial = keys[0]["value"]
+        if field=="vertices":
+            mesh["vertices"] = initial
+        else:
+            mesh["normals"]["values"] = initial
+        if any(key["value"]!=initial for key in keys):
+            tracks.append(dict(path=path, keys=keys))
+    fps = Fraction(scene.render.fps / scene.render.fps_base).limit_denominator(1001)
+    reference["animation"] = dict(start=first, end=last, fps=[fps.numerator,fps.denominator], tracks=tracks)
+    return reference
+
+
 class Worker:
     """One outstanding request per private directory. No bpy calls on background threads."""
     busy = False

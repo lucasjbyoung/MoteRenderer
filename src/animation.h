@@ -72,22 +72,25 @@ struct Track {
     NSString *table,*field;
     NSInteger index=-1;
     NSArray *keys;
-    bool hold,pose,scalar;
+    bool hold,pose,scalar,mesh,normals;
     Track(NSDictionary *row,NSDictionary *doc,NSDictionary *ids,NSMutableSet *used) {
         fields(row,@[@"path",@"keys"],@[@"interpolation"]);
         NSString *path=row[@"path"];
         check([path isKindOfClass:NSString.class] && [path hasPrefix:@"/"],"Invalid track path");
         NSArray *pieces=[path componentsSeparatedByString:@"/"];
-        check(pieces.count==3 || pieces.count==4,"Invalid track depth");
+        check(pieces.count>=3 && pieces.count<=5,"Invalid track depth");
         table=pieces[1]; field=pieces.lastObject;
+        mesh=[table isEqual:@"meshes"];
+        normals=mesh && pieces.count==5 && [pieces[3] isEqual:@"normals"] && [field isEqual:@"values"];
+        if (normals) field=@"normals/values";
         bool camera=[table isEqual:@"camera"],object=[table isEqual:@"instances"];
         bool material=[table isEqual:@"materials"],single=[table isEqual:@"light"];
-        check(camera || object || material || single || [table isEqual:@"lights"],"Unsupported track table");
+        check(mesh || camera || object || material || single || [table isEqual:@"lights"],"Unsupported track table");
         NSDictionary *target=doc[table];
         if (camera || single) check(pieces.count==3,"Expected singleton track path");
         else {
             NSArray *rows=doc[table];
-            check(pieces.count==4 && [rows isKindOfClass:NSArray.class],"Expected indexed track");
+            check((pieces.count==4 || normals) && [rows isKindOfClass:NSArray.class],"Expected indexed track");
             NSString *part=pieces[2];
             if (object && [part hasPrefix:@"@"]) {
                 NSNumber *resolved=ids[[part substringFromIndex:1]];
@@ -110,7 +113,15 @@ struct Track {
         pose=[field isEqual:@"transform"] || [field isEqual:@"pose"];
         bool mask=[field isEqual:@"mask"];
         scalar=mask || [field isEqual:@"radius"] || [field isEqual:@"focus"];
-        if (camera) {
+        NSUInteger vectorCount=0;
+        if (mesh) {
+            check(normals || [field isEqual:@"vertices"],"Expected mesh positions or normal values");
+            NSDictionary *attribute=normals?target[@"normals"]:target;
+            check([attribute isKindOfClass:NSDictionary.class],"Missing normal binding");
+            NSArray *values=attribute[normals?@"values":@"vertices"];
+            check([values isKindOfClass:NSArray.class] && values.count,"A deformation track needs an unpacked base array");
+            vectorCount=values.count;
+        } else if (camera) {
             check([@[@"pose",@"eye",@"focus",@"radius"] containsObject:field],"Invalid camera track");
             check(!([used containsObject:@"camera/-1/eye"] && [used containsObject:@"camera/-1/pose"]),
                   "Camera pose conflicts with eye");
@@ -123,13 +134,26 @@ struct Track {
         keys=row[@"keys"];
         check([keys isKindOfClass:NSArray.class] && keys.count && keys.count<=65536,"Invalid key count");
         double prior=-INFINITY,sign=0;
+        NSArray *previous=nil;
         for (NSDictionary *key in keys) { @autoreleasepool {
             fields(key,@[@"time",@"value"]);
             double time=real(key[@"time"]);
             check(time>prior,"Keys must be in increasing time order");
             prior=time;
             id v=key[@"value"];
-            if (pose) {
+            if (mesh) {
+                NSArray *values=items(v,vectorCount);
+                for (NSUInteger i=0;i<vectorCount;++i) {
+                    auto r=xyz(values[i]);
+                    if (normals) {
+                        check(fabs(simd_length(r)-1.)<.002,"Expected unit normal key");
+                        if (!hold && previous)
+                            check(simd_dot(simd_normalize(r),simd_normalize(xyz(previous[i])))>-.99999,
+                                  "Opposite normal keys require hold interpolation");
+                    }
+                }
+                previous=values;
+            } else if (pose) {
                 Pose p(v);
                 check(hold || !sign || p.scale.z*sign>0,"Transform changes handedness between keys");
                 if (camera) check(fabs(p.scale.z-1)<1.e-5,"Camera pose requires unit back axis");
@@ -154,6 +178,16 @@ struct Track {
         NSDictionary *b=keys[lo];
         id w=b[@"value"];
         double t=(time-t0)/([b[@"time"] doubleValue]-t0);
+        if (mesh) {
+            NSArray *from=v,*to=w;
+            auto result=[NSMutableArray arrayWithCapacity:from.count];
+            for (NSUInteger i=0;i<from.count;++i) {
+                auto p=xyz(from[i]);
+                auto r=p+(xyz(to[i])-p)*t;
+                [result addObject:triple(normals?simd_normalize(r):r)];
+            }
+            return result;
+        }
         if (pose) return Pose(v).mix(Pose(w),t);
         if (scalar) return @([v doubleValue]+([w doubleValue]-[v doubleValue])*t);
         return triple(xyz(v)+(xyz(w)-xyz(v))*t);
@@ -229,7 +263,7 @@ struct Clip {
     Shutter shutter;
     Points points;
     size_t baseCount;
-    bool instancesOnly=true;
+    bool instancesOnly=true,deforms=false;
     std::vector<Track> tracks;
     explicit Clip(NSDictionary *doc) {
         check([doc isKindOfClass:NSDictionary.class],"Expected a scene with animation");
@@ -273,6 +307,7 @@ struct Clip {
         for (id row in rows) {
             tracks.emplace_back(row,base,ids,used);
             instancesOnly&=[tracks.back().table isEqual:@"instances"];
+            deforms|=tracks.back().mesh && !tracks.back().normals;
         }
     }
     // Start with a validated native prototype. No JSON mesh, image or
@@ -339,7 +374,11 @@ struct Clip {
                 rows[track.index]=target;
             }
             id value=track.sample(frame);
-            if ([track.field isEqual:@"pose"]) {
+            if (track.normals) {
+                NSMutableDictionary *normals=[target[@"normals"] mutableCopy];
+                normals[@"values"]=value;
+                target[@"normals"]=normals;
+            } else if ([track.field isEqual:@"pose"]) {
                 NSArray *columns=value;
                 target[@"right"]=columns[0]; target[@"up"]=columns[1];
                 target[@"forward"]=triple(-xyz(columns[2])); target[@"eye"]=columns[3];

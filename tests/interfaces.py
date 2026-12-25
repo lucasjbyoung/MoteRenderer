@@ -1437,6 +1437,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         minification_test()
         png_inputs(work)
         bad_inputs()
+        import deformation
+        deformation.test(work, command)
         import analytic_points
         analytic_points.test(work, command)
         import particles

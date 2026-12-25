@@ -8,6 +8,8 @@ Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two sta
 
 Try [Particles](docs/INTERFACES.md#point-prototypes) to pick moving instances or **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery. Enable **Shutter** for whole-scene temporal sampling and choose **Motion** under Passes for projected vectors. See [limits and controls](docs/INTERFACES.md#shutter-and-reconstruction). Generate the four-second native film with `python3 bench/meridian.py --native-movie` using local Blender and FFmpeg.
 
+The [cloth study](docs/INTERFACES.md#deforming-surfaces) captures evaluated Blender meshes for native animation with deformation blur, motion vectors and CLI or MCP replay.
+
 The Particles shelf uses [analytic spheres and discs](docs/INTERFACES.md#analytic-shapes). These work in mixed triangle scenes on CPU and Metal. The Blender render engine reads evaluated point clouds and the USD build can open [Beads](fixtures/beads.usda).
 
 Open the [Swarm USD scene](fixtures/swarm.usda) with a USD-enabled build for a [point instancer](docs/USD.md#point-instancers) with shared geometry and masked IDs.

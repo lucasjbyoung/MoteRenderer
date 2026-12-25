@@ -282,6 +282,65 @@ if MODE == "exchange":
     assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"sunroom.blend"))
     (OUT/"glow.exr").unlink()
     print("Scene exchange fixtures PASS")
+elif MODE == "cloth":
+    mote_engine.register()
+    make_scene()
+    bpy.data.objects.remove(bpy.data.objects["Clay"],do_unlink=True)
+    from mathutils import Vector
+    scene.camera.location = (1.35,-4.6,3.1)
+    scene.camera.rotation_euler = (Vector((0,0,1.45))-scene.camera.location).to_track_quat('-Z','Y').to_euler()
+    scene.camera.data.sensor_width = 39
+    count, rows = 17, 11
+    mesh = bpy.data.meshes.new("Silk")
+    vertices = [((x-8)*.16, (y-5)*.16, .04*math.cos(.9*x)*math.sin(.65*y))
+                for y in range(rows) for x in range(count)]
+    quads = [(k,k+1,k+count+1,k+count) for y in range(rows-1)
+             for k in range(y*count,(y+1)*count-1)]
+    mesh.from_pydata(vertices,[],[tri for a,b,c,d in quads for tri in ((a,b,c),(a,c,d))])
+    mesh.update()
+    obj = add("Silk",mesh,(0,0,2.2))
+    uv = mesh.uv_layers.new(name="weft")
+    for i, loop in enumerate(mesh.loops):
+        uv.uv[i].vector = (loop.vertex_index%count/(count-1), loop.vertex_index//count/(rows-1))
+    for face in mesh.polygons:
+        face.use_smooth = True
+    mat = bpy.data.materials.new("Indigo")
+    mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = [.12,.24,.74,1]
+    mesh.materials.append(mat)
+    pin = obj.vertex_groups.new(name="Pinned")
+    pin.add([(rows-1)*count, rows*count-1],1.,'REPLACE')
+    sim = obj.modifiers.new("Gravity", "CLOTH")
+    sim.settings.quality = 5
+    sim.settings.vertex_group_mass = pin.name
+    sim.point_cache.frame_start, sim.point_cache.frame_end = 1, 21
+    scene.frame_start, scene.frame_end = 1, 21
+    scene.render.fps = 24
+    start = time.monotonic()
+    for timecode in range(1,22):
+        scene.frame_set(timecode)
+        bpy.context.view_layer.update()
+    print(f"Blender pinned cloth solve {(time.monotonic()-start)*1000:.2f} ms")
+    frame = bpy.context.scene.frame_current
+    shot = mote_engine.deformation_shot(bpy.context, 16, 18)
+    assert scene.frame_current==frame
+    paths = {tr["path"]:tr for tr in shot["animation"]["tracks"]}
+    positions = paths["/meshes/1/vertices"]["keys"]
+    assert len(paths)==2 and "/meshes/1/normals/values" in paths
+    assert len(positions[0]["value"])==count*rows
+    assert math.dist(positions[0]["value"][8],positions[2]["value"][8])>.05
+    assert math.dist(positions[0]["value"][-1],positions[2]["value"][-1])<1.e-5
+    assert shot["meshes"][1]["uv_sets"][0]["name"]=="weft"
+    shot["animation"]["frame"] = 17
+    (OUT/"Silk.mote").write_text(json.dumps(shot,allow_nan=False))
+    for timecode in (16,17,18):
+        scene.frame_set(timecode)
+        settings.filepath = str(OUT/f"silk-{timecode}.exr")
+        assert bpy.ops.render.render(write_still=True)=={'FINISHED'}
+        image = bpy.data.images.load(settings.filepath, check_existing=False)
+        pixels = np.array(image.pixels[:],np.float32).reshape(120,160,4)[::-1]
+        pixels.tofile(OUT/f"silk-{timecode}.rgba")
+        bpy.data.images.remove(image)
+    print("Evaluated cloth cache PASS")
 elif MODE == "beads":
     mote_engine.register()
     make_scene()

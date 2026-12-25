@@ -1595,3 +1595,20 @@ Replacing Meridian's last 280 explicit instances with two material prototypes pr
 All three reported 206.36 MiB of acceleration storage. Further runs during other tests took up to 1.835 s for the spheres. Loading and decoding the arrays dominates this low-pixel-count case. Dense overlapping shapes still need dedicated profiling. Do not add process RSS and acceleration allocation as independent physical memory readings.
 
 The [Meridian Motion study](MERIDIAN.md#particle-study) opens at frame 41. The portable build rendered 480 × 288 at 128 spp with four shutter slices and geometry in 2.133 s including output, with a 156.08 MiB process RSS high-water mark reported by `time -l`. Total physical footprint reported separately was about 958 MiB. A fresh bake reproduced both raw files exactly. In an isolated tree `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app` first caught floating-point `from_chars` availability in the new time parser. Switched to the existing locale-independent decimal parser, tested signed and fractional input, decimal exponents, invalid text, overflow and non-finite values, then passed the baseline build and tests. The portable window harness passed on the development OS. Running on macOS 15 or on an 8 GiB Air is a separate check.
+
+## Deforming cloth
+
+2026-12-25 · M5 Max, macOS 27.4, Xcode 27.3, Python 3.13.12 and Blender 5.3.1 (6dba84d904e6). [Scene construction](../tests/blender.py) is original. `make test-blender` ran a new offline factory process. A 17 × 11 grid has 320 triangles, two pinned corners, UVs, smooth normals and a single diffuse indigo material. The in-memory Blender cloth solve through frame 21 took 17.91 ms in one run. [The exporter](../blender/mote_engine.py) captured frames 16–18 at 24 fps, restored the playhead and retained positions, normal values and constant bindings. `make test-blender-ui` also passed.
+
+- Blender's Mote engine delivered a 32-bit EXR at each time. A separate `build/mote-render sequence "$DIR/Silk.mote" --format raw --aovs motion --output "$DIR/silk"` rendered the same shot. 160 × 120, 32 spp, seed 42, Metal. Relative linear RGB L2 was zero at each frame. Frame render wall times were 39.23, 4.89 and 3.98 ms in order. These two routes use the same transport engine. Cache agreement does not validate the cloth solver.
+- For the table, render frame 17 with `--width 320 --height 240 --spp 64 --aovs motion --format all`, once per backend, then add `--shutter '{"open":-0.25,"close":0.25,"slices":8,"pattern":"midpoint"}'`. These times include render work but exclude output conversion. Other development tests were active. They are single observations.
+- [The shearing plane](../tests/deformation.py) compared both directions of the motion pass with an analytic screen-space displacement at 2,500 hits. Maximum vector error was 3.04e−6 pixels on CPU and 1.06e−5 on Metal. The 2e−5 bound permits about two units of FP32 coordinate rounding on a 100-pixel-wide gate. No object IDs or validity flags may differ. Motion EXR inspection confirmed float components and a UINT mask. CLI and MCP agreed byte for byte on the shuttered plane. Tests cover position and normal edits, malformed arrays, hold interpolation, fractional reads and replay.
+
+| Frame 17 | CPU render | Metal render | CPU vs Metal linear RGB L2 |
+| --- | ---: | ---: | ---: |
+| Sharp | 3,811.93 ms | 102.57 ms | 1.164e−4 |
+| Eight shutter slices | 4,010.34 ms | 134.70 ms | 4.646e−7 |
+
+The short cache is an interchange and correspondence check. It does not measure streaming cost, fibre scattering, the quality of a weave model or changing topology. The host may change a diagonal when tessellating a deforming quad. Triangulate before capture. The current evaluator decodes the complete changed surface for each slice.
+
+`make -j5 test`, `make -j5 app-usd` and `python3 -u tests/mac_app.py` passed. In the first window comparison the CLI requested 128 spp while imported shots default to 32. At the matched 32 spp the Mac and CLI produced identical raw RGBA, geometry and motion at fractional frame 2.5, with 21.15 ms reported on the second Mac render.

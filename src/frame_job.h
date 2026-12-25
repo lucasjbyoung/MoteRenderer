@@ -52,7 +52,7 @@ inline std::unique_ptr<MotionMap> motionMap(const Snapshot &s,const shot::Clip *
         if (target<clip->start || target>clip->end) return;
         auto pose=clip->instancesOnly?clip->retime(s,target):clip->pose(target);
         configureRender(pose,settings);
-        projection.prepare(s,pose);
+        projection.prepare(s,pose,clip->deforms);
     };
     prepare(motion->earlier,time-1);
     prepare(motion->later,time+1);

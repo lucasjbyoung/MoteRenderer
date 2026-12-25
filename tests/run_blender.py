@@ -49,6 +49,19 @@ if "--gui" in sys.argv:
 else:
     background = host + ["--background"]
     studio=json.loads((root/"fixtures/studio.mote").read_text())
+    run("cloth",background+script,proof+["Evaluated cloth cache PASS"])
+    run("silk",["build/mote-render","sequence",out/"Silk.mote","--format","raw","--aovs","motion",
+                "--output",out/"silk"],proof[:2])
+    from array import array
+    import math
+    for frame in (16,17,18):
+        host=array("f",(out/f"silk-{frame}.rgba").read_bytes())
+        native=array("f",(out/"silk"/f"frame-{frame}"/"frame.rgba").read_bytes())
+        assert len(native)==len(host)==160*120*4
+        err=sum((x-y)**2 for i,(x,y) in enumerate(zip(host,native)) if i%4!=3)
+        norm=sum(x*x for i,x in enumerate(host) if i%4!=3)
+        print(f"Cloth frame {frame} EXR vs native linear RGB relative L2 {math.sqrt(err/norm):.9g}")
+        assert err < norm*.0001
     # Check the Blender point cloud against independent world-space placements.
     beads=json.loads((root/"fixtures/studio.mote").read_text())
     beads["meshes"].append(dict(primitive="sphere"))
