@@ -6,7 +6,7 @@ APP_TARGET = $(if $(MACOSX_DEPLOYMENT_TARGET),-target arm64-apple-macosx$(MACOSX
 APP_OBJ = build/app/Bridge.o build/app/snapshot.o build/app/renderer.o $(if $(PBR_SRC),build/pbr-model.o)
 APP_HEADERS = $(MODEL_HEADERS) $(CORE) $(PBR_DEPS) src/geometry_output.h src/output.h src/controls.h src/render_options.h src/metal.h app/Bridge.h Makefile app/App.mk
 APP_SWIFT = $(wildcard app/*.swift)
-APP_SHADERS = $(addprefix src/,trace.h geometry.h transport.h surface_types.h tables.h shading.h path.h integrate.h moments.h path.metal) $(if $(PBR_SRC),src/program.h $(PBR_SHADER))
+APP_SHADERS = $(addprefix src/,trace.h geometry.h transport.h surface_types.h tables.h shading.h path.h fibre.h integrate.h moments.h path.metal) $(if $(PBR_SRC),src/program.h $(PBR_SHADER))
 
 build/app/Bridge.o: app/Bridge.mm $(APP_HEADERS)
 	mkdir -p build/app
@@ -37,7 +37,7 @@ app-usd: app build/mote-render-usd
 	cp build/mote-render-usd $(APP_DIR)/MacOS/
 	codesign --force -s - build/Mote.app
 
-build/app/examples.stamp: app/examples.py fixtures/atelier.py fixtures/inlay.py fixtures/plume.py fixtures/studio.mote fixtures/motion.mote fixtures/particles.mote build/mote-render
+build/app/examples.stamp: app/examples.py fixtures/atelier.py fixtures/inlay.py fixtures/plume.py fixtures/tresses.py fixtures/studio.mote fixtures/motion.mote fixtures/particles.mote build/mote-render
 	mkdir -p build/app/examples
 	python3 app/examples.py build/app/examples
 	touch $@

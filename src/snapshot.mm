@@ -287,9 +287,15 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
         }
         check(!m[@"inputs"] && !m[@"nodes"] && !m[@"uv_set"] && !m[@"displacement"],"Graph fields require open_pbr_surface");
 #endif
-        check((kind!=Diffuse || !m[@"alpha"]) && (kind==Dielectric || (!m[@"ior"] && !m[@"absorption"])),"Unexpected material parameter");
+        check(((kind!=Diffuse && kind!=Hair) || !m[@"alpha"]) &&
+              (kind==Dielectric || kind==Hair || (!m[@"ior"] && !m[@"absorption"])),"Unexpected material parameter");
+        bool hair=kind==Hair;
+        if (!hair) check(!m[@"longitudinal_roughness"] && !m[@"azimuthal_roughness"] &&
+                         !m[@"cuticle_tilt"] && !m[@"melanin"] && !m[@"redness"],"Hair control on a different material");
         if (m[@"maps"]) {
             auto maps=object(m[@"maps"],@"materials.maps");
+            if (hair) check(maps[@"color"] && !maps[@"normal"] && !maps[@"emission"] && !maps[@"roughness"] &&
+                            (!maps[@"uv_set"] || [maps[@"uv_set"] isEqual:@"st"]),"Hair supports only a root st colour map");
             auto ref=[&](NSString *name) {
                 if (!maps[name]) return 0u;
                 uint index=indexValue(maps[name]);
@@ -325,6 +331,21 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             }
         }
         check(kind==Diffuse || !m[@"emission"],"Only diffuse surfaces take mesh radiance");
+        if (hair) {
+            NSDictionary *fields=hairControls();
+            auto parameter=[&](NSString *key) {
+                NSDictionary *spec=fields[key];
+                double x=scalar(m[key] ?: spec[@"default"]);
+                check(x>=[spec[@"minimum"] doubleValue] && x<=[spec[@"maximum"] doubleValue],"Hair parameter out of range");
+                return float(x);
+            };
+            s.materials.push_back({vector3(m[@"color"]),parameter(@"longitudinal_roughness"),
+                                   parameter(@"ior"),Hair,0,
+                                   m[@"absorption"]?vector3(m[@"absorption"]):vec(0),vec(0),
+                                   parameter(@"azimuthal_roughness"),parameter(@"cuticle_tilt"),
+                                   parameter(@"melanin"),parameter(@"redness")});
+            continue;
+        }
         s.materials.push_back({vector3(m[@"color"]),float(scalar(m[@"alpha"] ?: @0)),
                                float(scalar(m[@"ior"] ?: @1)),uint(kind),0,
                                m[@"absorption"]?vector3(m[@"absorption"]):vec(0),

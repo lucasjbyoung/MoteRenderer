@@ -108,7 +108,7 @@ struct AppError: LocalizedError {
 
 // The model is owned by the main thread. Workers only receive immutable values.
 final class Workspace: ObservableObject {
-    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume"]
+    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses"]
     static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
     static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
@@ -218,6 +218,26 @@ final class Workspace: ObservableObject {
         meshes[index]["strands"] = group
         edit { $0.scene["meshes"] = meshes }
     }
+    func isGroom(_ i:Int) -> Bool {
+        guard shot.instances.indices.contains(i), let mesh = shot.instances[i]["mesh"] as? Int else { return false }
+        return strandEnds[mesh] != nil
+    }
+    func useHair(_ i:Int) {
+        guard isGroom(i), let index = shot.instances[i]["material"] as? Int,
+              materialKind(index) != "Hair" else { return }
+        // Give just this instance a material. Keep any authored root dye.
+        var hair:Record = ["kind":"hair","color":[1,1,1]]
+        if let maps = shot.materials[index]["maps"] as? Record, let dye = maps["color"] as? Int {
+            hair["maps"] = ["color":dye]
+        }
+        edit { s in
+            var surfaces = s.materials, items = s.instances
+            items[i]["material"] = surfaces.count
+            surfaces.append(hair)
+            s.scene["materials"] = surfaces
+            s.scene["instances"] = items
+        }
+    }
     private var objectLabels: [String] = []
     private var materialLabels: [String] = []
     @Published var selection: Selection? { didSet { strandPick = nil } }
@@ -273,7 +293,7 @@ final class Workspace: ObservableObject {
 
     func objectName(_ i: Int) -> String {
         if objectLabels.indices.contains(i) { return objectLabels[i] }
-        if exampleName == "Plume", let name = shot.instances[i]["id"] as? String { return name }
+        if exampleName == "Plume" || exampleName == "Tresses", let name = shot.instances[i]["id"] as? String { return name }
         if isAtelier {
             return ["Backdrop","Left plinth","Left trim","Right plinth","Right trim","Fluted vase","Glass bowl","Brass sphere","Clay sphere","Small sphere"][i]
         }
@@ -285,6 +305,7 @@ final class Workspace: ObservableObject {
         if materialLabels.indices.contains(i) {
             return "\(materialLabels[i]) · \(i+1)"
         }
+        if exampleName == "Tresses", i < 4 { return ["Amber","Pearl","Ink","Backdrop"][i] }
         if isAtelier {
             return ["Midnight","Slate","Brass",exampleName == "Atelier" ? "Clear glass" : "Jade glass",
                     exampleName == "Inlay" ? "Porcelain" : "Terracotta","Linen"][i]
@@ -378,7 +399,7 @@ final class Workspace: ObservableObject {
                 var next = Shot(scene:doc,options:Shot.defaults)
                 let title = url.deletingPathExtension().lastPathComponent
                 let demo = Self.examples.contains(title) && url == Self.example(title)
-                if demo && title != "Plume" { next.options["spp"] = ["Studio","Motion","Particles"].contains(title) ? 128 : 1024 }
+                if demo && title != "Plume" && title != "Tresses" { next.options["spp"] = ["Studio","Motion","Particles"].contains(title) ? 128 : 1024 }
                 // Bridge label arrays once, away from the outline and the main thread.
                 let objects = converted?.report["objects"] as? [String] ?? []
                 let materials = converted?.report["materials"] as? [String] ?? []
@@ -774,6 +795,7 @@ final class Workspace: ObservableObject {
         }
     }
     private func changed() {
+        if case .material(let i) = selection, !shot.materials.indices.contains(i) { selection = nil }
         modified = shot.revision != savedRevision
         invalidate()
         phase = "Settings changed"

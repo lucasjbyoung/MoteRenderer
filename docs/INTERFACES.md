@@ -307,7 +307,7 @@ Use `mote_describe` with `section=snapshot` and follow `properties.meshes.items.
 {"scene":"whiskers","changes":[{"op":"add","path":"/meshes/0/strands/width_scale","value":1.65}]}
 ```
 
-The geometry pass identifies the instance and the one-based segment within the whole mesh in source order. IDs are local to this snapshot. Use diffuse, conductor or a compatible layered surface. Solid glass, interiors, explicit OpenPBR opacity inputs, mesh UVs, subdivision and displacement are unsupported. Individual segments overlap at bends. A near plane or a ray starting inside a joint can expose an internal surface. No curved spline segments, dedicated hair scattering, animated control points or minimum pixel width yet. See [measurement limits](RESULTS.md#tapered-strands).
+The geometry pass identifies the instance and the one-based segment within the whole mesh in source order. IDs are local to this snapshot. Use [hair](#hair-material), diffuse, conductor or a compatible layered surface. Solid glass, interiors, explicit OpenPBR opacity inputs, mesh UVs, subdivision and displacement are unsupported. Individual segments overlap at bends. A near plane or a ray starting inside a joint can expose an internal surface. No curved spline segments, animated control points or minimum pixel width yet. See [measurement limits](RESULTS.md#tapered-strands).
 
 ### Groom import and picking
 
@@ -332,6 +332,40 @@ Use `mote_inspect` for either array. For example, pass `{"scene":"Quill","change
 [OpenUSD](USD.md#linear-basiscurves) supplies diameters and optional uniform `primvars:id` and `primvars:st`. In Blender 5.3.1 use a Hair Curves object (`CURVES`) with open Poly splines and a positive point-domain `radius`. The evaluated render engine and [file converter](#blender-scene-import) double radii to get local diameters. A curve-domain integer `id` and float pair `surface_uv_coordinate` carry identity and root UVs. IDs must be unique across the source object. Curves group by material slot, preserving order within each group. Non-Poly or cyclic hair and missing radii are errors. Legacy curve objects and particle hair are outside this path.
 
 Use `--scene fixtures/reeds.usda` with the optional USD reader, or `--blender-scene "$RUN/Reeds.blend"` with the trusted fixture from `make test-blender`. For Blender use `mote_import_scene` with `scene=Reeds` and `lighting=source`, then pass the returned revision to `mote_strand` or `mote_render`. Imports freeze the evaluated geometry. The Blender converter reports strand and segment totals separately from triangles. See [test evidence](RESULTS.md#linear-groom-exchange).
+
+### Hair material
+
+Open **Tresses** to compare Amber, Pearl and Ink under the same four lights. Pick a material in the outline. In **Selection**, try changing Amber’s melanin from 0.7 to 2. Press Return and render. Undo and render again. For an existing strand object such as [Reeds](../fixtures/reeds.mote), choose **Apply Hair** under **Strands**. This creates a material for just that instance and preserves a basic root colour map. The previous material remains available. A later edit to a shared material affects every instance that uses it.
+
+Use `{"kind":"hair","color":[1,1,1]}` in a snapshot. Bind it to an open linear strand mesh. Omitted optional fields take the following values.
+
+| Field | Default | Range and meaning |
+| --- | --- | --- |
+| `color` | Required | Linear RGB in [0, 1], dye transmission across one diameter. White leaves the pigment unchanged. |
+| `melanin` | 0.5 | 0–10 relative pigment concentration. Zero removes pigment. |
+| `redness` | 0.1 | 0–1 fraction of pheomelanin. Inactive at zero melanin. |
+| `longitudinal_roughness` | 0.3 | 0.08–1, **Along strand** in the Mac inspector |
+| `azimuthal_roughness` | 0.3 | 0.05–1, **Around strand** |
+| `cuticle_tilt` | 2 | −10 to 10 degrees, signed relative to root-to-tip order |
+| `ior` | 1.55 | 1.01–3, with air outside |
+| `absorption` | [0, 0, 0] | Additional nonnegative RGB extinction per metre. A thicker strand absorbs more. |
+| `maps.color` | Omitted | Zero-based texture index. Multiplies dye by one colour per strand using `root_uvs` and `st`. |
+
+```sh
+python3 fixtures/tresses.py > build/Tresses.mote
+build/mote-render validate build/Tresses.mote
+build/mote-render render build/Tresses.mote --backend metal --spp 32 --seed 42 --format all --aovs geometry --output build/tresses-first
+python3 tools/mote_mcp.py --scene build/Tresses.mote
+```
+
+`mote_describe` with `section=snapshot` and CLI `schema` share `properties.materials.items`. Inspect `/materials/0` with `view=resolved` to include defaults. On a server started with `--scene fixtures/reeds.mote`, use this `mote_edit` payload to change the orange stems. For a shared material, replace `/materials` with a copy including the new entry and point just one `/instances/N/material` at its index in the same edit.
+
+```json
+{"scene":"reeds","changes":[{"op":"replace","path":"/materials/1","value":{"kind":"hair","color":[1,1,1],"melanin":0.25,"redness":0.8,"cuticle_tilt":3}}]}
+```
+
+Use the returned revision in `mote_inspect`, `mote_validate` and `mote_render`. Use `add` for omitted fields and `replace` for authored values. Compare the returned raw film with the CLI rendering of the exported snapshot. [Tests](../tests/hair.py) vary each field independently. The hair material rejects GGX alpha, emission, normal maps, roughness maps and non-strand assignments. Host curve readers bring in geometry and supported attributes. They do not translate native host hair shaders. [Scattering assumptions](DESIGN.md#fibre-scattering) and [measured limits](RESULTS.md#fibre-scattering) apply to CPU and Metal.
+
 
 ### Shutter and reconstruction
 
@@ -525,7 +559,7 @@ A root `textures` array holds images. Each has width, height and tiles. Each til
 | filter | trilinear (default), linear (bilinear at level zero), nearest, anisotropic2, anisotropic4, anisotropic8 or anisotropic16. The suffix limits major-axis samples, including ideal native glass with flat or interpolated normals |
 | bias | −16 to +16 in mip levels, default 0. Positive selects coarser levels |
 
-Optional material `maps` selects one `uv_set` (default st) and at least one texture by zero-based index. `color` multiplies diffuse albedo or conductor F0. `roughness` replaces the metal or glass alpha using the square of the selected raw channel, clamped to at least 0.02 except zero for ideal glass. Set `roughness_channel` to red (default), green or blue. The conductor still requires a constant alpha. `normal` is a raw tangent-space RGB map. With `normal_y` positive (default), green points along increasing V. Choose negative for inverted green. This is separate from mirrored UVs and object transforms. `strength` scales tangent XY from 0 to 8 (default 1). Use a zero strength to disable. Normal and roughness require raw data. These selectors require the corresponding map. Surface textures are fully resident, without alpha or external paths in snapshots. [HDR inputs](MATERIALS.md#images-and-roles) require a graph.
+Optional material `maps` selects one `uv_set` (default st) and at least one texture by zero-based index. `color` multiplies diffuse albedo, conductor F0 or [hair dye](#hair-material). `roughness` replaces the metal or glass alpha using the square of the selected raw channel, clamped to at least 0.02 except zero for ideal glass. Set `roughness_channel` to red (default), green or blue. The conductor still requires a constant alpha. `normal` is a raw tangent-space RGB map. With `normal_y` positive (default), green points along increasing V. Choose negative for inverted green. This is separate from mirrored UVs and object transforms. `strength` scales tangent XY from 0 to 8 (default 1). Use a zero strength to disable. Normal and roughness require raw data. These selectors require the corresponding map. Surface textures are fully resident, without alpha or external paths in snapshots. [HDR inputs](MATERIALS.md#images-and-roles) require a graph.
 
 ### Operator PNG import
 
@@ -591,7 +625,7 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.12.0 exposes sixteen baseline tools and adds `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.13.0 exposes sixteen baseline tools and adds `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|

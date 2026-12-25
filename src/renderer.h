@@ -130,6 +130,7 @@ inline Contact traceMesh(const CpuWorld &world,Query q) {
             Contact h;
             if (tr.shape>=LinearStrands) {
                 const auto &s=world.segments[tr.shape-LinearStrands];
+                if (consumed(q,tr.object,s.primitive)) return;
                 h=traceStrand(s.a,s.b,s.r,o,d,q.nearT,tr.object,s.primitive);
             } else h=traceAnalytic(tr.shape,o,d,q.nearT,tr.object);
             if (h.t>=q.nearT && (h.t<q.farT || (h.t==q.farT && winner!=~0u && index<winner))) {
@@ -166,9 +167,13 @@ inline Contact traceMesh(const CpuWorld &world,Query q) {
 using std::floor;
 using std::log2;
 using std::atan2;
+using std::asin;
+using std::tanh;
+using std::pow;
 using std::ceil;
 #include "shading.h"
 #include "path.h"
+#include "fibre.h"
 #include "integrate.h"
 #include "moments.h"
 using GeometryFilm=std::vector<GeometrySample>;

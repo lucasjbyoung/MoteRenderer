@@ -1,10 +1,12 @@
-# Provenance and release gates · 2026-12-24
+# Provenance and release gates · 2026-12-25
 
 Engineering inventory for the public source tree. [Original source licences](../README.md#licensing) were selected on 2026-12-24. Third-party distribution review remains open. No vendoring. Links below pin the GitHub default HEAD observed on this date and the actual license path inspected at that commit. These are research snapshots, not a dependency lockfile. Only license headers/text and selected project documentation were reviewed, no full-tree audit. A permissive root file cannot clear individual assets or linked libraries.
 
 ## Active build
 
 Sequence integrity uses the macOS system CommonCrypto SHA-256 routine to checksum local inputs and frame files. No extra library is installed or redistributed. These checks detect accidental changes and provide no authenticity guarantee.
+
+The [fibre model](DESIGN.md#fibre-scattering) is original C++ and Metal code based on the published mathematics in [d’Eon et al., 2011](https://eugenedeon.com/pdfs/egsrhair.pdf) and [Chiang et al., 2016](https://benedikt-bitterli.me/pchfm/pchfm.pdf). The RGB pigment coefficients are from the former and the roughness fits and high-order approximation from the latter. No external implementation, lookup table, measured groom or shader source is bundled. [Tresses](../fixtures/tresses.py) generates its geometry and lighting locally with the Python standard library.
 
 The Meridian demo uses original geometry, animation, surfaces and lighting made for Mote. No downloaded model, HDRI, photo, font or texture is required. It uses the existing isolated Blender build and adapter. For a local silent playback copy only, the developer used a separately installed [FFmpeg](https://ffmpeg.org/) 9.1 command line. It is optional and no encoder, codec library or movie is bundled with Mote.
 

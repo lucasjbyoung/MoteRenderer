@@ -751,7 +751,7 @@ def controls_test(c, tools):
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
-                  medium="extinction albedo g", materials="kind color alpha ior absorption maps emission",
+                  medium="extinction albedo g", materials="kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
                   textures="width height tiles space wrap filter bias missing",
                   meshes="vertices indices uv_sets normals refinement primitive strands", instances="id mesh material transform mask visibility")
     if "openpbr" in native:
@@ -946,11 +946,13 @@ def controls_test(c, tools):
     # the diffuse radiance map independently from the conductor swatch.
     from particles import PRIMITIVES
     from strands import GROUP
+    from hair import edited_hair
     from daylight import edited_lights, glowing_material
     daylight = dict(light=edited_lights(),materials=[glowing_material()])
+    fibres = dict(meshes=PRIMITIVES+[dict(strands=GROUP)],materials=[edited_hair()])
     for key, names in groups.items():
         covered = set()
-        for doc in (expected, full, weave, refined, layered, daylight, dict(meshes=PRIMITIVES+[dict(strands=GROUP)])):
+        for doc in (expected, full, weave, refined, layered, daylight, fibres):
             rows = doc.get(key, {})
             covered.update(set().union(*rows) if isinstance(rows, list) else set(rows))
         assert set(names.split()) == covered, (key, set(names.split()) ^ covered)
@@ -1325,6 +1327,10 @@ def mcp():
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
+    if "--hair" in sys.argv:
+        import hair
+        hair.test(work,command)
+        sys.exit(0)
     if "--strands" in sys.argv:
         import strands
         strands.test(work,command)
@@ -1484,6 +1490,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         analytic_points.test(work, command)
         import strands
         strands.test(work, command)
+        import hair
+        hair.test(work, command)
         import particles
         particles.test(work, command)
         import exposure

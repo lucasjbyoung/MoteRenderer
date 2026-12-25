@@ -720,7 +720,7 @@ class Server:
                     not isinstance(params.get("clientInfo"), dict) or not isinstance(params.get("capabilities"), dict)):
                 return failure(ident, -32602, "Invalid initialize")
             self.state = "initializing"
-            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.12.0"))
+            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.13.0"))
         elif self.state != "ready":
             return failure(ident, -32600, "Initialize the session first")
         elif method == "tools/list":

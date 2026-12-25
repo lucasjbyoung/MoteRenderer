@@ -52,6 +52,7 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 - (nullable MRImage *)preview:(MRViewport *)viewport pose:(MRPose *)pose
                       samples:(NSUInteger)samples error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)options;
++ (NSDictionary<NSString *,NSDictionary *> *)hairFields;
 + (NSDictionary<NSString *,id> *)presetRegistry;
 + (nullable NSDictionary<NSString *,id> *)validatedPreset:(NSDictionary<NSString *,id> *)document error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)surfaceSockets;

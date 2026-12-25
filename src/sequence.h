@@ -39,7 +39,7 @@ inline NSString *buildIdentity(const fs::path &shaders,bool metal) {
     parts[@"executable"]=checksum(fs::canonical(NSBundle.mainBundle.executablePath.fileSystemRepresentation));
     if (metal) {
         for (auto file:{"trace.h","geometry.h","transport.h","surface_types.h","tables.h",
-                        "shading.h","path.h","integrate.h","moments.h","path.metal"})
+                        "shading.h","path.h","fibre.h","integrate.h","moments.h","path.metal"})
             parts[name(file)]=checksum(shaders/file);
 #ifdef MOTE_PBR
         parts[@"program"]=checksum(shaders/"program.h");

@@ -1,12 +1,13 @@
 // All directions point away from the interface. n faces the incident side.
 // eta = transmitted IOR / incident IOR. Values include the outgoing cosine.
-enum Surface : uint { Diffuse, Conductor, Dielectric, OpenPBR };
+enum Surface : uint { Diffuse, Conductor, Dielectric, Hair, OpenPBR };
 struct Material {
     float3 color;
-    float alpha,ior;
+    float alpha,ior; // GGX alpha or longitudinal hair roughness
     uint kind,pad;
-    float3 absorption={}; // RGB inverse metres inside a closed dielectric
+    float3 absorption={}; // RGB inverse metres in glass or a fibre
     float3 emission={};   // two-sided RGB radiance on diffuse meshes
+    float azimuthal=0,tilt=0,melanin=0,redness=0; // Hair only. Tilt is in degrees.
 };
 struct Evaluation { float3 value; float pdf; };
 struct Scatter { float3 direction,weight; float pdf,etaScale; };
@@ -72,7 +73,7 @@ struct Settings {
     uint width,height,seed,depth,roulette,first,count,independent;
     Medium medium;
 };
-static_assert(sizeof(Material)==64 && sizeof(Camera)==96 && sizeof(Settings)==144 && sizeof(AreaLight)==80);
+static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==144 && sizeof(AreaLight)==80);
 
 // Uniform pupil, constant exposure. Focus is measured along the optical axis.
 struct CameraRay { float3 o,d; };

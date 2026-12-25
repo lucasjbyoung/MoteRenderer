@@ -56,18 +56,18 @@ struct MetalCache::Impl {
     void loadBase(ShaderSetup &setup) {
         if (!device.library)
             device.library=library(setup,@[@"trace.h",@"geometry.h",@"transport.h",@"surface_types.h",@"tables.h",
-                @"shading.h",@"path.h",@"integrate.h",@"moments.h",@"path.metal"]);
+                @"shading.h",@"path.h",@"fibre.h",@"integrate.h",@"moments.h",@"path.metal"]);
     }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
-    Pipeline layeredMeasured[64]={};
+    Pipeline layeredMeasured[128]={};
     Pipeline displacement=nil;
     void loadLayered(ShaderSetup &setup) {
         if (!layeredLibrary) {
             NSString *model=[[NSFileManager defaultManager] fileExistsAtPath:[base stringByAppendingPathComponent:@"pbr.metal"]]
                               ?@"pbr.metal":@"../build/pbr/pbr.metal";
             layeredLibrary=library(setup,@[@"trace.h",@"geometry.h",@"transport.h",@"surface_types.h",@"program.h",
-                        @"tables.h",@"shading.h",@"path.h",@"integrate.h",model,@"moments.h",@"path.metal"],true);
+                        @"tables.h",@"shading.h",@"path.h",@"fibre.h",@"integrate.h",model,@"moments.h",@"path.metal"],true);
         }
     }
     double displace(ShaderSetup &setup,const Displacement &d,const TextureAtlas &atlas,const std::vector<DetailPoint> &points,
@@ -99,7 +99,7 @@ struct MetalCache::Impl {
         return pipe;
     }
 #endif
-    Pipeline basic[8]={},measuredPipeline[32]={},compactPipeline=nil,geometryPipeline[8]={};
+    Pipeline basic[16]={},measuredPipeline[64]={},compactPipeline=nil,geometryPipeline[8]={};
     Geometry sourceGeometry;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
@@ -150,7 +150,7 @@ class MetalRenderer final:public Renderer {
         }
     }
     void geometryPass(GeometryFilm &out) override { @autoreleasepool {
-        auto &pipe=context->geometryPipeline[variant>>3];
+        auto &pipe=context->geometryPipeline[(variant>>3)&7];
         if (!pipe) pipe=context->pipeline(gpuProfile.shaders,@"geometryAovs",nil,int(variant&56));
         Buffer output=context->device.allocate(size*sizeof(GeometrySample));
         auto cmd=[context->device.queue commandBuffer];
@@ -190,7 +190,7 @@ class MetalRenderer final:public Renderer {
         } else {
             check(!extended(),"Mapped Metal scenes require sample tracking");
             auto &cached=context->basic[variant>>3];
-            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&56));
+            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&120));
             pipe=cached;
         }
         dispatch(enc,pipe,size);
@@ -232,6 +232,11 @@ public:
         }
         if (variant&16) puts("Mote Metal analytic shapes");
         if (variant&32) puts("Mote Metal tapered strands");
+        for (const auto &mat:scene.materials) if (mat.kind==Hair) {
+            variant|=64;
+            puts("Mote Metal fibre scattering");
+            break;
+        }
         if (scene.stableHits) {
             variant|=8;
             puts("Mote Metal stable hit order");

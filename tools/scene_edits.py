@@ -51,7 +51,14 @@ def resolve(doc, schema):
                 if row["kind"] == "diffuse":
                     row.setdefault("emission",branch["emission"]["default"])
                     continue
+                if row["kind"] == "hair":
+                    row.setdefault("ior",branch["ior"]["default"])
+                    for key in ("longitudinal_roughness","azimuthal_roughness","cuticle_tilt","melanin","redness","absorption"):
+                        row.setdefault(key,spec["properties"][key]["default"])
+                    continue
                 row.setdefault("alpha", branch["alpha"]["default"])
+                row.setdefault("absorption",spec["properties"]["absorption"]["default"])
+                continue
             for name, prop in spec["properties"].items():
                 if "default" in prop and not (group=="materials" and name in ("nodes","inputs","uv_set")):
                     row.setdefault(name, prop["default"])
@@ -82,6 +89,9 @@ def inactive(doc, settings):
         notes["/camera/focus"] = "Pinhole camera."
     if doc.get("medium", {}).get("extinction") == 0:
         notes["/medium"] = "Zero extinction."
+    for i,row in enumerate(doc["materials"]):
+        if row["kind"]=="hair" and row.get("melanin")==0:
+            notes[f"/materials/{i}/redness"]="Set melanin above zero to mix pigments."
     if any(row["kind"] == "dielectric" for row in doc["materials"]):
         notes["/materials/*/color"] = "Required but unused on dielectric materials only. Tint with absorption."
     for i, tex in enumerate(doc.get("textures", [])):

@@ -6,7 +6,24 @@ struct Instance {
 };
 enum PrimitiveShape : uint { Triangles=0, UnitSphere=1, UnitDisc=2, LinearStrands=3 };
 struct MeshRange { uint firstVertex, count, index, triangles, shape=Triangles; };
-struct Query { float3 o,d; float nearT,farT; uint mask,pad; };
+// Only the low byte is a traversal mask. For a ray departing a hair
+// event the upper bits hold a 20-bit segment ID and flags for the
+// overlapping caps on either side. A zero origin never skips a hit.
+// Keep the ray ABI at 48 B. Geometry::strandLimit is 2^20.
+enum FibreExit : uint { PreviousSpan=1u<<20, NextSpan=1u<<21 };
+struct Query { float3 o,d; float nearT,farT; uint mask,origin; };
+struct FibreOrigin { uint instance,segment; };
+inline Query leaving(Query q,FibreOrigin source) {
+    q.origin=source.instance;
+    if (source.instance) q.mask=(q.mask&255u)|(source.segment<<8);
+    return q;
+}
+inline bool consumed(Query q,uint object,uint segment) {
+    if (q.origin!=object+1) return false;
+    uint tag=q.mask>>8, centre=tag&(PreviousSpan-1);
+    return segment==centre || ((tag&PreviousSpan) && segment+1==centre) ||
+           ((tag&NextSpan) && segment==centre+1);
+}
 struct Contact { float t,u,v; uint object, primitive; float w=0; };
 inline float3 linearPart(Instance a,float3 v) { return v.x*a.x+v.y*a.y+v.z*a.z; }
 inline float3 point(Instance a,float3 v) { return linearPart(a,v)+a.p; }
@@ -143,11 +160,12 @@ inline float3 traversalDirection(float3 d) {
 constant bool stableHitOrder [[function_constant(3)]];
 constant bool analyticShapes [[function_constant(4)]];
 constant bool strandShapes [[function_constant(5)]];
+constant bool fibreTransport [[function_constant(6)]];
 inline Contact traceMixed(instance_acceleration_structure accel,Query q,device const float3 *positions) {
     intersection_params params;
     params.force_opacity(forced_opacity::non_opaque);
     intersection_query<triangle_data,instancing> candidates;
-    candidates.reset(ray(q.o,traversalDirection(q.d),q.nearT,q.farT),accel,q.mask,params);
+    candidates.reset(ray(q.o,traversalDirection(q.d),q.nearT,q.farT),accel,q.mask&255u,params);
     Contact best={-1,0,0,~0u,~0u};
     // Keep ties in snapshot order across triangle and box candidates.
     while (candidates.next()) {
@@ -161,6 +179,7 @@ inline Contact traceMixed(instance_acceleration_structure accel,Query q,device c
             float3 o=candidates.get_candidate_ray_origin(),d=candidates.get_candidate_ray_direction();
             if (strandShapes && tag>=LinearStrands) {
                 uint j=candidates.get_candidate_primitive_id(),first=tag-LinearStrands+3*j;
+                if (fibreTransport && consumed(q,i,j)) continue;
                 hit=traceStrand(positions[first],positions[first+1],positions[first+2],o,d,q.nearT,i,j);
             } else hit=traceAnalytic(tag,o,d,q.nearT,i);
         }
@@ -186,7 +205,7 @@ inline Contact traceMesh(instance_acceleration_structure accel, Query q,device c
     params.assume_geometry_type(geometry_type::triangle);
     params.force_opacity(forced_opacity::non_opaque);
     intersection_query<triangle_data,instancing> candidates;
-    candidates.reset(ray(q.o,traversalDirection(q.d),q.nearT,limit),accel,q.mask,params);
+    candidates.reset(ray(q.o,traversalDirection(q.d),q.nearT,limit),accel,q.mask&255u,params);
     while (candidates.next()) {
         float t=candidates.get_candidate_triangle_distance();
         uint i=candidates.get_candidate_instance_id(), j=candidates.get_candidate_primitive_id();

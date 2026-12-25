@@ -140,7 +140,7 @@ struct SurfaceData {
             auto s=bind.slot;
             auto kind=materials[id].kind;
             check((kind==OpenPBR || s.colorMap || s.roughnessMap || s.normalMap || s.emissionMap) && !bind.uv.empty() &&
-                  (!s.emissionMap || kind==Diffuse) && (!s.colorMap || kind!=Dielectric) && (!s.roughnessMap || kind!=Diffuse) &&
+                  (!s.emissionMap || kind==Diffuse) && (!s.colorMap || kind!=Dielectric) && (!s.roughnessMap || (kind!=Diffuse && kind!=Hair)) &&
                   s.strength>=0 && s.strength<=8,"Invalid material map");
             check(!(s.flags&~uint(FlipGreen|RoughGreen|RoughBlue)) && (!(s.flags&FlipGreen) || s.normalMap) &&
                   (!(s.flags&(RoughGreen|RoughBlue)) || s.roughnessMap) &&

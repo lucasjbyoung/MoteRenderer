@@ -1764,4 +1764,68 @@ Open issues include interior joints, coverage of very thin strands, far-origin p
 
 2026-12-25 · Portable arm64 app targeting macOS 15.0. The signed window run passed before submitting the app alone. Apple accepted it in 19.99 s with zero reported issues. Stapling, signature, Gatekeeper, ZIP integrity and byte checks passed. The 11,095,596-byte archive includes Quill, native Reeds at 640 × 480 and the original optional Blender fixture. The portable and development CLIs agreed exactly on both new native scenes at 32 spp. Meridian Motion frame 41 and Silk frame 17.5 matched the previous portable reference in linear RGBA, geometry and PNG, plus motion for Silk.
 
-The extracted app passed the window and Blender import suites. Peak child RSS across the main harness was 536.9 MiB. The bundled adapter took 1818.92 ms for one Reeds.blend conversion. The committed import matched CLI beauty and geometry. The private build excludes direct OpenUSD, OpenEXR, layered OpenPBR and updates. The paired Mac check and one Taildrop transfer succeeded. Launch and timings on the receiving Mac remain unverified.
+The extracted app passed the window and Blender import suites. Peak child RSS across the main harness was 536.9 MiB. The bundled adapter took 1818.92 ms for one Reeds.blend conversion. The committed import matched CLI beauty and geometry. The private build excludes direct OpenUSD, OpenEXR, layered OpenPBR and updates. The paired Mac check and one Taildrop transfer succeeded. The Air tester later confirmed the build worked. No individual feature timings were supplied.
+
+## Fibre scattering
+
+2026-12-25 · Apple M5 Max with 128 GiB, macOS 27.4, Xcode 27.3, Clang 21, Python 3.13.12. [Scene controls and MCP](INTERFACES.md#hair-material) · [transport and assumptions](DESIGN.md#fibre-scattering) · [original Tresses generator](../fixtures/tresses.py).
+
+### Single-fibre reference
+
+`make build/fibre && build/fibre` integrated each marginal with 65,536 steps. The joint integral used 512 × 512 directions per state. The estimator used 262,144 draws for each state. The test also checks root-to-tip tilt, front and rear directions, and a separate sum through 100 specular orders at normal incidence. The final column reports the largest first-moment component error between the samples and the integrated mixture.
+
+| Case | Integrated PDF | Linear RGB energy | Moment error |
+| --- | ---: | --- | ---: |
+| Unpigmented | 0.999999706 | 0.9999997 in each channel | 0.0007747 |
+| Grazing | 1.000000577 | 1.0000005 in each channel | 0.0012272 |
+| Axial, maximum roughness | 1.000001397 | 1.0000014 in each channel | 0.0009907 |
+| Minimum roughness | 0.999997635 | 0.9999976 in each channel | 0.0007984 |
+| Pigment, dye and absorption | 0.999999868 | 0.5572745, 0.1179332, 0.1313234 | 0.0021311 |
+
+`MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --hair` rendered a 51 × 35 full-frame cylinder with a white environment. Scattering-only sampling returned one to within 2e−6 per channel. With environment importance sampling and MIS, mean RGB at 64 spp was 0.99941857 CPU and 0.99941849 Metal. A rear directional light at 8 spp gave 3.42e−7 CPU/Metal relative linear RGB L2. Doubling the scene scale darkened the absorbing fibre. Halving absorption then recovered the original RGB exactly. Another instance and an adjacent but different strand still blocked the light. Disabling the other instance’s shadow rays recovered the unoccluded frame. The suite exercises the CLI and MCP inventory, resolved defaults, invalid assignments, independent edits, geometry and two raw replays per field.
+
+Whiskers with the first material changed to hair at 160 × 100, 32 spp, depth 10, seed 42 initially gave 0.020678 relative L2. Three pixels near joints accounted for 84% of squared error. Suppressing just the incident span left a duplicate boundary at shared caps. The final overlap check and transverse frame gave 2.58e−6 with exact centre IDs. The mixed OpenPBR sphere case at depth 3 gave 7.18e−6. Both are below the existing 0.001 strand comparison tolerance.
+
+### Tresses
+
+```sh
+python3 bench/fibre.py
+python3 bench/fibre.py --convergence
+python3 fixtures/tresses.py > build/Tresses.mote
+build/mote-render render build/Tresses.mote --width 1280 --height 800 --spp 512 --seed 42 --backend metal --format all --aovs geometry --output build/tresses-final
+```
+
+The study contains 270 strands, 16,200 tapered segments, two backdrop triangles, four rectangular lights and a finite lens aperture. The CLI uses seed 42, depth 10 and geometry output unless noted. GPU beauty is elapsed command time. Initial timings include concurrent test activity.
+
+- At 160 × 100 and 16 spp CPU render took 4348.31 ms and Metal 187.99 ms including setup, with 44.18 ms in GPU beauty. The centre IDs agreed. Relative RGB L2 was 0.175114. The linear RGB means were 0.1439044 and 0.1445076.
+- The 640 × 400, 32 spp Metal run and replay had identical RGBA32F and geometry. GPU beauty took 1019.43 and 1431.68 ms. Peak process RSS was 63.81 and 64.33 MiB. The acceleration structures used 1,329,024 bytes. The Mac development window rendered in 1039.81 ms with 1007.63 ms in GPU beauty. App, CLI and MCP raw colour matched for Tresses and for applying Hair to Reeds. Undo restored Reeds colour and geometry.
+- With only the two rear lights, white dye and redness 0.1, melanin 0.05 and 3 gave full-frame RGB means of 0.2923454 and 0.0210747 at 320 × 200 and 64 spp. Geometry matched exactly.
+- At 1280 × 800 and 512 spp, Metal took 38.30 s including 38.00 s GPU beauty. Inspected the PNG. The RGB half EXR check covered 1,024,000 pixels, peak 5.79297 and maximum rounding error 0.00195217. Geometry EXR passed four float and four unsigned channels.
+
+The separate depth sweep uses 96 × 60 and raw RGB only. Both errors use the norm of the seed 42 CPU frame as denominator. The last column compares Metal seeds 42 and 7919.
+
+| Depth | spp | CPU mean | Metal mean | CPU / Metal L2 | Metal seed change L2 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 16 | 0.0769132 | 0.0769133 | 0.0000457 | 0.9964458 |
+| 2 | 16 | 0.1133190 | 0.1132770 | 0.0398804 | 0.8869005 |
+| 4 | 16 | 0.1361846 | 0.1369969 | 0.1131523 | 0.8689085 |
+| 10 | 16 | 0.1448535 | 0.1462787 | 0.1658237 | 0.8466126 |
+| 10 | 64 | 0.1406326 | 0.1414747 | 0.1041980 | 0.4798200 |
+| 10 | 256 | 0.1423219 | 0.1427039 | 0.0531700 | 0.2532232 |
+
+The error grows on indirect paths and falls with more samples. The results are consistent with paths diverging among fine overlapping fibres. They do not establish the cause of every residual or bound systematic bias. Dense grooms remain noisy. The single-fibre tests remain independent gates. Further work includes temporal stability, glints, deformation, subpixel coverage, noncircular cross sections and translation of host hair shaders.
+
+### Fibre integration checks
+
+- `python3 bench/strands.py --before PATH_TO_PREVIOUS_CLI` compared ten alternating 256 spp launches per build against 8488510 with its original shaders. Studio and Particles matched exactly in raw beauty and geometry. Median GPU beauty moved from 17.82 to 18.18 ms and 39.803 to 39.996 ms under load. Plume at 320 × 200 and 8 spp gave 0.005582 relative L2, three adjacent segment ID differences and no other ID differences. Both 10,000 and 100,000 strand grids replayed exactly. `python3 bench/grooms.py --quality` measured 0.011565 for Quill at 32 spp with three adjacent segment differences.
+- `MTL_DEBUG_LAYER=1` runs of `build/traversal` and `build/boundaries` passed. `python3 tests/interfaces.py --minify --stress` preserved 32 exact replays per smooth-glass filter.
+- Upstream OpenUSD 26.05 passed `make test-record` including headless primvars, `make test-viewer` with live 597 × 540 Metal edits and `make test-cli-usd`. Blender 5.3.1 passed `make test-blender`, `make test-blender-ui` and `make test-exchange`. Reeds BLEND reported exact IDs and 2.17e−6 relative L2 against the native Metal reference.
+- Ran `make test-app`, then `make app-usd` and `MOTE_CAPTURE=Tresses python3 tests/mac_app.py`. Checked the rendered window and shortened the two roughness labels to fit. A clean SDK-free `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app` caught missing address-space qualifiers on local shader references. The corrected build passed on macOS 27.4. Actual macOS 15 hardware remains untested.
+- `make -j6 test` passed including the original sphere and indexed room. Inspected both PNGs and half EXR headers. The sphere relative L2 was 5.036e−5 and fog 4.0e−7. `python3 bench/atelier.py --glaze` gave stratified relative RMS L2 of 0.2327212, 0.1173118 and 0.0595088 at 32, 128 and 512 spp. All four 720 × 450, 64 spp frames matched exactly.
+- `python3 bench/grooms.py --usd --blend "$RUN/Reeds.blend"` measured median subsequent conversions of 228.99 ms from USD and 811.83 ms from Blender, including process launch. The reader keeps the original surface until an explicit hair assignment.
+
+### Private preview 9
+
+2026-12-25 · Portable arm64 app, deployment target macOS 15.0. The signed window test passed with Tresses at 640 × 400, 32 spp, 235.38 ms preview, 507.08 ms GPU beauty and 524.47 ms total on the M5 Max. Tresses colour and geometry matched exactly between two launches of each of the portable and development CLIs. Apple accepted the app alone in 19.93 s and reported zero issues. Stapling, Gatekeeper assessment, signature, scene bytes and ZIP integrity passed. The private archive is 11,387,680 bytes. Meridian Motion frame 41 and Silk frame 17.5 preserved the prior portable colour, geometry and PNG plus Silk motion. The same direct USD, EXR, layered material and updater exclusions apply.
+
+The extracted app passed the Meridian drop and fractional frame checks, Hair assignment and undo, Tresses replay and isolated Blender import. Tresses took 1039.98 ms in the extracted app on the same M5 Max. Peak child RSS across the main window harness was 528.6 MiB. The Reeds BLEND conversion took 876.52 ms and the imported scene matched the CLI colour and geometry. In a separate portable CLI check, changing Amber melanin from 0.7 to 2 at 32 spp lowered the mean RGB over 34,678 Amber centre hits from 0.266583 to 0.121473. The entire geometry buffer matched. The paired Mac check and one Taildrop transfer succeeded. Air render times and user interaction remain unverified.

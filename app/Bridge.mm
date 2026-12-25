@@ -185,6 +185,7 @@ static void report(NSError **error,const std::exception &e) {
     std::unique_ptr<MetalCache> cache;
 }
 + (NSDictionary *)options { return controls()[@"render"]; }
++ (NSDictionary *)hairFields { return hairControls(); }
 + (NSDictionary *)presetRegistry { return controls()[@"preset"]; }
 + (NSDictionary *)surfaceSockets { return controls()[@"openpbr"][@"sockets"] ?: @{}; }
 + (NSDictionary *)validatedPreset:(NSDictionary *)document error:(NSError **)error {

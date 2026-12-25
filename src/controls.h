@@ -141,7 +141,7 @@ inline NSDictionary *controls() {
                     @"anyOf":@[@{@"required":@[@"color"]},@{@"required":@[@"emission"]},@{@"required":@[@"normal"]},@{@"required":@[@"roughness"]}],
                     @"properties":@{
             @"uv_set":@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"default":@"st",@"description":@"Named mesh UV set shared by maps."},
-            @"color":integer(0,UINT_MAX-1,nil,@"Texture index. Multiplies diffuse or conductor RGB."),
+            @"color":integer(0,UINT_MAX-1,nil,@"Texture index. Multiplies diffuse or conductor RGB, or hair dye transmission at the strand root."),
             @"emission":integer(0,UINT_MAX-1,nil,@"Texture index. Multiplies diffuse mesh radiance, including HDR."),
             @"roughness":integer(0,UINT_MAX-1,nil,@"Raw texture index. Selected channel supplies perceptual roughness on metal or glass, squared to GGX alpha."),
             @"roughness_channel":option(@[@"red",@"green",@"blue"],@"Raw component for roughness. Requires roughness map."),
@@ -150,21 +150,37 @@ inline NSDictionary *controls() {
             @"strength":@{@"type":@"number",@"minimum":@0,@"maximum":@8,@"default":@1,@"description":@"Normal XY scale. Zero disables the map."}}};
         NSMutableDictionary *material=[record(@"kind color",@{
             @"emission":strength(@"Two-sided diffuse mesh radiance. Defaults to black. Up to 1e20."),
-            @"maps":maps,@"kind":@{@"type":@"string",@"enum":@[@"diffuse",@"conductor",@"dielectric"]},
+            @"maps":maps,@"kind":@{@"type":@"string",@"enum":@[@"diffuse",@"conductor",@"dielectric",@"hair"]},
             @"color":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1},
-                       @"description":@"Linear RGB albedo or conductor F0. Required but inactive on glass."},
+                       @"description":@"Linear RGB albedo, conductor F0 or hair dye transmission across one diameter. White leaves pigment unchanged. Required but inactive on glass."},
+            @"longitudinal_roughness":@{@"type":@"number",@"minimum":@.08,@"maximum":@1,@"default":@.3,
+                @"description":@"Hair highlight spread along the root-to-tip axis."},
+            @"azimuthal_roughness":@{@"type":@"number",@"minimum":@.05,@"maximum":@1,@"default":@.3,
+                @"description":@"Hair scattering spread around the axis."},
+            @"cuticle_tilt":@{@"type":@"number",@"minimum":@(-10),@"maximum":@10,@"default":@2,
+                @"description":@"Signed cuticle tilt in degrees with respect to root-to-tip order."},
+            @"melanin":@{@"type":@"number",@"minimum":@0,@"maximum":@10,@"default":@.5,
+                @"description":@"Relative pigment concentration per fibre radius. Zero gives unpigmented hair."},
+            @"redness":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"default":@.1,
+                @"description":@"Pheomelanin fraction of hair pigment. Inactive when melanin is zero."},
             @"alpha":@{@"type":@"number",@"anyOf":@[@{@"const":@0},@{@"minimum":@.02,@"maximum":@1}],
                        @"description":@"GGX alpha. Required and nonzero on conductor. Defaults to zero for ideal glass. Omit for diffuse."},
-            @"ior":@{@"type":@"number",@"minimum":@1.01,@"maximum":@3,@"description":@"Required on glass only. Exterior is air."},
+            @"ior":@{@"type":@"number",@"minimum":@1.01,@"maximum":@3,@"description":@"Glass requires IOR. Hair defaults to 1.55. Exterior is air."},
             @"absorption":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0},
-                            @"default":@[@0,@0,@0],@"description":@"Glass only. RGB inverse metres. Nonzero requires a closed, consistently wound mesh."}
+                            @"default":@[@0,@0,@0],@"description":@"Additional absorption in inverse metres for hair or closed glass."}
         }) mutableCopy];
         material[@"oneOf"]=@[
             @{@"properties":@{@"kind":@{@"const":@"diffuse"},@"emission":@{@"default":@[@0,@0,@0]},@"ior":@NO,@"absorption":@NO,@"alpha":@NO}},
             @{@"properties":@{@"kind":@{@"const":@"conductor"},@"emission":@NO,@"ior":@NO,@"absorption":@NO,
                               @"alpha":@{@"minimum":@.02}},@"required":@[@"alpha"]},
-            @{@"properties":@{@"kind":@{@"const":@"dielectric"},@"emission":@NO,@"alpha":@{@"default":@0}},@"required":@[@"ior"]}
+            @{@"properties":@{@"kind":@{@"const":@"dielectric"},@"emission":@NO,@"alpha":@{@"default":@0}},@"required":@[@"ior"]},
+            @{@"properties":@{@"kind":@{@"const":@"hair"},@"emission":@NO,@"alpha":@NO,@"ior":@{@"default":@1.55},
+                              @"maps":@{@"properties":@{@"roughness":@NO,@"normal":@NO,@"emission":@NO,
+                                                        @"uv_set":@{@"const":@"st"}}}}}
         ];
+        material[@"allOf"]=@[@{@"if":@{@"properties":@{@"kind":@{@"const":@"hair"}}},
+                              @"else":@{@"properties":@{@"longitudinal_roughness":@NO,@"azimuthal_roughness":@NO,
+                                                         @"cuticle_tilt":@NO,@"melanin":@NO,@"redness":@NO}}}];
 #ifdef MOTE_PBR
         auto sockets=pbrSockets();
         auto inputs=[NSMutableDictionary dictionary];
@@ -182,7 +198,7 @@ inline NSDictionary *controls() {
             inputs[key]=prop;
         }
         NSMutableDictionary *graph=[material[@"properties"] mutableCopy];
-        graph[@"kind"]=@{@"type":@"string",@"enum":@[@"diffuse",@"conductor",@"dielectric",@"open_pbr_surface"]};
+        graph[@"kind"]=@{@"type":@"string",@"enum":@[@"diffuse",@"conductor",@"dielectric",@"hair",@"open_pbr_surface"]};
         graph[@"inputs"]=@{@"type":@"object",@"additionalProperties":@NO,@"properties":inputs,@"default":@{}};
         NSDictionary *amount=@{@"type":@"number",@"minimum":@(-1e8),@"maximum":@1e8};
         graph[@"displacement"]=record(@"value",@{
@@ -476,5 +492,22 @@ inline NSDictionary *controls() {
         return result;
     }();
     return registry;
+}
+// Merge the kind-specific IOR default into the shared scalar ranges.
+inline NSDictionary *hairControls() {
+    static NSDictionary *const fields=[]() -> NSDictionary * {
+        NSDictionary *item=controls()[@"snapshot"][@"properties"][@"materials"][@"items"];
+        NSMutableDictionary *spec=[item[@"properties"] mutableCopy];
+        for (NSDictionary *variant in item[@"oneOf"]) {
+            NSDictionary *params=variant[@"properties"];
+            if ([params[@"kind"][@"const"] isEqual:@"hair"]) {
+                NSMutableDictionary *ior=[spec[@"ior"] mutableCopy];
+                ior[@"default"]=params[@"ior"][@"default"];
+                spec[@"ior"]=ior;
+            }
+        }
+        return spec;
+    }();
+    return fields;
 }
 }

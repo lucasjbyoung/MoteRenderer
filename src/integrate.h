@@ -29,15 +29,16 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
     RaySpread spread{};
     float lastPdf=0,etaScale=1;
     bool straightShadow=false;
+    FibreOrigin source{};
     for (uint depth=0;depth<=s.depth;++depth) {
         float t;
         uint emitter;
         uint visibilityMask=depth?SecondaryRayMask:CameraRayMask;
         float nearT=depth?0x1p-126f:cameraMinimum(s.camera,d);
         float farT=depth?1.e20f:cameraMaximum(s.camera,d);
-        Contact hit=closest(world,data,o,d,visibilityMask,nearT,farT,t,emitter);
+        Contact hit=closest(world,data,o,d,visibilityMask,nearT,farT,t,emitter,source);
 #ifdef MOTE_LAYERED
-        hit=covered(world,data,Query{o,d,nearT,t,visibilityMask,0},hit,s,depth,key,0,spread);
+        hit=covered(world,data,leaving(Query{o,d,nearT,t,visibilityMask,0},source),hit,s,depth,key,0,spread);
         OpenPBR_PreparedBsdf prepared;
         Interior materialVolume{};
         bool solid=false;
@@ -51,7 +52,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         bool separate=lastPdf>0 && data.distribution->splitVisibility;
         if (separate && (emitter<data.distribution->count ||
                          (((Mapped && data.distribution->skyWidth) || data.distribution->hasSun) && fog.extinction==0))) {
-            Query q={o,d,0x1p-126f,t,ShadowRayMask,0};
+            Query q=leaving(Query{o,d,0x1p-126f,t,ShadowRayMask,0},source);
             Contact blocker=traceScene(world,data,q);
 #ifdef MOTE_LAYERED
             blocker=covered(world,data,q,blocker,s,depth,key,0,spread);
@@ -154,6 +155,13 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             if (!entering) { n=-n; ns=-ns; }
             eta=entering?m.ior:1/m.ior;
         }
+        bool hair=hasFibre(m);
+        FibreState fibre;
+        source=FibreOrigin{};
+        if (hair) {
+            fibre=prepareFibre(data,m,hit,v,n);
+            source=leavingFibre(data,hit);
+        }
         uint dim=2+6*depth;
         if (data.distribution->count) {
             float u=depth || s.independent?dimension(key,dim):stratified(blockKey,sampleId,2,key);
@@ -182,17 +190,17 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                     if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
                     else
 #endif
-                    e=evaluate(m,ns,v,l,eta);
+                    e=hair?evaluateFibre(fibre,l):evaluate(m,ns,v,l,eta);
                     if (perturbed) e.value*=shadingWeight(n,ns,v,l);
                 }
                 if (e.pdf>0) {
                     // Aim the displaced segment at the original sample. Keep BSDF,
                     // solid angle and transmittance at the undisplaced surface.
-                    float3 start=spawn(p,n,margin,l);
+                    float3 start=hair?p:spawn(p,n,margin,l);
                     float3 segment=distant?l:delta-(start-p);
                     float reach=distant?distance:sqrt(dot(segment,segment));
-                    if (reach>0 && (volume || dot(n,segment)*dot(n,l)>0)) {
-                        Query shadow={start,distant?l:segment/reach,0x1p-126f,reach*(1-0x1p-24f),ShadowRayMask,0};
+                    if (reach>0 && (volume || hair || dot(n,segment)*dot(n,l)>0)) {
+                        Query shadow=leaving(Query{start,distant?l:segment/reach,0x1p-126f,reach*(1-0x1p-24f),ShadowRayMask,0},source);
                         if (!blockedByLight(data,selected,start,shadow.d,shadow.nearT,shadow.farT) &&
 #ifdef MOTE_LAYERED
                             covered(world,data,shadow,traceScene(world,data,shadow),s,depth,key,1,RaySpread{}).t<0) {
@@ -222,11 +230,11 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
             else
 #endif
-            e=evaluate(m,ns,v,l,eta);
+            e=hair?evaluateFibre(fibre,l):evaluate(m,ns,v,l,eta);
             if (perturbed) e.value*=shadingWeight(n,ns,v,l);
             if (e.pdf>0) {
-                float3 start=spawn(p,n,margin,l);
-                Query shadow={start,l,0x1p-126f,1.e20f,ShadowRayMask,0};
+                float3 start=hair?p:spawn(p,n,margin,l);
+                Query shadow=leaving(Query{start,l,0x1p-126f,1.e20f,ShadowRayMask,0},source);
                 if (!blockedByLight(data,data.distribution->count,start,l,shadow.nearT,shadow.farT) &&
 #ifdef MOTE_LAYERED
                     covered(world,data,shadow,traceScene(world,data,shadow),s,depth,key,2,RaySpread{}).t<0)
@@ -242,7 +250,8 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         if (m.kind==OpenPBR) next=pbrScatter(prepared,a,b,dimension(key,dim+4));
         else
 #endif
-        next=volume?phaseSample(d,fog.g,a,b):scatter(m,ns,v,eta,a,b,dimension(key,dim+4));
+        if (hair) next=sampleFibre(fibre,a,b,dimension(key,dim+4),dimension(key,775+depth));
+        else next=volume?phaseSample(d,fog.g,a,b):scatter(m,ns,v,eta,a,b,dimension(key,dim+4));
         if (perturbed) next.weight*=shadingWeight(n,ns,v,next.direction);
         weight*=next.weight;
         float peak=fmax(weight.x,fmax(weight.y,weight.z));
@@ -268,7 +277,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         straightShadow=(straightShadow || lastPdf>0) && m.kind==Dielectric && m.alpha==0 &&
                        dot(n,next.direction)<0 && (data.objects[hit.object].hidden&ShadowRayMask);
         lastPdf=next.pdf;
-        d=next.direction; o=spawn(p,n,margin,d);
+        d=next.direction; o=hair?p:spawn(p,n,margin,d);
         displacement=o-p;
 #ifdef MOTE_LAYERED
         if (solid) inside=dot(exterior,d)<0?materialVolume:Interior{};

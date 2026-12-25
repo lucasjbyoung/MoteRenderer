@@ -38,7 +38,7 @@ struct Geometry {
     }
     // Each independent box indexes three consecutive float3s: endpoint
     // centres, then their radii and the zero-based source strand number.
-    static constexpr size_t strandLimit=1048576;
+    static constexpr size_t strandLimit=PreviousSpan;
     uint addStrands(const float3 *first,size_t count) {
         check(count && count%3==0 && count/3<=strandLimit && vertices.size()+count<UINT_MAX-LinearStrands &&
               indices.size()<UINT_MAX,"Invalid strand table");
@@ -199,6 +199,7 @@ struct Snapshot {
             check(a.material<materials.size(),"Material index");
             const auto &m=materials[a.material];
             check(geometry.meshes[a.mesh].shape!=UnitDisc || m.kind!=Dielectric,"Use a closed surface for solid glass");
+            check(m.kind!=Hair || geometry.meshes[a.mesh].shape==LinearStrands,"Hair requires a strand mesh");
             bool interior=m.kind==OpenPBR && m.pad<surfaces.program.size() && surfaces.program[m.pad].b;
             if (geometry.meshes[a.mesh].shape==LinearStrands)
                 check(m.kind!=Dielectric && !interior && !(m.kind==OpenPBR && (m.pad>=surfaces.program.size() || surfaces.program[m.pad].c)),
@@ -210,7 +211,7 @@ struct Snapshot {
 #endif
             check(!a.mask || !(a.hidden&SecondaryRayMask) || (a.hidden&CameraRayMask) ||
                   (!interior && m.kind!=Dielectric),"A camera-visible solid dielectric needs secondary visibility for exit rays");
-            if (!checked[a.mesh] && (interior || simd_reduce_max(m.absorption)>0)) {
+            if (!checked[a.mesh] && (interior || (m.kind==Dielectric && simd_reduce_max(m.absorption)>0))) {
                 geometry.checkBoundary(a.mesh);
                 checked[a.mesh]=true;
             }
@@ -231,7 +232,12 @@ struct Snapshot {
             }
             check(fog.extinction==0 || m.kind!=Dielectric,"Global medium with glass not supported");
             check(finite3(m.absorption) && simd_reduce_min(m.absorption)>=0 &&
-                  (m.kind==Dielectric || simd_reduce_max(m.absorption)==0),"Invalid glass absorption");
+                  (m.kind==Dielectric || m.kind==Hair || simd_reduce_max(m.absorption)==0),"Invalid material absorption");
+            if (m.kind==Hair) {
+                check(m.alpha>=.08f && m.alpha<=1 && m.azimuthal>=.05f && m.azimuthal<=1 &&
+                      m.tilt>=-10 && m.tilt<=10 && m.melanin>=0 && m.melanin<=10 &&
+                      m.redness>=0 && m.redness<=1 && m.ior>=1.01f,"Invalid hair material");
+            }
             check(finite3(m.color) && simd_reduce_min(m.color)>=0 && simd_reduce_max(m.color)<=1 &&
                   m.kind<=OpenPBR && m.ior>=1 && m.ior<=3 &&
                   (m.kind!=Dielectric || m.ior>=1.01f) &&

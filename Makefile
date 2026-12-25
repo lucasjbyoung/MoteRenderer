@@ -14,7 +14,7 @@ build/mote: src/output.h src/main.mm src/trace.h src/render.metal Makefile
 	$(CXX) $(FLAGS) src/main.mm -o $@ $(LIBS)
 
 .PHONY: test
-test: build/mote build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh test-interfaces
+test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh test-interfaces
 	python3 tests/licensing.py
 	python3 tests/deliver_preview.py
 	python3 tests/material_graph.py
@@ -25,6 +25,7 @@ test: build/mote build/analytic build/traversal build/transport build/boundaries
 	./build/environment-test
 	./build/traversal
 	./build/boundaries
+	./build/fibre
 	./build/mote --check
 	./build/mesh --check
 
@@ -45,7 +46,7 @@ PBR_SRC = src/pbr.cpp
 test: test-pbr-energy
 test-pbr-energy: build/pbr-energy
 	./build/pbr-energy
-build/pbr-energy: tests/pbr_energy.cpp $(PBR_ROOT)/noise.h src/pbr.cpp src/pbr_fields.h src/pbr_fields.def src/patterns.h src/renderer.h src/integrate.h src/program.h Makefile
+build/pbr-energy: tests/pbr_energy.cpp $(PBR_ROOT)/noise.h src/pbr.cpp src/pbr_fields.h src/pbr_fields.def src/patterns.h src/renderer.h src/fibre.h src/integrate.h src/program.h Makefile
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -ffp-contract=off $(PBR_FLAGS) $< -o $@
 PBR_USD = build/pbr-bridge.o build/pbr-model.o
 PBR_SHADER = build/pbr/pbr.metal
@@ -61,13 +62,17 @@ $(PBR_ROOT)/pbr.metal: src/pbr.cpp $(PBR_ROOT)/noise.h src/patterns.h src/pbr_fi
 endif
 
 
-SHADING = src/integrate.h src/moments.h src/program.h src/surface_types.h src/tables.h src/shading.h
+SHADING = src/fibre.h src/integrate.h src/moments.h src/program.h src/surface_types.h src/tables.h src/shading.h
 CORE = $(SHADING) src/refine.h src/material_network.h src/environment.h src/sky_input.h src/image.h src/attributes.h src/renderer.h src/scene.h src/geometry.h src/trace.h src/transport.h src/path.h
 METAL = src/renderer.mm src/metal.h src/path.metal
 
 build/mesh: src/mesh.mm src/output.h src/fixture.h $(CORE) $(METAL) Makefile
 	mkdir -p build
 	$(CXX) $(FLAGS) src/mesh.mm src/renderer.mm -o $@ $(LIBS)
+
+build/fibre: tests/fibre.cpp $(CORE) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@
 
 build/environment-test: tests/environment.cpp $(CORE) Makefile
 	mkdir -p build

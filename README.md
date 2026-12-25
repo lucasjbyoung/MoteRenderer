@@ -8,9 +8,11 @@ Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two sta
 
 Try [Particles](docs/INTERFACES.md#point-prototypes) to pick moving instances or **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery. Enable **Shutter** for whole-scene temporal sampling and choose **Motion** under Passes for projected vectors. See [limits and controls](docs/INTERFACES.md#shutter-and-reconstruction). Generate the four-second native film with `python3 bench/meridian.py --native-movie` using local Blender and FFmpeg.
 
+Open **Tresses** to try the [hair material](docs/INTERFACES.md#hair-material). Pick **Amber** under Materials, change Melanin to 2 and render. The same controls are available through the scene format, CLI and MCP. Use **Apply Hair** on imported linear strands. The [CPU and Metal measurements](docs/RESULTS.md#fibre-scattering) include a white furnace, backlighting and the remaining noise on dense grooms.
+
 Open **Plume** to try [tapered strands](docs/INTERFACES.md#tapered-strands). Select **Lagoon** in the outline, change **Width scale** to 1.65 and render again. The 411 strands use existing metal and diffuse surfaces. For a root-textured variation, run `python3 fixtures/plume.py --roots > build/Quill.mote`. Open it and click a coloured strand after rendering to inspect the source ID and UV.
 
-[Reeds](fixtures/reeds.mote) also comes as [USD BasisCurves](fixtures/reeds.usda). Mote reads open linear curves through [OpenUSD and Hydra](docs/USD.md#linear-basiscurves) and evaluated Poly hair through [Blender](docs/INTERFACES.md#groom-import-and-picking). The CLI and MCP can trace a geometry hit back to its source strand. [Dedicated fibre scattering](docs/SHOTS.md#4-hair-fur-and-fabric), cubic bases and animated control points are still planned.
+[Reeds](fixtures/reeds.mote) also comes as [USD BasisCurves](fixtures/reeds.usda). Mote reads open linear curves through [OpenUSD and Hydra](docs/USD.md#linear-basiscurves) and evaluated Poly hair through [Blender](docs/INTERFACES.md#groom-import-and-picking). The CLI and MCP can trace a geometry hit back to its source strand. Cubic bases and animated control points are still planned.
 
 The [cloth study](docs/INTERFACES.md#deforming-surfaces) captures evaluated Blender meshes for native animation with deformation blur, motion vectors and CLI or MCP replay.
 

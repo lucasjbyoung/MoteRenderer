@@ -340,13 +340,22 @@ struct Inspector: View {
         guard shot.materials.indices.contains(index) else { return }
         model.edit { s in var items = s.materials; items[index][key] = value; s.scene["materials"] = items }
     }
+    private static let hairFields = MREngine.hairFields()
+    func fibreField(_ i:Int,_ key:String,_ title:String) -> some View {
+        let spec = Self.hairFields[key]!
+        let value = shot.materials[i][key] as? Double ?? (spec["default"] as! Double)
+        let range = (spec["minimum"] as! Double)...(spec["maximum"] as! Double)
+        return SettingRow(title:title) {
+            ValueField(title:title,value:value,digits:3,range:range) { material(i,key,$0) }.frame(width:84)
+        }.help(spec["description"] as! String)
+    }
     @ViewBuilder func surface(_ i:Int) -> some View {
         let m = shot.materials[i]
         let kind = model.materialKind(i)
         InspectorGroup(title:model.materialName(i),icon:"circle.lefthalf.filled") {
             HStack {
                 Swatch(material:m)
-                Text(kind).foregroundStyle(Theme.subtle)
+                Text(kind == "Hair" ? "Hair dye" : kind).foregroundStyle(Theme.subtle)
                 Spacer()
                 if kind != "Dielectric" && m["color"] != nil {
                     ColorPicker("Color",selection:Binding(get:{shade(m)},set:{ v in
@@ -366,12 +375,22 @@ struct Inspector: View {
                     ValueField(title:"Alpha",value:a,digits:3,range:0.02...1) { material(i,"alpha",$0) }.frame(width:90)
                 }
             }
-            if let ior = m["ior"] as? Double {
+            if kind == "Hair" {
+                fibreField(i,"melanin","Melanin")
+                let bare = (m["melanin"] as? Double) == 0
+                fibreField(i,"redness","Redness").disabled(bare).opacity(bare ? 0.5 : 1)
+                fibreField(i,"ior","Index of refraction")
+                fibreField(i,"cuticle_tilt","Cuticle tilt (°)")
+                Text("Roughness").font(Theme.label).foregroundStyle(Theme.muted)
+                    .frame(maxWidth:.infinity,alignment:.leading).padding(.top,3)
+                fibreField(i,"longitudinal_roughness","Along strand")
+                fibreField(i,"azimuthal_roughness","Around strand")
+            } else if let ior = m["ior"] as? Double {
                 SettingRow(title:"Index of refraction") {
                     ValueField(title:"IOR",value:ior,digits:3,range:1.01...3) { material(i,"ior",$0) }.frame(width:90)
                 }
             }
-            if kind == "Dielectric" {
+            if kind == "Dielectric" || kind == "Hair" {
                 let absorption = m["absorption"] as? [Double] ?? [0,0,0]
                 axis("Absorption  ·  R, G, B per metre",absorption) { next in
                     material(i,"absorption",next.map { max(0,$0) })
@@ -495,12 +514,22 @@ struct Inspector: View {
                         ValueField(title:"Strand width scale",value:group["width_scale"] as? Double ?? 1,
                                    digits:3,range:0.01...10) { model.editStrandWidth(mesh,$0) }.frame(width:92)
                     }.help("Scales diameters across every instance of this strand group.")
+                    if model.materialKind(index) != "Hair" {
+                        Button { model.useHair(i) } label: {
+                            Label("Apply Hair",systemImage:"wand.and.stars").font(Theme.label)
+                                .frame(maxWidth:.infinity)
+                        }.help("Create a hair material for this instance and keep its root colour map.")
+                    }
                 }
             }
             InspectorGroup(title:model.objectName(i),icon:"cube") {
+                let groom = model.isGroom(i)
+                let choices = shot.materials.indices.filter {
+                    groom ? model.materialKind($0) != "Dielectric" : model.materialKind($0) != "Hair"
+                }
                 SettingRow(title:"Material") {
-                    Choices(label:"Material",selected:model.materialName(index),names:shot.materials.indices.map(model.materialName)) { v in
-                        if let key = shot.materials.indices.first(where:{model.materialName($0)==v}) {
+                    Choices(label:"Material",selected:model.materialName(index),names:choices.map(model.materialName)) { v in
+                        if let key = choices.first(where:{model.materialName($0)==v}) {
                             model.edit { s in var items = s.instances; items[i]["material"] = key; s.scene["instances"] = items }
                         }
                     }
@@ -527,7 +556,7 @@ struct Inspector: View {
                 }
             }
             surface(index)
-        case .material(let i): surface(i)
+        case .material(let i): if shot.materials.indices.contains(i) { surface(i) }
         case .camera: cameraPanel
         case nil:
             VStack(spacing:14) {
