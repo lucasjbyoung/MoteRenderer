@@ -1,0 +1,43 @@
+"""One-level Hydra point instancing, with independent world transforms."""
+import json
+import struct
+
+
+def test(work, stage, usd, command, render, compare):
+    snap = json.loads(command("snapshot", stage, program=usd))
+    assert len(snap["meshes"]) == len(snap["materials"]) == 2
+    assert len(snap["instances"]) == 4
+    expected = [
+        [[.625, 0, 0], [0, .6, 0], [0, 0, .5], [-1, 0, -.25]],
+        [[1, 0, 0], [0, 1.2, 0], [0, 0, .8], [.25, 0, -.25]],
+        [[-.5, 0, 0], [0, 1.2, 0], [0, 0, -.4], [1, 0, -.25]],
+    ]
+    for index, matrix in enumerate(expected):
+        item = snap["instances"][index]
+        assert item["mesh"] == item["material"] == 0
+        assert item["mask"] == (0 if index == 1 else 255)
+        for row, reference in zip(item["transform"], matrix, strict=True):
+            assert max(abs(a-b) for a, b in zip(row, reference, strict=True)) < 1e-6
+        item["transform"] = matrix
+    control = work / "swarm.mote"
+    control.write_text(json.dumps(snap))
+    frames = []
+    for backend in ("cpu", "metal"):
+        label = f"swarm-{backend}"
+        raw = render(label, backend, 8, program=usd, scene=stage, aovs=True)
+        assert raw == render(label+"-native", backend, 8, scene=control, aovs=True)
+        frames.append(raw)
+        geom = (work / label / "frame.geom").read_bytes()
+        assert geom == (work / (label+"-native") / "frame.geom").read_bytes()
+        assert {hit[4] for hit in struct.iter_unpack("<4f4I", geom)} == {0, 1, 3, 4}
+    compare(*frames, "PointInstancer CPU/Metal", studio=False)
+    changed = work / "changed-swarm.usda"
+    source = stage.read_text()
+    changed.write_text(source.replace("invisibleIds = [42]", "invisibleIds = [15, 55]"))
+    other = json.loads(command("snapshot", changed, program=usd))
+    assert [x["mask"] for x in other["instances"]] == [0, 255, 0, 255]
+    assert render("swarm-changed", spp=8, program=usd, scene=changed, aovs=True) != frames[-1]
+    for edit in ("float[] primvars:temperature = [1, 2, 3]", "float3[] scales = [(1,1,1)]"):
+        changed.write_text(source.replace(next(line for line in source.splitlines() if " scales =" in line), "        "+edit))
+        command("snapshot", changed, program=usd, fail=True)
+    print("Hydra point transforms, mask, shared geometry and unsupported attributes PASS")

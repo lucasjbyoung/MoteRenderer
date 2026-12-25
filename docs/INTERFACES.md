@@ -257,6 +257,8 @@ Try the **Particles** example or [its source](../fixtures/particles.mote). Pick 
 - Slots follow ordinary instances in ascending ID order. Unborn and expired entries retain masked slots. `point_stats` on still results reports count, active count, first one-based geometry slot, number of prototypes and native point record bytes. That byte count excludes JSON, GPU storage and geometry. `evaluate` and timed `mote_inspect` expand to instances with IDs such as `point-9`. This prefix is reserved in point scenes. Adding lower IDs can change pick indices. Use stable IDs for correspondence.
 - For a test on `particles`, replace `/animation/points/radii/0` with 0.4 and render the returned revision. Replace whole columns together when resizing or reordering. Observe normal scene-size and instanced triangle limits. This path does not simulate particles or intersect analytic spheres. Dormant points still consume instance storage.
 
+With the optional USD helper, start `python3 tools/mote_mcp.py --scene fixtures/swarm.usda`. Inspect `/instances` in `swarm`, edit `/instances/1/mask` from 0 to 255 and render with `aovs=geometry`. The [USD snapshot](USD.md#point-instancers) is frozen at server startup. Native particle controls require a native point array.
+
 ### Shutter and reconstruction
 
 ```sh

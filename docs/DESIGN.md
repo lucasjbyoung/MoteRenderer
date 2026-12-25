@@ -33,6 +33,8 @@ Compare the realised positions, indices and mesh ranges before consulting instan
 
 ### Particle evaluation
 
+Hydra has its own [single-time path](USD.md#point-instancers). A topology pass validates instance indices and owners, then the normal mesh pass emits shared mesh ranges and per-placement transforms in Gf row-vector order. The legacy delegate allocates an HdInstancer for change tracking. The terminal scene index supplies placement data on every pass.
+
 [Point records](../src/particles.h) are plain native values. The shot reader validates prototype indices, equal column lengths, unit orientations, finite inputs and unique IDs. It sorts by ID once. Time in seconds comes from the signed frame offset times the fps denominator divided by the numerator. Evaluate absolute rotation and translation at each requested time, including shutter handles. Append masked and active slots in the same order to the ordinary instance table. The existing CPU and Metal traversal paths share the result. No duplicated triangles or per-particle simulation. This implementation still constructs host transforms and device instance structures. It pays for every dormant slot.
 
 ### Time ownership

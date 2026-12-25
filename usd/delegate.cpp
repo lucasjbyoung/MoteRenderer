@@ -4,6 +4,7 @@
 #include <pxr/base/plug/plugin.h>
 #include <pxr/base/tf/registryManager.h>
 #include <pxr/imaging/hd/camera.h>
+#include <pxr/imaging/hd/instancer.h>
 #include <pxr/imaging/hd/renderBuffer.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/renderPass.h>
@@ -311,8 +312,12 @@ public:
     HdRenderPassSharedPtr CreateRenderPass(HdRenderIndex *i,const HdRprimCollection &c) override {
         return std::make_shared<Pass>(i,c,state);
     }
-    HdInstancer *CreateInstancer(HdSceneDelegate *,const SdfPath &) override { return nullptr; }
-    void DestroyInstancer(HdInstancer *) override {}
+    // The legacy change tracker needs a real entry even though the render
+    // pass reads transforms directly from the terminal scene index.
+    HdInstancer *CreateInstancer(HdSceneDelegate *delegate,const SdfPath &id) override {
+        return new HdInstancer(delegate,id);
+    }
+    void DestroyInstancer(HdInstancer *p) override { delete p; }
     HdRprim *CreateRprim(const TfToken &,const SdfPath &) override { return nullptr; }
     void DestroyRprim(HdRprim *) override {}
     HdSprim *CreateSprim(const TfToken &type,const SdfPath &id) override {

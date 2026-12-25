@@ -11,6 +11,11 @@
 #include <pxr/imaging/hd/materialBindingsSchema.h>
 #include <pxr/imaging/hd/materialSchema.h>
 #include <pxr/imaging/hd/meshSchema.h>
+#include <pxr/imaging/hd/instancerTopologySchema.h>
+#include <pxr/imaging/hd/instancedBySchema.h>
+#include <pxr/base/gf/quath.h>
+#include <pxr/base/gf/quatf.h>
+#include <pxr/base/gf/quatd.h>
 #include <pxr/imaging/hd/primvarsSchema.h>
 #include <pxr/imaging/hd/primOriginSchema.h>
 #include <pxr/imaging/hd/sceneIndexPrimView.h>
@@ -29,6 +34,91 @@ template<class T> T sample(HdSampledDataSourceHandle data) {
     check(value.IsHolding<T>(),"Unsupported data source type");
     return value.UncheckedGet<T>();
 }
+struct Placements {
+    SdfPath owner;
+    std::vector<std::pair<GfMatrix4d,bool>> instances;
+};
+using PlacementTable=std::map<SdfPath,Placements>;
+
+// Support one level of mesh prototypes from a point instancer. Hydra
+// supplies prototype-local xforms separately from the instancer's world
+// xform. Gf uses row vectors, so these multiply in application order.
+PlacementTable pointInstances(const HdSceneIndexBaseRefPtr &scene) {
+    PlacementTable table;
+    uint64_t total=0;
+    for (const auto &path:HdSceneIndexPrimView(scene,SdfPath::AbsoluteRootPath())) {
+        auto prim=scene->GetPrim(path);
+        if (prim.primType!=HdPrimTypeTokens->instancer) continue;
+        auto data=prim.dataSource;
+        auto topology=HdInstancerTopologySchema::GetFromParent(data);
+        auto nested=HdInstancedBySchema::GetFromParent(data).GetPaths();
+        auto locations=topology.GetInstanceLocations();
+        check((!nested || nested->GetTypedValue(0).empty()) && (!locations || locations->GetTypedValue(0).empty()),
+              "Nested and native USD instances are unsupported");
+        auto vars=HdPrimvarsSchema::GetFromParent(data);
+        auto translate=HdInstancerTokens->instanceTranslations;
+        auto scale=HdInstancerTokens->instanceScales;
+        auto rotate=HdInstancerTokens->instanceRotations;
+        for (auto name:vars.GetPrimvarNames()) {
+            if (name!=translate && name!=scale && name!=rotate && vars.GetPrimvar(name).GetPrimvarValue())
+                throw std::runtime_error("Unsupported point instancer primvar "+name.GetString());
+        }
+        auto positions=sample<VtVec3fArray>(vars.GetPrimvar(translate).GetPrimvarValue());
+        total+=positions.size();
+        check(!positions.empty() && total<=1000000,"Invalid point instancer size");
+        auto vis=HdVisibilitySchema::GetFromParent(data).GetVisibility();
+        bool visible=!vis || vis->GetTypedValue(0);
+        auto mask=topology.GetMask();
+        VtBoolArray active=mask?mask->GetTypedValue(0):VtBoolArray();
+        check(active.empty() || active.size()==positions.size(),"Point mask length");
+        VtVec3fArray scales;
+        if (auto src=vars.GetPrimvar(scale).GetPrimvarValue()) {
+            scales=sample<VtVec3fArray>(src);
+            check(scales.size()==positions.size(),"Point scale length");
+        }
+        std::vector<GfQuatd> rotations;
+        if (auto src=vars.GetPrimvar(rotate).GetPrimvarValue()) {
+            auto v=src->GetValue(0);
+            auto add=[&](const auto &array) {
+                check(array.size()==positions.size(),"Point rotation length");
+                for (const auto &a:array) {
+                    GfQuatd q(a);
+                    check(std::abs(q.GetLength()-1)<.002,"Point orientation is not unit length");
+                    rotations.push_back(q.GetNormalized());
+                }
+            };
+            if (v.IsHolding<VtQuathArray>()) add(v.UncheckedGet<VtQuathArray>());
+            else if (v.IsHolding<VtQuatfArray>()) add(v.UncheckedGet<VtQuatfArray>());
+            else throw std::runtime_error("Unsupported point orientation type "+v.GetTypeName());
+        }
+        auto matrix=HdXformSchema::GetFromParent(data).GetMatrix();
+        auto world=matrix?matrix->GetTypedValue(0):GfMatrix4d(1);
+        auto prototypes=sample<VtArray<SdfPath>>(topology.GetPrototypes());
+        auto groups=topology.GetInstanceIndices();
+        check(prototypes.size()==groups.GetNumElements(),"Point instancer groups");
+        std::vector<bool> used(positions.size());
+        for (size_t k=0;k<prototypes.size();++k) {
+            auto target=prototypes[k];
+            check(scene->GetPrim(target).primType==HdPrimTypeTokens->mesh && !table.count(target),
+                  "Expected distinct direct mesh prototypes");
+            auto &placement=table[target];
+            placement.owner=path;
+            auto indices=sample<VtIntArray>(groups.GetElement(k));
+            for (int i:indices) {
+                check(i>=0 && size_t(i)<positions.size() && !used[i],"Invalid point prototype index");
+                used[i]=true;
+                GfMatrix4d m(1);
+                if (!scales.empty()) m.SetScale(GfVec3d(scales[i]));
+                if (!rotations.empty()) m*=GfMatrix4d(1).SetRotate(rotations[i]);
+                m*=GfMatrix4d(1).SetTranslate(GfVec3d(positions[i]));
+                placement.instances.emplace_back(m*world,visible && (active.empty() || active[i]));
+            }
+        }
+        check(std::find(used.begin(),used.end(),false)==used.end(),"Unassigned points in instancer");
+    }
+    return table;
+}
+
 HdMaterialNodeSchema terminal(const HdContainerDataSourceHandle &data,const char *name) {
     auto network=HdMaterialSchema::GetFromParent(data).GetMaterialNetwork();
     auto link=network.GetTerminals().Get(TfToken(name)).GetUpstreamNodePath();
@@ -214,6 +304,8 @@ void setLens(Camera &camera,float focalLength,float fStop,float focusDistance) {
 Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camera *overrideCamera) {
     check(bool(input),"Terminal Hydra scene index required");
     auto scene=HdFlatteningSceneIndex::New(input,HdFlattenedDataSourceProviders());
+    auto placements=pointInstances(scene);
+    uint64_t faceCount=0;
     Snapshot out;
     out.settings={{},w,h,42,10,3,0,0,0,{}};
     ImageCache cache;
@@ -223,7 +315,7 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
         auto prim=scene->GetPrim(path);
         auto data=prim.dataSource;
         // usdview contributes a synthetic camera headlight. Use authored lighting.
-        if (!data) continue;
+        if (!data || prim.primType==HdPrimTypeTokens->instancer) continue;
         if (prim.primType==HdPrimTypeTokens->distantLight &&
             HdPrimOriginSchema::GetFromParent(data).GetOriginPath(HdPrimOriginSchemaTokens->scenePath).IsEmpty() &&
             path.GetString().rfind("/_UsdImaging_",0)==0 &&
@@ -283,11 +375,27 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
             uint mesh=out.geometry.add(v,ix);
             if (levels || refinement.bound || refinement.target) out.refinements[mesh]=refinement;
             attributes(out,mesh,vars,flip);
-            out.geometry.instances.push_back({x,y,z,p,mesh,uint(out.materials.size()),255,0});
-            auto &instance=out.geometry.instances.back();
+            Instance instance{x,y,z,p,mesh,uint(out.materials.size()),255,0};
             if (!constant("mote:visible_camera",true)) instance.hidden|=CameraRayMask;
             if (!constant("mote:visible_shadow",true)) instance.hidden|=ShadowRayMask;
             if (!constant("mote:visible_secondary",true)) instance.hidden|=SecondaryRayMask;
+            auto placed=placements.find(path);
+            auto owners=HdInstancedBySchema::GetFromParent(data).GetPaths();
+            auto paths=owners?owners->GetTypedValue(0):VtArray<SdfPath>();
+            if (placed==placements.end()) {
+                check(paths.empty(),"Only direct mesh prototypes are supported");
+                out.geometry.instances.push_back(instance);
+                faceCount+=counts.size();
+            } else {
+                check(paths.size()==1 && paths[0]==placed->second.owner,"Invalid point instancer owner");
+                faceCount+=uint64_t(counts.size())*placed->second.instances.size();
+                check(faceCount<=Refinement::instanceLimit,"Point instancing exceeds triangle limit");
+                for (const auto &entry:placed->second.instances) {
+                    GfMatrix4d world=m*entry.first;
+                    out.geometry.instances.push_back({rgb(world[0]),rgb(world[1]),rgb(world[2]),rgb(world[3]),
+                        mesh,instance.material,entry.second?255u:0u,instance.hidden});
+                }
+            }
             out.materials.push_back(surface(scene,data,out,cache));
         } else if (prim.primType==HdPrimTypeTokens->domeLight) {
             auto node=terminal(data,"light");
@@ -336,7 +444,7 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
             auto stop=cam.GetFStop(),focus=cam.GetFocusDistance();
             setLens(camera,f,stop?stop->GetTypedValue(0):0,focus?focus->GetTypedValue(0):0);
             ++cameras;
-        } else if (prim.primType==HdPrimTypeTokens->instancer || HdPrimTypeIsGprim(prim.primType) ||
+        } else if (HdPrimTypeIsGprim(prim.primType) ||
                    HdPrimTypeIsLight(prim.primType)) {
             throw std::runtime_error("Unsupported "+prim.primType.GetString()+" at "+path.GetString());
         }

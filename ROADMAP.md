@@ -55,7 +55,8 @@ See the [five-renderer review](docs/FEATURES.md) and [shot specification](docs/S
 - [x] [Fixed-budget scene shutter](docs/INTERFACES.md#shutter-and-reconstruction) for native tracks, box, tent and Gaussian reconstruction, deterministic per-frame seed policy and projected rigid motion outputs.
 - [ ] Add per-ray Metal motion acceleration, rolling and weighted shutters, deformation, velocity inputs, adaptive time allocation, signed filters, disocclusion tests and fractional matte coverage.
 - [x] [Native point prototypes](docs/INTERFACES.md#point-prototypes), stable IDs, velocity, spin, time gates, Mac picking and MCP edits. Verify Meridian’s 280 particles and a million-point grid.
-- [ ] Add USD and Blender point import, analytic sphere and disc intersections, coverage, trails, grooms and cloth caches with authored widths, material attributes, scattering and time samples.
+- [x] [One-level USD point instancing](docs/USD.md#point-instancers) on direct mesh prototypes, including live Hydra visibility edits.
+- [ ] Add USD Points and Blender point import, analytic sphere and disc intersections, coverage, trails, grooms and cloth caches with authored widths, material attributes, scattering and time samples.
 - [ ] Track nested interiors and local media before enabling glass in fog. Add sparse grids and velocity. Test a separate bounded caustics estimator for focused light.
 - [ ] Compare temporal errors, artist controls, compositing and memory at matched quality. Keep each vendor, hardware configuration and engine mode separate.
 

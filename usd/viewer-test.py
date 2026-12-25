@@ -16,6 +16,15 @@ def testUsdviewInputFunction(controller):
         assert image.save('build/' + name + '.png', 'PNG')
         color = image.pixelColor(image.width() // 2, image.height() // 2)
         print('Mote viewport', name, image.width(), image.height(), color.getRgb(), flush=True)
+        if name.startswith('usdview-swarm'):
+            # Count clay pixels on each side. A mask edit swaps which
+            # pyramid is present without changing camera or stage time.
+            y=int(.67*image.height())
+            row=[image.pixelColor(x,y) for x in range(image.width())]
+            red=[c.red()>c.green()+20 for c in row]
+            counts=(sum(red[:len(row)//2]),sum(red[len(row)//2:]))
+            print('Mote swarm silhouettes',counts,flush=True)
+            return counts
         if name.startswith('usdview-relief'):
             # Loop smoothing lowers the tip below the centre ray. Measure
             # silhouette width through the body above the floor instead.
@@ -25,6 +34,20 @@ def testUsdviewInputFunction(controller):
             return width
         return color
 
+    field=stage.GetPrimAtPath(Sdf.Path('/Studio/Field'))
+    if field:
+        mask=field.GetAttribute('invisibleIds')
+        before=capture('usdview-swarm')
+        assert min(before)>10
+        assert mask.Set([15,42])
+        left,right=capture('usdview-swarm-right')
+        assert left==0 and right>10
+        assert mask.Set([42,55])
+        left,right=capture('usdview-swarm-left')
+        assert left>10 and right==0
+        assert mask.Set([42])
+        assert capture('usdview-swarm-reset')==before
+        return
     relief=stage.GetPrimAtPath(Sdf.Path('/Studio/Clay/Relief'))
     if relief:
         control=relief.GetAttribute('inputs:scale')

@@ -659,14 +659,22 @@ def usd_mcp(usd):
     assert source["camera"]["focus"] == 3 and abs(source["camera"]["radius"]-.05) < 1e-7
     metal = work / "alloy.usda"
     metal.write_text((work / "studio.usda").read_text().replace("metallic = 0","metallic = 1"))
-    with subprocess.Popen([sys.executable, ROOT / "tools/mote_mcp.py", "--scene", stage, "--scene", metal],
+    with subprocess.Popen([sys.executable, ROOT / "tools/mote_mcp.py", "--scene", stage, "--scene", metal,
+                           "--scene", ROOT / "fixtures/swarm.usda"],
                           cwd=work, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
         try:
             c = Client(p)
             c.send("initialize", dict(protocolVersion="2025-11-25", capabilities={},
                                       clientInfo=dict(name="mote-test", version="1")))
             c.send("notifications/initialized", notify=True)
-            assert c.call("info")["origins"] == {"centimetres":"usd_snapshot", "alloy":"usd_snapshot"}
+            assert c.call("info")["origins"] == {
+                "centimetres":"usd_snapshot", "alloy":"usd_snapshot", "swarm":"usd_snapshot"}
+            swarm = c.call("inspect", scene="swarm", path="/instances")["value"]
+            assert [item["mask"] for item in swarm] == [255, 0, 255, 255]
+            job = c.call("render", scene="swarm", backend="metal", spp=8, aovs="geometry", format="raw")["job"]
+            assert c.wait(job)["state"] == "complete"
+            for fmt in ("rgba", "geom"):
+                assert c.read(job, fmt) == (work / "swarm-metal" / f"frame.{fmt}").read_bytes()
             stage.unlink()  # Only the temporary test copy. No later stage access should be needed.
             assert c.call("inspect", scene="centimetres")["value"] == source
             material = c.call("inspect", scene="alloy", path="/materials/1")["value"]
@@ -1366,7 +1374,9 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         compare(two, pair_usd, "Two lights / OpenUSD", studio=False)
         # A separate native description catches wrong USD tenth-unit conversions,
         # projection signs and accidental loss of depth of field.
+        import point_usd
         usd = ROOT / "build/mote-render-usd"
+        point_usd.test(work, ROOT / "fixtures/swarm.usda", usd, command, render, compare)
         lens = work / "camera.mote"
         shot = json.loads(STUDIO.read_text())
         shot["camera"].update(shift=[.25, -.125], radius=.05, focus=3)
