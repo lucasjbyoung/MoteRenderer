@@ -1,6 +1,6 @@
 # Mote roadmap
 
-Updated 2026-12-24. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
+Updated 2026-12-25. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
 
 - [x] M0 · Standalone arm64 CPU and Metal compute fixture. Fixed seed, diffuse and rough metal, area shadows, PNG and optional EXR. [Evidence](docs/RESULTS.md).
 - [x] M1 · Independent analytic CPU tests, linear EXR round-trip, triangle and instance Metal intersector probes, measured build and render memory. Compare hit IDs and distances including misses and nonuniform scale.
@@ -71,6 +71,16 @@ The [Mac workspace](docs/INTERFACES.md#macos-app) uses the [existing renderer an
 - [x] Preview 3DS warnings, correct units and up axis, relink diffuse PNGs, choose a fitted view and generate studio lighting. Keep source files untouched. Expose options and diagnostics through the CLI and MCP.
 - [ ] Extend the [independent exporter check](tests/studio_exchange.py) to production 3DS files, legacy encodings, map transforms, camera and light mapping and animated hierarchies. Revisit the import and snapshot limits for larger assets.
 
+### Mac releases and updates
+
+Prepare the updater for the **first downloadable Mac build** so it can receive the next one. Keep ordinary source builds independent of the update service. See the [package inspection](docs/RESULTS.md#mac-release-readiness) and [proposed design](docs/DESIGN.md#mac-update-delivery).
+
+- [ ] Make a relocatable arm64 package. Verify the advertised features on a clean Mac without the checkout, Homebrew or development SDKs. Resolve the optional Blender adapter location and preserve its separate licence. Complete the dependency and notice review.
+- [ ] Add **Mote → Check for Updates…** and **Settings → Updates** with the installed version, last check, release notes, separate automatic check and installation preferences, and a persistent channel picker. Keep manual checks available when scheduled checks are off.
+- [ ] Default to **Release**. Allow **Beta** to receive eligible newer prereleases and stable builds. Switching back stops beta offers and waits for a newer stable build. Exclude branch builds and ordinary CI artifacts.
+- [ ] Sign and notarise the app, verify update signatures, and rehearse upgrades between two distinct builds on a private test feed. Cover failed downloads, invalid signatures, incompatible macOS versions, switching channels with a pending update, offline launch, preserving presets and deferring installs during renders, exports or unsaved edits.
+- [ ] With separate publication approval, publish the verified asset on a tagged GitHub release or prerelease. Test the uploaded asset before advertising it in the update feed. Confirm a real upgrade, relaunch and reference render before claiming automatic updates work.
+
 ### Acceptance checks
 
 - [x] Open [Studio](fixtures/studio.mote) through macOS document services. Match the [Metal CLI baseline](docs/RESULTS.md#standalone-app-progress-baseline) in the native app. Cancel mid-render, supersede an active job with a camera edit, restart and reopen a saved scene. Verify [linear CLI and MCP replay](docs/RESULTS.md#native-macos-workspace) with matching settings.
@@ -81,6 +91,14 @@ The [Mac workspace](docs/INTERFACES.md#macos-app) uses the [existing renderer an
 ## Product direction
 
 Target the union of Redshift and RenderMan workflows, including their quality and configurability. Seek measurable improvements in error per unit of render time, interactive latency and automation on native Apple Silicon. Record matched tasks and trade-offs independently for each engine and host. Recheck the [competitive matrix](docs/FEATURES.md) as each feature lands. [MoteRenderer](https://github.com/lucasjbyoung/MoteRenderer) is the public development repository. The project website at moterenderer.com and community launch are future work. Name clearance, packaging, third-party notices and binary distribution remain open.
+
+### Proposed scope for a first Mac beta
+
+Target a dependable static still-image workflow. Judge it on three tasks.
+
+1. **Open a furnished interior.** Preserve the authored camera, smooth normals, texture placement, glazing and supported source lighting. Identify missing assets and unsupported nodes by name. Compare with an independently authored reference under matched lighting. Record any manual repair.
+2. **Make and replay an edit.** Change a material, move the camera and render again. Measure first useful pixel, edit latency, peak memory and error at equal time. Save the scene and preset, reopen them and reproduce the linear image through CLI and MCP.
+3. **Deliver the app.** Exercise the [release and update checks](#mac-releases-and-updates) on a clean Mac. Publish the supported import, output and hardware matrix with known omissions. Keep the broader [production targets](docs/PARITY.md#what-remains) tracked separately.
 
 ## Next handover
 

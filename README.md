@@ -43,7 +43,9 @@ In the **Render** inspector, choose **Draft**, **Balanced**, **Adaptive** or **F
 
 With the layered build, select a material in the outline to edit [OpenPBR inputs](docs/INTERFACES.md#editing-openpbr-materials). On a textured glTF model, try changing the base colour to tint the map while keeping the texture connected.
 
-Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when built with it. With the [standalone OpenUSD SDK](docs/USD.md), `make app-usd` adds trusted USD stage import. This is a local development bundle. See the [keyboard shortcuts and limitations](docs/INTERFACES.md#macos-app) and [render comparisons](docs/RESULTS.md#native-macos-workspace).
+Use **Export** for a scene copy, PNG preview, linear RGBA32F or OpenEXR when built with it. With the [standalone OpenUSD SDK](docs/USD.md), `make app-usd` adds trusted USD stage import. See the [keyboard shortcuts and limitations](docs/INTERFACES.md#macos-app) and [render comparisons](docs/RESULTS.md#native-macos-workspace).
+
+Local development builds update by rebuilding from source. The [Mac release plan](ROADMAP.md#mac-releases-and-updates) includes manual checks, optional automatic installation and Release or Beta channels for downloadable builds. The updater is still planned.
 
 ## Licensing
 

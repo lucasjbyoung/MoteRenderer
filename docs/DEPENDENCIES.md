@@ -24,6 +24,10 @@ The local CLI and upstream USD adapters use the same Apple system frameworks for
 
 Installed Homebrew [OpenEXR](https://github.com/AcademySoftwareFoundation/openexr) 3.5.5 and [Imath](https://github.com/AcademySoftwareFoundation/Imath) 3.2.3. Verified versions with pkg-config and read both /opt/homebrew/opt/{openexr,imath}/LICENSE.md files (BSD3). Optional dynamic link for linear RGB and typed geometry output, multipart Blender readback, offline scoring and HDR environment input in the CLI and both standalone upstream delegates. This extends the two local plugin link sets. Do not carry Homebrew libraries into a host ABI. Build without the optional input path or use the matching host codec after checking terms. Before shipping binaries inventory the actual dylib closure with otool, including compression and optional codecs. pkg-config also exposes libdeflate, OpenJPH and zstd include paths. No clearance for bundling them.
 
+## Mac updater candidate
+
+[Sparkle 2](https://sparkle-project.org/documentation/) is a candidate for [direct Mac distribution](DESIGN.md#mac-update-delivery). No framework, keys or feed are configured. Before integration, select and pin a stable upstream revision, verify the archive and bundled components, review their licences and notices, and test the signing and helper requirements against the distribution target. Keep development builds independent of the framework. See [update preferences](https://sparkle-project.org/documentation/customization/) and [publishing](https://sparkle-project.org/documentation/publishing/).
+
 ## Candidates
 
 | Official source snapshot | License at revision | Rule | Intended use and caveat |

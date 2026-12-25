@@ -55,6 +55,14 @@ The first non-final batch produces a preview. Later previews use at least 100 ms
 
 Translate each import into a validated snapshot plus a report of resolved assets, conversions and unsupported features. Keep optional format readers separate from rendering. Reuse the [standalone USD translation](USD.md#translation-contract). Give CLI, app and MCP callers the same conversion rules while preserving the [operator-controlled MCP catalogue](INTERFACES.md#mcp). Loading a new scene must leave the open document intact if validation fails.
 
+### Mac update delivery
+
+Proposed for [downloadable builds](../ROADMAP.md#mac-releases-and-updates). Evaluate [Sparkle 2](DEPENDENCIES.md#mac-updater-candidate) inside the Mac app only. Keep update checks out of rendering, the CLI, MCP jobs and host plug-ins. Launch and rendering must work offline. Never accept an update URL or executable from a scene, preset or rendering request.
+
+Publish signed and notarised arm64 archives as assets on [tagged GitHub releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository). Use a single signed HTTPS update feed with explicit archive URLs. An example stable tag is `v0.2.0`. Mark `v0.3.0-beta.1` as a GitHub prerelease and mark its feed item with the [Sparkle beta channel](https://sparkle-project.org/documentation/publishing/#channels). An untagged commit never enters the feed. Increment `CFBundleVersion` across both channels. A stable promotion needs a newer build number than its beta. Keep signing keys outside the repository.
+
+Release follows the default feed channel. Beta adds the beta channel. On a channel change, discard any pending offer that is no longer eligible and explain when a newer stable build is needed. Never downgrade automatically. Ask independently about scheduled checks and automatic installation. Permit background downloads while the app is busy. Defer installation and relaunch until renders, imports and exports finish and the user has dealt with unsaved work. Preserve scenes, recent documents and presets. Test the actual installed app after relaunch against the saved linear reference.
+
 ### Presets and material edits
 
 The [preset schema](../src/controls.h) derives the required keys and built-ins from the render controls. [Preset validation](../src/preset.h) checks each complete document against the build and rejects half-size overrides before merging. Apply the job in one undo step. Only a resolution change modifies the authored scene. The [Mac library](../app/Presets.swift) and [operator-enabled MCP store](../tools/render_presets.py) use generated filenames, atomic replacement and a content check before modifying an existing file. Export sets use a staging folder and a single completed frame, including optional auxiliary buffers, actual settings and optionally that frame’s original scene. The active shot can differ.
