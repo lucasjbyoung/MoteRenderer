@@ -63,7 +63,8 @@ def window(work):
                 proc.kill()
     text = "".join(log)
     if "--exchange" in sys.argv:
-        checks = ("CHECK ExternalRender","RENDER External","Mote Metal samples=")
+        checks = ("CHECK ExternalRender","RENDER External fast","RENDER External stable",
+                  "Mote Metal stable hit order","Mote Metal samples=")
     elif "--field" in sys.argv:
         checks = ("Field frame", "CHECK Field", "Mote Metal samples=[0,2)")
     else:
@@ -141,7 +142,8 @@ def run():
         work = Path(tmp)
         window(work)
         if "--exchange" in sys.argv:
-            direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry")
+            direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",
+                   hit_order="stable")
             return
         if "--field" in sys.argv:
             source = work/"Field.glb"

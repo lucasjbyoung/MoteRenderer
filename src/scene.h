@@ -128,6 +128,7 @@ struct Snapshot {
     std::vector<AreaLight> lights;
     Settings settings{};
     bool uniformLights=false;
+    bool stableHits=false;
     SurfaceData surfaces;
     Environment environment;
     SamplingPolicy policy{};

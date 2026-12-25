@@ -305,7 +305,7 @@ import AppKit
         var shot = starter
         shot.scene["width"] = 192; shot.scene["height"] = 144
         shot.options.merge(["spp":24,"seed":151,"sampler":"independent","depth":8,"min_spp":3,
-                            "noise_permille":50,"pilot_spp":8,"light_sampling":"uniform","roulette":4,
+                            "noise_permille":50,"pilot_spp":8,"hit_order":"stable","light_sampling":"uniform","roulette":4,
                             "format":"all","aovs":"all"]) { _,new in new }
         let start = Date()
         let preset = try RenderPreset("Evening review",shot:shot,fixedSize:true)
@@ -543,7 +543,10 @@ import AppKit
         }
         model.live = false
         model.accept(session)
-        let image = try await finished("External")
+        _ = try await finished("External fast")
+        model.edit(scene:false) { $0.options["hit_order"] = "stable" }
+        model.render()
+        let image = try await finished("External stable")
         try require(model.triangleCount == first.report["triangles"] as? Int && image.geometry != nil,
                     "Lost packed mesh counts or geometry")
         try await save("external",.mote)

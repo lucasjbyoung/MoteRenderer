@@ -43,4 +43,6 @@ For [OBJ and glTF](docs/INTERFACES.md#obj-and-gltf-import), run `python3 tests/i
 
 For [presets and material edits](docs/RESULTS.md#render-presets-and-material-editing), run `python3 tests/interfaces.py --presets`, the native window suite and `python3 tests/mac_app.py --field` separately. Check opt-in scene export, all render-set files, validated OpenPBR edits against independent MCP changes, both interruption buttons and selection framing. Keep writable test stores isolated from the artist library.
 
+For equal-distance hits run `python3 tests/interfaces.py --hits`. Compare both modes with `python3 bench/hit_order.py FILE.mote`. Use `--hit-order stable` for strict Metal replays on scenes with overlapping surfaces. Keep the default Fast tests and the original tolerances.
+
 For [large scene import](docs/RESULTS.md#large-scene-interchange) run `python3 tests/interfaces.py --packed` and `make test-exchange` using the isolated Blender fixture process. The latter requires the separate Blender install. Run `python3 tests/mac_app.py --exchange /absolute/path/to/trusted.blend` separately on a visible desktop only for an authorised file. Keep the test assets under ignored build/ or outside the checkout. Use the same camera, film and lighting for geometry comparisons. Do not interpret a clay render as shader fidelity.

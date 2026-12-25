@@ -38,7 +38,8 @@ inline NSDictionary *presetDocument(id doc) {
     NSDictionary *values=doc[@"settings"];
     check([values isKindOfClass:NSDictionary.class],"Expected render settings");
     auto options=renderSettings(values);
-    check(values.count==options.count,"Incomplete render preset");
+    // Original version 1 presets predate hit_order and keep fast traversal.
+    check(values.count+(values[@"hit_order"]?0:1)==options.count,"Incomplete render preset");
     return @{@"version":@1,@"name":name,@"settings":options};
 }
 inline NSDictionary *readPreset(NSString *file) {

@@ -240,7 +240,8 @@ struct PresetSheet: View {
         let noise = values["noise_permille"] as! Int
         let budget = values["spp"] as! Int
         return VStack(spacing:11) {
-            row("Engine",values["backend"] as? String == "metal" ? "Metal GPU" : "CPU")
+            let stable = values["hit_order"] as? String == "stable"
+            row("Engine",values["backend"] as? String == "metal" ? (stable ? "Metal GPU  ·  Stable" : "Metal GPU  ·  Fast") : "CPU")
             row(noise > 0 ? "Sample budget" : "Samples","\(budget) spp")
             row("Sampler",(values["sampler"] as! String).capitalized+"  ·  Seed \(values["seed"]!)")
             row("Adaptive",noise == 0 ? "Off" : "\(noise)‰  ·  Min \(values["min_spp"]!)  ·  Pilot \(values["pilot_spp"]!)")

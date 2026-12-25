@@ -53,7 +53,7 @@ mote-render texture IMAGE.exr --space hdr
 mote-render validate SCENE [render options except --output]
 mote-render render SCENE --output NEW_DIRECTORY [--preset BUILTIN_OR_FILE] [--scene-size] [--backend metal|cpu]
     [--spp 1..65536] [--seed UINT32] [--format images|raw|all]
-    [--width PIXELS --height PIXELS] [--light-sampling power|uniform] [--aovs none|geometry|sampling|all]
+    [--width PIXELS --height PIXELS] [--hit-order fast|stable] [--light-sampling power|uniform] [--aovs none|geometry|sampling|all]
     [--noise-permille 0..1000] [--min-spp 1..65536] [--pilot-spp 4..256]
     [--depth 1..64] [--roulette 1..65] [--sampler stratified|independent]
 Defaults: metal, 32 spp, seed 42, images. Resolution overrides preserve the authored frustum.

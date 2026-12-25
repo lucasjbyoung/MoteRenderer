@@ -1164,3 +1164,23 @@ Blender's FBX reader returned the same set of mesh records in different orders. 
 The first 960 × 540, 32 spp Metal app and CLI replays differed at two FBX pixels and one USDC pixel. Four fresh CLI renders of the very same saved FBX snapshot produced three distinct raw beauty files with identical geometry. Requesting fast acceleration builds still produced two different images over ten trials. That experimental setting was discarded.
 
 After sorting, repeated the app's exchange checks with the default cameras at 32 spp, seed 42, depth 10 and preview lighting. BLEND (960 × 960), FBX (960 × 540) and OBJ (960 × 600) matched their saved-scene CLI renders byte for byte. All four geometry films matched. USDC (960 × 540) failed the strict beauty check at one pixel, maximum component difference 1.19209e−7 and linear RGB relative L2 4.96917e−10. The test reports the pixel count and first indices without changing the acceptance criterion. The BLEND MCP recheck took 7.56 s to initialise and matched both 512 × 512 films.
+
+## Stable Metal hit order
+
+2026-12-25 · Apple M5 Max, macOS 27.4, Xcode 27.3, Python 3.13.12. The [Stable option](INTERFACES.md#hit-order) addresses the [large-scene replay discrepancy](#ordering-and-large-scene-replay) without changing Fast defaults. The CPU reference already compares equal-distance hits by snapshot order. On a frozen FBX, enumerating candidates without committing yielded one raw image over six trials. Committing the nearest candidate during enumeration produced two images over eight trials. Bounding the search by the hardware hit and keeping all ties yielded one over eight. See the [algorithm](DESIGN.md#equal-distance-triangle-hits).
+
+Run `python3 bench/hit_order.py FILE.mote` on a snapshot saved from the app. Four fresh processes per mode alternate order at 32 spp, seed 42, depth 10, stratified sampling, power light selection and geometry outputs. The table records median CLI render time before output encoding and summed beauty GPU command time, in milliseconds. The counts compare complete raw RGBA files within each mode. Each geometry film had one unique result across repetitions in its mode.
+
+| Snapshot | Film | Fast render / GPU | Stable render / GPU | Unique RGBA Fast / Stable |
+|---|---:|---:|---:|---:|
+| FBX | 960 × 540 | 1,307.48 / 267.51 | 1,487.41 / 493.80 | 2 / 1 |
+| USDC | 960 × 540 | 1,094.23 / 136.76 | 1,238.64 / 326.42 | 3 / 1 |
+| BLEND | 960 × 960 | 2,240.00 / 900.43 | 3,284.61 / 1,842.56 | 1 / 1 |
+| OBJ | 960 × 600 | 1,060.13 / 5.19 | 1,094.84 / 8.20 | 1 / 1 |
+
+These are private interior snapshots with preview lighting and default views. OBJ has no camera and sees the exterior. Other tests ran concurrently, so these timings describe this run only. An earlier grouped run measured USDC at 1,100.23 and 1,255.68 ms respectively. Four identical replays on one machine do not establish universal bitwise reproducibility. Keep Fast for throughput and explicitly choose Stable for sensitive comparisons.
+
+- `python3 tests/interfaces.py --hits` passed on 64 coincident triangles, eight per instance over eight instances. CPU and both basic and measured Metal kernels returned the lowest object, material and primitive IDs, with identical basic beauty on repeat.
+- `python3 tests/mac_app.py --exchange FILE` now renders Fast, switches to Stable, saves the scene and compares Stable app and CLI linear beauty and geometry byte for byte. All four private sources passed. The BLEND variant also matched the Stable preset via MCP at 512 × 512 after 7.82 s server startup. Two separate Stable CLI runs each of Jade and `python3 fixtures/glaze.py` at 160 × 120, 32 spp, seed 42 and all AOVs reproduced the same raw RGBA, geometry and statistics.
+- `make -j5 test`, `make test-exchange`, `make test-app`, `make app-usd`, `MOTE_CAPTURE=1 python3 tests/mac_app.py --launch-model`, `make test-record`, `make test-cli-usd` and `make test-viewer` passed. All 15 controls round-tripped via CLI, MCP and presets. Verified older presets without hit order resolve to Fast. The sphere, room, lens and fog relative linear L2 values were 0.00005036, 0.00000104, 0.00000030 and 0.00000040. Inspected the sphere and room previews, RGB half EXR checks, import sheet, completed render and preset sheet. No thresholds changed.
+- An isolated source export without local SDKs passed `make -j5 HAVE_EXR=no test app`, `make -j5 HAVE_EXR=no test-exchange` and `python3 tests/mac_app.py`. EXR checks were skipped there. Stable MCP startup for the private BLEND took 7.82 s with a 128 MiB scene budget.

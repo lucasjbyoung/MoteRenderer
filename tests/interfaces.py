@@ -694,7 +694,7 @@ def controls_test(c, tools):
         c.call("inspect", scene="studio", path=path, error=True)
     for invalid in (dict(width=32), dict(width=2048,height=1024), dict(depth=65), dict(roulette=0), dict(min_spp=0), dict(pilot_spp=3),
                     dict(noise_permille=1001),dict(noise_permille=1,spp=8,min_spp=9),
-                    dict(sampler="other"), dict(format="unknown"), dict(light_sampling="other")):
+                    dict(sampler="other"), dict(hit_order="other"), dict(format="unknown"), dict(light_sampling="other")):
         c.call("render", scene="studio", error=True, **invalid)
         c.call("validate", scene="studio", error=True, **invalid)
 
@@ -738,7 +738,7 @@ def controls_test(c, tools):
     for backend in ("cpu", "metal"):
         request = dict(width=80, height=60, backend=backend, seed=97, spp=16, aovs="all",
                        noise_permille=150,min_spp=3,pilot_spp=8,
-                       light_sampling="uniform", format="raw", depth=5, roulette=2, sampler="independent")
+                       light_sampling="uniform", hit_order="stable", format="raw", depth=5, roulette=2, sampler="independent")
         # Adding a control requires an explicit non-default round trip.
         assert set(request) == set(schema["render"])
         checked = c.call("validate", scene="studio", revision=rev, **request)["settings"]
@@ -754,7 +754,7 @@ def controls_test(c, tools):
         command("render", source, "--output", out, "--backend", backend, "--seed", "97", "--spp", "16",
                 "--width", "80", "--height", "60", "--aovs", "all", "--format", "raw",
                 "--noise-permille","150","--min-spp","3","--pilot-spp","8",
-                "--light-sampling", "uniform", "--depth", "5", "--roulette", "2", "--sampler", "independent")
+                "--light-sampling", "uniform", "--hit-order", "stable", "--depth", "5", "--roulette", "2", "--sampler", "independent")
         direct=json.loads((out/"result.json").read_text())
         performance.verify(result)
         performance.verify(direct)
@@ -1096,6 +1096,33 @@ def environment_test():
             assert proc.wait(timeout=10)==0
 
 
+def hit_order_test():
+    # Exact triangle duplicates within and across instances give multiple
+    # equal-distance candidates. The camera sees only their interiors.
+    doc = json.loads(STUDIO.read_bytes())
+    doc["meshes"] = [dict(vertices=[[-20,-12,0],[20,-12,0],[0,25,0]],indices=[0,1,2]*8)]
+    doc["instances"] = [dict(mesh=0,material=i%2) for i in range(8)]
+    doc["width"],doc["height"] = 32,24
+    source = work/"ties.mote"
+    source.write_text(json.dumps(doc))
+    assert json.loads(command("schema"))["render"]["hit_order"]["default"] == "fast"
+    command("validate",source,"--hit-order","invalid",fail=True)
+    for backend in ("metal","cpu"):
+        for n,mode in enumerate(("geometry","all","geometry")):
+            dest = work/f"ties-{backend}-{n}"
+            log = command("render",source,"--output",dest,"--format","raw","--aovs",mode,
+                          "--backend",backend,"--spp","8","--hit-order","stable")
+            assert ("Mote Metal stable hit order" in log) == (backend=="metal")
+            ids = {v[4:] for v in struct.iter_unpack("<4f4I",(dest/"frame.geom").read_bytes())}
+            assert ids == {(1,1,1,0)}, ids
+            rgb = (dest/"frame.rgba").read_bytes()
+            if not n:
+                first = rgb
+            elif n==2:
+                assert rgb==first
+    print("Metal and CPU stable order for 64 coincident triangles PASS")
+
+
 def mcp():
     with subprocess.Popen([sys.executable, ROOT / "tools/mote_mcp.py", "--scene", STUDIO, "--scene", bad],
                           cwd=work, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
@@ -1177,6 +1204,10 @@ def mcp():
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
     if "--usd" not in sys.argv:
+        if "--hits" in sys.argv or len(sys.argv) == 1:
+            hit_order_test()
+            if "--hits" in sys.argv:
+                sys.exit(0)
         if "--packed" in sys.argv or len(sys.argv) == 1:
             packed_test()
             clip_mcp_test()

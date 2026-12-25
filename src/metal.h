@@ -60,7 +60,9 @@ struct Device {
             [options setConstantValue:&aniso type:MTLDataTypeBool atIndex:1];
             bool glass=(specialization&4)!=0;
             [options setConstantValue:&glass type:MTLDataTypeBool atIndex:2];
-            fn=[source newFunctionWithName:name constantValues:options error:&err];
+            bool stable=(specialization&8)!=0;
+            [options setConstantValue:&stable type:MTLDataTypeBool atIndex:3];
+            fn=[(source ?: library) newFunctionWithName:name constantValues:options error:&err];
         } else fn=[(source ?: library) newFunctionWithName:name];
         if (!fn) throw std::runtime_error(err?err.localizedDescription.UTF8String:"Missing compute kernel");
         auto p=[gpu newComputePipelineStateWithFunction:fn error:&err];

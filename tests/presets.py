@@ -43,7 +43,7 @@ def exercise(work, command):
         assert "width" not in doc["settings"]
     defaults = build("Native")
     assert defaults["settings"] == {k:v["default"] for k,v in schema["render"].items() if "default" in v}
-    configured = dict(width=96, height=72, backend="metal", sampler="independent", light_sampling="uniform",
+    configured = dict(width=96, height=72, backend="metal", sampler="independent", hit_order="stable", light_sampling="uniform",
                       depth=6, roulette=5, seed=4294967295, spp=16, min_spp=3, pilot_spp=7, noise_permille=70,
                       format="all", aovs="all")
     assert configured.keys() == schema["render"].keys()
@@ -51,6 +51,10 @@ def exercise(work, command):
     custom = build("Dailies", *flags)
     assert custom == dict(name="Dailies",version=1,settings=configured)
     src = work/"local.motepreset"
+    legacy = dict(configured)
+    del legacy["hit_order"]
+    src.write_text(json.dumps(dict(custom,settings=legacy)))
+    assert json.loads(command("preset-check",src))["settings"] == dict(legacy,hit_order="fast")
     src.write_text(json.dumps(custom))
     assert json.loads(command("preset-check",src)) == custom
     assert build("New","--seed","55","--preset",src)["settings"] == dict(configured, seed=55)
@@ -138,4 +142,4 @@ def exercise(work, command):
         path.write_text("changed")
         c.call("preset",action="remove",name="Editable",error=True)
         assert path.read_text() == "changed"
-    print("Preset defaults, all 14 controls, CPU/Metal files, frozen MCP replay and durable store PASS")
+    print("Preset defaults, all 15 controls, CPU/Metal files, frozen MCP replay and durable store PASS")

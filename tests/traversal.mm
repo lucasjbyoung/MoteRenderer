@@ -52,7 +52,7 @@ int main() { @autoreleasepool { try {
             rays.push_back({vec(3,1.2f,3),normalize(vec(.1f,0,-1)),0,20,255,0});
         }
         auto input=d.upload(rays),output=d.allocate(sizeof(Contact)*rays.size());
-        auto pipe=d.pipeline(direct?@"probeMesh":@"probeInstances");
+        auto pipe=direct?d.pipeline(@"probeMesh"):d.pipeline(@"probeInstances",nil,0);
         auto cmd=[d.queue commandBuffer];
         auto enc=[cmd computeCommandEncoder];
         if (direct) [enc setAccelerationStructure:as.bottom[0] atBufferIndex:0];

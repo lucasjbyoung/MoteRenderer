@@ -43,7 +43,7 @@ build/mote-render validate fixtures/studio.mote --preset build/Dailies.moteprese
 build/mote-render render fixtures/studio.mote --preset build/Dailies.motepreset --spp 64 --output build/review
 ```
 
-Use a fresh output directory. Explicit flags take precedence regardless of their position. Use `--width` and `--height` together, or `--scene-size` to ignore stored dimensions. Without a base the CLI starts from [render defaults](#render-controls) including `format=images` and `aovs=none`. A version 1 `.motepreset` is a JSON object with exactly `version`, `name` and `settings`. Use a nonempty name of at most 64 UTF-16 units without control characters or surrounding whitespace. Include all 12 non-size controls and optionally the size pair. The file limit is 16 KiB. The preset cannot set scene paths, output destinations, display exposure or camera transforms.
+Use a fresh output directory. Explicit flags take precedence regardless of their position. Use `--width` and `--height` together, or `--scene-size` to ignore stored dimensions. Without a base the CLI starts from [render defaults](#render-controls) including `format=images` and `aovs=none`. A version 1 `.motepreset` is a JSON object with exactly `version`, `name` and `settings`. Use a nonempty name of at most 64 UTF-16 units without control characters or surrounding whitespace. New presets include 13 non-size controls. Earlier version 1 files may omit `hit_order` and load as `fast`. The size pair remains optional. The file limit is 16 KiB. The preset cannot set scene paths, output destinations, display exposure or camera transforms.
 
 MCP advertises the catalogue through `mote_info.presets` and the schema via `mote_describe` with `section=preset`. Clients use labels. The operator can pin read-only files at startup using repeated `--preset` flags. Saving is session-only unless the operator grants read, create, replace and delete access to `*.motepreset` files in an existing dedicated directory.
 
@@ -416,6 +416,12 @@ Server 0.7.0 exposes twelve baseline tools and adds `mote_import_3ds`, `mote_imp
 | mote_cancel | job, stops a running render. Completed jobs remain available |
 | mote_output | job and format. png returns an MCP image. rgba, exr, geom, geometry.exr, stats and sampling.exr return base64 chunks in JSON text. Supply the returned next byte offset until null |
 
+### Hit order
+
+Choose **Render → Hit order → Stable**, add `--hit-order stable` to `render` or pass `"hit_order":"stable"` to `mote_render`. Use this when the nearest triangle might be ambiguous, for example when checking a large import against a saved reference. Stable resolves equal-distance triangle intersections by the lowest instance ID and then primitive ID. The default `fast` accepts the hardware choice. The CPU reference always uses snapshot order. `mote_validate` reports the option as inactive for CPU jobs. Both modes use the same sampling dimensions.
+
+This applies to the final beauty, sampling and geometry passes. Import and Explore previews use Fast. The extra traversal can increase GPU time. Check [measured trade-offs](RESULTS.md#stable-metal-hit-order) before choosing a preset. IDs belong to one snapshot. Stable does not guarantee identical arithmetic between CPU and GPU or across different scenes, compilers or devices.
+
 ### Render controls
 
 Every entry below is accepted by both `mote_validate` and `mote_render`. The service manages the output directory. MCP defaults to all formats so a client can retrieve either a preview or linear data. The standalone CLI defaults to images.
@@ -427,6 +433,7 @@ Every entry below is accepted by both `mote_validate` and `mote_render`. The ser
 | spp | 1–65,536 samples per pixel | 32 |
 | seed | 0–4,294,967,295 | 42 |
 | sampler | stratified or independent | stratified |
+| hit_order | fast or stable (Metal) | fast |
 | light_sampling | power or uniform | power |
 | depth | 1–64 scattering events | 10 |
 | roulette | 1–65 first event | 3 |

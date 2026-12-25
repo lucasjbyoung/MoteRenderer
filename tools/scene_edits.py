@@ -51,6 +51,8 @@ def inactive(doc, settings):
     for i,a in enumerate(doc["instances"]):
         if a.get("mask",255)==0:
             notes[f"/instances/{i}/visibility"]="Mask zero hides all ray classes."
+    if settings.get("backend") == "cpu":
+        notes["hit_order"] = "CPU already breaks equal-distance ties by instance and primitive ID."
     if len(doc.get("lights", [])) <= 1:
         notes["light_sampling"] = "At most one rectangle to select."
     if "environment" in doc:

@@ -231,6 +231,10 @@ struct Inspector: View {
         InspectorGroup(title:"Light paths",icon:"point.3.connected.trianglepath.dotted") {
             SettingRow(title:"Max depth") { integer("depth","Maximum depth") }
             SettingRow(title:"Roulette start") { integer("roulette","Russian roulette start") }
+            if shot.backend == "metal" {
+                SettingRow(title:"Hit order") { menu("hit_order","Hit order") }
+                    .help("Stable resolves equal-distance hits by object and triangle ID. It takes more GPU time.")
+            }
             SettingRow(title:"Light sampling") { menu("light_sampling","Light sampling") }
         }
         InspectorGroup(title:"Passes",icon:"square.3.layers.3d") {

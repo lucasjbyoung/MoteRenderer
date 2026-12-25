@@ -23,6 +23,7 @@ inline void configureRender(Snapshot &s,NSDictionary *options) {
     r.roulette=[options[@"roulette"] unsignedIntValue];
     r.independent=[options[@"sampler"] isEqual:@"independent"];
     r.seed=seed;
+    s.stableHits=[options[@"hit_order"] isEqual:@"stable"];
     s.uniformLights=[options[@"light_sampling"] isEqual:@"uniform"];
     if (noise || stats) s.policy={spp,[options[@"min_spp"] unsignedIntValue],
                                    [options[@"pilot_spp"] unsignedIntValue],noise};

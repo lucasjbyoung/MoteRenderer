@@ -25,6 +25,7 @@ inline NSDictionary *controls() {
             @"width":integer(1,16384,nil,@"Film width in pixels. Set with height, otherwise use scene dimensions."),
             @"height":integer(1,16384,nil,@"Film height in pixels. Overrides preserve the authored frustum."),
             @"format":option(@[@"images",@"raw",@"all"],@"Images include PNG and optional OpenEXR. Raw gives linear binary data."),
+            @"hit_order":option(@[@"fast",@"stable"],@"Stable Metal breaks equal-distance triangle ties by instance then primitive ID at extra cost. CPU always uses this order."),
             @"light_sampling":option(@[@"power",@"uniform"],@"Area times luminance with 1/8 uniform support, or equal light probabilities."),
             @"aovs":option(@[@"none",@"geometry",@"sampling",@"all"],@"Geometry adds pinhole depth, normals and snapshot IDs. Sampling adds counts and luminance statistics. All enables both."),
             @"noise_permille":integer(0,1000,@0,@"Pilot estimate of target luminance standard error in thousandths of max(mean, 0.01). Zero disables adaptation."),
@@ -284,7 +285,7 @@ inline NSDictionary *controls() {
             return @{@"version":@1,@"name":name,@"settings":values};
         };
         auto required=[NSMutableArray array];
-        for (NSString *k in render) if (render[k][@"default"]) [required addObject:k];
+        for (NSString *k in render) if (render[k][@"default"] && ![k isEqual:@"hit_order"]) [required addObject:k];
         [required sortUsingSelector:@selector(compare:)];
         auto nameSpec=@{@"type":@"string",@"minLength":@1,@"maxLength":@64,
                         @"description":@"Preset name. No surrounding spaces or control characters."};
