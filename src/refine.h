@@ -454,6 +454,11 @@ inline void realizeGeometry(Snapshot &s,Eval eval) {
         auto &r=s.refinements[id];
         r.validate();
         auto range=source.meshes[id];
+        if (range.shape) {
+            for (uint i:instances)
+                check(!s.displacements.count(source.instances[i].material),"Analytic shapes do not support displacement");
+            continue;
+        }
         if (!r.adaptive && r.target>0 && r.levels) {
             // One level for the entire prototype. A larger or sheared copy
             // must contribute to the decision without introducing T-junctions.
@@ -488,6 +493,11 @@ inline void realizeGeometry(Snapshot &s,Eval eval) {
     size_t displaced=0;
     for (auto &[id,instances]:groups) {
         auto range=source.meshes[id];
+        if (range.shape) {
+            auto mesh=out.addPrimitive(range.shape);
+            for (uint i:instances) out.instances[i].mesh=mesh;
+            continue;
+        }
         auto p=source.vertices.begin()+range.firstVertex;
         auto ix=source.indices.begin()+range.index;
         Mesh base{{p,p+range.count},{ix,ix+3*range.triangles},std::move(s.surfaces.meshes[id])};

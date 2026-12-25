@@ -138,6 +138,7 @@ endif
 	$(USD_ROOT)/bin/usdchecker fixtures/primvars.usda
 	$(USD_ROOT)/bin/usdchecker fixtures/dome.usda
 	$(USD_ROOT)/bin/usdchecker fixtures/swarm.usda
+	$(USD_ROOT)/bin/usdchecker fixtures/beads.usda
 	PXR_PLUGINPATH_NAME=$(CURDIR)/build/hdMote ./build/mote-usd --check-primvars
 	PXR_PLUGINPATH_NAME=$(CURDIR)/build/hdMote ./build/mote-usd --check-lens
 	PXR_PLUGINPATH_NAME=$(CURDIR)/build/hdMote ./build/mote-usd --check-pair
@@ -171,6 +172,8 @@ test-viewer: build/viewPlugin/hdMote.dylib
 		--testScript usd/viewer-test.py fixtures/studio.usda
 	$(VIEW_RUN) $(VIEW_ROOT)/bin/testusdview --renderer Mote --camera /Studio/Camera \
 		--testScript usd/viewer-test.py fixtures/swarm.usda
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/testusdview --renderer Mote --camera /Studio/Camera \
+		--testScript usd/viewer-test.py fixtures/beads.usda
 
 ifneq ($(PBR_SRC),)
 	$(VIEW_RUN) $(VIEW_ROOT)/bin/testusdview --renderer Mote --camera /Studio/Camera \
@@ -216,6 +219,11 @@ endif
 	    --imageWidth 160 --colorCorrectionMode disabled --disableCameraLight \
 	    fixtures/swarm.usda $$folder/swarm.exr; \
 	./build/record-test $$folder/swarm/frame.exr $$folder/swarm.exr; \
+	./build/mote-render-usd render fixtures/beads.usda --output $$folder/beads; \
+	$(VIEW_RUN) $(VIEW_ROOT)/bin/usdrecord --renderer Mote --camera /Studio/Camera \
+	    --imageWidth 160 --colorCorrectionMode disabled --disableCameraLight \
+	    fixtures/beads.usda $$folder/beads.exr; \
+	./build/record-test $$folder/beads/frame.exr $$folder/beads.exr; \
 	python3 fixtures/print_tile.py $$folder/assets; \
 	$(USD_ROOT)/bin/usdchecker $$folder/assets/print.usda; \
 	./build/mote-render-usd render $$folder/assets/print.usda --output $$folder/direct; \

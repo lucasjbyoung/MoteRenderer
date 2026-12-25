@@ -14,6 +14,14 @@ inline float3 magnitude3(float3 x) { return vec(fabs(x.x),fabs(x.y),fabs(x.z)); 
 inline SurfacePoint surfacePoint(Tables data,Contact hit) {
     Instance a=data.objects[hit.object];
     MeshRange m=data.meshes[a.mesh];
+    if (m.shape) {
+        float3 local=vec(hit.u,hit.v,hit.w);
+        float3 normal=m.shape==UnitSphere?local:vec(0,0,1);
+        float3 n=normalize(cofactorNormal(a,normal));
+        if (dot(a.x,cross(a.y,a.z))<0) n=-n;
+        float3 bound=magnitude3(a.p)+magnitude3(a.x)+magnitude3(a.y)+magnitude3(a.z);
+        return {point(a,local),n,0x1p-20f*dot(magnitude3(n),bound)};
+    }
     uint j=m.index+hit.primitive*3;
     float3 b=data.positions[m.firstVertex+data.indices[j]];
     float3 e=data.positions[m.firstVertex+data.indices[j+1]]-b;
@@ -142,6 +150,7 @@ inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float nearT,flo
         if (h.t<0) continue;
         Instance a=data.objects[h.object];
         MeshRange m=data.meshes[a.mesh];
+        if (m.shape) continue;
         float3 p[3];
         for (uint v=0;v<3;++v) {
             uint id=data.indices[m.index+3*h.primitive+v];

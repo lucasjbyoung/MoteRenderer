@@ -64,6 +64,8 @@ struct Device {
             [options setConstantValue:&glass type:MTLDataTypeBool atIndex:2];
             bool stable=(specialization&8)!=0;
             [options setConstantValue:&stable type:MTLDataTypeBool atIndex:3];
+            bool analytic=(specialization&16)!=0;
+            [options setConstantValue:&analytic type:MTLDataTypeBool atIndex:4];
             fn=[(source ?: library) newFunctionWithName:name constantValues:options error:&err];
         } else fn=[(source ?: library) newFunctionWithName:name];
         if (!fn) throw std::runtime_error(err?err.localizedDescription.UTF8String:"Missing compute kernel");
@@ -149,7 +151,14 @@ struct Acceleration {
             tri.triangleCount=m.triangles;
             tri.opaque=YES;
             auto mesh=[MTLPrimitiveAccelerationStructureDescriptor descriptor];
-            mesh.geometryDescriptors=@[tri];
+            if (m.shape) {
+                auto bounds=[MTLAccelerationStructureBoundingBoxGeometryDescriptor descriptor];
+                float dz=m.shape==UnitSphere?1.f:1.e-5f;
+                bounds.boundingBoxBuffer=d.upload(std::vector<float>{-1,-1,-dz,1,1,dz});
+                bounds.boundingBoxStride=6*sizeof(float);
+                bounds.boundingBoxCount=1;
+                mesh.geometryDescriptors=@[bounds];
+            } else mesh.geometryDescriptors=@[tri];
             auto sizes=[d.gpu accelerationStructureSizesWithDescriptor:mesh];
             size_t required=std::max<NSUInteger>(1,sizes.buildScratchBufferSize);
             check(required<=d.gpu.maxBufferLength,"Mesh scratch buffer too large");
@@ -178,10 +187,11 @@ struct Acceleration {
         } else buildMeshes(d,g);
         meshStorage=storage;
         // Every referenced mesh is complete before the instance build.
-        std::vector<MTLAccelerationStructureInstanceDescriptor> instances;
+        std::vector<MTLAccelerationStructureUserIDInstanceDescriptor> instances;
         instances.reserve(g.instances.size());
         for (auto a:g.instances) {
-            MTLAccelerationStructureInstanceDescriptor entry{};
+            MTLAccelerationStructureUserIDInstanceDescriptor entry{};
+            entry.userID=g.meshes[a.mesh].shape;
             float3 cols[]={a.x,a.y,a.z,a.p};
             for (int j=0;j<4;++j) {
                 auto v=cols[j];
@@ -192,6 +202,8 @@ struct Acceleration {
             instances.push_back(entry);
         }
         auto scene=[MTLInstanceAccelerationStructureDescriptor descriptor];
+        scene.instanceDescriptorType=MTLAccelerationStructureInstanceDescriptorTypeUserID;
+        scene.instanceDescriptorStride=sizeof(MTLAccelerationStructureUserIDInstanceDescriptor);
         scene.instancedAccelerationStructures=bottom;
         scene.instanceDescriptorBuffer=d.upload(instances);
         scene.instanceCount=instances.size();

@@ -242,6 +242,8 @@ def snapshot(graph):
     seen, slots = {}, {}
     textures, resources = [], {}
     lights = []
+    point_sphere = None
+    point_count = 0
     for item in graph.object_instances:
         if not item.show_self:
             continue
@@ -250,6 +252,42 @@ def snapshot(graph):
             continue
         if ob.type == 'LIGHT':
             lights.append(emitter(ob.data, matrix, scale))
+            continue
+        if ob.type == 'POINTCLOUD':
+            cloud = ob.data
+            count = len(cloud.points)
+            if not count:
+                continue
+            point_count += count
+            require(point_count <= 1000000, "Over one million evaluated points")
+            if point_sphere is None:
+                point_sphere = len(meshes)
+                meshes.append(dict(primitive="sphere"))
+            attrs = cloud.attributes
+            require("radius" in attrs and attrs["radius"].data_type == 'FLOAT',
+                    "Set a radius for each point")
+            ids = [row.value for row in attrs["id"].data] if "id" in attrs else range(count)
+            require(len(ids)==count and len(set(ids))==count, "Expected unique point IDs")
+            bindings = attrs.get("material_index")
+            visibility = ob.mote_visibility
+            columns = [v*scale for v in matrix.to_3x3().col]
+            for i in sorted(range(count), key=ids.__getitem__):
+                slot = bindings.data[i].value if bindings else 0
+                require(0 <= slot < max(1,len(ob.material_slots)), "Invalid point material")
+                mat = ob.material_slots[slot].material if ob.material_slots else None
+                binding = (mat,None)
+                if binding not in slots:
+                    slots[binding] = len(materials)
+                    materials.append(surface(mat, scale, None, textures, resources))
+                point = cloud.points[i]
+                radius = point.radius
+                require(math.isfinite(radius) and radius > 0, "Expected positive point radii")
+                basis = [world(v*radius) for v in columns]
+                instance = dict(mesh=point_sphere,material=slots[binding],
+                                transform=basis+[world((matrix @ point.co)*scale)])
+                if any(visibility.is_property_set(name) for name in VISIBILITY_FIELDS):
+                    instance["visibility"] = {name:getattr(visibility,name) for name in VISIBILITY_FIELDS}
+                instances.append(instance)
             continue
         require(ob.type == 'MESH', f"Unsupported object {ob.name} ({ob.type})")
         mesh = ob.data
@@ -296,7 +334,7 @@ def snapshot(graph):
     emission = any(m["kind"]=="open_pbr_surface" and m.get("inputs",{}).get("emission_luminance")
                    for m in materials)
     require(len(lights) <= 64 and (lights or sky or emission) and instances,
-            "Mote needs mesh faces and up to 64 lights, a World or a mesh emitter")
+            "Mote needs meshes or points and up to 64 lights, a World or a mesh emitter")
     data = dict(version=1, meshes=meshes, materials=materials, instances=instances)
     if lights:
         data["lights"] = lights
@@ -666,7 +704,7 @@ class MOTE_PT_visibility(bpy.types.Panel):
 
     @classmethod
     def poll(cls, context):
-        return context.engine == 'MOTE' and context.object is not None and context.object.type == 'MESH'
+        return context.engine == 'MOTE' and context.object is not None and context.object.type in {'MESH','POINTCLOUD'}
 
     def draw(self, context):
         for name in VISIBILITY_FIELDS:

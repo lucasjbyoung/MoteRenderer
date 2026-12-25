@@ -49,6 +49,16 @@ if "--gui" in sys.argv:
 else:
     background = host + ["--background"]
     studio=json.loads((root/"fixtures/studio.mote").read_text())
+    # Check the Blender point cloud against independent world-space placements.
+    beads=json.loads((root/"fixtures/studio.mote").read_text())
+    beads["meshes"].append(dict(primitive="sphere"))
+    beads["materials"].append(dict(kind="diffuse",color=[.12,.55,.85]))
+    for x,y,r in ((.25,2.25,.25),(-1.25,.5,.5),(1.25,.375,.375)):
+        beads["instances"].append(dict(mesh=2,material=2,transform=[[r,0,0],[0,0,-r],[0,r,0],[x,y,-.25]]))
+    (out/"beads.mote").write_text(json.dumps(beads))
+    run("beads-ref",["build/mote-render","render",out/"beads.mote","--output",out/"beads-reference",
+                     "--format","raw"],proof[:2]+["Mote Metal analytic shapes"])
+    run("beads",background+script,proof+["Mote beads EXR vs CLI","Evaluated Blender point cloud PASS"])
     if "openpbr=1" in subprocess.check_output(["build/mote-render", "info"], text=True):
         material = dict(kind="open_pbr_surface",inputs=dict(base_color={"node":"ink"},coat_weight=.75,
                         coat_roughness=.2,specular_roughness=.4),

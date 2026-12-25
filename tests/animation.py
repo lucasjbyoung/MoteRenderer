@@ -59,7 +59,9 @@ def test(work, command):
     assert evaluate(candidate,2.5)["instances"][0]["transform"]==evaluate(MOTION,2.5)["instances"][1]["transform"]
     for args in (("--start","-3"),("--end","5"),("--step","0"),("--end","1.5"),("--limit","0")):
         command("sequence",candidate,"--plan",*args,fail=True)
-    command("validate",MOTION,"--time","nan",fail=True)
+    for invalid in ("nan","-inf"," 1","+1","0x1p0","1,5","1.5s","1e9999"):
+        command("validate",MOTION,"--time",invalid,fail=True)
+    assert evaluate(MOTION,"1.25e1")==evaluate(MOTION,12.5)
     command("validate",MOTION,"--time","50",fail=True)
     flags = ["--spp","8","--aovs","all","--format","raw"]
     run = ["sequence",candidate,"--output",seq,*flags]

@@ -10,6 +10,7 @@ from mcp_client import Client
 
 ROOT=Path(__file__).resolve().parents[1]
 SOURCE=ROOT/"fixtures/particles.mote"
+PRIMITIVES=[dict(primitive=shape) for shape in ("sphere","disc")]
 
 
 def test(work,command):
@@ -73,6 +74,27 @@ def test(work,command):
             altered=c.call("render",revision=revision,**opts)["job"]
             assert c.wait(altered)["state"]=="complete"
             assert c.read(altered,"rgba")!=frame[0] and c.read(altered,"geom")!=frame[1]
+            primitive=schema["meshes"]["items"]["properties"]["primitive"]
+            assert primitive["enum"]==["sphere","disc"]
+            previous=frame
+            for primitive in PRIMITIVES:
+                shape=primitive["primitive"]
+                patch=dict(op="replace",path="/meshes/1",value=primitive)
+                for invalid in (dict(primitive="cube"),dict(primitive=shape,vertices=[])):
+                    c.call("edit",scene="particles",changes=[dict(patch,value=invalid)],error=True)
+                rev=c.call("edit",scene="particles",changes=[patch])["revision"]
+                args=dict(scene="particles",revision=rev)
+                assert c.call("inspect",**args,path="/meshes/1")["value"]==patch["value"]
+                path_doc=copy.deepcopy(doc)
+                path_doc["meshes"][1]=patch["value"]
+                fixture.write_text(json.dumps(path_doc))
+                direct=draw(shape,fixture,"metal")
+                assert direct[0]!=previous[0] and direct[1]!=previous[1]
+                for _ in range(2):
+                    job=c.call("render",revision=rev,**opts)["job"]
+                    assert c.wait(job)["state"]=="complete"
+                    assert tuple(c.read(job,k) for k in ("rgba","geom"))==direct
+                previous=direct
             shutter=dict(open=-.25,close=.25,slices=4,pattern="midpoint")
             run=c.call("sequence",start=4,end=12,step=8,shutter=shutter,**opts)["job"]
             assert c.wait(run)["completed"]==2

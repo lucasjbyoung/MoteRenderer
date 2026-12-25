@@ -31,6 +31,12 @@ Following [Apple’s guidance on batching independent ray tracing builds](https:
 
 Compare the realised positions, indices and mesh ranges before consulting instance bindings, transforms and effective masks. The cache retains one CPU comparison key. When only instances change, retain the mesh acceleration structures and buffers and create a separate top-level structure. Older renderers keep their own instance structure and metadata. New materials and attributes are bound per snapshot. Geometry checks still run on changed instances. A material that changes displaced positions triggers the full path. See [replay and memory measurements](RESULTS.md#metal-mesh-builds).
 
+### Analytic traversal
+
+An explicit shape tag extends MeshRange to 20 bytes. The 24-byte Contact record carries XYZ of the local hit for analytic primitives or the usual barycentrics for triangles. The CPU includes conservative transformed bounds in its stackless BVH. Metal builds a shared bounding box acceleration structure for each analytic prototype. The user ID carries the shape. The ordinary Metal triangle pipeline stays separate. In a mixed dispatch, specialization bit 16 selects a ray query over non-opaque candidates with explicit closest-distance and stable tie handling. The disc box has thickness only for traversal. The intersection is planar.
+
+The shared solver uses the closest point on the ray line and a half chord in local space. The local direction retains its scale, so near, far and interior exit distances stay in world ray units. Normals use the inverse transpose, including the sign of the determinant. For refracted texture footprints the derivatives of a unit sphere normal are its tangent vectors before transforming and renormalizing. Geometry picks and motion projection consume the same visible hit. The current mixed traversal enumerates all candidates and can be slower in dense overlapping scenes. FP32 grazing hits, tiny or distant objects and the existing absolute determinant floor need care.
+
 ### Particle evaluation
 
 Hydra has its own [single-time path](USD.md#point-instancers). A topology pass validates instance indices and owners, then the normal mesh pass emits shared mesh ranges and per-placement transforms in Gf row-vector order. The legacy delegate allocates an HdInstancer for change tracking. The terminal scene index supplies placement data on every pass.

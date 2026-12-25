@@ -14,7 +14,7 @@ namespace fs=std::filesystem;
 constexpr size_t MiB=1024*1024;
 constexpr unsigned packedOffset=4096;
 
-// Both callers pass NUL-terminated text. Parsing a mesh must never change
+// Callers pass NUL-terminated text. Parsing a decimal must never change
 // the host's locale or accept a locale-specific decimal separator.
 inline bool decimal(const char *text,double &value) {
 #if defined(__APPLE__) && __MAC_OS_X_VERSION_MIN_REQUIRED < 260000

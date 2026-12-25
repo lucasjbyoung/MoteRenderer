@@ -16,6 +16,12 @@ def testUsdviewInputFunction(controller):
         assert image.save('build/' + name + '.png', 'PNG')
         color = image.pixelColor(image.width() // 2, image.height() // 2)
         print('Mote viewport', name, image.width(), image.height(), color.getRgb(), flush=True)
+        if name.startswith('usdview-beads'):
+            y=int(.54*image.height())
+            row=[image.pixelColor(x,y) for x in range(image.width())]
+            width=sum(c.red()>c.green()+20 for c in row)
+            print('Mote bead diameter',width,flush=True)
+            return width
         if name.startswith('usdview-swarm'):
             # Count clay pixels on each side. A mask edit swaps which
             # pyramid is present without changing camera or stage time.
@@ -34,6 +40,16 @@ def testUsdviewInputFunction(controller):
             return width
         return color
 
+    beads=stage.GetPrimAtPath(Sdf.Path('/Studio/Beads'))
+    if beads:
+        widths=beads.GetAttribute('widths')
+        before=capture('usdview-beads')
+        assert before>10
+        assert widths.Set([1.,1.,.75])
+        assert capture('usdview-beads-wide')>before*1.7
+        assert widths.Set([1.,.5,.75])
+        assert capture('usdview-beads-reset')==before
+        return
     field=stage.GetPrimAtPath(Sdf.Path('/Studio/Field'))
     if field:
         mask=field.GetAttribute('invisibleIds')

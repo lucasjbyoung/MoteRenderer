@@ -27,6 +27,10 @@ Use `python3 bench/meridian.py --finish-movie` to include a second playback copy
 
 Run `python3 bench/shutter.py "$DIR/Meridian-animated.mote"` for the independent frame 41 timing and replay experiment. This runs straight from the baked keys without launching Blender.
 
+## Particle study
+
+After the animated bake, run `python3 bench/particles.py --meridian "$DIR/Meridian-animated.mote"`. The printed directory includes `Dust.mote`, a still-matching version with the original mesh grains, and `Meridian Motion.mote`. The second shot opens at frame 41 with a 480 × 288 gate and four shutter slices. It replaces 280 mesh grains with actual spherical particles and deterministic drift in metres per second. Keep the original clockwork, lens, material and camera controls. The particle drift does not loop. The [measurements](RESULTS.md#analytic-points) include both this shot and a one-million-instance grid.
+
 ## Control through MCP
 
 Set `DIR` to the printed folder. Each snapshot is about 9.3 MiB. The following session explicitly increases the default 8 MiB limit and permits the full-resolution film.

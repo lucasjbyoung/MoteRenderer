@@ -91,9 +91,7 @@ static volatile std::sig_atomic_t pauseRequested=0;
 static void pauseAfterFrame(int) { pauseRequested=1; }
 static double frameNumber(const char *text) {
     double value;
-    auto end=text+strlen(text);
-    auto parsed=std::from_chars(text,end,value);
-    check(parsed.ec==std::errc() && parsed.ptr==end && std::isfinite(value),"Invalid frame number");
+    check(mote::exchange::decimal(text,value),"Invalid frame number");
     return value;
 }
 

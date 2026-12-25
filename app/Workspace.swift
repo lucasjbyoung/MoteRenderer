@@ -164,6 +164,12 @@ final class Workspace: ObservableObject {
         clip["points"] = points
         edit { $0.scene["animation"] = clip }
     }
+    func editPrimitive(_ index:Int,_ shape:String) {
+        guard var meshes = shot.scene["meshes"] as? [Record], meshes.indices.contains(index),
+              meshes[index]["primitive"] != nil, ["sphere","disc"].contains(shape) else { return }
+        meshes[index]["primitive"] = shape
+        edit { $0.scene["meshes"] = meshes }
+    }
     private var objectLabels: [String] = []
     private var materialLabels: [String] = []
     @Published var selection: Selection?

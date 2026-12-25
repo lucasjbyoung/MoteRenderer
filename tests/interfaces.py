@@ -717,7 +717,7 @@ def controls_test(c, tools):
                   environment="width height pixels rotation intensity sampling",
                   medium="extinction albedo g", materials="kind color alpha ior absorption maps emission",
                   textures="width height tiles space wrap filter bias missing",
-                  meshes="vertices indices uv_sets normals refinement", instances="id mesh material transform mask visibility")
+                  meshes="vertices indices uv_sets normals refinement primitive", instances="id mesh material transform mask visibility")
     if "openpbr" in native:
         assert native["openpbr"]==schema["openpbr"]==c.call("describe",section="openpbr")["openpbr"]
         groups["materials"]+=" inputs nodes uv_set displacement"
@@ -908,14 +908,15 @@ def controls_test(c, tools):
             inputs=dict(base_color={"node":"paint"},coat_weight=.5))])
     # daylight exercises the other mutually exclusive emitter shapes and
     # the diffuse radiance map independently from the conductor swatch.
+    from particles import PRIMITIVES
     from daylight import edited_lights, glowing_material
     daylight = dict(light=edited_lights(),materials=[glowing_material()])
     for key, names in groups.items():
         covered = set()
-        for doc in (expected, full, weave, refined, layered, daylight):
+        for doc in (expected, full, weave, refined, layered, daylight, dict(meshes=PRIMITIVES)):
             rows = doc.get(key, {})
             covered.update(set().union(*rows) if isinstance(rows, list) else set(rows))
-        assert set(names.split()) == covered
+        assert set(names.split()) == covered, (key, set(names.split()) ^ covered)
     for key, sub, row in (("instances","visibility",full["instances"][0]["visibility"]),
                           ("materials","maps",weave["materials"][0]["maps"] | glowing_material()["maps"]),
                           ("meshes","uv_sets",weave["meshes"][0]["uv_sets"][0]),
@@ -1436,6 +1437,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         minification_test()
         png_inputs(work)
         bad_inputs()
+        import analytic_points
+        analytic_points.test(work, command)
         import particles
         particles.test(work, command)
         import exposure

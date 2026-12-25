@@ -305,7 +305,8 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
     check(bool(input),"Terminal Hydra scene index required");
     auto scene=HdFlatteningSceneIndex::New(input,HdFlattenedDataSourceProviders());
     auto placements=pointInstances(scene);
-    uint64_t faceCount=0;
+    uint64_t faceCount=0,outPointCount=0;
+    uint sphere=~0u;
     Snapshot out;
     out.settings={{},w,h,42,10,3,0,0,0,{}};
     ImageCache cache;
@@ -325,7 +326,34 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
         auto matrix=HdXformSchema::GetFromParent(data).GetMatrix();
         auto m=matrix?matrix->GetTypedValue(0):GfMatrix4d(1);
         auto x=rgb(m[0]),y=rgb(m[1]),z=rgb(m[2]),p=rgb(m[3]);
-        if (prim.primType==HdPrimTypeTokens->mesh) {
+        if (prim.primType==HdPrimTypeTokens->points) {
+            auto owners=HdInstancedBySchema::GetFromParent(data).GetPaths();
+            check(!owners || owners->GetTypedValue(0).empty(),"Instanced Points are unsupported");
+            auto vars=HdPrimvarsSchema::GetFromParent(data);
+            auto points=sample<VtVec3fArray>(vars.GetPrimvar(TfToken("points")).GetPrimvarValue());
+            auto widthsVar=vars.GetPrimvar(TfToken("widths"));
+            auto widths=sample<VtFloatArray>(widthsVar.GetPrimvarValue());
+            auto mode=sample<TfToken>(widthsVar.GetInterpolation());
+            bool uniform=mode==TfToken("constant");
+            check(!points.empty() && points.size()<=1000000-outPointCount,"Invalid USD Points count");
+            outPointCount+=points.size();
+            check((uniform && widths.size()==1) ||
+                  ((mode==TfToken("vertex") || mode==TfToken("varying")) && widths.size()==points.size()),
+                  "Expected constant or per-point widths");
+            for (auto name:vars.GetPrimvarNames()) {
+                if (name!=TfToken("points") && name!=TfToken("widths") && name!=TfToken("displayColor") &&
+                    vars.GetPrimvar(name).GetPrimvarValue())
+                    throw std::runtime_error("Unsupported Points primvar "+name.GetString());
+            }
+            if (sphere==~0u) sphere=out.geometry.addPrimitive(UnitSphere);
+            uint material=uint(out.materials.size());
+            out.materials.push_back(surface(scene,data,out,cache));
+            for (size_t i=0;i<points.size();++i) {
+                float r=.5f*widths[uniform?0:i];
+                check(std::isfinite(r) && r>0,"Expected positive USD point diameters");
+                out.geometry.instances.push_back({r*x,r*y,r*z,rgb(m.Transform(GfVec3d(points[i]))),sphere,material,255,0});
+            }
+        } else if (prim.primType==HdPrimTypeTokens->mesh) {
             auto schema=HdMeshSchema::GetFromParent(data);
             auto scheme=schema.GetSubdivisionScheme();
             bool loop=scheme && scheme->GetTypedValue(0)==TfToken("loop");

@@ -8,7 +8,7 @@ bool sameMeshes(const Geometry &a,const Geometry &b) {
         a.vertices.size()!=b.vertices.size()) return false;
     for (size_t i=0;i<a.meshes.size();i++) {
         auto x=a.meshes[i],y=b.meshes[i];
-        if (x.firstVertex!=y.firstVertex || x.count!=y.count || x.index!=y.index || x.triangles!=y.triangles)
+        if (x.firstVertex!=y.firstVertex || x.count!=y.count || x.index!=y.index || x.triangles!=y.triangles || x.shape!=y.shape)
             return false;
     }
     for (size_t i=0;i<a.vertices.size();i++) if (!equal(a.vertices[i],b.vertices[i])) return false;
@@ -60,7 +60,7 @@ struct MetalCache::Impl {
     }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
-    Pipeline layeredMeasured[16]={};
+    Pipeline layeredMeasured[32]={};
     Pipeline displacement=nil;
     void loadLayered(ShaderSetup &setup) {
         if (!layeredLibrary) {
@@ -99,7 +99,7 @@ struct MetalCache::Impl {
         return pipe;
     }
 #endif
-    Pipeline basic[2]={},measuredPipeline[8]={},compactPipeline=nil,geometryPipeline[2]={};
+    Pipeline basic[4]={},measuredPipeline[16]={},compactPipeline=nil,geometryPipeline[4]={};
     Geometry sourceGeometry;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
@@ -150,8 +150,8 @@ class MetalRenderer final:public Renderer {
         }
     }
     void geometryPass(GeometryFilm &out) override { @autoreleasepool {
-        auto &pipe=context->geometryPipeline[scene.stableHits];
-        if (!pipe) pipe=context->pipeline(gpuProfile.shaders,@"geometryAovs",nil,scene.stableHits?8:0);
+        auto &pipe=context->geometryPipeline[variant>>3];
+        if (!pipe) pipe=context->pipeline(gpuProfile.shaders,@"geometryAovs",nil,int(variant&24));
         Buffer output=context->device.allocate(size*sizeof(GeometrySample));
         auto cmd=[context->device.queue commandBuffer];
         auto enc=[cmd computeCommandEncoder];
@@ -189,8 +189,8 @@ class MetalRenderer final:public Renderer {
             pipe=cached;
         } else {
             check(!extended(),"Mapped Metal scenes require sample tracking");
-            auto &cached=context->basic[scene.stableHits];
-            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,scene.stableHits?8:0);
+            auto &cached=context->basic[variant>>3];
+            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&24));
             pipe=cached;
         }
         dispatch(enc,pipe,size);
@@ -225,6 +225,11 @@ public:
         previous(context->device.allocate(size*sizeof(float3))),next(context->device.allocate(size*sizeof(float3))),
         lights(scene.lights.empty()?objects:context->device.upload(scene.lights)) {
         const auto &atlas=scene.surfaces.atlas;
+        for (auto mesh:scene.geometry.meshes) if (mesh.shape) {
+            variant|=16;
+            puts("Mote Metal analytic shapes");
+            break;
+        }
         if (scene.stableHits) {
             variant|=8;
             puts("Mote Metal stable hit order");

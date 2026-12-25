@@ -41,3 +41,30 @@ def test(work, stage, usd, command, render, compare):
         changed.write_text(source.replace(next(line for line in source.splitlines() if " scales =" in line), "        "+edit))
         command("snapshot", changed, program=usd, fail=True)
     print("Hydra point transforms, mask, shared geometry and unsupported attributes PASS")
+
+    beads = stage.with_name("beads.usda")
+    sphere = json.loads(command("snapshot", beads, program=usd))
+    assert sphere["meshes"][1] == {"primitive": "sphere"}
+    assert len(sphere["instances"]) == 4
+    for i, (x, y, r) in enumerate(((-1, .5, .5), (.25, 1.25, .25), (1, .375, .375)), start=1):
+        assert sphere["instances"][i] == dict(mask=255, material=1, mesh=1,
+                                             transform=[[r,0,0],[0,r,0],[0,0,r],[x,y,-.25]])
+    control.write_text(json.dumps(sphere))
+    frames = []
+    for backend in ("cpu", "metal"):
+        label = "beads-" + backend
+        raw = render(label, backend, 8, program=usd, scene=beads, aovs=True)
+        assert raw == render(label+"-native", backend, 8, scene=control, aovs=True)
+        frames.append(raw)
+        hits = struct.iter_unpack("<4f4I", (work / label / "frame.geom").read_bytes())
+        assert {h[4] for h in hits} == {0, 1, 2, 3, 4}
+    compare(*frames, "USD Points CPU/Metal", studio=False)
+    source = beads.read_text()
+    constant = source.replace("[1, 0.5, 0.75]", "[0.5]").replace('"vertex"', '"constant"')
+    changed.write_text(constant)
+    other = json.loads(command("snapshot", changed, program=usd))
+    assert all(item["transform"][0][0] == .25 for item in other["instances"][1:])
+    for bad in ("[0, 0.5, 1]", "[1, 1]"):
+        changed.write_text(source.replace("[1, 0.5, 0.75]", bad))
+        command("snapshot", changed, program=usd, fail=True)
+    print("USD Points diameters, constant width and malformed widths PASS")

@@ -70,6 +70,26 @@ def dust(path,source):
     save(path,scene)
 
 
+def motion(compact, path):
+    """A lighter animated shot for testing in a portable app build."""
+    scene=json.loads(compact.read_bytes())
+    scene.update(width=480,height=288)
+    clip=scene["animation"]
+    clip.update(frame=41,shutter=dict(open=-.25,close=.25,slices=4,pattern="midpoint"))
+    for track in clip["tracks"]:
+        keys=track["keys"]
+        if keys[0]["time"]==1:
+            assert keys[-2]["time"]==96
+            keys.insert(0,dict(time=0,value=keys[-2]["value"]))
+    points=clip["points"]
+    points["origin"]=41
+    points["velocities"]=[[.009*math.sin(i*19),-.003*(1+i%4),.006*math.cos(i*7)] for i in points["ids"]]
+    for proto in points["prototypes"]:
+        proto["mesh"]=len(scene["meshes"])
+    scene["meshes"].append(dict(primitive="sphere"))
+    save(path,scene)
+
+
 def run():
     args=argparse.ArgumentParser(description=__doc__)
     args.add_argument("--meridian",type=Path,help="Path to Meridian-animated.mote")
@@ -87,6 +107,9 @@ def run():
         for ext in ("rgba","geom"):
             assert (root/"explicit"/f"frame.{ext}").read_bytes()==(root/"compact"/f"frame.{ext}").read_bytes()
         print("Meridian 280 explicit dust instances vs points PASS",flush=True)
+        shot=root/"Meridian Motion.mote"
+        motion(compact,shot)
+        assert measure(shot,root/"moving")["point_stats"]["active"]==280
     for count in ([10000,100000,1000000] if opts.million else [10000,100000]):
         path=root/f"Grid-{count}.mote"
         grid(path,count)
@@ -97,6 +120,17 @@ def run():
         hits=sum(1<p[4]<=count+1 for p in picks)
         assert hits>0
         print(f"Grid {count} has {hits} centre hits")
+        scene=json.loads(path.read_bytes())
+        for shape in ("sphere","disc"):
+            scene["meshes"][1]=dict(primitive=shape)
+            analytic=root/f"{shape}-{count}.mote"
+            save(analytic,scene)
+            output=root/f"{shape}-{count}"
+            assert measure(analytic,output)["point_stats"]["active"]==count
+            picks=struct.iter_unpack("<4f4I",(output/"frame.geom").read_bytes())
+            coverage=sum(1<p[4]<=count+1 for p in picks)
+            assert coverage>=hits
+            print(f"{shape} {count} has {coverage} centre hits")
     if opts.million:
         path=root/"Regular.mote"
         grid(path,1000000,False)

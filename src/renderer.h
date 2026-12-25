@@ -6,9 +6,10 @@
 
 namespace mote {
 using Pixels=std::vector<float3>;
-struct Triangle { float3 a,b,c; uint object,primitive,mask; };
+struct Triangle { float3 a,b,c; uint object,primitive,mask,shape=Triangles; };
 struct CpuWorld {
     std::vector<Triangle> tris;
+    std::vector<Instance> shapes;
     // Depth first, stackless. An internal node's escape skips both children.
     // Leaves index the original array so equal float distances retain draw order.
     struct Node {
@@ -63,6 +64,13 @@ struct CpuWorld {
         for (uint i=0;i<g.instances.size();i++) {
             auto a=g.instances[i];
             auto m=g.meshes[a.mesh];
+            if (m.shape) {
+                auto span=simd_abs(a.x)+simd_abs(a.y);
+                if (m.shape==UnitSphere) span+=simd_abs(a.z);
+                tris.push_back({a.p-span,a.p+span,a.p,i,uint(shapes.size()),a.mask,m.shape});
+                shapes.push_back(a);
+                continue;
+            }
             for (uint j=0;j<m.triangles;j++) {
                 auto at=[&](uint k){ return point(a,g.vertices[m.firstVertex+g.indices[m.index+j*3+k]]); };
                 tris.push_back({at(0),at(1),at(2),i,j,a.mask});
@@ -95,6 +103,19 @@ inline Contact traceMesh(const CpuWorld &world,Query q) {
     auto test=[&](uint index) {
         const auto &tr=world.tris[index];
         if (!(q.mask&tr.mask)) return;
+        if (tr.shape) {
+            auto a=world.shapes[tr.primitive];
+            auto x=cross(a.y,a.z),y=cross(a.z,a.x),z=cross(a.x,a.y);
+            float det=dot(a.x,x);
+            auto local=[&](float3 v) { return vec(dot(x,v),dot(y,v),dot(z,v))/det; };
+            auto h=traceAnalytic(tr.shape,local(q.o-a.p),local(q.d),q.nearT,tr.object);
+            if (h.t>=q.nearT && (h.t<q.farT || (h.t==q.farT && winner!=~0u && index<winner))) {
+                winner=index;
+                q.farT=h.t;
+                hit=h;
+            }
+            return;
+        }
         auto a=project(tr.a),b=project(tr.b),c=project(tr.c);
         double w=area(b,c),u=area(c,a),v=area(a,b);
         if ((w<0 || u<0 || v<0) && (w>0 || u>0 || v>0)) return;

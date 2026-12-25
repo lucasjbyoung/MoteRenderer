@@ -27,10 +27,21 @@ struct Geometry {
         indices.insert(indices.end(),ix.begin(),ix.end());
         return uint(meshes.size()-1);
     }
+    uint addPrimitive(uint shape) {
+        check(shape==UnitSphere || shape==UnitDisc,"Expected sphere or disc");
+        // Retain nonempty GPU buffers even for an entirely analytic scene.
+        meshes.push_back({uint(vertices.size()),2,uint(indices.size()),0,shape});
+        vertices.push_back(vec(-1,-1,shape==UnitDisc?0:-1));
+        vertices.push_back(-vertices.back());
+        indices.push_back(0);
+        return uint(meshes.size()-1);
+    }
     // Positive absorption relies on entry/exit pairs. Require a consistently
     // oriented indexed shell. Topology alone cannot establish containment.
     void checkBoundary(uint mesh) const {
         MeshRange m=meshes[mesh];
+        if (m.shape==UnitSphere) return;
+        check(!m.shape,"An open disc cannot enclose a medium");
         std::vector<uint64_t> edges;
         edges.reserve(3ull*m.triangles);
         for (uint i=0;i<m.triangles;i++) {
@@ -50,6 +61,11 @@ struct Geometry {
     void validate() const {
         check(!instances.empty() && instances.size()<=UINT_MAX && meshes.size()<=UINT_MAX,"Invalid instance count");
         for (auto m:meshes) {
+            if (m.shape) {
+                check(m.shape<=UnitDisc && m.triangles==0 && m.count==2 && size_t(m.firstVertex)+2<=vertices.size(),
+                      "Invalid analytic shape");
+                continue;
+            }
             check(m.triangles && size_t(m.index)+3ull*m.triangles<=indices.size() &&
                   size_t(m.firstVertex)+m.count<=vertices.size(),"Mesh bounds");
             for (size_t i=0;i<3ull*m.triangles;i++) check(indices[m.index+i]<m.count,"Vertex index");
@@ -151,6 +167,7 @@ struct Snapshot {
         for (auto a:geometry.instances) {
             check(a.material<materials.size(),"Material index");
             const auto &m=materials[a.material];
+            check(geometry.meshes[a.mesh].shape!=UnitDisc || m.kind!=Dielectric,"Use a closed surface for solid glass");
             bool interior=m.kind==OpenPBR && m.pad<surfaces.program.size() && surfaces.program[m.pad].b;
             check(!a.mask || !(a.hidden&SecondaryRayMask) || (a.hidden&CameraRayMask) ||
                   (!interior && m.kind!=Dielectric),"A camera-visible solid dielectric needs secondary visibility for exit rays");

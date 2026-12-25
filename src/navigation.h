@@ -55,6 +55,12 @@ inline Framing measureBounds(const Geometry &g,NSNumber *target,ViewBounds *cach
         if (!a.mask || (a.hidden&CameraRayMask)) continue;
         auto mesh=g.meshes[a.mesh];
         Framing part;
+        if (mesh.shape) {
+            auto span=simd_abs(a.x)+simd_abs(a.y);
+            if (mesh.shape==UnitSphere) span+=simd_abs(a.z);
+            part.include(asDouble(a.p-span));
+            part.include(asDouble(a.p+span));
+        }
         for (size_t j=0;j<3ull*mesh.triangles;++j)
             part.include(asDouble(point(a,g.vertices[mesh.firstVertex+g.indices[mesh.index+j]])));
         if (cache) cache->objects[i]=part;

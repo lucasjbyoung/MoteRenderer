@@ -38,6 +38,7 @@ inline Footprint patternFootprint(Footprint fp,Instruction ins,LOCAL const float
 }
 inline float3 localPosition(Tables data,Contact hit) {
     MeshRange mesh=data.meshes[data.objects[hit.object].mesh];
+    if (mesh.shape) return vec(hit.u,hit.v,hit.w);
     uint first=mesh.index+3*hit.primitive;
     float3 a=data.positions[mesh.firstVertex+data.indices[first]];
     float3 b=data.positions[mesh.firstVertex+data.indices[first+1]];

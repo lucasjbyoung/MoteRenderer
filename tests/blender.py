@@ -70,7 +70,7 @@ def compare(name):
     img = bpy.data.images.load(str(OUT / (name + ".exr")), check_existing=False)
     assert tuple(img.size) == (160, 120)
     pixels = np.array(img.pixels[:], dtype=np.float32).reshape(120, 160, 4)[::-1]
-    target = name+"-reference" if name in ("porcelain","uncoated","relief","tessellated","shadow_only","clipped","pair","fabric","dome","world","adaptive") else "reference"
+    target = name+"-reference" if name in ("beads","porcelain","uncoated","relief","tessellated","shadow_only","clipped","pair","fabric","dome","world","adaptive") else "reference"
     raw = np.fromfile(OUT / target / "frame.rgba", np.float32).reshape(pixels.shape)
     err = np.linalg.norm(pixels[:, :, :3]-raw[:, :, :3]) / np.linalg.norm(raw[:, :, :3])
     print(f"Mote {name} EXR vs CLI linear RGB relative L2 {err:.9g}", flush=True)
@@ -282,6 +282,41 @@ if MODE == "exchange":
     assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"sunroom.blend"))
     (OUT/"glow.exr").unlink()
     print("Scene exchange fixtures PASS")
+elif MODE == "beads":
+    mote_engine.register()
+    make_scene()
+    cloud = bpy.data.pointclouds.new("Beads")
+    cloud.resize(3)
+    cloud.attributes.new("radius", "FLOAT", "POINT")
+    cloud.attributes.new("id", "INT", "POINT")
+    cloud.attributes["id"].data.foreach_set("value", [19, 7, 31])
+    cloud.attributes["position"].data.foreach_set("vector", [-1.5,0,.5, 0,0,2.25, 1,0,.375])
+    cloud.attributes["radius"].data.foreach_set("value", [.5,.25,.375])
+    mat = bpy.data.materials.new("Blue")
+    mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = [.12,.55,.85,1]
+    cloud.materials.append(mat)
+    obj = add("Beads",cloud,(.25,.25,0))
+    bpy.context.view_layer.update()
+    def evaluated():
+        return mote_engine.snapshot(bpy.context.evaluated_depsgraph_get())
+    data = evaluated()
+    selected = [i for i in data["instances"] if "primitive" in data["meshes"][i["mesh"]]]
+    assert len(selected)==3 and len({i["mesh"] for i in selected})==1
+    assert selected[0]["transform"][3] == [.25,2.25,-.25]
+    render_final("beads")
+    obj.mote_visibility.shadow = False
+    bpy.context.view_layer.update()
+    assert sum(i.get("visibility",{}).get("shadow") is False for i in evaluated()["instances"])==3
+    cloud.attributes["radius"].data[0].value = 0
+    cloud.update_tag()
+    bpy.context.view_layer.update()
+    try:
+        evaluated()
+    except ValueError as e:
+        assert "positive point radii" in str(e)
+    else:
+        raise AssertionError("Accepted zero radius")
+    print("Evaluated Blender point cloud PASS")
 elif MODE == "world":
     mote_engine.register()
     make_scene()

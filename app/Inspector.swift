@@ -430,6 +430,17 @@ struct Inspector: View {
                                 model.editPoint(i,"indices",Int($0))
                             }.frame(width:92)
                         }
+                        if let prototype = prototypes[indices[i] as! Int] as? Record,
+                           let mesh = prototype["mesh"] as? Int, let meshes = shot.scene["meshes"] as? [Record],
+                           let shape = meshes[mesh]["primitive"] as? String {
+                            SettingRow(title:"Shared shape") {
+                                Picker("Shared shape",selection:Binding(get:{ shape },set:{ model.editPrimitive(mesh,$0) })) {
+                                    Text("Sphere").tag("sphere")
+                                    Text("Disc").tag("disc")
+                                }.labelsHidden().frame(width:110)
+                                    .help("Changes every instance of this shape.")
+                            }
+                        }
                     }
                     if let radii = points["radii"] as? NSArray {
                         SettingRow(title:"Radius · m") {

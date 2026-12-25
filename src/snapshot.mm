@@ -332,6 +332,13 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     }
     for (id item in array(d[@"meshes"])) {
         auto mesh=object(item,@"meshes");
+        if (NSString *primitive=mesh[@"primitive"]) {
+            check(mesh.count==1 && ([primitive isEqual:@"sphere"] || [primitive isEqual:@"disc"]),
+                  "Use a sphere or disc without mesh fields");
+            s.geometry.addPrimitive([primitive isEqual:@"sphere"]?UnitSphere:UnitDisc);
+            continue;
+        }
+        check(mesh[@"vertices"] && mesh[@"indices"],"Expected vertices and indices or an analytic primitive");
         auto v=reader.vectors(mesh[@"vertices"],3);
         auto ix=reader.indices(mesh[@"indices"]);
         uint meshID=s.geometry.add(v,ix);
@@ -460,6 +467,10 @@ void writeSnapshot(const Snapshot &s) { @autoreleasepool {
     }
     check(r.medium.extinction==0,"Cannot export USD volumes");
     for (auto &m:s.geometry.meshes) {
+        if (m.shape) {
+            [meshes addObject:@{@"primitive":m.shape==UnitSphere?@"sphere":@"disc"}];
+            continue;
+        }
         auto vertices=[NSMutableArray array],indices=[NSMutableArray array];
         for (uint i=0;i<m.count;++i) [vertices addObject:xyz(s.geometry.vertices[m.firstVertex+i])];
         for (uint i=0;i<3*m.triangles;++i) [indices addObject:@(s.geometry.indices[m.index+i])];

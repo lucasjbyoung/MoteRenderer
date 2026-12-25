@@ -123,8 +123,24 @@ inline float3 cofactorNormal(Instance a,float3 v) {
 inline bool glassGradient(Tables data,SurfaceSlot slot,Contact hit,float3 face,float3 n,
                           LOCAL NormalGradient &gradient) {
     if (slot.normalMap && slot.strength>0) return false;
-    if (!(slot.flags&HasNormal)) return true;
     Instance a=data.objects[hit.object];
+    if (data.meshes[a.mesh].shape==UnitSphere) {
+        // The affine image of the local tangent plane spans the ellipsoid
+        // tangent plane. Differentiate its normalized inverse-transpose normal.
+        float3 local=vec(hit.u,hit.v,hit.w);
+        float3 u=tangentFor(local),v=cross(local,u);
+        float3 e=linearPart(a,u),f=linearPart(a,v);
+        float area=dot(cross(e,f),face);
+        float scale=dot(n,cofactorNormal(a,local));
+        if (area==0 || !(fabs(scale)>1.e-12f)) return false;
+        gradient.gu=cross(f,face)/area;
+        gradient.gv=cross(face,e)/area;
+        float3 du=cofactorNormal(a,u),dv=cofactorNormal(a,v);
+        gradient.du=(du-n*dot(n,du))/scale;
+        gradient.dv=(dv-n*dot(n,dv))/scale;
+        return true;
+    }
+    if (!(slot.flags&HasNormal)) return true;
     uint i=slot.first+3*hit.primitive;
     float3 base=data.corners[i].normal;
     float3 du=data.corners[i+1].normal-base,dv=data.corners[i+2].normal-base;

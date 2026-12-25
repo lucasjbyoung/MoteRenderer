@@ -210,7 +210,8 @@ inline NSDictionary *controls() {
                                               @"ior":@NO,@"absorption":@NO,@"maps":@NO}}];
         material[@"oneOf"]=variants;
 #endif
-        NSDictionary *mesh=record(@"vertices indices",@{
+        NSMutableDictionary *mesh=[record(@"",@{
+            @"primitive":option(@[@"sphere",@"disc"],@"Analytic unit sphere or local XY disc. Use instead of a vertex mesh."),
             @"refinement":record(@"",@{
                 @"levels":integer(0,7,@0,@"Maximum subdivision passes before displacement. Zero keeps original vertices."),
                 @"scheme":option(@[@"linear",@"loop"],@"Linear edge midpoints or Loop subdivision with smoothed control points."),
@@ -231,7 +232,9 @@ inline NSDictionary *controls() {
             @"uv_sets":list(uv,@"Named face-varying coordinates."),@"normals":normals,
             @"vertices":meshArray(@{@"type":@"array",@"items":vector(@"Local position in metres."),@"minItems":@3},@"Float32 triples."),
             @"indices":meshArray(@{@"type":@"array",@"items":index,@"minItems":@3,@"description":@"Flat triples of local vertex indices."},@"UInt32 indices.")
-        });
+        }) mutableCopy];
+        mesh[@"oneOf"]=@[@{@"required":@[@"vertices",@"indices"],@"properties":@{@"primitive":@NO}},
+                           @{@"required":@[@"primitive"],@"maxProperties":@1}];
         NSDictionary *instance=record(@"mesh material",@{
             @"id":@{@"type":@"string",@"minLength":@1,@"maxLength":@128,
                     @"description":@"Unique shot identity. Use /instances/@ID for reorder-safe animation targets."},
