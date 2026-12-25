@@ -85,6 +85,13 @@ int main() {
             if (p<3) requireNear(std::cos(l.angle),p==1?-1:1,1e-6,"Reflection or transmission");
         }
     }
+    // Both sides evaluate the same bend even with unequal segment
+    // lengths. A reversal has no unique bisector and must stay finite.
+    float3 x=vec(1,0,0),y=vec(0,1,0);
+    requireNear(length(bendTangent(x,3*y,0)-normalize(x+y)),0,1.e-6,"Bend bisector");
+    requireNear(length(bendTangent(x,3*y,0)-bendTangent(y,2*x,0)),0,1.e-6,"Bend continuity");
+    requireNear(length(bendTangent(x,3*y,.5f)-x),0,1.e-6,"Midspan");
+    requireNear(length(bendTangent(x,-x,0)-x),0,1.e-6,"Reversal");
     probe(m,0,0,"White");
     probe(m,.73f,-.92f,"Grazing");
     m.alpha=m.azimuthal=1;

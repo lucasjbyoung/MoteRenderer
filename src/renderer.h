@@ -132,6 +132,11 @@ inline Contact traceMesh(const CpuWorld &world,Query q) {
                 const auto &s=world.segments[tr.shape-LinearStrands];
                 if (consumed(q,tr.object,s.primitive)) return;
                 h=traceStrand(s.a,s.b,s.r,o,d,q.nearT,tr.object,s.primitive);
+                if (h.t>=q.nearT && adjacentSpan(q,tr.object,s.primitive)) {
+                    uint k=tr.shape-LinearStrands-s.primitive+departureSpan(q);
+                    auto &from=world.segments[k];
+                    if (internalEntry(h,s.a,s.r,from.a,from.b,from.r)) return;
+                }
             } else h=traceAnalytic(tr.shape,o,d,q.nearT,tr.object);
             if (h.t>=q.nearT && (h.t<q.farT || (h.t==q.farT && winner!=~0u && index<winner))) {
                 winner=index;

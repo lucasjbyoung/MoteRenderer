@@ -96,15 +96,8 @@ inline FibreState fibreCylinder(Material m,float3 axis,float3 v,float3 n,float d
     return f;
 }
 // Rounded segments of one polyline can share the same boundary point.
-// Skip the exit of an adjacent span only if this event is in its swept
-// ball. A neighbour on another strand (or another instance) still blocks.
-inline bool sharedJoint(float3 p,float3 e,float r,float dr) {
-    float den=dot(e,e)-dr*dr;
-    float u=den>0?fmin(1.f,fmax(0.f,(dot(p,e)+r*dr)/den)):(dr>0?1.f:0.f);
-    float3 delta=p-u*e;
-    float radius=r+u*dr+8*0x1p-23f*(length(e)+r);
-    return dot(delta,delta)<=radius*radius;
-}
+// Mark adjacent spans that already contain this point. The traversal
+// also handles overlap reached further along the departing ray.
 inline FibreOrigin leavingFibre(Tables data,Contact hit) {
     MeshRange mesh=data.meshes[data.objects[hit.object].mesh];
     uint tag=hit.primitive,j=mesh.firstVertex+3*tag;
@@ -118,6 +111,16 @@ inline FibreOrigin leavingFibre(Tables data,Contact hit) {
         tag|=NextSpan;
     return {hit.object+1,tag};
 }
+// At a bend, meet the next span on the world-space bisector. Return
+// smoothly to the span direction by its midpoint. Keep cusps one-sided.
+inline float3 bendTangent(float3 t,float3 neighbour,float u) {
+    float3 other=normalize(neighbour),sum=t+other;
+    if (dot(sum,sum)<1.e-6f) return t;
+    float3 mid=normalize(sum);
+    u*=2;
+    float w=u*u*(3-2*u);
+    return normalize((1-w)*mid+w*t);
+}
 inline FibreState prepareFibre(Tables data,Material m,Contact hit,float3 v,float3 n) {
     Instance a=data.objects[hit.object];
     uint j=data.meshes[a.mesh].firstVertex+3*hit.primitive;
@@ -127,7 +130,17 @@ inline FibreState prepareFibre(Tables data,Material m,Contact hit,float3 v,float
     float3 axis=linearPart(a,normalize(e));
     // Equal-area circular section under an affine instance transform.
     float scale=sqrt(fabs(dot(a.x,cross(a.y,a.z)))/length(axis));
-    return fibreCylinder(m,normalize(axis),v,n,2*(r.x+along*dr)*scale);
+    float3 t=normalize(axis);
+    MeshRange mesh=data.meshes[a.mesh];
+    bool first=along<.5f;
+    if (first && hit.primitive && data.positions[j-1].z==r.z) {
+        float3 prev=linearPart(a,data.positions[j]-data.positions[j-3]);
+        t=bendTangent(t,prev,along);
+    } else if (!first && j+5<mesh.firstVertex+mesh.count && data.positions[j+5].z==r.z) {
+        float3 next=linearPart(a,data.positions[j+4]-data.positions[j+1]);
+        t=bendTangent(t,next,1-along);
+    }
+    return fibreCylinder(m,t,v,n,2*(r.x+along*dr)*scale);
 }
 inline Evaluation evaluateFibre(LOCAL const FibreState &f,float3 l) {
     float x=dot(l,f.front),y=dot(l,f.side);

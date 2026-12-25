@@ -31,11 +31,11 @@ def grid(count):
     return scene
 
 
-def draw(root,scene,label,width,height,spp,backend="metal",cli=CLI,quiet=False):
+def draw(root,scene,label,width,height,spp,backend="metal",cli=CLI,quiet=False,seed=42):
     out = root/label
     start = time.monotonic()
     p = subprocess.run(["/usr/bin/time","-l",cli,"render",scene,"--backend",backend,"--width",str(width),
-                        "--height",str(height),"--spp",str(spp),"--seed","42","--format","raw",
+                        "--height",str(height),"--spp",str(spp),"--seed",str(seed),"--format","raw",
                         "--aovs","geometry","--output",out],text=True,capture_output=True,timeout=300)
     (root/(label+".log")).write_text(p.stdout+p.stderr)
     p.check_returncode()

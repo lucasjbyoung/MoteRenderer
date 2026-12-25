@@ -24,7 +24,28 @@ inline bool consumed(Query q,uint object,uint segment) {
     return segment==centre || ((tag&PreviousSpan) && segment+1==centre) ||
            ((tag&NextSpan) && segment==centre+1);
 }
+inline uint departureSpan(Query q) { return (q.mask>>8)&(PreviousSpan-1); }
+inline bool adjacentSpan(Query q,uint object,uint segment) {
+    uint from=departureSpan(q);
+    return q.origin==object+1 && (from+1==segment || segment+1==from);
+}
+inline bool sharedJoint(float3 p,float3 e,float r,float dr) {
+    float den=dot(e,e)-dr*dr;
+    float u=den>0?fmin(1.f,fmax(0.f,(dot(p,e)+r*dr)/den)):(dr>0?1.f:0.f);
+    float3 delta=p-u*e;
+    float radius=r+u*dr+8*0x1p-23f*(length(e)+r);
+    return dot(delta,delta)<=radius*radius;
+}
 struct Contact { float t,u,v; uint object, primitive; float w=0; };
+// The neighbouring span can start inside the chord integrated at the
+// preceding hair event, even if the launch point was outside that span.
+// Both sweeps are convex. An entry inside the consumed span continues
+// the same crossing. An entry after a gap is a new hit and must remain.
+inline bool internalEntry(Contact h,float3 start,float3 radii,float3 a,float3 b,float3 sourceRadii) {
+    if (radii.z!=sourceRadii.z) return false;
+    float3 p=vec(h.u,h.v,h.w)+(start-a);
+    return sharedJoint(p,b-a,sourceRadii.x,sourceRadii.y-sourceRadii.x);
+}
 inline float3 linearPart(Instance a,float3 v) { return v.x*a.x+v.y*a.y+v.z*a.z; }
 inline float3 point(Instance a,float3 v) { return linearPart(a,v)+a.p; }
 static_assert(sizeof(Instance)==80 && sizeof(MeshRange)==20 && sizeof(Query)==48 && sizeof(Contact)==24);
@@ -181,6 +202,11 @@ inline Contact traceMixed(instance_acceleration_structure accel,Query q,device c
                 uint j=candidates.get_candidate_primitive_id(),first=tag-LinearStrands+3*j;
                 if (fibreTransport && consumed(q,i,j)) continue;
                 hit=traceStrand(positions[first],positions[first+1],positions[first+2],o,d,q.nearT,i,j);
+                if (fibreTransport && hit.t>=q.nearT && adjacentSpan(q,i,j)) {
+                    uint k=tag-LinearStrands+3*departureSpan(q);
+                    if (internalEntry(hit,positions[first],positions[first+2],
+                                      positions[k],positions[k+1],positions[k+2])) continue;
+                }
             } else hit=traceAnalytic(tag,o,d,q.nearT,i);
         }
         if (hit.t>=q.nearT && hit.t<q.farT && (best.t<0 || hit.t<best.t ||

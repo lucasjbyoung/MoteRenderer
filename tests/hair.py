@@ -60,6 +60,19 @@ def test(work,command):
     for backend in ("cpu","metal"):
         lit[backend]=draw("back",doc,backend)
         assert min(rgb(lit[backend]))>0
+        # Splitting a straight fibre cannot remove transmitted light. This
+        # angled sun crosses the shared cap *after* the shading point.
+        split=dict(points=[[0,-2,0],[0,0,0],[0,2,0]],counts=[3],widths=[.6])
+        slant=doc|dict(lights=[dict(kind="sun",direction=[0,.28,-.96],irradiance=[1]*3)])
+        whole=rgb(draw("whole",slant,backend))
+        pieces=rgb(draw("split",slant|dict(meshes=[dict(strands=split)]),backend))
+        error=math.dist(whole,pieces)/math.sqrt(sum(x*x for x in whole))
+        print("Hair split straight chord",backend,"relative L2",error)
+        assert error<1.e-5,error
+        # If the same strand doubles back behind a gap, the second span
+        # must still block. Skipping all adjacent spans would leak light.
+        fold=dict(points=[[0,-2,0],[0,1,0],[0,-1,-2]],counts=[3],widths=[.6])
+        assert not any(rgb(draw("fold",doc|dict(meshes=[dict(strands=fold)]),backend)))
         # The same primitive index of a different instance must still occlude.
         clone=dict(mesh=0,material=0,transform=[[1,0,0],[0,1,0],[0,0,1],[0,0,-1]])
         shared=doc|dict(instances=doc["instances"]+[clone])
@@ -75,6 +88,8 @@ def test(work,command):
         sky.pop("lights")
         furnace=rgb(draw("white",sky,backend))
         assert max(abs(x-1) for x in furnace)<2e-6
+        joined=sky|dict(meshes=[dict(strands=split)])
+        assert max(abs(x-1) for x in rgb(draw("joined",joined,backend)))<2e-6
         sky["environment"].pop("sampling")
         mis=rgb(draw("mis",sky,backend,spp=64))
         print("Hair white furnace",backend,"MIS",sum(mis)/len(mis))

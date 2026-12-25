@@ -6,6 +6,7 @@ import json
 import math
 from pathlib import Path
 import runpy
+import struct
 import subprocess
 import tempfile
 
@@ -36,12 +37,56 @@ def convergence(root,path):
               f"L2 CPU/Metal {math.dist(a,b)/norm:.7f} Metal/other seed {math.dist(b,c)/norm:.7f}",flush=True)
 
 
+def reeds(root,reference,seed):
+    # Match the portable Reeds example and the stationary Free view.
+    scene=json.loads((ROOT/"fixtures/reeds.mote").read_bytes())
+    scene.update(width=640,height=480)
+    scene["instances"][1]["material"]=len(scene["materials"])
+    scene["materials"].append(dict(kind="hair",color=[1,1,1]))
+    path=root/"Reeds.mote"
+    path.write_text(json.dumps(scene))
+    geometry=None
+    for label,cli in [("before",reference),("current",CLI)]:
+        if not cli:
+            continue
+        image,_=draw(root,path,label,640,480,256,cli=cli,seed=seed)
+        if geometry is None:
+            geometry=image[1]
+        assert image[1]==geometry
+        pixels=rgb(image)
+        values=[sum(pixels[i:i+3])/3 for i in range(0,len(pixels),3)]
+        ids=[p[6] if p[4]==2 else 0 for p in struct.iter_unpack("<4f4I",geometry)]
+        # Only compare 4-connected samples across a joint of one strand.
+        # The ordinal pairs are specific to Reeds counts [3, 4, 2].
+        for a,b in [(1,2),(3,4),(4,5)]:
+            jumps=[]
+            for i,s in enumerate(ids):
+                if s!=a and s!=b:
+                    continue
+                for j in (i+1,i+640):
+                    if j>=len(ids) or (j==i+1 and j%640==0):
+                        continue
+                    if s+ids[j]==a+b:
+                        jumps.append(abs(values[i]-values[j]))
+            print(label,"seed",seed,"joint",a,b,"edges",len(jumps),"mean absolute RGB average step",
+                  sum(jumps)/len(jumps),"maximum",max(jumps))
+
+
 def run():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--convergence",action="store_true",help="Run the depth and sample-count comparison only")
+    parser.add_argument("--reeds",action="store_true",help="Measure the three Reeds hair joins at 640 x 480")
+    parser.add_argument("--before",type=Path,help="Previous CLI with matching shader directory, for --reeds")
+    parser.add_argument("--seed",type=int,help="Sample seed for --reeds (default 42)")
     args=parser.parse_args()
+    if (args.before or args.seed is not None) and not args.reeds:
+        parser.error("--before and --seed are only available with --reeds")
+    if args.convergence and args.reeds:
+        parser.error("Select one study at a time")
     root=Path(tempfile.mkdtemp(dir=ROOT/"build",prefix="tresses-"))
     print("Output",root,flush=True)
+    if args.reeds:
+        return reeds(root,args.before,42 if args.seed is None else args.seed)
     scene=runpy.run_path(str(ROOT/"fixtures/tresses.py"))["scene"]()
     path=root/"Tresses.mote"
     path.write_text(json.dumps(scene,separators=(",",":")))

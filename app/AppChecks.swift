@@ -115,6 +115,87 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             try await Task.sleep(nanoseconds:950_000_000)
         }
     }
+    func historyKey(redo:Bool = false,text:Bool = false) throws {
+        guard let menu = NSApp.mainMenu, let edit = menu.item(withTitle:"Edit")?.submenu else {
+            throw AppError("Missing Edit menu")
+        }
+        edit.update()
+        let label = redo ? "Redo Apply Hair" : "Undo Apply Hair"
+        if !text {
+            try require(edit.item(withTitle:label)?.isEnabled == true,"Unavailable " + label + " menu item")
+        }
+        let z = redo ? "Z" : "z"
+        let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:redo ? [.command,.shift] : .command,
+            timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:app.window.windowNumber,context:nil,
+            characters:z,charactersIgnoringModifiers:z,isARepeat:false,keyCode:6)!
+        try require(menu.performKeyEquivalent(with:event),label+" shortcut")
+    }
+    func checkTextHistory() throws {
+        let field = NSTextField(frame:NSRect(x:8,y:8,width:100,height:24))
+        app.window.contentView?.addSubview(field)
+        defer {
+            app.window.makeFirstResponder(nil)
+            field.removeFromSuperview()
+        }
+        guard app.window.makeFirstResponder(field), let editor = app.window.firstResponder as? NSTextView else {
+            throw AppError("Missing field editor")
+        }
+        editor.insertText("12",replacementRange:NSRange(location:0,length:0))
+        editor.breakUndoCoalescing()
+        try historyKey(text:true)
+        try require(editor.string.isEmpty && model.undoAction == .applyHair(1),"Text undo reached the scene")
+        try historyKey(redo:true,text:true)
+        try require(editor.string == "12" && model.undoAction == .applyHair(1),"Text redo reached the scene")
+    }
+    func checkHairHistory(_ hair: MRImage, original: MRImage) async throws {
+        try require(model.undoAction == .applyHair(1),"Missing hair history")
+        try await mark("AppliedHair")
+        try checkTextHistory()
+        model.explore()
+        try await wait("free hair") { model.viewImage?.samples == 32 }
+        try require(model.viewImage?.rgba == hair.rgba,"Hair in free view")
+        let start = model.viewImage
+        model.moveView(["yaw":8])
+        try await wait("orbit hair") { model.viewImage !== start && model.viewImage?.samples == 256 }
+        let orbit = model.viewImage, pose = model.viewPose
+        try await mark("FreeHair")
+        try historyKey()
+        try await wait("free undo") { model.viewImage !== orbit && model.viewImage?.samples == 256 }
+        let orange = model.viewImage
+        try require(model.exploring && !model.modified && model.viewPose === pose &&
+                    model.shot.materials.count == 2 && model.redoAction == .applyHair(1) &&
+                    model.completed?.image === hair && orange?.rgba != orbit?.rgba,"Free hair undo")
+        try historyKey(redo:true)
+        try await wait("free redo") { model.viewImage !== orange && model.viewImage?.samples == 256 }
+        try require(model.viewPose === pose && model.viewImage?.rgba == orbit?.rgba &&
+                    model.viewImage?.geometry == orbit?.geometry,"Free hair redo lost pose or image")
+        // Exercise a second edit during a pending viewport rebuild.
+        try historyKey()
+        try historyKey(redo:true)
+        try historyKey()
+        try await wait("rapid history") { model.viewImage?.rgba == orange?.rgba }
+        model.resetView()
+        try await wait("original pose") { model.viewImage?.samples == 32 }
+        try require(model.viewImage?.rgba == original.rgba && model.viewImage?.geometry == original.geometry,
+                    "Stale preview after rapid undo")
+        model.leaveView(apply:true)
+        try require(!model.exploring && model.canRedo && !model.canUndo,"Unmoved camera entered history")
+        try historyKey(redo:true)
+        // Cmd-Z followed by Cmd-R in the same event cycle, before the
+        // replacement viewport has returned its reference camera.
+        model.explore()
+        try await wait("reopen free hair") { model.viewImage != nil }
+        try historyKey()
+        model.render()
+        let restored = try await finished("Immediate render after undo")
+        try require(restored.rgba == original.rgba && model.canRedo && !model.canUndo,
+                    "Immediate render cleared hair redo")
+        try historyKey(redo:true)
+        model.render()
+        let replay = try await finished("Restore hair")
+        try require(replay.rgba == hair.rgba && replay.geometry == hair.geometry,"Immediate render replay")
+        print("Reeds Free view undo, redo, orbit, reset and exact replay PASS")
+    }
     func checkFreeView() async throws {
         let film = model.completed!.image
         let begin = Date()
@@ -793,10 +874,11 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         let dyed = try await finished("Reeds hair")
         try require(dyed.rgba != reeds.rgba && model.materialKind(2) == "Hair" &&
                     model.shot.instances[1]["material"] as? Int == 2,"Apply hair to Reeds")
+        try await checkHairHistory(dyed,original:reeds)
         try await save("dyed",.mote)
         try await save("dyed",.rgba)
         model.select(.material(2))
-        model.undo()
+        try historyKey()
         try require(model.selection == nil && model.shot.materials.count == 2,"Undo applied hair")
         model.render()
         let undone = try await finished("Undo hair")

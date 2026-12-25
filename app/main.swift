@@ -99,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func menus() {
         let bar = NSMenu()
         func menu(_ name:String) -> NSMenu {
-            let group = NSMenuItem()
+            let group = NSMenuItem(title:name,action:nil,keyEquivalent:"")
             bar.addItem(group)
             let list = NSMenu(title:name)
             group.submenu = list
@@ -125,8 +125,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(.separator())
         file.addItem(withTitle:"Close",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let edit = menu("Edit")
-        edit.addItem(withTitle:"Undo",action:#selector(undo(_:)),keyEquivalent:"z")
-        edit.addItem(withTitle:"Redo",action:#selector(redo(_:)),keyEquivalent:"Z")
+        edit.addItem(withTitle:"Undo",action:#selector(undoEdit),keyEquivalent:"z").target = self
+        edit.addItem(withTitle:"Redo",action:#selector(redoEdit),keyEquivalent:"Z").target = self
         edit.addItem(.separator())
         edit.addItem(withTitle:"Cut",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
         edit.addItem(withTitle:"Copy",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
@@ -161,6 +161,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         #if MOTE_SPARKLE
         if item.action == #selector(checkUpdates) { return updates.canCheck }
         #endif
+        if item.action == #selector(undoEdit) || item.action == #selector(redoEdit) {
+            let redo = item.action == #selector(redoEdit)
+            if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
+                let manager = text.undoManager
+                item.title = redo ? manager?.redoMenuItemTitle ?? "Redo" : manager?.undoMenuItemTitle ?? "Undo"
+                return (redo ? manager?.canRedo : manager?.canUndo) == true
+            }
+            item.title = redo ? model.redoTitle : model.undoTitle
+            return NSApp.keyWindow === window && window.attachedSheet == nil && (redo ? model.canRedo : model.canUndo)
+        }
         if item.action == #selector(finish) { return model.canFinish && window.attachedSheet == nil }
         if item.action == #selector(frameView) {
             return model.exploring && !(window.firstResponder is NSTextView) && window.attachedSheet == nil
@@ -172,8 +182,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func finish() { model.finishRender() }
     @objc func png() { if model.completed != nil { model.export(.png) } }
     @objc func exr() { if model.completed != nil { model.export(.exr) } }
-    @objc func undo(_ sender:Any?) { model.undo() }
-    @objc func redo(_ sender:Any?) { model.undo(true) }
+    // NSWindow claims the standard undo: selector even with an empty
+    // undo manager. Route scene history explicitly, preserving text edits.
+    @objc func undoEdit() { history(redo:false) }
+    @objc func redoEdit() { history(redo:true) }
+    private func history(redo:Bool) {
+        if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
+            if redo { text.undoManager?.redo() } else { text.undoManager?.undo() }
+        } else if NSApp.keyWindow === window && window.attachedSheet == nil {
+            model.undo(redo)
+        }
+    }
     @objc func explore() { if model.exploring { model.leaveView() } else { model.explore() } }
     @objc func frameView() { if model.exploring { model.frameView() } }
     @objc func pixels() { if !model.exploring { model.zoomPixels() } }

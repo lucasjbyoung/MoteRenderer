@@ -88,6 +88,27 @@ struct Choices: View {
     }
 }
 
+struct SceneHistory: View {
+    @ObservedObject var model: Workspace
+    var body: some View {
+        HStack(spacing:14) {
+            Button { model.undo() } label: {
+                Label("Undo",systemImage:"arrow.uturn.backward")
+            }.help(model.undoTitle+" (⌘Z)").disabled(!model.canUndo)
+            Button { model.undo(true) } label: {
+                Label("Redo",systemImage:"arrow.uturn.forward")
+            }.help(model.redoTitle+" (⇧⌘Z)").disabled(!model.canRedo)
+            Spacer(minLength:0)
+            if !model.exploring {
+                Button { model.restore() } label: {
+                    Label("Reset",systemImage:"arrow.counterclockwise")
+                }.help("Reset scene").disabled(!model.canUndo)
+            }
+        }.buttonStyle(.plain).font(Theme.label).foregroundStyle(Theme.subtle)
+            .padding(.horizontal,14).frame(height:42)
+    }
+}
+
 struct Inspector: View {
     @ObservedObject var model: Workspace
     @State private var locked = true
@@ -116,13 +137,7 @@ struct Inspector: View {
                 }.id(model.panel)
             }
             Rule()
-            HStack(spacing:5) {
-                Tool("arrow.uturn.backward","Undo scene edit (⌘Z)",size:12) { model.undo() }.disabled(!model.canUndo)
-                Tool("arrow.uturn.forward","Redo scene edit (⇧⌘Z)",size:12) { model.undo(true) }.disabled(!model.canRedo)
-                Spacer()
-                Button { model.restore() } label: { Label("Reset scene",systemImage:"arrow.counterclockwise").font(Theme.label) }
-                    .buttonStyle(.plain).foregroundStyle(Theme.subtle).disabled(!model.canUndo)
-            }.padding(.horizontal,13).frame(height:42)
+            SceneHistory(model:model)
         }.frame(width:270).background(Theme.base)
     }
 
@@ -514,7 +529,17 @@ struct Inspector: View {
                         ValueField(title:"Strand width scale",value:group["width_scale"] as? Double ?? 1,
                                    digits:3,range:0.01...10) { model.editStrandWidth(mesh,$0) }.frame(width:92)
                     }.help("Scales diameters across every instance of this strand group.")
-                    if model.materialKind(index) != "Hair" {
+                    if model.undoAction == .applyHair(i) {
+                        Button { model.undo() } label: {
+                            Label("Undo Apply Hair",systemImage:"arrow.uturn.backward").font(Theme.label)
+                                .frame(maxWidth:.infinity)
+                        }.disabled(!model.canUndo).help("Restore the previous material (⌘Z)")
+                    } else if model.redoAction == .applyHair(i) {
+                        Button { model.undo(true) } label: {
+                            Label("Redo Apply Hair",systemImage:"arrow.uturn.forward").font(Theme.label)
+                                .frame(maxWidth:.infinity)
+                        }.disabled(!model.canRedo).help("Reapply the hair material (⇧⌘Z)")
+                    } else if model.materialKind(index) != "Hair" {
                         Button { model.useHair(i) } label: {
                             Label("Apply Hair",systemImage:"wand.and.stars").font(Theme.label)
                                 .frame(maxWidth:.infinity)

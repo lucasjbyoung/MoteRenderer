@@ -130,8 +130,16 @@ final class Workspace: ObservableObject {
     private var surfaceGeneration = 0
     private var renderAfterSurface = false
     @Published private(set) var surfaceDraft: [Int:Record]?
-    private var undoStack: [Shot] = []
-    private var redoStack: [Shot] = []
+    enum SceneEdit: Equatable {
+        case change, applyHair(Int)
+        var name:String {
+            if case .applyHair = self { return "Apply Hair" }
+            return "Scene Edit"
+        }
+    }
+    private typealias HistoryStep = (shot:Shot, action:SceneEdit)
+    private var undoStack: [HistoryStep] = []
+    private var redoStack: [HistoryStep] = []
     private var original: Shot?
     private var savedRevision = 0
     private var revision = 0
@@ -230,7 +238,7 @@ final class Workspace: ObservableObject {
         if let maps = shot.materials[index]["maps"] as? Record, let dye = maps["color"] as? Int {
             hair["maps"] = ["color":dye]
         }
-        edit { s in
+        edit(action:.applyHair(i)) { s in
             var surfaces = s.materials, items = s.instances
             items[i]["material"] = surfaces.count
             surfaces.append(hair)
@@ -281,8 +289,15 @@ final class Workspace: ObservableObject {
     private var savedPass = Pass.beauty
     private var savedZoom = 1.0
     private var savedPan = CGSize.zero
-    var canUndo: Bool { surfaceDraft != nil || !undoStack.isEmpty }
-    var canRedo: Bool { !redoStack.isEmpty }
+    private var historyChangedInView = false
+    private enum ViewCommit { case apply, render }
+    private var pendingViewCommit: ViewCommit?
+    var undoAction: SceneEdit? { surfaceDraft != nil ? .change : undoStack.last?.action }
+    var redoAction: SceneEdit? { surfaceDraft == nil ? redoStack.last?.action : nil }
+    var canUndo: Bool { !loading && undoAction != nil }
+    var canRedo: Bool { !loading && redoAction != nil }
+    var undoTitle: String { undoAction.map { "Undo " + $0.name } ?? "Undo" }
+    var redoTitle: String { redoAction.map { "Redo " + $0.name } ?? "Redo" }
     var basis = CGSize(width:1,height:1)
     var canCompare: Bool {
         guard let a = completed?.image, let b = previous?.image else { return false }
@@ -496,6 +511,11 @@ final class Workspace: ObservableObject {
         invalidate()
         savedPass = pass; savedZoom = zoom; savedPan = pan
         pass = .beauty; comparing = false; fit(); exploring = true
+        loadViewport()
+    }
+    // Rebuild the immutable preview scene on the render queue. Keep the
+    // free camera separate from the render camera, including across undo.
+    private func loadViewport() {
         let request = shot, token = generation
         queue.async { [self] in
             do {
@@ -504,8 +524,15 @@ final class Workspace: ObservableObject {
                 DispatchQueue.main.async { [self] in
                     guard exploring && token == generation else { return }
                     viewport = session
-                    viewPose = session.initial
-                    requestPreview(session.initial,samples:32)
+                    let pose = viewPose ?? session.initial
+                    viewPose = pose
+                    // A history rebuild can race with Use View or ⌘R. Only
+                    // the new snapshot knows the current render camera.
+                    if let commit = pendingViewCommit {
+                        if commit == .render { render() } else { leaveView(apply:true) }
+                        return
+                    }
+                    requestPreview(pose,samples:32)
                 }
             } catch {
                 DispatchQueue.main.async { [self] in
@@ -524,7 +551,7 @@ final class Workspace: ObservableObject {
             requestPreview(pose,samples:dragging ? 2 : 32)
             if dragging {
                 let work = DispatchWorkItem { [weak self] in
-                    guard let self, self.viewPose === pose else { return }
+                    guard let self, self.viewport === viewport, self.viewPose === pose else { return }
                     self.requestPreview(pose,samples:32)
                 }
                 settleView = work
@@ -561,7 +588,7 @@ final class Workspace: ObservableObject {
                     } else if pose === viewPose && samples >= 32 && samples < 256 {
                         // Refine only a stationary pose. Yield between passes for new input.
                         DispatchQueue.main.asyncAfter(deadline:.now()+(samples == 32 ? 0.12 : 0)) { [weak self] in
-                            guard let self, self.viewPose === pose else { return }
+                            guard let self, self.viewport === viewport, self.viewPose === pose else { return }
                             self.requestPreview(pose,samples:samples+32)
                         }
                     }
@@ -574,16 +601,30 @@ final class Workspace: ObservableObject {
             }
         }
     }
+    private func detachViewport() {
+        settleView?.cancel(); settleView = nil; viewport = nil
+        requestedView = nil; renderingView = false; pendingViewCommit = nil
+    }
     func leaveView(apply:Bool = false) {
         guard exploring else { return }
-        let pose = viewPose
-        settleView?.cancel(); settleView = nil; viewport = nil
-        requestedView = nil; renderingView = false; viewPose = nil
+        let pose = viewPose, refresh = historyChangedInView
+        // Set & Render without movement must not bury the real scene
+        // edit under a redundant camera change.
+        var moved = false
+        if apply, let pose {
+            guard let viewport else { pendingViewCommit = .apply; return }
+            moved = !NSDictionary(dictionary:pose.camera).isEqual(to:viewport.initial.camera)
+        }
+        historyChangedInView = false
+        detachViewport()
+        viewPose = nil
         exploring = false; viewImage = nil; viewElapsed = 0
         pass = savedPass; zoom = savedZoom; pan = savedPan
-        if apply, let pose {
+        if moved, let pose {
             fit(); pass = .beauty
             edit { $0.scene["camera"] = pose.camera }
+        } else if refresh {
+            scheduleLiveRender()
         }
     }
     // Validate a batch of literal edits on the renderer's native snapshot path.
@@ -691,6 +732,7 @@ final class Workspace: ObservableObject {
         guard source != nil && !loading else { return }
         if exploring {
             guard viewPose != nil else { return }
+            guard viewport != nil else { pendingViewCommit = .render; return }
             leaveView(apply:true)
         }
         invalidate()
@@ -736,9 +778,9 @@ final class Workspace: ObservableObject {
     private func finishCancel() {
         rendering = false; phase = "Cancelled"; job = nil; preview = nil
     }
-    func edit(scene: Bool = true, _ body: (inout Shot) -> Void) {
+    func edit(scene: Bool = true, action:SceneEdit = .change, _ body: (inout Shot) -> Void) {
         guard !exploring && !loading && source != nil else { return }
-        undoStack.append(shot)
+        undoStack.append((shot,action))
         if undoStack.count > 32 { undoStack.removeFirst() }
         redoStack.removeAll()
         // An unrelated edit can arrive before the material check completes.
@@ -753,7 +795,7 @@ final class Workspace: ObservableObject {
         }
     }
     func undo(_ redo: Bool = false) {
-        guard !exploring && !loading else { return }
+        guard redo ? canRedo : canUndo else { return }
         if surfaceDraft != nil {
             surfaceCheck?.cancel(); surfaceCheck = nil; surfaceGeneration += 1
             surfaceDraft = nil; renderAfterSurface = false
@@ -761,10 +803,10 @@ final class Workspace: ObservableObject {
         }
         if redo {
             guard let next = redoStack.popLast() else { return }
-            undoStack.append(shot); shot = next
+            undoStack.append((shot,next.action)); shot = next.shot
         } else {
             guard let prior = undoStack.popLast() else { return }
-            redoStack.append(shot); shot = prior
+            redoStack.append((shot,prior.action)); shot = prior.shot
         }
         changed()
     }
@@ -797,8 +839,21 @@ final class Workspace: ObservableObject {
     private func changed() {
         if case .material(let i) = selection, !shot.materials.indices.contains(i) { selection = nil }
         modified = shot.revision != savedRevision
+        if exploring {
+            // Only scene history can be applied while exploring. The old
+            // preview may finish later, but it no longer owns this viewport.
+            generation += 1
+            detachViewport()
+            historyChangedInView = true
+            phase = "Settings changed"
+            loadViewport()
+            return
+        }
         invalidate()
         phase = "Settings changed"
+        scheduleLiveRender()
+    }
+    private func scheduleLiveRender() {
         if live {
             let token = generation
             let work = DispatchWorkItem { [weak self] in

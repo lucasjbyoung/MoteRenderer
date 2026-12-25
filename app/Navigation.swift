@@ -105,10 +105,11 @@ struct NavigationInspector: View {
                 }
             }
             Rule()
-            Text("Use View applies the free camera to your scene. Return keeps the original camera.")
+            SceneHistory(model:model)
+            Text("Undo and Redo change the scene. Use View sets the camera. Return keeps the original camera.")
                 .font(.system(size:12)).foregroundStyle(Theme.muted).lineSpacing(2)
-                .fixedSize(horizontal:false,vertical:true).padding(16)
-        }.frame(width:270).background(Theme.base).disabled(model.viewPose == nil)
+                .fixedSize(horizontal:false,vertical:true).padding(.horizontal,16).padding(.bottom,14)
+        }.frame(width:270).background(Theme.base)
     }
     func frameButton(_ title:String,_ icon:String,action:@escaping () -> Void) -> some View {
         Button(action:action) {
