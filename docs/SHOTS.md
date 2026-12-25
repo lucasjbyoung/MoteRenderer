@@ -6,7 +6,7 @@ Design proposal · 2026-12-25. The [five-renderer comparison](FEATURES.md) descr
 
 Render frames 1–96 of [Meridian](MERIDIAN.md), interrupt after frame 27, relight one group in a separate revision and resume the original without changing a finished pixel. Pull frame 41 through MCP, reopen the shot on the Mac and reproduce its ungraded beauty and matte. Then run the identical camera and object animation with a half-frame shutter. The glass must refract the moving scene at the sampled time and the brass must cast a moving shadow. A changing frame number alone cannot do this.
 
-The [native shot subset](INTERFACES.md#animated-shots) now handles sharp frames, including fractional reads, pause, cancellation and verified whole-frame resume. See [measurements](RESULTS.md#native-animation). The CLI's `navigate --frame` still refers to camera framing. The detailed production targets below include remaining work.
+The [native shot subset](INTERFACES.md#animated-shots) now handles sharp and [shutter-integrated](INTERFACES.md#shutter-and-reconstruction) frames, including fractional reads, pause, cancellation and verified whole-frame resume. See [measurements](RESULTS.md#native-animation). The CLI's `navigate --frame` still refers to camera framing. The detailed production targets below include remaining work.
 
 ## 1. Frame evaluation and reliable delivery
 

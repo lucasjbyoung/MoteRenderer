@@ -70,6 +70,15 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
+    if "--exchange" not in sys.argv and "--field" not in sys.argv:
+        out = work/"shutter-direct"
+        subprocess.run([cli,"render",root/"fixtures/motion.mote","--time","25","--spp","128",
+                        "--shutter",'{"open":-0.25,"close":0.25,"slices":4,"pattern":"midpoint"}',
+                        "--filter","tent","--filter-radius","900","--seed-mode","per_frame",
+                        "--aovs","motion","--format","raw","--output",out],check=True,stdout=subprocess.DEVNULL)
+        assert (out/"frame.rgba").read_bytes()==(work/"shutter.rgba").read_bytes()
+        assert (out/"frame.motion").read_bytes()==(work/"shutter-set/frame.motion").read_bytes()
+        print("Mac shutter, motion vectors and pixel filter match CLI PASS")
     if "--exchange" in sys.argv:
         checks = ("CHECK ExternalRender","RENDER External fast","RENDER External stable",
                   "Mote Metal stable hit order","Mote Metal samples=")

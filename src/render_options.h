@@ -22,6 +22,9 @@ inline void configureRender(Snapshot &s,NSDictionary *options) {
     r.depth=[options[@"depth"] unsignedIntValue];
     r.roulette=[options[@"roulette"] unsignedIntValue];
     r.independent=[options[@"sampler"] isEqual:@"independent"];
+    NSString *filter=options[@"filter"];
+    r.camera.reconstruction=[filter isEqual:@"tent"]?1:[filter isEqual:@"gaussian"]?2:0;
+    r.camera.support=[options[@"filter_radius"] unsignedIntValue]/1000.f;
     r.seed=seed;
     s.stableHits=[options[@"hit_order"] isEqual:@"stable"];
     s.uniformLights=[options[@"light_sampling"] isEqual:@"uniform"];

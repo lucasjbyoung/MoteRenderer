@@ -19,6 +19,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
     uint blockKey=scramble(base+scramble(sampleId>>5));
     float jx=s.independent?dimension(key,0):stratified(blockKey,sampleId,0,key);
     float jy=s.independent?dimension(key,1):stratified(blockKey,sampleId,1,key);
+    reconstruct(s.camera,jx,jy);
     float x=2*(float(pixelId%s.width)+jx)/s.width-1;
     float y=1-2*(float(pixelId/s.width)+jy)/s.height;
     // Lens dimensions are distinct from all 64 allowed bounce blocks.

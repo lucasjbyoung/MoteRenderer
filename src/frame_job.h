@@ -1,7 +1,7 @@
 #pragma once
-#include "renderer.h"
+#include "animation.h"
 #include "output.h"
-#include "geometry_output.h"
+#include "motion.h"
 #include "preset.h"
 #include <filesystem>
 #include <functional>
@@ -31,12 +31,60 @@ struct Staging {
     }
 };
 
+inline NSDictionary *exposureSettings(const shot::Clip *clip,NSDictionary *settings) {
+    check(clip || ![settings[@"aovs"] isEqual:@"motion"],"Motion vectors require an animated shot");
+    if (!clip || !clip->shutter.active()) return nil;
+    check(![settings[@"noise_permille"] unsignedIntValue],"Shutter sampling requires a fixed sample budget");
+    check(![settings[@"aovs"] isEqual:@"sampling"] && ![settings[@"aovs"] isEqual:@"all"],
+          "Shutter strata share time. Use geometry, motion or none until time-aware sampling statistics are available");
+    auto window=clip->shutter;
+    return @{@"open":@(window.open),@"close":@(window.close),@"slices":@(window.slices),
+             @"effective_slices":@(window.strata([settings[@"spp"] unsignedIntValue])),
+             @"pattern":window.midpoint?@"midpoint":@"stratified"};
+}
+
+inline std::unique_ptr<MotionMap> motionMap(const Snapshot &s,const shot::Clip *clip,double time,NSDictionary *settings) {
+    if (![settings[@"aovs"] isEqual:@"motion"]) return nullptr;
+    check(clip,"Motion vectors require an animated shot");
+    check(s.refinements.empty() && s.displacements.empty(),"Motion vectors require unrefined, fixed topology");
+    auto motion=std::make_unique<MotionMap>(s.settings);
+    auto prepare=[&](MotionProjection &projection,double target) {
+        if (target<clip->start || target>clip->end) return;
+        auto pose=clip->instancesOnly?clip->retime(s,target):decodeSnapshot(clip->at(target));
+        configureRender(pose,settings);
+        projection.prepare(s,pose);
+    };
+    prepare(motion->earlier,time-1);
+    prepare(motion->later,time+1);
+    return motion;
+}
+
+// CLI and app keep the evaluator and optional device cache alive for the entire call.
+inline std::unique_ptr<Renderer> makeFrame(Snapshot s,NSDictionary *settings,const shot::Clip *clip,
+                                           double time,MetalCache *cache,const std::function<bool()> &cancel) {
+    auto submit=[cache](Snapshot pose)->std::unique_ptr<Renderer> {
+        if (cache) return cache->create(std::move(pose));
+        return std::make_unique<CpuRenderer>(std::move(pose));
+    };
+    if (clip && [settings[@"seed_mode"] isEqual:@"per_frame"]) s.settings.seed^=scramble(uint(int(floor(time))));
+    if (!exposureSettings(clip,settings)) return submit(std::move(s));
+    return std::make_unique<ExposureRenderer>(std::move(s),clip->shutter,[settings[@"spp"] unsignedIntValue],
+        [=](const Snapshot &reference,double delta,uint seed) { @autoreleasepool {
+            check(!cancel(),"Interrupted shutter");
+            auto pose=clip->instancesOnly ? clip->retime(reference,time+delta)
+                                         : decodeSnapshot(clip->sample(time+delta));
+            configureRender(pose,settings);
+            pose.settings.seed=seed;
+            return submit(std::move(pose));
+        }});
+}
+
 // One film, one immutable snapshot and one atomic publication. Used by
 // both the single-frame CLI and native sequence jobs in the CLI and app.
 inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &target,
                      MetalCache *cache,const fs::path &shaders,Clock::time_point start,bool validate,
                      const std::function<bool()> &cancelled,
-                     const std::function<void(const fs::path &)> &seal={}) {
+                     const std::function<void(const fs::path &)> &seal={},const shot::Clip *clip=nullptr) {
     std::string backend=[options[@"backend"] UTF8String],format=[options[@"format"] UTF8String];
     std::string aovs=[options[@"aovs"] UTF8String];
     uint spp=[options[@"spp"] unsignedIntValue],seed=[options[@"seed"] unsignedIntValue];
@@ -44,6 +92,10 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
     uint noise=[options[@"noise_permille"] unsignedIntValue];
     uint w=[options[@"width"] unsignedIntValue],h=[options[@"height"] unsignedIntValue];
     configureRender(s,options);
+    if (NSDictionary *window=exposureSettings(clip,options)) options[@"shutter"]=window;
+    if (clip && [options[@"seed_mode"] isEqual:@"per_frame"])
+        options[@"effective_seed"]=@(s.settings.seed^scramble(uint(int(floor([options[@"time"] doubleValue])))));
+    auto motion=motionMap(s,clip,[options[@"time"] doubleValue],options);
     w=s.settings.width; h=s.settings.height;
     options[@"width"]=@(w); options[@"height"]=@(h);
     printf("scene %ux%u meshes=%zu instances=%zu lights=%zu load=%.3f ms\n",w,h,s.geometry.meshes.size(),
@@ -72,10 +124,10 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
     }
     double loadMs=1000*elapsed(start);
     Staging staging(target);
-    std::unique_ptr<Renderer> renderer;
-    if (cache) renderer=cache->create(std::move(s));
-    else if (backend=="metal") renderer=metalRenderer(std::move(s),shaders.c_str());
-    else renderer=std::make_unique<CpuRenderer>(std::move(s));
+    std::unique_ptr<MetalCache> local;
+    if (!cache && backend=="metal") local=std::make_unique<MetalCache>(shaders.c_str());
+    auto renderer=makeFrame(std::move(s),options,clip,[options[@"time"] doubleValue],
+                            backend=="metal"?(cache?cache:local.get()):nullptr,cancelled);
     double readyMs=1000*elapsed(start);
     uint batch=renderBatch(w,h);
     for (uint n=0;n<spp;) {
@@ -92,7 +144,9 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
     if (detail.triangles) options[@"refinement_stats"]=refinementStats(detail);
     for (auto p:film) check(finite3(p) && simd_reduce_min(p)>=0,"Invalid radiance");
     GeometryFilm geometry;
-    if (aovs=="geometry" || aovs=="all") geometry=renderer->readGeometry();
+    if (motion || aovs=="geometry" || aovs=="all") geometry=renderer->readGeometry();
+    MotionFilm vectors;
+    if (motion) vectors=motion->resolve(geometry.data(),geometry.size());
     MomentFilm moments;
     if (noise || stats) {
         moments=renderer->readMoments();
@@ -122,6 +176,7 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
         f.close();
     }
     if (format!="raw") save(film,w,h,(staging.dir/"frame").c_str());
+    if (motion) saveMotion(staging.dir,vectors,w,h,format);
     if (stats) saveSampling(staging.dir,moments,w,h,format);
     if (!geometry.empty()) saveGeometry(staging.dir,geometry,w,h,format);
     std::ofstream info(staging.dir/"result.json");

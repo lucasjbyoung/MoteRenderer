@@ -43,7 +43,7 @@ def exercise(work, command):
         assert "width" not in doc["settings"]
     defaults = build("Native")
     assert defaults["settings"] == {k:v["default"] for k,v in schema["render"].items() if "default" in v}
-    configured = dict(width=96, height=72, backend="metal", sampler="independent", hit_order="stable", light_sampling="uniform",
+    configured = dict(width=96, height=72, backend="metal", filter="tent", filter_radius=1200, seed_mode="per_frame", sampler="independent", hit_order="stable", light_sampling="uniform",
                       depth=6, roulette=5, seed=4294967295, spp=16, min_spp=3, pilot_spp=7, noise_permille=70,
                       format="all", aovs="all")
     assert configured.keys() == schema["render"].keys()
@@ -52,9 +52,10 @@ def exercise(work, command):
     assert custom == dict(name="Dailies",version=1,settings=configured)
     src = work/"local.motepreset"
     legacy = dict(configured)
-    del legacy["hit_order"]
+    for key in ("hit_order","filter","filter_radius","seed_mode"):
+        del legacy[key]
     src.write_text(json.dumps(dict(custom,settings=legacy)))
-    assert json.loads(command("preset-check",src))["settings"] == dict(legacy,hit_order="fast")
+    assert json.loads(command("preset-check",src))["settings"] == dict(legacy,hit_order="fast",filter="box",filter_radius=0,seed_mode="locked")
     src.write_text(json.dumps(custom))
     assert json.loads(command("preset-check",src)) == custom
     assert build("New","--seed","55","--preset",src)["settings"] == dict(configured, seed=55)

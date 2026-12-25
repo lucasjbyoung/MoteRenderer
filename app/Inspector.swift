@@ -217,6 +217,17 @@ struct Inspector: View {
                 }
             }
             SettingRow(title:"Sampler") { menu("sampler","Sampler") }
+            SettingRow(title:"Pixel filter") { menu("filter","Reconstruction filter") }
+            SettingRow(title:"Radius · px") {
+                ValueField(title:"Filter radius, 0 for auto",value:Double(shot.options["filter_radius"] as? Int ?? 0)/1000,
+                           digits:3,range:0...4) { set("filter_radius",Int(($0*1000).rounded())) }.frame(width:85)
+            }.help("Zero selects the default radius. Box 0.5 px, tent 1 px, Gaussian 1.5 px.")
+            if shot.animation != nil {
+                SettingRow(title:"Seed timing") {
+                    Choices(label:"Seed timing",selected:option("seed_mode") == "locked" ? "Locked" : "Per frame",
+                            names:["Locked","Per frame"]) { set("seed_mode",$0 == "Locked" ? "locked" : "per_frame") }
+                }
+            }
             SettingRow(title:"Adaptive") {
                 Toggle("Adaptive sampling",isOn:Binding(get:{ shot.adaptive },set:{ set("noise_permille",$0 ? 40 : 0) }))
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
@@ -228,6 +239,7 @@ struct Inspector: View {
             }
             SettingRow(title:"Seed") { integer("seed","Random seed") }
         }
+        if shot.animation != nil { ShutterControls(model:model) }
         InspectorGroup(title:"Light paths",icon:"point.3.connected.trianglepath.dotted") {
             SettingRow(title:"Max depth") { integer("depth","Maximum depth") }
             SettingRow(title:"Roulette start") { integer("roulette","Russian roulette start") }
@@ -239,7 +251,7 @@ struct Inspector: View {
         }
         InspectorGroup(title:"Passes",icon:"square.3.layers.3d") {
             SettingRow(title:"Auxiliary") {
-                Choices(label:"Auxiliary passes",selected:option("aovs").capitalized,names:["None","Geometry","Sampling","All"]) { value in
+                Choices(label:"Auxiliary passes",selected:option("aovs").capitalized,names:["None","Geometry","Sampling","All"] + (shot.animation == nil ? [] : ["Motion"])) { value in
                     model.edit(scene:false) { shot in
                         shot.options["aovs"] = value.lowercased()
                         if !MREngine.hasEXR(), value != "None", shot.options["format"] as? String == "images" { shot.options["format"] = "all" }

@@ -122,12 +122,54 @@ def sequence(out):
     return shot
 
 
+def native_movie(out,source):
+    # Key 0 is the preceding loop pose so the opening shutter has a handle.
+    doc = json.loads(source.read_bytes())
+    for track in doc["animation"]["tracks"]:
+        assert track["keys"][-2]["time"]==96
+        track["keys"].insert(0,dict(time=0,value=track["keys"][-2]["value"]))
+    doc["animation"]["shutter"]=dict(open=-.25,close=.25,slices=8,pattern="midpoint")
+    path = out/"Meridian-shutter.mote"
+    path.write_text(json.dumps(doc,allow_nan=False,separators=(",",":")))
+    film = out/"shutter-film"
+    start = time.monotonic()
+    with (out/"shutter-film.log").open("x") as log:
+        subprocess.run([CLI,"sequence",path,"--width","960","--height","576","--spp","256",
+                        "--filter","gaussian","--output",film],stdout=log,stderr=subprocess.STDOUT,
+                       cwd=ROOT,check=True,timeout=3600)
+    for i in range(1,97):
+        record = json.loads((film/f"frame-{i}/result.json").read_bytes())
+        assert record["time"]==i and record["shutter"]["effective_slices"]==8
+    print(f"96 native frames in {time.monotonic()-start:.2f} s",flush=True)
+    subprocess.run(["ffmpeg","-nostdin","-loglevel","error","-framerate","24","-start_number","1",
+                    "-i",film/"frame-%d/frame.png","-frames:v","96","-c:v","libx264","-crf","15",
+                    "-pix_fmt","yuv420p","-movflags","+faststart","-an",out/"Meridian-shutter.mp4"],
+                   check=True,timeout=180)
+
+
+def finish_movie(out):
+    start = time.monotonic()
+    blender(out,"finish-movie",size=(960,576))
+    display = out/"shutter-display"
+    for i in range(1,97):
+        data = json.loads((display/f"Frame-{i:04d}.json").read_bytes())
+        assert data["device"]=="metal" and data["transform"]=="AgX" and data["denoise_ms"]>0
+    subprocess.run(["ffmpeg","-nostdin","-loglevel","error","-framerate","24","-start_number","1",
+                    "-i",display/"Frame-%04d.png","-frames:v","96","-c:v","libx264","-crf","15",
+                    "-pix_fmt","yuv420p","-movflags","+faststart","-an",out/"Meridian-AgX.mp4"],
+                   check=True,timeout=180)
+    print(f"Meridian Metal OIDN and AgX playback copy in {time.monotonic()-start:.2f} s")
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stills",action="store_true",help="Render both studies at 1920 × 1152 and finish with AgX and Metal OIDN")
     parser.add_argument("--movie",action="store_true",help="Render 96 PNGs in Blender and encode a silent MP4 with local FFmpeg")
     parser.add_argument("--animation",action="store_true",help="Bake transform keys and interrupt and resume all 96 native frames")
+    parser.add_argument("--native-movie",action="store_true",help="Add the native 180 degree shutter study and a silent MP4")
+    parser.add_argument("--finish-movie",action="store_true",help="Include the native film and finish each linear EXR with Metal OIDN and AgX")
     opts = parser.parse_args()
+    opts.native_movie = opts.native_movie or opts.finish_movie
     out = Path(tempfile.mkdtemp(dir=ROOT/"build",prefix="meridian-"))
     print("Meridian directory",out,flush=True)
     blender(out,"build")
@@ -142,7 +184,7 @@ def run():
     for source in sources:
         native(source,out/(source.stem+"-render"),SIZE,SAMPLES)
     blender(out,"linear","-o",str(out/"Linear-####"),"-f","1,25,97")
-    if opts.animation:
+    if opts.animation or opts.native_movie:
         sources.append(sequence(out))
     blender(out,"compare")
     verify(out,sources)
@@ -157,6 +199,10 @@ def run():
             native(source,dst,(1920,1152),1024)
             subprocess.run([CLI,"finish",dst,"--view","agx","--denoise","metal","--mix",mix,
                             "--output",out/(source.stem+"-display")],cwd=ROOT,check=True,timeout=180)
+    if opts.native_movie:
+        native_movie(out,out/"Meridian-animated.mote")
+    if opts.finish_movie:
+        finish_movie(out)
     if opts.movie:
         film = out/"film"
         film.mkdir()

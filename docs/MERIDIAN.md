@@ -19,6 +19,14 @@ The [driver](../bench/meridian.py) creates a new folder under `build/` and print
 
 To reproduce the two finished stills and a silent four-second movie, run `python3 bench/meridian.py --stills --movie`. Each flag also works alone. The stills use 1920 × 1152 at 1,024 samples. Each `-full` directory retains unfiltered scene-linear RGBA, pinhole geometry, a preview and optional EXRs. Each `-display` directory contains the AgX PNG with the optional Metal HDR denoiser at 85% for Meridian and 90% for Dawn. Normal app previews use a different display transform. The movie uses Blender's animation command, Mote Metal, 960 × 576 at 128 samples and Blender AgX. Its 96 PNGs are preserved alongside the H.264 playback copy. The optional encoder needs a separate local FFmpeg with libx264. No frame interpolation or post-render motion blur.
 
+## Native shutter study
+
+`python3 bench/meridian.py --native-movie` runs the sharp comparison first, then bakes `Meridian-shutter.mote` with an extra loop handle at time 0. Its `animation.shutter` spans −0.25 to +0.25 frames. Open it in Mote to scrub or render. Set 256 spp, Gaussian with automatic radius, locked seed 42, fixed sampling and Metal to repeat the native film. The script renders to `shutter-film` and encodes `Meridian-shutter.mp4` with local FFmpeg at 24 fps. It uses Mote's PNG preview transform. The Blender movie has its own display settings. Compare linear data before drawing conclusions from a playback copy.
+
+Use `python3 bench/meridian.py --finish-movie` to include a second playback copy, `Meridian-AgX.mp4`. The offline factory Blender worker reads each linear half EXR, applies the existing Metal OIDN colour-only filter at 90% mix, then an AgX display transform with +0.25 stops on sRGB. It retains processed PNGs and per-frame reports in `shutter-display`. Denoising is independent per frame. Inspect small highlights and motion for flicker.
+
+Run `python3 bench/shutter.py "$DIR/Meridian-animated.mote"` for the independent frame 41 timing and replay experiment. This runs straight from the baked keys without launching Blender.
+
 ## Control through MCP
 
 Set `DIR` to the printed folder. Each snapshot is about 9.3 MiB. The following session explicitly increases the default 8 MiB limit and permits the full-resolution film.

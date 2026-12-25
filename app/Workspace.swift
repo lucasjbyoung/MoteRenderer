@@ -190,7 +190,7 @@ final class Workspace: ObservableObject {
         guard let a = completed?.image, let b = previous?.image else { return false }
         return !exploring && !rendering && a.width == b.width && a.height == b.height && pass == .beauty
     }
-    var useGeometry: Bool { ["geometry","all"].contains(shot.options["aovs"] as? String ?? "") }
+    var useGeometry: Bool { ["geometry","motion","all"].contains(shot.options["aovs"] as? String ?? "") }
     var isAtelier: Bool { ["Atelier","Jade","Inlay"].contains(exampleName ?? "") }
 
     func objectName(_ i: Int) -> String {

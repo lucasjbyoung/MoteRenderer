@@ -23,12 +23,15 @@ inline NSDictionary *controls() {
             @"backend":option(@[@"metal",@"cpu"],@"Metal ray tracing or CPU reference. No fallback."),
             @"spp":integer(1,65536,@32,@"Camera samples per pixel."),
             @"seed":integer(0,UINT_MAX,@42,@"Deterministic unsigned sampling seed."),
+            @"seed_mode":option(@[@"locked",@"per_frame"],@"Locked or scrambled by the integer frame. Stills use the original seed."),
+            @"filter":option(@[@"box",@"tent",@"gaussian"],@"Normalized pixel filter. Tent is separable. Circular Gaussian stops at three sigma."),
+            @"filter_radius":integer(0,4000,@0,@"Support radius in thousandths of a pixel. Auto (0) uses 500 box, 1000 tent or 1500 Gaussian."),
             @"width":integer(1,16384,nil,@"Film width in pixels. Set with height, otherwise use scene dimensions."),
             @"height":integer(1,16384,nil,@"Film height in pixels. Overrides preserve the authored frustum."),
             @"format":option(@[@"images",@"raw",@"all"],@"Images include PNG and optional OpenEXR. Raw gives linear binary data."),
             @"hit_order":option(@[@"fast",@"stable"],@"Stable Metal breaks equal-distance triangle ties by instance then primitive ID at extra cost. CPU always uses this order."),
             @"light_sampling":option(@[@"power",@"uniform"],@"Flux-weighted selection with 1/8 uniform support and a unit-sphere proxy for suns, or equal probabilities."),
-            @"aovs":option(@[@"none",@"geometry",@"sampling",@"all"],@"Geometry adds pinhole depth, normals and snapshot IDs. Sampling adds counts and luminance statistics. All enables both."),
+            @"aovs":option(@[@"none",@"geometry",@"sampling",@"all",@"motion"],@"Geometry adds pinhole depth, normals and snapshot IDs. Sampling adds counts and luminance statistics. All enables both. Motion needs an animated shot and adds projected vectors to geometry."),
             @"noise_permille":integer(0,1000,@0,@"Pilot estimate of target luminance standard error in thousandths of max(mean, 0.01). Zero disables adaptation."),
             @"min_spp":integer(1,65536,@4,@"Minimum beauty samples per pixel when adaptive. Must not exceed spp when enabled."),
             @"pilot_spp":integer(4,256,@16,@"Independent samples per pixel used only to estimate allocation. Excluded from beauty."),
@@ -253,8 +256,13 @@ inline NSDictionary *controls() {
             @"path":@{@"type":@"string",@"description":@"Animated property. /camera/{pose,eye,focus,radius}, /instances/{index or @id}/{transform,mask}, /materials/index/{color,emission}, /light or /lights/index with center, emission, intensity or irradiance."},
             @"interpolation":option(@[@"linear",@"hold"],@"Translation and scale interpolate linearly, rotation by shortest arc. Masks require hold."),
             @"keys":@{@"type":@"array",@"minItems":@1,@"maxItems":@65536,@"items":key}});
+        NSDictionary *offset=@{@"type":@"number",@"minimum":@(-10),@"maximum":@10,
+                                 @"description":@"Offset from the playhead in frames."};
+        NSDictionary *shutter=record(@"open close",@{@"open":offset,@"close":offset,
+            @"slices":integer(1,256,@8,@"Whole-scene shutter strata, capped by spp. Fixed sampling only."),
+            @"pattern":option(@[@"stratified",@"midpoint"],@"Seeded time jitter or fixed midpoint quadrature per stratum.")});
         NSDictionary *animation=record(@"start end tracks",@{
-            @"start":frame,@"end":frame,@"step":stride,@"frame":time,
+            @"start":frame,@"end":frame,@"step":stride,@"frame":time,@"shutter":shutter,
             @"fps":@{@"type":@"array",@"minItems":@2,@"maxItems":@2,@"default":@[@24,@1],
                      @"items":integer(1,1000000,nil,@"Frame rate numerator then denominator.")},
             @"tracks":@{@"type":@"array",@"maxItems":@65536,@"items":track}});
@@ -274,7 +282,7 @@ inline NSDictionary *controls() {
             @{@"properties":@{@"materials":@{@"contains":@{@"required":@[@"emission"]}}}}];
         schema[@"not"]=@{@"required":@[@"light",@"lights"]};
         NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432,@"max_scene_bytes":@(snapshotBytes)} mutableCopy];
-        result[@"sequence"]=@{@"time":time,@"start":frame,@"end":frame,@"step":stride,
+        result[@"sequence"]=@{@"time":time,@"shutter":shutter,@"start":frame,@"end":frame,@"step":stride,
             @"limit":integer(1,100000,nil,@"Pause after this many newly completed frames. Omit for the full range.")};
         result[@"comparison"]=@{
             @"region":@{@"type":@"array",@"items":integer(0,16384,nil,@"Pixel coordinate or extent"),
@@ -345,7 +353,8 @@ inline NSDictionary *controls() {
             return @{@"version":@1,@"name":name,@"settings":values};
         };
         auto required=[NSMutableArray array];
-        for (NSString *k in render) if (render[k][@"default"] && ![k isEqual:@"hit_order"]) [required addObject:k];
+        for (NSString *k in render) if (render[k][@"default"] &&
+            ![@[@"hit_order",@"seed_mode",@"filter",@"filter_radius"] containsObject:k]) [required addObject:k];
         [required sortUsingSelector:@selector(compare:)];
         auto nameSpec=@{@"type":@"string",@"minLength":@1,@"maxLength":@64,
                         @"description":@"Preset name. No surrounding spaces or control characters."};

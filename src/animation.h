@@ -1,5 +1,5 @@
 #pragma once
-#include "scene.h"
+#include "exposure.h"
 #include "controls.h"
 #include <simd/simd.h>
 
@@ -165,11 +165,22 @@ struct Clip {
     NSArray *rate;
     int start,end,step;
     double time;
+    Shutter shutter;
+    bool instancesOnly=true;
     std::vector<Track> tracks;
     explicit Clip(NSDictionary *doc) {
         check([doc isKindOfClass:NSDictionary.class],"Expected a scene with animation");
         NSDictionary *a=doc[@"animation"];
-        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step"]);
+        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter"]);
+        if (NSDictionary *window=a[@"shutter"]) {
+            fields(window,@[@"open",@"close"],@[@"slices",@"pattern"]);
+            shutter.open=real(window[@"open"],-10,10);
+            shutter.close=real(window[@"close"],shutter.open,10);
+            shutter.slices=integer(window[@"slices"] ?: @8,1,256);
+            id pattern=window[@"pattern"] ?: @"stratified";
+            shutter.midpoint=[pattern isEqual:@"midpoint"];
+            check(shutter.midpoint || [pattern isEqual:@"stratified"],"Unsupported shutter pattern");
+        }
         start=integer(a[@"start"]); end=integer(a[@"end"]); step=integer(a[@"step"] ?: @1,1,2000000);
         check(start<=end,"Inverted frame range");
         time=real(a[@"frame"] ?: a[@"start"],start,end);
@@ -190,10 +201,37 @@ struct Clip {
         NSArray *rows=a[@"tracks"];
         check([rows isKindOfClass:NSArray.class] && rows.count<=65536,"Invalid animation tracks");
         auto used=[NSMutableSet set];
-        for (id row in rows) tracks.emplace_back(row,base,ids,used);
+        for (id row in rows) {
+            tracks.emplace_back(row,base,ids,used);
+            instancesOnly&=[tracks.back().table isEqual:@"instances"];
+        }
+    }
+    // Start with a validated native prototype. No JSON mesh, image or
+    // shader decoding is needed when only instance bindings move.
+    Snapshot retime(const Snapshot &prototype,double frame) const {
+        check(instancesOnly,"Expected instance-only clip");
+        Snapshot s=prototype;
+        for (const auto &track:tracks) {
+            auto &instance=s.geometry.instances.at(track.index);
+            id value=track.sample(frame);
+            if (track.pose) {
+                NSArray *columns=value;
+                auto axis=[](NSArray *v) {
+                    auto a=xyz(v);
+                    return vec(float(a.x),float(a.y),float(a.z));
+                };
+                instance.x=axis(columns[0]); instance.y=axis(columns[1]);
+                instance.z=axis(columns[2]); instance.p=axis(columns[3]);
+            } else instance.mask=[value unsignedIntValue];
+        }
+        return s;
     }
     NSDictionary *at(double frame) const {
         check(frame>=start && frame<=end,"Frame outside authored range");
+        return sample(frame);
+    }
+    // Shutter times can fall outside the output range. Tracks hold beyond their last key.
+    NSDictionary *sample(double frame) const {
         NSMutableDictionary *scene=[base mutableCopy];
         for (const auto &track:tracks) {
             id table=scene[track.table];

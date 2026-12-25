@@ -137,6 +137,29 @@ def test(work, command):
                 assert c.read(direct,ext)==c.read(job,ext,frame=13)
             edited = c.call("render",time=1,revision=rev,**opts)["job"]
             assert c.wait(edited)["state"]=="complete" and c.read(edited,"rgba")!=initial
+            window = dict(open=-.25,close=.25,slices=4,pattern="midpoint")
+            moving = dict(scene="motion",spp=16,format="raw",aovs="motion",filter="gaussian",
+                          filter_radius=1250,seed_mode="per_frame")
+            c.call("render",shutter=dict(window,slices=0),error=True,**moving)
+            c.call("validate",shutter=dict(window,open=1),error=True,**moving)
+            assert c.call("validate",shutter=window,**moving)["settings"]["shutter"]==window
+            shot = c.call("sequence",start=13,end=14,limit=1,shutter=window,**moving)["job"]
+            assert c.wait(shot)["state"]=="paused"
+            c.call("resume",job=shot)
+            assert c.wait(shot)["reused"]==1
+            blur = c.call("render",time=14,shutter=window,**moving)["job"]
+            status = c.wait(blur)
+            assert status["effective_seed"]!=status["seed"] and status["shutter"]["effective_slices"]==4
+            authored = c.call("edit",scene="motion",changes=[dict(op="add",path="/animation/shutter",value=window)])["revision"]
+            repeat = c.call("render",time=14,revision=authored,**moving)["job"]
+            assert c.wait(repeat)["state"]=="complete"
+            for ext in ("rgba","geom","motion"):
+                assert c.read(blur,ext)==c.read(shot,ext,frame=14)==c.read(repeat,ext)
+            for variant in (moving,dict(moving,seed_mode="locked",shutter=window),
+                            dict(moving,filter="box",shutter=window)):
+                changed = c.call("render",time=14,**variant)["job"]
+                assert c.wait(changed)["state"]=="complete"
+                assert c.read(changed,"rgba")!=c.read(blur,"rgba") and c.read(changed,"geom")==c.read(blur,"geom")
             large = c.call("sequence",scene="motion",spp=128,format="raw")["job"]
             assert c.wait(large,progress=True)["state"]=="running"
             c.call("pause",job=large)

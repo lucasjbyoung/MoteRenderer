@@ -38,6 +38,13 @@ static void report(NSError **error,const std::exception &e) {
 
 @implementation MRImage {
     MomentFilm sampling;
+    MotionFilm motion;
+}
+- (void)projectMotion:(const MotionMap &)projection {
+    GeometryFilm pixels(_width*_height);
+    check(_geometry.length==pixels.size()*sizeof(GeometrySample),"Missing motion input");
+    memcpy(pixels.data(),_geometry.bytes,_geometry.length);
+    motion=projection.resolve(pixels.data(),pixels.size());
 }
 - (void)retainSampling:(MomentFilm &&)moments {
     sampling=std::move(moments);
@@ -51,6 +58,7 @@ static void report(NSError **error,const std::exception &e) {
             memcpy(pixels.data(),_geometry.bytes,_geometry.length);
             saveGeometry(dir,pixels,uint(_width),uint(_height),format.UTF8String);
         }
+        if (!motion.empty()) saveMotion(dir,motion,uint(_width),uint(_height),format.UTF8String);
         if (!sampling.empty()) saveSampling(dir,sampling,uint(_width),uint(_height),format.UTF8String);
         return YES;
     } catch (const std::exception &e) { report(error,e); return NO; }
@@ -248,16 +256,18 @@ static void report(NSError **error,const std::exception &e) {
     try {
         auto options=resolvedOptions(@"render",settings);
         check(!job.cancelled,"Cancelled");
-        auto snapshot=decodeSnapshot(scene);
+        std::unique_ptr<shot::Clip> clip;
+        if (scene[@"animation"]) clip=std::make_unique<shot::Clip>(scene);
+        auto snapshot=decodeSnapshot(clip ? clip->at(clip->time) : scene);
         configureRender(snapshot,options);
         uint w=snapshot.settings.width,h=snapshot.settings.height,spp=[options[@"spp"] unsignedIntValue];
         bool measured=snapshot.policy.ceiling!=0;
         bool all=[options[@"aovs"] isEqual:@"all"];
-        bool geometry=all || [options[@"aovs"] isEqual:@"geometry"];
-        std::shared_ptr<Renderer> renderer;
-        if ([options[@"backend"] isEqual:@"metal"]) {
-            renderer=[self deviceCache]->create(std::move(snapshot));
-        } else renderer=std::make_shared<CpuRenderer>(std::move(snapshot));
+        auto motion=motionMap(snapshot,clip.get(),clip?clip->time:0,options);
+        bool geometry=all || motion || [options[@"aovs"] isEqual:@"geometry"];
+        MetalCache *cacheForFrame=[options[@"backend"] isEqual:@"metal"]?[self deviceCache]:nullptr;
+        std::shared_ptr<Renderer> renderer=makeFrame(std::move(snapshot),options,clip.get(),
+            clip?clip->time:0,cacheForFrame,[&]{ return job.cancelled; });
         [job attach:renderer];
         auto last=Clock::now(),reported=last;
         uint batch=renderBatch(w,h);
@@ -283,6 +293,7 @@ static void report(NSError **error,const std::exception &e) {
         }
         check(!job.cancelled,"Cancelled");
         MRImage *result=[[MRImage alloc] initWithRenderer:*renderer width:w height:h samples:spp geometry:geometry reuse:nil];
+        if (motion) [result projectMotion:*motion];
         if (all || [options[@"aovs"] isEqual:@"sampling"]) [result retainSampling:std::move(moments)];
         return result;
     } catch (const std::exception &e) { report(error,e); return nil; }

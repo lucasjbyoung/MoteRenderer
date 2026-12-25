@@ -31,6 +31,8 @@ mote-render schema
 mote-render evaluate SHOT.mote --time FRAME
 mote-render sequence SHOT.mote [--start N --end N --step N] [--limit COUNT]
     (--plan | --output DIRECTORY [--resume]) [render options]
+    Optional --shutter '{"open":-0.25,"close":0.25,"slices":8,"pattern":"stratified"}'
+    on animated render, validate or sequence. Use fixed samples with geometry or none.
     Endpoints inclusive. Limit pauses after newly rendered frames. Resume verifies existing output.
     render and validate accept --time FRACTIONAL_FRAME for animated snapshots.
 mote-render preset NAME [--preset BUILTIN_OR_FILE] [--scene-size] [render options except --output]
@@ -62,8 +64,9 @@ mote-render texture IMAGE.exr --space hdr
 mote-render validate SCENE [render options except --output]
 mote-render render SCENE --output NEW_DIRECTORY [--preset BUILTIN_OR_FILE] [--scene-size] [--backend metal|cpu]
     [--spp 1..65536] [--seed UINT32] [--format images|raw|all]
-    [--width PIXELS --height PIXELS] [--hit-order fast|stable] [--light-sampling power|uniform] [--aovs none|geometry|sampling|all]
+    [--width PIXELS --height PIXELS] [--hit-order fast|stable] [--light-sampling power|uniform] [--aovs none|geometry|sampling|all|motion]
     [--noise-permille 0..1000] [--min-spp 1..65536] [--pilot-spp 4..256]
+    [--filter box|tent|gaussian] [--filter-radius 0..4000] [--seed-mode locked|per_frame]
     [--depth 1..64] [--roulette 1..65] [--sampler stratified|independent]
 Defaults: metal, 32 spp, seed 42, images. Resolution overrides preserve the authored frustum.
 Optional USD build: mote-render-usd snapshot STAGE.usd (write snapshot v1 JSON to stdout))";
@@ -276,6 +279,16 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     bool sequence=action=="sequence",plan=false,resume=false;
     NSMutableDictionary *range=[NSMutableDictionary dictionary];
     NSNumber *time=nil;
+    NSDictionary *window=nil;
+    auto document=[&] {
+        NSDictionary *root=shot::readScene(argv[2]);
+        if (!window) return root;
+        check([root[@"animation"] isKindOfClass:NSDictionary.class],"Shutter requires an animated scene");
+        NSMutableDictionary *copy=[root mutableCopy],*animation=[root[@"animation"] mutableCopy];
+        animation[@"shutter"]=window;
+        copy[@"animation"]=animation;
+        return (NSDictionary *)copy;
+    };
 #ifdef MOTE_USD
     if (action=="snapshot" && argc==3) {
         auto ext=fs::path(argv[2]).extension();
@@ -299,6 +312,12 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         if (key=="--scene-size") { sceneSize=true; continue; }
         check(++i<argc,usage);
         std::string v=argv[i];
+        if (!composing && key=="--shutter") {
+            NSData *bytes=[NSData dataWithBytes:v.data() length:v.size()];
+            window=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
+            check([window isKindOfClass:NSDictionary.class],"Expected a JSON shutter object");
+            continue;
+        }
         if (!sequence && !composing && key=="--time") { time=@(frameNumber(argv[i])); continue; }
         if (sequence && (key=="--start" || key=="--end" || key=="--step" || key=="--limit")) {
             range[[NSString stringWithUTF8String:argv[i-1]+2]]=@(frameNumber(argv[i]));
@@ -342,7 +361,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     }
     if (sequence) {
         check(plan ? (target.empty() && !resume) : !target.empty(),"Choose --plan or --output DIRECTORY");
-        auto doc=shot::readScene(argv[2]);
+        auto doc=document();
         std::signal(SIGINT,stop);
         std::signal(SIGTERM,stop);
         std::signal(SIGUSR1,pauseAfterFrame);
@@ -358,12 +377,17 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     auto start=Clock::now();
     auto ext=fs::path(argv[2]).extension();
     Snapshot s;
-    if (time) {
-        shot::Clip clip(shot::readScene(argv[2]));
-        s=decodeSnapshot(clip.at(time.doubleValue));
-        options[@"time"]=time;
-        options[@"fps"]=clip.rate;
-    } else if (ext==".mote") s=loadSnapshot(argv[2]);
+    std::unique_ptr<shot::Clip> clip;
+    if (time || window || ext==".mote") {
+        auto doc=document();
+        if (time || doc[@"animation"]) {
+            clip=std::make_unique<shot::Clip>(doc);
+            time=time ?: @(clip->time);
+            s=decodeSnapshot(clip->at(time.doubleValue));
+            options[@"time"]=time;
+            options[@"fps"]=clip->rate;
+        } else s=decodeSnapshot(doc);
+    }
     else if (exchange::nameFor([NSString stringWithUTF8String:argv[2]]))
         s=decodeSnapshot(exchange::convert([NSString stringWithUTF8String:argv[2]],@{},@{})[@"snapshot"]);
 #ifdef MOTE_USD
@@ -372,7 +396,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     else throw std::runtime_error("Expected .mote, .3ds, .obj, .gltf or .glb scene or use optional USD build for USD stages");
     std::signal(SIGINT,stop);
     std::signal(SIGTERM,stop);
-    return drawFrame(std::move(s),options,target,cache,resources(),start,validate,[]{return interrupted!=0;});
+    return drawFrame(std::move(s),options,target,cache,resources(),start,validate,[]{return interrupted!=0;},{},clip.get());
 }
 // Private lockstep protocol for Blender. One outstanding request per private
 // working directory. The adapter removes out/ before sending the next request.

@@ -74,9 +74,10 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         "mote_cancel": ("Stop a running job and discard its unpublished results.", {"job": job}, ["job"]),
         "mote_output": ("Fetch a completed PNG preview or a chunk of EXR or top-first RGBA32F as base64. "
                         "Geometry adds geom (4 floats and 4 uint32 per pixel) and optional geometry.exr. "
+                        "Motion adds motion (previous and next XY in pixels, uint32 validity bits 1 previous and 2 next) and optional motion.exr. "
                         "Sampling adds stats (1 uint32 and 3 floats per pixel) and optional sampling.exr. "
                         "Pass the returned next offset for more bytes.",
-                        {"job": job, "format": choice("png", "exr", "rgba", "geom", "geometry.exr", "stats", "sampling.exr"),
+                        {"job": job, "format": choice("png", "exr", "rgba", "geom", "geometry.exr", "stats", "sampling.exr", "motion", "motion.exr"),
                          "offset": integer(0, 2**31-1)}, ["job", "format"]),
     }
     dry = {"type":"boolean", "default":False}
@@ -88,6 +89,8 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         "Render an inclusive range of an animated revision. Use plan for effective range and settings. "
         "Status counts published frames. Limit pauses after N new frames. Outputs last for this session.",
         {**source, **controls, **{k:v for k,v in temporal.items() if k!="time"}, "plan":dry}, ["scene"])
+    for key in ("mote_validate","mote_render"):
+        specs[key][1]["shutter"] = temporal["shutter"]
     specs["mote_pause"] = ("Pause a sequence at a frame boundary. Poll mote_status until paused.",
                            {"job":job}, ["job"])
     specs["mote_resume"] = ("Verify and continue a paused, cancelled or failed sequence with pinned settings.",
@@ -621,6 +624,9 @@ class Server:
                     settings[axis] = doc[axis]
             flags = [part for key, value in settings.items()
                      for part in ("--"+key.replace("_", "-"), str(value))]
+            if "shutter" in args:
+                flags.extend(["--shutter",json.dumps(args["shutter"],allow_nan=False)])
+                settings["shutter"] = args["shutter"]
             if "time" in args:
                 flags.extend(["--time",str(args["time"])])
                 settings["time"] = args["time"]

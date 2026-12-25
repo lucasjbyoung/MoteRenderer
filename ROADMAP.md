@@ -52,7 +52,8 @@ See the [five-renderer review](docs/FEATURES.md) and [shot specification](docs/S
 - [x] Build and evaluate [Meridian](docs/MERIDIAN.md) in Blender. Exercise real animation frames and compare individual poses with the native renderer. Keep separate glass and fog studies.
 - [x] [Native ranges](docs/INTERFACES.md#animated-shots), fractional evaluation, named instance targets, shot timeline, revision-pinned MCP jobs, atomic frame outputs and verified resume.
 - [ ] Extend identity beyond instances, import animated stages, profile memory under pressure and add in-frame recovery, preview quality labels and failed-frame management.
-- [ ] Add shared shutter time, camera and transform blur, deforming meshes, velocity inputs, reconstruction filters, temporal seed policies, motion outputs and coverage.
+- [x] [Fixed-budget scene shutter](docs/INTERFACES.md#shutter-and-reconstruction) for native tracks, box, tent and Gaussian reconstruction, deterministic per-frame seed policy and projected rigid motion outputs.
+- [ ] Add per-ray Metal motion acceleration, rolling and weighted shutters, deformation, velocity inputs, adaptive time allocation, signed filters, disocclusion tests and fractional matte coverage.
 - [ ] Render particles, point instancers, grooms and cloth caches with authored widths, material attributes, scattering and time samples.
 - [ ] Track nested interiors and local media before enabling glass in fog. Add sparse grids and velocity. Test a separate bounded caustics estimator for focused light.
 - [ ] Compare temporal errors, artist controls, compositing and memory at matched quality. Keep each vendor, hardware configuration and engine mode separate.

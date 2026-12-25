@@ -702,7 +702,7 @@ def controls_test(c, tools):
     exposed = tools["mote_sequence"]["inputSchema"]["properties"]
     assert {k:v for k,v in native["sequence"].items() if k!="time"} == {
         k:v for k,v in exposed.items() if k in native["sequence"]}
-    assert set(fields["animation"]["properties"])==set("start end step fps frame tracks".split())
+    assert set(fields["animation"]["properties"])==set("start end step fps frame tracks shutter".split())
     assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment animation".split())
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="kind center u v emission intensity radius direction irradiance angle",
@@ -730,7 +730,8 @@ def controls_test(c, tools):
     for op in ("mote_render", "mote_validate"):
         exposed = tools[op]["inputSchema"]["properties"]
         assert exposed["time"]==schema["sequence"]["time"]
-        assert {k:v for k,v in exposed.items() if k not in ("scene","revision","preset","scene_size","time")} == schema["render"]
+        assert exposed["shutter"]==fields["animation"]["properties"]["shutter"]
+        assert {k:v for k,v in exposed.items() if k not in ("scene","revision","preset","scene_size","time","shutter")} == schema["render"]
     original = json.loads(STUDIO.read_text())
     assert "snapshot" in tools["mote_inspect"]["inputSchema"]["properties"]["view"]["enum"]
     assert c.snapshot("studio")==STUDIO.read_bytes()
@@ -752,6 +753,7 @@ def controls_test(c, tools):
         c.call("inspect", scene="studio", path=path, error=True)
     for invalid in (dict(width=32), dict(width=2048,height=1024), dict(depth=65), dict(roulette=0), dict(min_spp=0), dict(pilot_spp=3),
                     dict(noise_permille=1001),dict(noise_permille=1,spp=8,min_spp=9),
+                    dict(filter="unknown"),dict(filter_radius=4001),dict(seed_mode="random"),
                     dict(sampler="other"), dict(hit_order="other"), dict(format="unknown"), dict(light_sampling="other")):
         c.call("render", scene="studio", error=True, **invalid)
         c.call("validate", scene="studio", error=True, **invalid)
@@ -795,6 +797,7 @@ def controls_test(c, tools):
     start = time.monotonic()
     for backend in ("cpu", "metal"):
         request = dict(width=80, height=60, backend=backend, seed=97, spp=16, aovs="all",
+                       filter="tent",filter_radius=900,seed_mode="per_frame",
                        noise_permille=150,min_spp=3,pilot_spp=8,
                        light_sampling="uniform", hit_order="stable", format="raw", depth=5, roulette=2, sampler="independent")
         # Adding a control requires an explicit non-default round trip.
@@ -812,6 +815,7 @@ def controls_test(c, tools):
         command("render", source, "--output", out, "--backend", backend, "--seed", "97", "--spp", "16",
                 "--width", "80", "--height", "60", "--aovs", "all", "--format", "raw",
                 "--noise-permille","150","--min-spp","3","--pilot-spp","8",
+                "--filter","tent","--filter-radius","900","--seed-mode","per_frame",
                 "--light-sampling", "uniform", "--hit-order", "stable", "--depth", "5", "--roulette", "2", "--sampler", "independent")
         direct=json.loads((out/"result.json").read_text())
         performance.verify(result)
@@ -856,10 +860,11 @@ def controls_test(c, tools):
 
     baseline = pixels()
     for override in (dict(depth=1), dict(roulette=1), dict(sampler="independent"),
+                     dict(filter="tent"), dict(filter_radius=780),
                      dict(light_sampling="uniform"), dict(seed=4294967295), dict(spp=8)):
         assert pixels(**override) != baseline, override
     assert pixels() == baseline
-    print("MCP six individual Metal control changes and exact baseline replay PASS")
+    print("MCP eight individual Metal control changes and exact baseline replay PASS")
 
     # Cover every mutable v1 record field with an edit and independent readback.
     # The single and plural light forms, and the glass and fog examples, are exclusive.
@@ -1421,6 +1426,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         minification_test()
         png_inputs(work)
         bad_inputs()
+        import exposure
+        exposure.test(work, command)
         import animation
         animation.test(work, command)
         mcp()

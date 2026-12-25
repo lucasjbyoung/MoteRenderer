@@ -38,8 +38,9 @@ inline NSDictionary *presetDocument(id doc) {
     NSDictionary *values=doc[@"settings"];
     check([values isKindOfClass:NSDictionary.class],"Expected render settings");
     auto options=renderSettings(values);
-    // Original version 1 presets predate hit_order and keep fast traversal.
-    check(values.count+(values[@"hit_order"]?0:1)==options.count,"Incomplete render preset");
+    // Optional additions to v1 receive the same defaults as legacy renders.
+    for (NSString *key in controls()[@"preset"][@"document"][@"properties"][@"settings"][@"required"])
+        check(values[key]!=nil,"Incomplete render preset");
     return @{@"version":@1,@"name":name,@"settings":options};
 }
 inline NSDictionary *readPreset(NSString *file) {

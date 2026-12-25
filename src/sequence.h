@@ -84,14 +84,18 @@ inline NSDictionary *sequence(NSDictionary *doc,NSDictionary *input,NSDictionary
     int count=(end-start)/step+1;
     check(count<=100000,"More than 100000 frames in one range");
     auto settings=renderSettings(input);
+    std::unique_ptr<Snapshot> prototype;
     {
         auto first=decodeSnapshot(clip.at(start));
         configureRender(first,settings);
+        if ([settings[@"aovs"] isEqual:@"motion"]) motionMap(first,&clip,start,settings);
         settings[@"width"]=@(first.settings.width);
         settings[@"height"]=@(first.settings.height);
+        if (clip.instancesOnly) prototype=std::make_unique<Snapshot>(std::move(first));
     }
     NSMutableDictionary *summary=[@{@"start":@(start),@"end":@(end),@"step":@(step),@"count":@(count),
                                      @"fps":clip.rate,@"settings":settings} mutableCopy];
+    if (NSDictionary *window=exposureSettings(&clip,settings)) summary[@"shutter"]=window;
     if (plan) return summary;
 
     // A playhead move cannot change this explicit render range.
@@ -139,12 +143,12 @@ inline NSDictionary *sequence(NSDictionary *doc,NSDictionary *input,NSDictionary
             auto begin=Clock::now();
             NSMutableDictionary *options=[settings mutableCopy];
             options[@"time"]=@(frame); options[@"fps"]=clip.rate;
-            auto snapshot=decodeSnapshot(clip.at(frame));
+            auto snapshot=prototype ? clip.retime(*prototype,frame) : decodeSnapshot(clip.at(frame));
             if (metal && !cache) cache=std::make_unique<MetalCache>(shaders.c_str());
             drawFrame(std::move(snapshot),options,target/("frame-"+std::to_string(frame)),cache.get(),shaders,
                       begin,false,cancel,[&](const auto &dir) {
                 writeNew(dir/"manifest.json",contents(dir,frame,identity));
-            });
+            },&clip);
         }
         progress(frame,++completed,count,existing[i]);
     }}

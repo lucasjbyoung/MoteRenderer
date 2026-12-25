@@ -29,7 +29,33 @@ struct LightDistribution {
     uint splitVisibility,hasSun;
 };
 static_assert(sizeof(LightDistribution)==540 && sizeof(SkyCell)==32);
-struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0,farClip=0; }; // right/up span half the image
+struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0,farClip=0;
+    uint reconstruction=0;
+    float support=0; // pixel radius, zero selects the kernel default
+};
+
+// Importance sample normalized nonnegative pixel filters. Camera picks are
+// evaluated separately and never use these displacements.
+inline float tentCoordinate(float u) {
+    return u<.5f?sqrt(2*u)-1:1-sqrt(2-2*u);
+}
+inline void reconstruct(LOCAL const Camera &c,LOCAL float &u,LOCAL float &v) {
+    if (c.reconstruction==0 && c.support==0) return;
+    if (c.reconstruction==0) {
+        u=.5f+c.support*(2*u-1);
+        v=.5f+c.support*(2*v-1);
+    } else if (c.reconstruction==1) {
+        float r=c.support>0?c.support:1;
+        u=.5f+r*tentCoordinate(u);
+        v=.5f+r*tentCoordinate(v);
+    } else {
+        // Circular Gaussian truncated at three sigma. Invert its radial CDF.
+        float r=(c.support>0?c.support:1.5f)*sqrt(-2*log(1-u*.98889100346f))/3;
+        float phi=2*piM*v;
+        u=.5f+r*cos(phi);
+        v=.5f+r*sin(phi);
+    }
+}
 struct Medium { float extinction,albedo,g,pad; };
 // A zero ceiling leaves the default fixed-budget pipeline untouched.
 // With a nonzero ceiling and zero noise, measure all samples without adaptation.

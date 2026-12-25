@@ -361,6 +361,27 @@ def meridian(out, step):
         data["animation"] = dict(start=1,end=96,fps=[24,1],tracks=rows)
         print("Meridian transform tracks",len(rows))
         (out/"Meridian-animated.mote").write_text(json.dumps(data,allow_nan=False,separators=(",",":")))
+    elif step == "finish-movie":
+        import numpy as np
+        finish = runpy.run_path(str(ADAPTER))["finish_frame"]
+        display = out/"shutter-display"
+        display.mkdir()
+        settings = dict(view="agx",exposure=.25,mix=90,denoise="metal")
+        for number in range(1,97):
+            image = bpy.data.images.load(str(out/f"shutter-film/frame-{number}/frame.exr"))
+            assert tuple(image.size)==(width,height) and image.colorspace_settings.name=="Linear Rec.709"
+            pixels = np.empty(width*height*4,np.float32)
+            image.pixels.foreach_get(pixels)
+            bpy.data.images.remove(image)
+            with tempfile.TemporaryDirectory(dir=out) as tmp:
+                dest = Path(tmp)
+                pixels.reshape(height,width,4)[::-1].tofile(dest/"source.rgba")
+                spec = dict(width=width,height=height,settings=settings)
+                (dest/"request.json").write_text(json.dumps(spec))
+                finish(dest)
+                for ext in ("png","json"):
+                    src = dest/("frame.png" if ext=="png" else "result.json")
+                    src.rename(display/f"Frame-{number:04d}.{ext}")
     elif step == "linear":
         render.image_settings.file_format = "OPEN_EXR"
         render.image_settings.color_mode, render.image_settings.color_depth = "RGBA","32"

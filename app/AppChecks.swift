@@ -613,6 +613,21 @@ import AppKit
         let matte = try Data(contentsOf:dest.appendingPathComponent("frame-25/frame.geom"))
         try require(film == quarter.rgba && matte == quarter.geometry,"Resumed frame differs from playhead")
         print("Mac sequence pause, resume, scrub and geometry PASS")
+        model.edit { shot in
+            var animation = shot.animation!
+            animation["shutter"] = ["open":-0.25,"close":0.25,"slices":4,"pattern":"midpoint"] as Record
+            shot.scene["animation"] = animation
+            shot.options["filter"] = "tent"; shot.options["filter_radius"] = 900
+            shot.options["seed_mode"] = "per_frame"; shot.options["aovs"] = "motion"
+        }
+        model.render()
+        let motion = try await finished("Shutter")
+        try require(motion.rgba != quarter.rgba && motion.geometry == quarter.geometry,"Shutter picking changed")
+        try await save("shutter",.rgba)
+        let shutterSet = folder.appendingPathComponent("shutter-set")
+        model.saveSet(to:shutterSet)
+        try await wait("Motion export") { !model.saving }
+        try require(model.lastExport == shutterSet,"Motion export")
         let layered = folder.appendingPathComponent("glaze.mote")
         if FileManager.default.fileExists(atPath:layered.path) {
             model.open(layered)

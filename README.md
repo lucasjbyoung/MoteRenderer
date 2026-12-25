@@ -6,7 +6,7 @@ The [production backlog](docs/PARITY.md) lists remaining artist controls, how to
 
 Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two standalone Mote scenes. With Blender installed and `build/mote-render` built, run `python3 bench/meridian.py`. The printed folder contains the Blender launcher and both snapshots. Add `--stills` for finished images or `--movie` for the Blender frame range and optional local FFmpeg playback copy. Add `--animation` to bake 510 transform tracks, render 96 frames with a restart and compare selected frames with Blender and MCP.
 
-Try **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery.
+Try **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery. Enable **Shutter** for whole-scene temporal sampling and choose **Motion** under Passes for projected vectors. See [limits and controls](docs/INTERFACES.md#shutter-and-reconstruction). Generate the four-second native film with `python3 bench/meridian.py --native-movie` using local Blender and FFmpeg.
 
 Render on the Mac in the [standalone app](#standalone-macos-app) or [from the CLI](#render-a-scene). Both use the same renderer and scene snapshots.
 
