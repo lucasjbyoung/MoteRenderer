@@ -292,12 +292,26 @@ final class Workspace: ObservableObject {
     private var historyChangedInView = false
     private enum ViewCommit { case apply, render }
     private var pendingViewCommit: ViewCommit?
+    // A gesture is one temporary camera change, independent of scene
+    // revisions. Keep the exact endpoints, never the films or viewports.
+    private struct ViewStep {
+        let from, to: MRPose
+        let name: String
+    }
+    private var viewSteps: [ViewStep] = []
+    @Published private var viewIndex = 0
+    private var viewDrag: (base:MRPose,from:MRPose,name:String)?
+    var hasViewHistory: Bool { !viewSteps.isEmpty }
+    var canUndoView: Bool { viewIndex > 0 && viewport != nil && !loading }
+    var canRedoView: Bool { viewIndex < viewSteps.count && viewport != nil && !loading }
+    var viewUndoTitle: String { viewIndex > 0 ? "Undo " + viewSteps[viewIndex-1].name : "Undo" }
+    var viewRedoTitle: String { viewIndex < viewSteps.count ? "Redo " + viewSteps[viewIndex].name : "Redo" }
     var undoAction: SceneEdit? { surfaceDraft != nil ? .change : undoStack.last?.action }
     var redoAction: SceneEdit? { surfaceDraft == nil ? redoStack.last?.action : nil }
-    var canUndo: Bool { !loading && undoAction != nil }
-    var canRedo: Bool { !loading && redoAction != nil }
-    var undoTitle: String { undoAction.map { "Undo " + $0.name } ?? "Undo" }
-    var redoTitle: String { redoAction.map { "Redo " + $0.name } ?? "Redo" }
+    var canUndo: Bool { hasViewHistory ? canUndoView : !loading && undoAction != nil }
+    var canRedo: Bool { hasViewHistory ? canRedoView : !loading && redoAction != nil }
+    var undoTitle: String { hasViewHistory ? viewUndoTitle : undoAction.map { "Undo " + $0.name } ?? "Undo" }
+    var redoTitle: String { hasViewHistory ? viewRedoTitle : redoAction.map { "Redo " + $0.name } ?? "Redo" }
     var basis = CGSize(width:1,height:1)
     var canCompare: Bool {
         guard let a = completed?.image, let b = previous?.image else { return false }
@@ -481,7 +495,7 @@ final class Workspace: ObservableObject {
         return doc
     }
 
-    // A free view lives outside the render film, undo stack and saved document.
+    // A free view lives outside the render film, scene history and saved document.
     // There is at most one submitted Metal preview and one pending pose.
     func explore() {
         guard !exploring, !loading, source != nil, surfaceDraft == nil, interruption == nil else { return }
@@ -542,21 +556,60 @@ final class Workspace: ObservableObject {
             }
         }
     }
+    private func recordView(from:MRPose,to:MRPose,name:String) {
+        guard !NSDictionary(dictionary:from.camera).isEqual(to:to.camera) else { return }
+        viewSteps.removeSubrange(viewIndex...)
+        viewSteps.append(ViewStep(from:from,to:to,name:name))
+        if viewSteps.count > 32 { viewSteps.removeFirst() }
+        viewIndex = viewSteps.count
+    }
+    func endViewGesture() {
+        guard let drag = viewDrag, let pose = viewPose else { return }
+        viewDrag = nil
+        recordView(from:drag.from,to:pose,name:drag.name)
+    }
     func moveView(_ options:Record,from base:MRPose? = nil,dragging:Bool = false) {
-        guard let viewport, let start = base ?? viewPose else { return }
+        guard let viewport, let current = viewPose else { return }
+        if !dragging || (base != nil && viewDrag?.base !== base) { endViewGesture() }
         do {
-            let pose = try viewport.move(from:start,options:options)
-            viewPose = pose
-            settleView?.cancel()
-            requestPreview(pose,samples:dragging ? 2 : 32)
-            if dragging {
-                let work = DispatchWorkItem { [weak self] in
-                    guard let self, self.viewport === viewport, self.viewPose === pose else { return }
-                    self.requestPreview(pose,samples:32)
-                }
-                settleView = work
-                DispatchQueue.main.asyncAfter(deadline:.now()+0.16,execute:work)
+            let pose = try viewport.move(from:base ?? current,options:options)
+            if viewDrag == nil {
+                let name: String
+                if options["frame"] != nil { name = "Framing" }
+                else if options["yaw"] != nil || options["pitch"] != nil { name = "Orbit" }
+                else if options["pan_x"] != nil || options["pan_y"] != nil { name = "Pan" }
+                else if options["dolly"] != nil { name = "Dolly" }
+                else { name = "Reset View" }
+                if dragging { viewDrag = (base ?? current,current,name) }
+                else { recordView(from:current,to:pose,name:name) }
             }
+            showPose(pose,dragging:dragging)
+        } catch { self.error = error.localizedDescription }
+    }
+    private func showPose(_ pose:MRPose,dragging:Bool) {
+        guard let viewport else { return }
+        viewPose = pose
+        settleView?.cancel()
+        requestPreview(pose,samples:dragging ? 2 : 32)
+        if dragging {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.viewport === viewport, self.viewPose === pose else { return }
+                self.requestPreview(pose,samples:32)
+            }
+            settleView = work
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.16,execute:work)
+        }
+    }
+    func undoView(_ redo:Bool = false) {
+        endViewGesture()
+        guard let viewport, redo ? canRedoView : canUndoView else { return }
+        let pose = redo ? viewSteps[viewIndex].to : viewSteps[viewIndex-1].from
+        do {
+            // The empty move copies the exact lens into a fresh request.
+            // An older refinement of the same angle cannot publish into it.
+            let restored = try viewport.move(from:pose,options:[:])
+            viewIndex += redo ? 1 : -1
+            showPose(restored,dragging:false)
         } catch { self.error = error.localizedDescription }
     }
     func resetView() {
@@ -617,6 +670,9 @@ final class Workspace: ObservableObject {
         }
         historyChangedInView = false
         detachViewport()
+        viewDrag = nil
+        viewSteps.removeAll()
+        viewIndex = 0
         viewPose = nil
         exploring = false; viewImage = nil; viewElapsed = 0
         pass = savedPass; zoom = savedZoom; pan = savedPan
@@ -795,7 +851,13 @@ final class Workspace: ObservableObject {
         }
     }
     func undo(_ redo: Bool = false) {
-        guard redo ? canRedo : canUndo else { return }
+        endViewGesture()
+        if hasViewHistory { undoView(redo) }
+        else { undoScene(redo) }
+    }
+    func undoScene(_ redo: Bool = false) {
+        guard !loading, (redo ? redoAction : undoAction) != nil else { return }
+        endViewGesture()
         if surfaceDraft != nil {
             surfaceCheck?.cancel(); surfaceCheck = nil; surfaceGeneration += 1
             surfaceDraft = nil; renderAfterSurface = false

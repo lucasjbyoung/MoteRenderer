@@ -115,12 +115,12 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             try await Task.sleep(nanoseconds:950_000_000)
         }
     }
-    func historyKey(redo:Bool = false,text:Bool = false) throws {
+    func historyKey(_ action:String = "Apply Hair",redo:Bool = false,text:Bool = false) throws {
         guard let menu = NSApp.mainMenu, let edit = menu.item(withTitle:"Edit")?.submenu else {
             throw AppError("Missing Edit menu")
         }
         edit.update()
-        let label = redo ? "Redo Apply Hair" : "Undo Apply Hair"
+        let label = (redo ? "Redo " : "Undo ") + action
         if !text {
             try require(edit.item(withTitle:label)?.isEnabled == true,"Unavailable " + label + " menu item")
         }
@@ -129,6 +129,72 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:app.window.windowNumber,context:nil,
             characters:z,charactersIgnoringModifiers:z,isARepeat:false,keyCode:6)!
         try require(menu.performKeyEquivalent(with:event),label+" shortcut")
+    }
+    func checkViewHistory(_ original:MRImage) async throws {
+        // The reported case starts with unedited Reeds. An orbit alone
+        // must enable Edit > Undo, even with no scene undo stack.
+        let inspector = model.showRight
+        model.showRight = false
+        model.explore()
+        try await wait("initial view") { model.viewImage?.samples == 256 }
+        let initial = model.viewImage!, camera = model.viewPose!
+        try require(!model.canUndo && !model.canRedo && model.shot.materials.count == 2,"Dirty initial view")
+        guard let surface = film(in:app.window.contentView!) else { throw AppError("Missing view") }
+        let rect = surface.convert(surface.bounds,to:nil)
+        let start = Date()
+        for (kind,offset) in [(NSEvent.EventType.leftMouseDown,0.0),(.leftMouseDragged,20.0),
+                              (.leftMouseDragged,55.0),(.leftMouseUp,55.0)] {
+            let event = NSEvent.mouseEvent(with:kind,location:NSPoint(x:rect.midX+offset,y:rect.midY+offset/2),
+                modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:app.window.windowNumber,
+                context:nil,eventNumber:0,clickCount:1,pressure:1)!
+            NSApp.postEvent(event,atStart:false)
+        }
+        try await wait("Reeds orbit") { model.canUndoView && model.viewImage !== initial && model.viewImage?.samples == 256 }
+        let orbit = model.viewImage!, angle = model.viewPose!
+        try require(orbit.rgba != initial.rgba && !model.modified && model.undoAction == nil,"Orbit edited the scene")
+        let dragTime = -start.timeIntervalSinceNow
+        try await mark("OrbitHistory")
+        let beginUndo = Date()
+        try historyKey("Orbit")
+        try require(!model.canUndo && model.canRedo && !model.modified,"A drag must be one action")
+        try await wait("orbit undo") { model.viewImage !== orbit && model.viewImage?.samples == 256 }
+        let restored = model.viewImage!
+        let undoTime = -beginUndo.timeIntervalSinceNow
+        try require(restored.rgba == initial.rgba && restored.geometry == initial.geometry &&
+                    NSDictionary(dictionary:camera.camera).isEqual(to:model.viewPose!.camera),"Orbit undo changed the image")
+        let beginRedo = Date()
+        try historyKey("Orbit",redo:true)
+        try await wait("orbit redo") { model.viewImage !== restored && model.viewImage?.samples == 256 }
+        try require(model.viewImage?.rgba == orbit.rgba && model.viewImage?.geometry == orbit.geometry &&
+                    NSDictionary(dictionary:angle.camera).isEqual(to:model.viewPose!.camera),"Orbit replay changed the image")
+        print(String(format:"Free view Reeds 256 spp drag %.2f ms undo %.2f ms redo %.2f ms",
+                     dragTime*1000,undoTime*1000,-beginRedo.timeIntervalSinceNow*1000))
+        model.moveView(["pan_x":0.02])
+        let pan = model.viewPose!
+        for scale in [0.95,0.9,0.85] { model.moveView(["dolly":scale],from:pan,dragging:true) }
+        model.endViewGesture()
+        try historyKey("Dolly")
+        try require(NSDictionary(dictionary:pan.camera).isEqual(to:model.viewPose!.camera),"Pinch did not coalesce")
+        try historyKey("Pan")
+        try historyKey("Orbit")
+        model.resetView()
+        try require(model.canRedo && !model.canUndo,"No-op reset cleared redo")
+        try historyKey("Orbit",redo:true)
+        model.frameView()
+        try require(!model.canRedo,"New framing retained stale redo")
+        model.resetView()
+        try historyKey("Reset View")
+        try historyKey("Framing")
+        try await wait("rapid view changes") { model.viewImage?.rgba == orbit.rgba && model.viewImage?.samples == 256 }
+        try require(model.viewImage?.geometry == orbit.geometry,"Rapid view history lost picking")
+        for _ in 0..<35 { model.moveView(["yaw":1.0]) }
+        for _ in 0..<32 { model.undo() }
+        try require(!model.canUndo && model.canRedo,"View history limit")
+        model.leaveView()
+        model.showRight = inspector
+        try require(!model.canUndo && !model.canRedo && !model.modified && model.frame === original,
+                    "View history leaked into scene")
+        print("Reeds unedited orbit, native undo, redo and exact view history PASS")
     }
     func checkTextHistory() throws {
         let field = NSTextField(frame:NSRect(x:8,y:8,width:100,height:24))
@@ -156,24 +222,32 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try require(model.viewImage?.rgba == hair.rgba,"Hair in free view")
         let start = model.viewImage
         model.moveView(["yaw":8])
+        try historyKey("Orbit")
+        try require(model.undoAction == .applyHair(1) && !model.canUndo && model.canRedo,
+                    "View undo reached scene history")
+        try historyKey("Orbit",redo:true)
         try await wait("orbit hair") { model.viewImage !== start && model.viewImage?.samples == 256 }
         let orbit = model.viewImage, pose = model.viewPose
         try await mark("FreeHair")
-        try historyKey()
+        // Click the separate Scene row in the fixed inspector footer.
+        // It keeps the orbit and its history, even after view shortcuts.
+        let sceneButton = NSPoint(x:app.window.frame.width-56,y:app.window.frame.height-110)
+        click(sceneButton.x,sceneButton.y)
         try await wait("free undo") { model.viewImage !== orbit && model.viewImage?.samples == 256 }
         let orange = model.viewImage
         try require(model.exploring && !model.modified && model.viewPose === pose &&
                     model.shot.materials.count == 2 && model.redoAction == .applyHair(1) &&
                     model.completed?.image === hair && orange?.rgba != orbit?.rgba,"Free hair undo")
-        try historyKey(redo:true)
+        click(sceneButton.x,sceneButton.y)
         try await wait("free redo") { model.viewImage !== orange && model.viewImage?.samples == 256 }
         try require(model.viewPose === pose && model.viewImage?.rgba == orbit?.rgba &&
                     model.viewImage?.geometry == orbit?.geometry,"Free hair redo lost pose or image")
         // Exercise a second edit during a pending viewport rebuild.
-        try historyKey()
-        try historyKey(redo:true)
-        try historyKey()
+        model.undoScene()
+        model.undoScene(true)
+        model.undoScene()
         try await wait("rapid history") { model.viewImage?.rgba == orange?.rgba }
+        try require(model.undoTitle == "Undo Orbit","Scene undo discarded orbit history")
         model.resetView()
         try await wait("original pose") { model.viewImage?.samples == 32 }
         try require(model.viewImage?.rgba == original.rgba && model.viewImage?.geometry == original.geometry,
@@ -851,6 +925,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try require(undoWidth.rgba == feather.rgba && undoWidth.geometry == feather.geometry,"Strand undo")
         model.open(folder.appendingPathComponent("reeds.mote"))
         let reeds = try await finished("Reeds")
+        try await checkViewHistory(reeds)
         let pixels = reeds.geometry!.withUnsafeBytes { bytes in
             stride(from:0,to:bytes.count,by:32).filter { offset in
                 bytes.loadUnaligned(fromByteOffset:offset+16,as:UInt32.self)==2 &&

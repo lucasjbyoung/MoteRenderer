@@ -44,7 +44,7 @@ final class FilmView: MTKView {
         guard let model = workspace, let origin else { return }
         let p = location(event)
         let delta = CGSize(width:p.x-origin.x,height:p.y-origin.y)
-        guard hypot(delta.width,delta.height)>=2 else { return }
+        guard (dragged && model.exploring) || hypot(delta.width,delta.height)>=2 else { return }
         dragged = true
         if model.exploring {
             model.moveView(model.gesture.options(delta,bounds.size),from:startPose,dragging:true)
@@ -59,6 +59,7 @@ final class FilmView: MTKView {
     }
     override func mouseUp(with event:NSEvent) {
         defer { origin = nil; startPose = nil }
+        if dragged, startPose != nil { workspace?.endViewGesture() }
         guard let model = workspace, let p = origin, !dragged, let image = source,
               let bytes = image.geometry, !model.comparing, !model.rendering else { return }
         let uv = coordinates(p,bounds.size,model)
@@ -249,7 +250,10 @@ struct CanvasView: View {
                     if startZoom == nil { startZoom = model.zoom }
                     model.zoom = max(1,min(12,(startZoom ?? 1)*factor))
                     clampPan(size)
-                }.onEnded { _ in startZoom = nil; pinchPose = nil })
+                }.onEnded { _ in
+                    if pinchPose != nil { model.endViewGesture() }
+                    startZoom = nil; pinchPose = nil
+                })
                 .onChange(of:fit*backing,initial:true) { old,new in
                     let exact = old != new && model.zoom == model.pixelZoom && model.zoom != 1
                     model.pixelZoom = 1/new

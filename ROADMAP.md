@@ -128,7 +128,8 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 - [x] [Air Finder retest](docs/RESULTS.md#private-preview-6). The tester confirmed the fix for dropping Meridian Motion onto Particles.
 - [ ] Measure [Plume](docs/INTERFACES.md#tapered-strands) at 640 × 400 and 32 spp on the 8 GiB Air. Check the width edit and undo. Preview 8 was confirmed working. Separate timings and ID observations were not supplied.
 - [x] [Preview 9 Air report](docs/RESULTS.md#air-reeds-retest). Tresses took 10.99 s and 9.60 s, then 8.74 s after the Amber edit. Reproduced missing Undo in Free view and discontinuities at Reeds bends. Added scene history routing, labelled controls and [joint shading checks](docs/RESULTS.md#reeds-joint-shading).
-- [ ] Confirm undo and redo from the inspector and Free view, and check the three Reeds joints on the Air with preview 10.
+- [x] [Explore history](docs/RESULTS.md#explore-history). Preview 10 on the Air exposed a disabled Undo after orbiting an unedited scene. Keep view changes separate from scene history and restore exact poses. Keep the view controls accessible with the inspector hidden.
+- [ ] Confirm preview 11 on the Air. Start with unchanged Reeds, orbit once and check Undo Orbit and Redo Orbit. Then apply Hair and verify the separate scene buttons and the three Reeds joints.
 - [x] [Batch Metal mesh builds and reuse unchanged meshes](docs/RESULTS.md#metal-mesh-builds) when moving objects or changing visibility. Verify fresh versus cached colour and picking.
 - [x] Compare [all four presets on Atelier](docs/RESULTS.md#atelier-render-presets) at 960 × 600. Measure pilot cost, total render time, raw replay and error against an independent seed.
 - [ ] Measure error near glass and on the surrounding floor at equal render time. Compare adaptive allocation to fixed budgets across multiple seeds before changing defaults.

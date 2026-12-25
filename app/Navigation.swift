@@ -37,6 +37,9 @@ struct NavigationControls: View {
                 }
             }.padding(3).background(Theme.canvas,in:RoundedRectangle(cornerRadius:7))
             Tool("viewfinder","Frame selection or scene (F)") { model.frameView() }
+            if !model.showRight {
+                ViewHistoryButtons(model:model).frame(width:240)
+            }
             Spacer(minLength:2)
             Button("Return") { model.leaveView() }.buttonStyle(.plain).font(Theme.label)
                 .help("Return to the render camera (Esc)")
@@ -46,6 +49,27 @@ struct NavigationControls: View {
                     .background(Theme.selected,in:RoundedRectangle(cornerRadius:6))
             }.buttonStyle(.plain).disabled(model.viewPose == nil).help("Set the render camera to this view")
         }.padding(.horizontal,13).frame(height:45).background(Theme.base)
+    }
+}
+
+struct ViewHistoryButtons: View {
+    @ObservedObject var model: Workspace
+    var body: some View {
+        HStack(spacing:8) {
+            viewButton(model.viewUndoTitle,"arrow.uturn.backward","⌘Z",model.canUndoView) {
+                model.undoView()
+            }
+            viewButton(model.viewRedoTitle,"arrow.uturn.forward","⇧⌘Z",model.canRedoView) {
+                model.undoView(true)
+            }
+        }
+    }
+    func viewButton(_ title:String,_ icon:String,_ shortcut:String,_ enabled:Bool,action:@escaping () -> Void) -> some View {
+        Button(action:action) {
+            Label(title,systemImage:icon).font(Theme.label).lineLimit(1).minimumScaleFactor(0.88)
+                .frame(maxWidth:.infinity).frame(height:29).well().contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(enabled ? Theme.accent : Theme.muted)
+            .disabled(!enabled).help(enabled ? title+" ("+shortcut+")" : title+" view change")
     }
 }
 
@@ -63,6 +87,7 @@ struct NavigationInspector: View {
                 }.buttonStyle(.plain).foregroundStyle(Theme.subtle)
                     .help("Start again from the render camera")
             }.padding(.horizontal,16).frame(height:45)
+            ViewHistoryButtons(model:model).padding(.horizontal,14).padding(.bottom,12)
             Rule()
             ScrollView {
                 VStack(spacing:0) {
@@ -105,10 +130,26 @@ struct NavigationInspector: View {
                 }
             }
             Rule()
-            SceneHistory(model:model)
-            Text("Undo and Redo change the scene. Use View sets the camera. Return keeps the original camera.")
+            if model.undoAction != nil || model.redoAction != nil {
+                HStack(spacing:12) {
+                    Text("Scene").font(Theme.section).foregroundStyle(Theme.muted)
+                    Spacer()
+                    if let action = model.undoAction {
+                        Button { model.undoScene() } label: {
+                            Label(action == .change ? "Undo" : "Undo Hair",systemImage:"arrow.uturn.backward")
+                        }.help("Undo "+action.name+" at this angle")
+                    }
+                    if let action = model.redoAction {
+                        Button { model.undoScene(true) } label: {
+                            Label(action == .change ? "Redo" : "Redo Hair",systemImage:"arrow.uturn.forward")
+                        }.help("Redo "+action.name+" at this angle")
+                    }
+                }.buttonStyle(.plain).font(Theme.label).foregroundStyle(Theme.subtle)
+                    .disabled(model.loading).padding(.horizontal,16).frame(height:38)
+            }
+            Text("Use View sets the render camera. Return discards view changes.")
                 .font(.system(size:12)).foregroundStyle(Theme.muted).lineSpacing(2)
-                .fixedSize(horizontal:false,vertical:true).padding(.horizontal,16).padding(.bottom,14)
+                .fixedSize(horizontal:false,vertical:true).padding(.horizontal,16).padding(.vertical,12)
         }.frame(width:270).background(Theme.base)
     }
     func frameButton(_ title:String,_ icon:String,action:@escaping () -> Void) -> some View {

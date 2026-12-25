@@ -13,7 +13,7 @@ Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mo
 | Toggle outline, inspector, examples | ⌘1, ⌘2, ⌘3 |
 | Fit, actual display pixels | ⌘0, ⌘9 |
 | Enter or leave Explore, frame object or scene | ⌘4, F |
-| Undo, redo scene or setting edits | ⌘Z, ⇧⌘Z |
+| Undo, redo view movements or scene edits | ⌘Z, ⇧⌘Z |
 | Save scene as, export PNG, export EXR if available | ⇧⌘S, ⌘S, ⌘E |
 | Switch light and dark appearance | ⇧⌘L |
 
@@ -82,7 +82,9 @@ Click **Explore** or press ⌘4. During a render, choose **Keep Rendering** or *
 
 The preview uses Metal even with CPU selected for final rendering. It caps the longer side at 640 pixels, takes two samples per pixel during motion and refines to 256 when stationary. The time in the footer measures the latest update through UI publication. Geometry picking resumes at 32 samples. **Return** or Escape restores the render and image transform. **Use View** applies a moved camera in one undoable edit and respects Live updates. An unchanged view adds no camera edit. **Set & Render** (⌘R) applies it and renders immediately. Exports still use the completed film or the committed camera.
 
-**Undo** (⌘Z) and **Redo** (⇧⌘Z) in the inspector and Edit menu operate on scene history in both views. While editing text, the shortcuts operate on that field. In Free view, undoing an edit rebuilds the preview at the current angle. The **Last render** reference remains the last completed camera image. **Reset view** returns to the render camera within Explore. If **Live updates** is on, the camera render refreshes when you leave Explore after a history change. Otherwise, choose **Render** to update it.
+**View history.** Rotate the image and release. Choose **Edit → Undo Orbit** (⌘Z) or **Redo Orbit** (⇧⌘Z). The buttons are at the top of the Explore inspector. Hide the inspector with ⌘2 to move them into the toolbar. Each drag, pinch, fine adjustment, framing action or **Reset view** takes one step if it changes the pose. A new move replaces any undone moves. Explore remembers up to 32 steps until you leave.
+
+**Scene history.** Before the first move, the Edit menu and shortcuts still act on the scene. Once you move, the shortcuts stay with view history until you leave Explore, even if you undo every move. A focused text field keeps its own shortcuts. To restore a material at the current angle, choose **Undo Hair** or **Redo Hair** in the **Scene** row at the bottom of the inspector. Other scene edits use **Undo** and **Redo** in that row. These actions rebuild the preview without clearing view history. **Last render** remains the last completed camera image. With **Live updates** enabled, leaving Explore after a scene change refreshes that image. Otherwise, choose **Render** to update it.
 
 On an unchanged scene, camera motion reuses prepared buffers and resets accumulation. The [benchmarks](RESULTS.md#camera-only-restarts) separate this saving from Metal kernel time. Camera-dependent refinement and displaced geometry require new setup.
 
