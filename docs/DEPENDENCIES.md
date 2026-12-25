@@ -4,6 +4,8 @@ Engineering inventory for the public source tree. [Original source licences](../
 
 ## Active build
 
+The Meridian demo uses original geometry, animation, surfaces and lighting made for Mote. No downloaded model, HDRI, photo, font or texture is required. It uses the existing isolated Blender build and adapter. For a local silent playback copy only, the developer used a separately installed [FFmpeg](https://ffmpeg.org/) 9.1 command line. It is optional and no encoder, codec library or movie is bundled with Mote.
+
 The optional scene converter runs a separately installed Blender 5.3.1 (6dba84d904e6) with its bundled Python, NumPy and zlib in a fresh offline process. It uses the existing GPL-3.0-or-later [Blender adapter](../blender/mote_engine.py). Use trusted files only. Disabling automatic scripts is a precaution and does not sandbox asset resolution. Never include Blender, its bundled importers, private tests, converted commercial geometry or their renders in source control.
 
 For packed arrays use the Apple SDK’s system libz. Local Xcode SDK zlib.h reports 1.2.12, copyright Jean-loup Gailly and Mark Adler, under the [zlib licence](https://zlib.net/zlib_license.html). Reviewed the header’s notice. Link dynamically, keep upstream code and SDK headers out of this tree. The SDK header version does not identify the runtime implementation.

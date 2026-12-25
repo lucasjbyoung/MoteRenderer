@@ -2,7 +2,9 @@
 
 Apple Silicon renderer for macOS. The CPU reference and Metal ray tracer share a host-independent scene and transport implementation. Tested locally in Blender 5.3.1 and upstream OpenUSD 26.05 including usdview and usdrecord. An earlier delegate revision compiled and linked against Houdini 22.0.508’s bundled USD. Running it in Solaris requires an eligible licence. Maya requires a matching installation and devkit. This is a development build. Binary releases are still under review.
 
-The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift and RenderMan capabilities from Mote measurements.
+The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift, RenderMan, V-Ray, Arnold and OctaneRender capabilities from Mote measurements. See the [animation and production shot specification](docs/SHOTS.md) for the proposed build order.
+
+Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two standalone Mote scenes. With Blender installed and `build/mote-render` built, run `python3 bench/meridian.py`. The printed folder contains the Blender launcher and both snapshots. Add `--stills` for finished images or `--movie` for the Blender frame range and optional local FFmpeg playback copy.
 
 Render on the Mac in the [standalone app](#standalone-macos-app) or [from the CLI](#render-a-scene). Both use the same renderer and scene snapshots.
 
@@ -55,7 +57,7 @@ Copyright 2026 Mote Renderer contributors. The original renderer core and suppor
 
 The following five scripts use Blender’s Python API and are licensed separately under the [GNU General Public License, version 3 or later](LICENSES/GPL-3.0-or-later.txt) (`GPL-3.0-or-later`).
 
-- [Render engine](blender/mote_engine.py) and [Atelier demonstration](blender/atelier.py)
+- [Render engine](blender/mote_engine.py) and [Atelier and Meridian Blender builder](blender/atelier.py)
 - [Integration tests](tests/blender.py) and [viewport tests](tests/atelier_view.py)
 - [Cycles comparison](bench/cycles.py)
 

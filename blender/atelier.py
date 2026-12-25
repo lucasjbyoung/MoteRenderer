@@ -2,10 +2,10 @@
 # Copyright 2026 Mote Renderer contributors
 # Distributed without warranty. See LICENSES/GPL-3.0-or-later.txt.
 
-"""Build a local Blender demonstration and compare the saved .blend with native Metal.
+"""Isolated Blender construction and film checks for two original demonstrations.
 
-Run via python3 blender/atelier.py from the checkout after building mote-render.
-Only the original Atelier fixture is supported here. This is not a general importer.
+After building mote-render run python3 blender/atelier.py for Atelier or
+python3 bench/meridian.py for Meridian. This is not a general importer.
 """
 import json
 import math
@@ -177,9 +177,191 @@ def compare(out):
     print("Atelier comparison PASS", flush=True)
 
 
+
+class Stage:
+    """Construct linked, editable Blender objects for the Meridian study."""
+    def __init__(self, scene):
+        self.scene = scene
+        self.groups = {}
+        self.materials = {}
+        self.meshes = {}
+
+    def material(self, name, rgb, metal=False, rough=.3, absorption=None):
+        import bpy
+        m = bpy.data.materials.new(name)
+        self.materials[name] = m
+        m.diffuse_color = (*rgb,1)
+        nodes = m.node_tree.nodes
+        shader = nodes["Principled BSDF"]
+        if absorption is None:
+            shader.inputs["Base Color"].default_value = m.diffuse_color
+            shader.inputs["Metallic"].default_value = float(metal)
+            shader.inputs["Roughness"].default_value = rough
+            m.metallic, m.roughness = float(metal), rough
+        else:
+            nodes.remove(shader)
+            glass = nodes.new("ShaderNodeBsdfGlass")
+            glass.inputs["Roughness"].default_value = 0
+            glass.inputs["IOR"].default_value = 1.49
+            volume = nodes.new("ShaderNodeVolumeAbsorption")
+            volume.location = (0,-240)
+            volume.inputs["Density"].default_value = max(absorption)
+            volume.inputs["Color"].default_value = [1-c/max(absorption) for c in absorption]+[1]
+            output = nodes["Material Output"]
+            m.node_tree.links.new(glass.outputs[0], output.inputs["Surface"])
+            m.node_tree.links.new(volume.outputs[0], output.inputs["Volume"])
+
+    def mesh(self, name, verts, faces, smooth=False):
+        import bpy
+        block = bpy.data.meshes.new(name)
+        block.from_pydata(verts, [], faces)
+        block.update()
+        if smooth:
+            for polygon in block.polygons:
+                polygon.use_smooth = True
+        block.materials.append(None)
+        self.meshes[name] = block
+
+    def add(self, group, name, mesh, surface, pos=(0,0,0), rot=(0,0,0), scale=1, parent=None):
+        import bpy
+        if group not in self.groups:
+            self.groups[group] = bpy.data.collections.new(group)
+            self.scene.collection.children.link(self.groups[group])
+        obj = bpy.data.objects.new(name,self.meshes[mesh] if mesh else None)
+        self.groups[group].objects.link(obj)
+        if mesh:
+            obj.material_slots[0].link = 'OBJECT'
+            obj.material_slots[0].material = self.materials[surface]
+        else:
+            obj.empty_display_size = .16
+        obj.parent = parent
+        obj.location, obj.rotation_euler = pos, rot
+        obj.scale = scale if isinstance(scale,tuple) else (scale,)*3
+        return obj
+
+    def spin(self, obj, values):
+        obj.rotation_mode = 'QUATERNION'
+        for frame, value in values:
+            obj.rotation_quaternion = value
+            obj.keyframe_insert(data_path="rotation_quaternion",frame=frame)
+        # Explicit linear segments keep an orbit moving through the loop seam.
+        action = obj.animation_data.action
+        for layer in action.layers:
+            for strip in layer.strips:
+                for bag in strip.channelbags:
+                    for curve in bag.fcurves:
+                        for key in curve.keyframe_points:
+                            key.interpolation = 'LINEAR'
+
+    def light(self, name, pos, aim, size, rgb, energy):
+        import bpy
+        from mathutils import Vector
+        lamp = bpy.data.lights.new(name,'AREA' if aim else 'POINT')
+        lamp.energy, lamp.color, lamp.normalize = energy, rgb, True
+        obj = bpy.data.objects.new(name,lamp)
+        self.scene.collection.objects.link(obj)
+        obj.location = pos
+        if aim:
+            lamp.shape = 'RECTANGLE'
+            lamp.size, lamp.size_y = size
+            obj.rotation_euler = (Vector(aim)-obj.location).to_track_quat('-Z','Y').to_euler()
+        else:
+            lamp.shadow_soft_size = size
+
+    def camera(self, pos, aim, focal, stop, focus):
+        import bpy
+        from mathutils import Vector
+        camera = bpy.data.cameras.new("Meridian")
+        camera.lens, camera.sensor_fit = focal, 'HORIZONTAL'
+        camera.clip_start = .02
+        camera.passepartout_alpha = 1
+        camera.dof.use_dof = True
+        camera.dof.aperture_fstop = stop
+        obj = bpy.data.objects.new("Meridian",camera)
+        self.scene.collection.objects.link(obj)
+        obj.location = pos
+        obj.rotation_euler = (Vector(aim)-obj.location).to_track_quat('-Z','Y').to_euler()
+        camera.dof.focus_distance = (Vector(focus)-obj.location).dot((Vector(aim)-obj.location).normalized())
+        self.scene.camera = obj
+
+
+def meridian(out, step):
+    import bpy
+    import runpy
+    if not bpy.app.factory_startup or not bpy.app.background:
+        raise RuntimeError("Use the isolated Meridian launcher")
+    scene = bpy.context.scene
+    render = scene.render
+    if step == "build":
+        if bpy.data.filepath:
+            raise RuntimeError("A fresh scene is required")
+        for obj in list(scene.objects):
+            bpy.data.objects.remove(obj,do_unlink=True)
+        scene.world = None
+        scene.frame_start, scene.frame_end, render.fps = 1,96,24
+        scene.unit_settings.scale_length = .1
+        runpy.run_path(str(ROOT/"fixtures/meridian.py"))["create"](Stage(scene))
+        render.engine = "MOTE"
+        render.resolution_x, render.resolution_y, render.resolution_percentage = 1600,960,100
+        render.use_compositing = False
+        render.filepath = "//Meridian-####"
+        render.image_settings.file_format = "PNG"
+        render.image_settings.color_mode = "RGB"
+        scene.view_settings.view_transform = 'AgX'
+        scene.mote_samples, scene.mote_seed, scene.mote_preview_samples = 128,42,8
+        scene.frame_set(1)
+        for screen in bpy.data.screens:
+            for area in screen.areas:
+                if area.type == 'VIEW_3D':
+                    area.spaces.active.region_3d.view_perspective = 'CAMERA'
+                    area.spaces.active.region_3d.view_camera_zoom = 18
+                    area.spaces.active.overlay.show_overlays = False
+                    area.spaces.active.shading.color_type = 'MATERIAL'
+        bpy.ops.wm.save_as_mainfile(filepath=str(out/"Meridian.blend"))
+        return
+    width, height, samples = (int(os.environ[key]) for key in ("MERIDIAN_W","MERIDIAN_H","MERIDIAN_SPP"))
+    render.resolution_x, render.resolution_y = width, height
+    scene.mote_samples = samples
+    if step == "export":
+        api = runpy.run_path(str(ADAPTER))
+        graph = bpy.context.evaluated_depsgraph_get()
+        camera = graph.scene_eval.camera
+        projection = camera.calc_matrix_camera(graph,x=width,y=height)
+        data = api["snapshot"](graph)
+        data.update(width=width,height=height,camera=api["camera_frame"](
+            camera.matrix_world,projection,scene.unit_settings.scale_length,camera.data))
+        (out/"Meridian.mote").write_text(json.dumps(data,allow_nan=False,separators=(",",":")))
+    elif step == "linear":
+        render.image_settings.file_format = "OPEN_EXR"
+        render.image_settings.color_mode, render.image_settings.color_depth = "RGBA","32"
+    elif step == "compare":
+        import numpy as np
+        def frame(number):
+            image = bpy.data.images.load(str(out/f"Linear-{number:04d}.exr"))
+            assert tuple(image.size)==(width,height)
+            pixels = np.empty(width*height*4,np.float32)
+            image.pixels.foreach_get(pixels)
+            assert np.isfinite(pixels).all()
+            return pixels.reshape(height,width,4)[::-1]
+        start, quarter, end = (frame(i) for i in (1,25,97))
+        reference = np.fromfile(out/"Meridian-render/frame.rgba",np.float32).reshape(height,width,4)
+        assert np.array_equal(start,reference), "Blender EXR differs from the native film"
+        delta = np.linalg.norm(quarter[:,:,:3]-start[:,:,:3])
+        norm = np.linalg.norm(start[:,:,:3])
+        seam = np.linalg.norm(end[:,:,:3]-start[:,:,:3])
+        print(f"Meridian linear L2 at frames 25 and 97 against frame 1: {delta/norm:.9g}, {seam/norm:.9g}")
+        assert norm>0 and delta>0
+        assert np.array_equal(start,end), "Loop endpoint changed the linear film"
+        print("Meridian Blender to CLI PASS")
+    elif step != "movie":
+        raise ValueError(step)
+
+
 if __name__ == "__main__":
     if "bpy" not in sys.modules:
         driver()
+    elif os.environ.get("MOTE_MERIDIAN"):
+        meridian(Path(os.environ["MOTE_MERIDIAN"]),os.environ["MOTE_STEP"])
     elif os.environ.get("MOTE_STEP") == "build":
         build(Path(os.environ["MOTE_ATELIER"]))
     elif os.environ.get("MOTE_STEP") == "render":

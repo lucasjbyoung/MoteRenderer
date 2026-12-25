@@ -1,12 +1,12 @@
 # Production feature and quality targets
 
-Updated 2026-12-24. The target is the combined creative range of Redshift and RenderMan, with full programmatic control in Mote. Use the [vendor comparison](FEATURES.md) for documented functionality, [test record](RESULTS.md) for observed Mote behaviour and [interfaces](INTERFACES.md) for the usable subset. This is a development backlog. No commercial renderer has been measured. There is no defensible completion percentage.
+Updated 2026-12-25. The target is the combined creative range of Redshift, RenderMan, V-Ray, Arnold and OctaneRender, with full programmatic control in Mote. The [shot specification](SHOTS.md) sets the next sequence of changes and defines tests for time, filters, hair, particles, cloth, volumes and caustics. Use the [vendor comparison](FEATURES.md) for documented functionality, [test record](RESULTS.md) for observed Mote behaviour and [interfaces](INTERFACES.md) for the usable subset. This is a development backlog. No commercial renderer has been measured. There is no defensible completion percentage.
 
-Track Redshift 2027.1 production, interactive and host-specific options separately. Track RenderMan 28 RIS and XPU separately using the [engine differences](https://renderman.atlassian.net/wiki/spaces/REN28/pages/1390240257/XPU%2BFeatures%2Band%2BLimitations). For example, an XPU limitation on baking does not remove RIS baking from the target. An XPU performance comparison would require another platform. Report such results separately from same-Mac measurements. Recheck versions before benchmarking. The targets below combine documented workflows with proposed Mote improvements. Individual rows do not imply both products offer every control.
+Track Redshift 2027.1 production, interactive and host-specific options separately. Track RenderMan 28 RIS and XPU separately using the [engine differences](https://renderman.atlassian.net/wiki/spaces/REN28/pages/1390240257/XPU%2BFeatures%2Band%2BLimitations). For example, an XPU limitation on baking does not remove RIS baking from the target. An XPU performance comparison would require another platform. Report such results separately from same-Mac measurements. Recheck versions before benchmarking. The targets below combine documented workflows with proposed Mote improvements. Individual rows do not imply each product offers every control.
 
 ## What remains
 
-**Partial** means a narrower implementation exists. **Open** means the requested workflow is missing. **Gated** means host evidence needs a licence or installation. All quality comparisons with either vendor are outstanding. The test column describes future acceptance work, including failure cases.
+**Partial** means a narrower implementation exists. **Open** means the requested workflow is missing. **Gated** means host evidence needs a licence or installation. All quality comparisons with these five vendors are outstanding. The test column describes future acceptance work, including failure cases.
 
 | Area and current state | Remaining features and control depth | Evidence to collect |
 |---|---|---|
@@ -33,7 +33,7 @@ Track Redshift 2027.1 production, interactive and host-specific options separate
 | Stylisation and baking · open | Toon ramps, outlines, hatching, pattern/display filters, texture-space material and lighting bakes, atlas seams, dilation and projections | Animated line continuity, UV island leakage and reprojected bake error |
 | [Standalone macOS app](../ROADMAP.md#standalone-macos-app) · [partial, presets, OpenPBR controls, free camera](RESULTS.md#render-presets-and-material-editing), [native and Blender interchange](RESULTS.md#large-scene-interchange) | Large production files, richer materials and relinking, animated cameras, multiple documents and delivery | Preserve native reference, CLI and MCP replay and first drawable timings. Test independent exports, large scenes and accessible controls |
 | Interactive workflow · partial, app presets, picking, undo and wipe, Blender and usdview tests | Progressive live refinement, incremental dirty updates, regions, pixel and sample inspection, history/wipe, AOV solo, light mixer, picking, presets, undo, render diagnostics and preview/final consistency | First useful pixel, edit-to-image latency, cancellation, rapid edit bursts, stale-frame rejection, teardown |
-| Production scale · partial, local jobs | Memory budgets, streaming, tiling, pressure recovery, bounded queues, GPU profiling, checkpoint/resume, frame ranges, asset collection, scheduler integration and distributed work | Sustained animated scene, peak unified memory, interrupted vs uninterrupted pixels, missing assets, reproducible retries |
+| Production scale · partial, local jobs and [Blender-driven frames](MERIDIAN.md) | Memory budgets, streaming, tiling, pressure recovery, bounded queues, GPU profiling, checkpoint/resume, frame ranges, asset collection, scheduler integration and distributed work | Sustained animated scene, peak unified memory, interrupted vs uninterrupted pixels, missing assets, reproducible retries |
 | Host delivery · partial or gated | Rich USD materials, collections, time samples and render products, Hydra scene updates, Blender node and property coverage, Solaris/husk, Maya viewport, final and batch. Independent packages and ABI matrices | Load, edit, undo, save, reopen, cancel, unload, compare actual Metal images and logs per host/build and mode |
 | Automation · partial, portable render presets, standalone snapshots and frozen USD imports | Full asset, graph, animation, render-product and live-host tools, preset diffs, persisted versions, subscriptions, diagnostics, batch scheduling and resumable output | Discover and exercise every writable field and action through MCP. Compare direct, host and MCP results and failures |
 
@@ -58,10 +58,10 @@ For example, the present glass tests establish attenuation for selected slab thi
 
 ## Suggested build order
 
-1. Surface attributes, tangent frames, texture footprints, filtered tiles and colour transforms. These unlock meaningful material and quality comparisons.
-2. Typed material graphs and layered surfaces, filtered HDR lighting, adaptive sampling quality and error calibration. Maintain transport stress tests for nested glass, caustics and energy loss throughout.
-3. Motion, deformation, subdivision, displacement, curves, character shading, instancing and sparse media. Extend AOVs, IDs, temporal tests and memory measurements with each family.
-4. Production compositing, denoise, interactive and batch recovery, baking, stylisation and scale tests. Keep upstream USD and Blender checks active. Resume gated hosts when eligible.
+1. Start with the [Meridian frame range](MERIDIAN.md). Add native time evaluation, persistent paths, resumable range rendering, frame-level diagnostics and MCP job control.
+2. Integrate shutter samples, filters, per-frame seeds, motion vectors and coverage. Keep reference, texture footprint, colour and memory tests alongside moving images.
+3. Add points and instancers, then grooms and fabric. In the transport work, solve interior boundaries before combining glass and fog. Test focused light separately before enabling any new caustics estimator.
+4. Deliver light separation, deep output, temporal denoising, interactive relighting, recovery and scale tests. Continue the surface and host backlog in parallel where independent. See the [shot specification](SHOTS.md) for acceptance criteria.
 
 The CLI, MCP and host-facing controls advance alongside each implementation. Recheck the [roadmap](../ROADMAP.md) and vendor matrix whenever scope changes.
 

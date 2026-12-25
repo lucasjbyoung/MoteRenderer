@@ -31,6 +31,10 @@ Following [Apple’s guidance on batching independent ray tracing builds](https:
 
 Compare the realised positions, indices and mesh ranges before consulting instance bindings, transforms and effective masks. The cache retains one CPU comparison key. When only instances change, retain the mesh acceleration structures and buffers and create a separate top-level structure. Older renderers keep their own instance structure and metadata. New materials and attributes are bound per snapshot. Geometry checks still run on changed instances. A material that changes displaced positions triggers the full path. See [replay and memory measurements](RESULTS.md#metal-mesh-builds).
 
+### Time ownership
+
+The [Meridian check](MERIDIAN.md) evaluates Blender's dependency graph independently for each frame. It exercises rotations, mesh sharing, host delivery and repeatable single-time snapshots. Do not treat frame numbers as shutter samples or saved v1 scenes as tracks. [Proposed shot evaluation](SHOTS.md) keeps track sampling and stable identities separate from the immutable render snapshot. On a moving path the same shutter time must reach primary, indirect, shadow and light evaluations.
+
 ## Transport notes
 
 - M0 stops after direct conductor or one diffuse continuation. The new integrator follows paths through opaque Lambert, Schlick RGB F0 GGX and rough or smooth dielectric interfaces. One-sided rectangle half edges u,v give area 4|u×v| and solid-angle PDF distance² / (area × emitter cosine). Both explicit and BSDF-hit emission use complementary [power heuristic](https://www.graphics.stanford.edu/papers/combine/) weights. Primary and delta arrivals have full weight. Finite depth still biases the result. The CLI and MCP default to ten scattering events and allow 1–64. Count final emitter arrival even at that limit.

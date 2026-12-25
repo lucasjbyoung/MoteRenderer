@@ -1,0 +1,47 @@
+# Meridian
+
+An original animated astronomical clock for Mote. Look for the two engraved compass roses turning with the blue globe, the brass indexes on the outer dial and the way the glass satellite distorts the arch behind it. The garnet folds and the close strand of gold beads make a foreground for the shallow focus. A second lighting study, **Dawn**, moves in close to the dial.
+
+## Build and open
+
+From an Apple Silicon checkout with the [Blender adapter requirements](INTERFACES.md#blender), run
+
+```sh
+make build/mote-render
+python3 bench/meridian.py
+```
+
+The [driver](../bench/meridian.py) creates a new folder under `build/` and prints its location. It builds the [original scene](../fixtures/meridian.py) in an isolated, offline Blender process, saves the editable file, reopens it and exports the actual evaluated mesh and camera data. It then checks three Blender frame numbers against the native renderer and compares both studies through MCP. It does not touch an open artist session. The generator needs Blender. The exported scene files are self-contained.
+
+- **Open Meridian.command** launches the locally installed Blender with Mote registered before the saved `Meridian.blend` loads. The launcher is specific to this checkout and build directory. The Blender file is the animation source. Select the clock components in the named collections, scrub frames 1–96 at 24 fps and use Render Animation for a sequence. Frame 97 is an extra check on the loop. The default file renders at 1600 × 960, 128 samples, seed 42. Change the output destination before rendering another take.
+- **Meridian.mote** is the opening pose at 960 × 576 for the standalone Mac app and CLI. Open the snapshot directly. Select Draft while moving objects or changing lights, Balanced for a preview and Final for a longer render. The eye beside an object toggles visibility. Try Explore, or save two renders and use the wipe. The Mote scene is static. Opening the Blender file through a generic converter uses a different material and camera translation.
+- **Dawn.mote** is a separate static variant generated from that pose. It has a tighter shifted camera, a warm backlight and homogeneous fog. Glass becomes coloured metal because this renderer rejects solid glass and global fog together. The Blender file retains the glass scene.
+
+To reproduce the two finished stills and a silent four-second movie, run `python3 bench/meridian.py --stills --movie`. Each flag also works alone. The stills use 1920 × 1152 at 1,024 samples. Each `-full` directory retains unfiltered scene-linear RGBA, pinhole geometry, a preview and optional EXRs. Each `-display` directory contains the AgX PNG with the optional Metal HDR denoiser at 85% for Meridian and 90% for Dawn. Normal app previews use a different display transform. The movie uses Blender's animation command, Mote Metal, 960 × 576 at 128 samples and Blender AgX. Its 96 PNGs are preserved alongside the H.264 playback copy. The optional encoder needs a separate local FFmpeg with libx264. No frame interpolation or post-render motion blur.
+
+## Control through MCP
+
+Set `DIR` to the printed folder. Each snapshot is about 9.3 MiB. The following session explicitly increases the default 8 MiB limit and permits the full-resolution film.
+
+```sh
+python3 tools/mote_mcp.py --scene "$DIR/Meridian.mote" --scene "$DIR/Dawn.mote" \
+  --max-scene-mib 16 --max-pixels 2211840 --enable-finishing
+```
+
+Use these [tool arguments](INTERFACES.md#mcp) in a client. Wait for completion and substitute the returned job and revision numbers. The smoke test uses smaller raw comparisons.
+
+| Tool | Arguments or goal |
+| --- | --- |
+| `mote_describe` | `{"section":"snapshot"}` for camera, medium, lights, materials and geometry |
+| `mote_render` | `{"scene":"Meridian","backend":"metal","spp":128,"seed":42,"aovs":"geometry","format":"raw"}` |
+| `mote_status` and `mote_output` | Use the returned job. Read `rgba` and `geom` in pages. |
+| `mote_edit` | `{"scene":"Dawn","revision":0,"changes":[{"op":"replace","path":"/medium/extinction","value":0.04}]}` |
+| `mote_render` and `mote_compare` | Render the original and revised Dawn with identical settings. Compare their linear films using the job IDs. |
+
+The server can render and edit a registered snapshot. Today the Blender host owns the clock animation and the driver builds the sequence. The proposed [time-aware API](SHOTS.md#automation-and-handoff) is separate work.
+
+## Reading the image
+
+The scene contains 46 mesh prototypes, 1,372 instances and seven lights. Particle-like glints are small mesh instances. The cloth is a sampled surface with authored folds, without a fabric solver. The clock is decorative, with interpenetrating trim and inset parts. Mechanical clearances, collision dynamics, accurate orbital periods and calibrated photometry are outside this example. The shot exercises reflective conductors, glass absorption, depth of field, area lighting, geometric instancing and subpixel sampling. It makes a useful regression for thin features and moving highlights. It does not establish groom, motion-blur, sparse volume or caustic-solver support.
+
+[Measured runs and limitations](RESULTS.md#meridian) · [Asset provenance](DEPENDENCIES.md#active-build) · [Production targets](SHOTS.md)

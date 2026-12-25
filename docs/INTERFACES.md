@@ -431,6 +431,8 @@ Use add at `/textures` to create a one-image array, or add at `/textures/-` to a
 
 ## Blender
 
+For a real frame sequence see [Meridian](MERIDIAN.md). Blender owns the keys, scene evaluation and file numbering. Each Mote final render is one instantaneous exposure. Native snapshot imports, CLI jobs and current MCP revisions each represent one pose. [Range jobs and shutter integration](SHOTS.md) are proposed.
+
 Built and tested with arm64 Blender 5.3.1, build 6dba84d904e6, Python 3.13.13 and NumPy 2.3.4. Use an isolated session, then select **Mote** in Render Properties. Use supported normalized point or sun lamps, full-spread area lights or a supported World. Set Samples, Viewport Samples and Seed in the Mote Metal panel. A nonzero Final Noise Target enables adaptive sampling on final and batch renders and reveals minimum and pilot settings. The viewport retains its own fixed budget. Use Rendered shading in perspective view and Render Image for the final.
 
 ```sh
