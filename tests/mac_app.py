@@ -30,7 +30,12 @@ def window(work):
     texture["extensions"] = {"KHR_texture_transform":dict(scale=[-.75,.8],offset=[.8,.15],rotation=.15)}
     cards.write_text(json.dumps(scene))
     shutil.copyfile(root / "fixtures/studio.usda", work / "studio.usda")
-    shutil.copyfile(root / "fixtures/pennant.mote", work / "pennant.mote")
+    # The same app check opens the authored playhead and steps to 2.5.
+    # For a long shot use the optional 480x288 Meridian Motion bake.
+    deformation = root / "fixtures/pennant.mote"
+    if "--meridian" in sys.argv:
+        deformation = Path(sys.argv[sys.argv.index("--meridian")+1]).resolve(strict=True)
+    shutil.copyfile(deformation, work / "pennant.mote")
     if "openpbr=1" in subprocess.check_output([cli, "info"], text=True):
         glaze = json.loads(subprocess.check_output([sys.executable, root/"fixtures/glaze.py"]))
         glaze.update(width=160, height=100)
@@ -85,7 +90,7 @@ def window(work):
                         "--aovs","motion","--format","raw","--output",out],check=True,stdout=subprocess.DEVNULL)
         for fmt in ("rgba","geom","motion"):
             assert (out/f"frame.{fmt}").read_bytes()==(work/"pennant-set"/f"frame.{fmt}").read_bytes(), fmt
-        print("Mac deformation at fractional frame matches CLI PASS")
+        print("Mac fractional frame matches CLI", deformation.name, "PASS")
     if "--exchange" in sys.argv:
         checks = ("CHECK ExternalRender","RENDER External fast","RENDER External stable",
                   "Mote Metal stable hit order","Mote Metal samples=")

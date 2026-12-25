@@ -117,6 +117,8 @@ python3 tools/mote_mcp.py --scene build/models/fold.3ds --texture srgb build/mod
 
 ### OBJ and glTF import
 
+When comparing the portable app to a layered development build, select `native` in the glTF importer on both or render the same exported native snapshot. Their defaults can produce visibly different materials. See [the Cards comparison](RESULTS.md#portable-motion-check).
+
 Open a trusted `.obj`, `.gltf` or `.glb` with ⌘O or drop it into the window. The sheet shows a 32-sample Metal preview, dimensions in metres, mesh and material counts, triangles including instances, map status and warnings. **Import Scene** uses the previewed data. **Reset** restores conversion defaults. Cancel keeps the current document. If the model opened at launch, cancelling brings up Atelier. **Reimport** in the title menu rereads the original model with fresh defaults. Save a `.mote` copy to keep the converted scene and its image data.
 
 ```sh
