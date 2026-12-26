@@ -2088,4 +2088,18 @@ Repeated the full-frame controls with two warm-up pairs followed by twelve alter
 
 - Portable arm64, macOS 15 minimum, 33 system libraries. Private Developer ID signature verified. Notarisation accepted in 28.67 s with zero issues. Checked staples, Gatekeeper, ZIP integrity, examples and the bundled PDF after extraction. No public binary, updater, direct USD, OpenEXR or layered OpenPBR in the private preview. The MCP launchers use a separate local build.
 - Both signed and extracted window runs passed. On the M5 Max, the extracted app ran Solstice 480 × 300 at 256 spp in 951.86 ms (931.39 GPU) and the 2× detail at 512 spp in 1702.35 ms (1664.95 GPU). The latter represents more sample paths than the lower-resolution full image. Region RGBA matched CLI and MCP. The suite reported 580.6 MiB peak child RSS across all scenes. Direct Reeds BLEND import with installed Blender matched CLI RGBA and geometry. Original Meridian frame 41 and Silk at 17.5 matched the earlier portable reference, including motion for Silk.
-- Verified the paired Mac and completed one private Taildrop transfer of 19,312,936 bytes. Awaiting the 8 GiB Air run. Record the full frame and selected dimensions with Match Final and Custom separately. Verify Actual Pixels, eye comparison, region-only export, undo, original frame and guide.
+- Verified the paired Mac and completed one private Taildrop transfer of 19,312,936 bytes. [Air results](#macbook-air-region-check) follow.
+
+### MacBook Air region check
+
+2026-12-26 · Preview 15, Solstice on an 8 GiB M2 MacBook Air. The tester reported one elapsed time per step and confirmed that the workflow checks worked. The test covered Detail at Actual Pixels, the original image toggle, region PNG export, resize and Undo, returning to the original frame and the guide.
+
+| Test | Requested settings | Reported time |
+| --- | --- | ---: |
+| Full frame | 480 × 300, 256 spp | 8.32 s |
+| Match Final | Box around the blue sphere, 1×, 256 spp | 1.93 s |
+| Custom | Same selection, 2× per axis, 512 spp, fixed | 13.13 s |
+
+Match Final saved 6.39 s (76.8%) over the default full frame, a 4.31× speedup for this selection. Custom took 6.80× the Match Final time. At a fixed box size it requests eight times the camera samples, four times as many pixels at twice the samples per pixel. A comparable full Custom frame would be 960 × 600 at 512 spp. That time was not measured on the Air.
+
+The requested selection was roughly 160 × 160. Exact bounds, repeat timings and peak memory were not reported. The [controlled measurements](#region-timing) on the M5 Max used a fixed box and independent raw comparisons.
