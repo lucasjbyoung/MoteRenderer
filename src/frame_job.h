@@ -28,6 +28,24 @@ inline NSDictionary *interiorStats(const Snapshot &s,const GlassAnalysis &analys
              @"sampled_origin":@(bool(camera.radius || camera.nearClip)),@"boundaries":boundaries};
 }
 
+inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
+    auto &fog=s.settings.medium;
+    if (fog.bounded || fog.extinction>0) {
+        auto &camera=s.settings.camera;
+        bool clear=glassAt(glass.layers,camera.eye)==0;
+        bool inBox=!fog.bounded || (simd_reduce_min(camera.eye-fog.lower)>=0 && simd_reduce_min(fog.upper-camera.eye)>0);
+        NSMutableDictionary *stats=[@{@"shape":fog.bounded?@"box":@"global",
+            @"extinction":@(fog.extinction),@"albedo":@(fog.albedo),@"g":@(fog.g),
+            @"eye_in_fog":@(fog.extinction>0 && clear && inBox)} mutableCopy];
+        if (fog.bounded) {
+            stats[@"lower"]=@[@(fog.lower.x),@(fog.lower.y),@(fog.lower.z)];
+            stats[@"upper"]=@[@(fog.upper.x),@(fog.upper.y),@(fog.upper.z)];
+        }
+        return stats;
+    }
+    return nil;
+}
+
 inline NSDictionary *refinementStats(const RefinementStats &detail) {
     return @{@"vertices":@(detail.vertices),@"triangles":@(detail.triangles),
             @"instanced_triangles":@(detail.instanced),@"displaced_instances":@(detail.displaced),
@@ -113,14 +131,17 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
     uint w=[options[@"width"] unsignedIntValue],h=[options[@"height"] unsignedIntValue];
     GlassAnalysis glass{};
     configureRender(s,options,&glass);
-    if (NSDictionary *stats=interiorStats(s,glass)) {
-        options[@"interior_stats"]=stats;
+    auto diagnostic=[&](NSString *key,NSDictionary *stats) {
+        if (!stats) return;
+        options[key]=stats;
         if (validate) {
             NSData *json=[NSJSONSerialization dataWithJSONObject:stats options:NSJSONWritingSortedKeys error:nullptr];
-            check(json!=nil,"Interior diagnostic encoding failed");
-            printf("interior_stats %.*s\n",int(json.length),static_cast<const char *>(json.bytes));
+            check(json!=nil,"Diagnostic encoding failed");
+            printf("%s %.*s\n",key.UTF8String,int(json.length),static_cast<const char *>(json.bytes));
         }
-    }
+    };
+    diagnostic(@"interior_stats",interiorStats(s,glass));
+    diagnostic(@"medium_stats",mediumStats(s,glass));
     if (NSDictionary *window=exposureSettings(clip,options)) options[@"shutter"]=window;
     if (clip && [options[@"seed_mode"] isEqual:@"per_frame"])
         options[@"effective_seed"]=@(s.settings.seed^scramble(uint(int(floor([options[@"time"] doubleValue])))));

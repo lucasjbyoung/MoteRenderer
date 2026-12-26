@@ -102,6 +102,13 @@ struct Outline: View {
                             Image(systemName:"video").foregroundStyle(Theme.accent)
                         } trailing: { }
                     }
+                    if include("Fog") {
+                        OutlineRow(label:"Fog",selected:model.selection == .fog,action:{ model.select(.fog) }) {
+                            Image(systemName:"cloud.fog").foregroundStyle(Theme.accent)
+                        } trailing: {
+                            Text(model.fogMode).font(Theme.label).foregroundStyle(Theme.muted)
+                        }
+                    }
                     if let first = model.pointOrder.first, include("Particles") {
                         OutlineRow(label:"Particles",selected:{
                             if case .particle = model.selection { return true }

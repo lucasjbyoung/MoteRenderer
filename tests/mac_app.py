@@ -70,7 +70,16 @@ def window(work):
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
                     target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets") else number
-                    subprocess.run(["screencapture", "-x", "-o", "-l", str(target), path], check=True)
+                    # AppKit can assign a sheet its window number before WindowServer
+                    # exposes an image. Stay inside mark()'s 950 ms hold.
+                    for attempt in range(4):
+                        grab = subprocess.run(["screencapture", "-x", "-o", "-l", str(target), path],
+                                              capture_output=True)
+                        if grab.returncode == 0:
+                            break
+                        if attempt == 3:
+                            grab.check_returncode()
+                        time.sleep(.1)
                 if line.startswith(("Mac scene drop", "External ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
             assert proc.wait(timeout=5) == 0, "".join(log[-20:])
@@ -121,6 +130,10 @@ def window(work):
         stillwater = plume.with_name("Stillwater.mote")
         direct(work,"stillwater",stillwater,**glass)
         replay(work,[("tidepool",tidepool,glass),("matched",tidepool,glass),("stillwater",stillwater,glass)])
+        solstice = plume.with_name("Solstice.mote")
+        direct(work,"solstice",solstice,**glass)
+        direct(work,"clear",work/"clear.mote",**glass)
+        replay(work,[("solstice",solstice,glass),("clear",solstice,glass)])
         direct(work,"dyed",work/"dyed.mote",**settings)
         replay(work,[("plume",plume,settings),("thicker",plume,settings),
                      ("tresses",tresses,settings),("dyed",work/"reeds.mote",settings)])
@@ -178,6 +191,10 @@ def replay(work, cases):
             client.send("notifications/initialized", notify=True)
             for name, scene, settings in cases:
                 revision = 0
+                if name == "clear":
+                    edits = [dict(op="replace",path="/medium/extinction",value=0)]
+                    revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"clear.mote").read_bytes())
                 if name == "matched":
                     edits = [dict(op="replace",path="/materials/1/ior",value=1.52)]
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]

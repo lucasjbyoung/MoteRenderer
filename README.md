@@ -8,6 +8,8 @@ Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two sta
 
 Try [Particles](docs/INTERFACES.md#point-prototypes) to pick moving instances or **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery. Enable **Shutter** for whole-scene temporal sampling and choose **Motion** under Passes for projected vectors. See [limits and controls](docs/INTERFACES.md#shutter-and-reconstruction). Generate the four-second native film with `python3 bench/meridian.py --native-movie` using local Blender and FFmpeg.
 
+Open [Solstice](fixtures/solstice.mote) for [local fog](docs/INTERFACES.md#local-fog). Light passes through slats around a blue glass sphere. Choose **Fog** in the scene list, change **Extinction** from 0.14 to 0 and re-render to see which shadows remain on the surfaces. [Illustrated guide](https://moterenderer.com/guide/#local-fog).
+
 Open [Stillwater](fixtures/stillwater.mote) for a [nested glass study](docs/INTERFACES.md#nested-glass). Select **Lagoon** under Objects after the render. The inspector shows Crystal outside (1.520) and Lagoon inside (1.330). Match their indices to remove the bend while keeping the tint. Try [Tidepool](fixtures/tidepool.mote) for the same experiment with spheres. [Illustrated steps](https://moterenderer.com/guide/#nested-glass).
 
 Open **Tresses** to try the [hair material](docs/INTERFACES.md#hair-material). Pick **Amber** under Materials, change Melanin to 2 and render. The same controls are available through the scene format, CLI and MCP. Use **Apply Hair** on imported linear strands. **Undo Apply Hair** restores the previous material. In [Free view](docs/INTERFACES.md#explore), choose **Undo Hair** in the inspector’s **Scene** row to restore the material at the current angle. The [CPU and Metal measurements](docs/RESULTS.md#fibre-scattering) include a white furnace, backlighting and the remaining noise on dense grooms.
@@ -44,6 +46,8 @@ python3 tools/mcp_config.py json
 > Call mote_info, validate studio, render a 320 × 240 Metal preview with 32 spp and seed 42, wait for completion, then show the PNG and report the GPU time.
 
 For the glass study, run `python3 tools/mcp_config.py json --scene fixtures/stillwater.mote` and register the printed configuration. Ask your agent to run `mote_validate` on `stillwater` and explain `interior_stats` for Lagoon (instance 2) and the camera before rendering.
+
+For Solstice, use `python3 tools/mcp_config.py json --scene fixtures/solstice.mote`. Ask your agent to compare the original to a revision with `/medium/extinction` set to 0. Read `medium_stats` with `mote_validate` or `mote_status` and compare the geometry IDs and linear RGB. [Fog controls and example edits](docs/INTERFACES.md#local-fog).
 
 Explore [four prompts](https://moterenderer.com/guide/#agent-prompts) or start the child process directly with `python3 tools/mote_mcp.py --scene fixtures/studio.mote --scene fixtures/tidepool.mote`. The server runs locally over stdio. Your AI provider may receive tool results and images. Register trusted files only. A session operates on snapshots separately from the open app. Run `python3 tests/agent_setup.py` to test the two bundles and the generated command.
 

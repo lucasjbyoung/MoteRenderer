@@ -230,6 +230,9 @@ struct Snapshot {
         auto fog=settings.medium;
         check(std::isfinite(fog.extinction) && fog.extinction>=0 && fog.albedo>=0 && fog.albedo<=1 &&
               std::abs(fog.g)<=.95f,"Invalid medium");
+        if (fog.bounded)
+            check(finite3(fog.lower) && finite3(fog.upper) && finite3(fog.upper-fog.lower) &&
+                  simd_reduce_min(fog.upper-fog.lower)>0,"Fog size must be positive and representable at its centre");
         bool emissive=false;
         for (auto m:materials) {
             check(finite3(m.emission) && simd_reduce_min(m.emission)>=0 && simd_reduce_max(m.emission)<=1.e20f &&
@@ -238,9 +241,9 @@ struct Snapshot {
             if (m.kind==OpenPBR) {
                 check(m.pad<surfaces.program.size() && surfaces.program[m.pad].a<surfaces.program.size()-m.pad,
                       "Invalid surface program");
-                check(!fog.extinction || !surfaces.program[m.pad].b,"Global fog with a solid interior is unsupported");
+                check(!fog.extinction || !surfaces.program[m.pad].b,"Fog with an OpenPBR solid interior is unsupported");
             }
-            check(fog.extinction==0 || m.kind!=Dielectric,"Global medium with glass not supported");
+            check(!fog.extinction || fog.bounded || m.kind!=Dielectric,"Choose bounded fog for smooth glass");
             check(finite3(m.absorption) && simd_reduce_min(m.absorption)>=0 &&
                   (m.kind==Dielectric || m.kind==Hair || simd_reduce_max(m.absorption)==0),"Invalid material absorption");
             if (m.kind==Hair) {
@@ -276,6 +279,7 @@ struct Snapshot {
             }
         }
         auto glass=interiors::analyse(*this);
+        if (fog.bounded && fog.extinction && glass.fallback) throw std::runtime_error(glass.fallback);
         if (analysis) *analysis=glass;
     }
 };

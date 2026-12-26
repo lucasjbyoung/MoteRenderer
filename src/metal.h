@@ -70,6 +70,8 @@ struct Device {
             [options setConstantValue:&strands type:MTLDataTypeBool atIndex:5];
             bool hair=(specialization&64)!=0;
             [options setConstantValue:&hair type:MTLDataTypeBool atIndex:6];
+            bool bounded=(specialization&128)!=0;
+            [options setConstantValue:&bounded type:MTLDataTypeBool atIndex:7];
             fn=[(source ?: library) newFunctionWithName:name constantValues:options error:&err];
         } else fn=[(source ?: library) newFunctionWithName:name];
         if (!fn) throw std::runtime_error(err?err.localizedDescription.UTF8String:"Missing compute kernel");

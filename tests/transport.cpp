@@ -227,7 +227,7 @@ static void medium() {
     s.lights[0]={vec(0,3,0),vec(1,0,0),vec(0,0,1),vec(1)};
     s.settings.camera={vec(0,1,0),vec(0,1,0),vec(.00001f,0,0),vec(0,0,.00001f),0,0,0,0};
     s.geometry.instances={s.geometry.instances[1]};
-    s.settings.medium={.5f,0,0,0};
+    s.settings.medium={.5f,0,0,0,{},{}};
     CpuRenderer r(s);
     r.pass(262144);
     float observed=r.read()[0].x;

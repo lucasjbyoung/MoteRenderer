@@ -5,7 +5,7 @@ import Metal
 typealias Record = [String:Any]
 
 enum Selection: Equatable {
-    case camera, light(Int), object(Int), material(Int), particle(Int)
+    case camera, fog, light(Int), object(Int), material(Int), particle(Int)
 }
 
 enum Panel: String, CaseIterable {
@@ -108,7 +108,7 @@ struct AppError: LocalizedError {
 
 // The model is owned by the main thread. Workers only receive immutable values.
 final class Workspace: ObservableObject {
-    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater"]
+    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater","Solstice"]
     static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
     static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
@@ -129,6 +129,8 @@ final class Workspace: ObservableObject {
     private var surfaceCheck: DispatchWorkItem?
     private var surfaceGeneration = 0
     private var renderAfterSurface = false
+    @Published private(set) var checkingFog = false
+    private var renderAfterFog = false
     @Published private(set) var surfaceDraft: [Int:Record]?
     enum SceneEdit: Equatable {
         case change, applyHair(Int)
@@ -269,11 +271,15 @@ final class Workspace: ObservableObject {
     var title: String { source?.deletingPathExtension().lastPathComponent ?? "Mote" }
     var exampleName: String? { Self.examples.contains(title) && source == Self.example(title) ? title : nil }
     // Never label a new pose with the previous film's boundaries.
-    var interiors: Record? {
+    private var matchingFilm: MRImage? {
         guard !exploring, let film = completed, film.shot.revision == shot.revision,
               film.shot.options["time"] as? Double == shot.options["time"] as? Double else { return nil }
-        return film.image.interiors
+        return film.image
     }
+    var interiors: Record? { matchingFilm?.interiors }
+    var mediumStats: Record? { matchingFilm?.mediumStats }
+    var fog: Record? { shot.scene["medium"] as? Record }
+    var fogMode: String { fog == nil ? "Off" : (fog?["size"] == nil ? "Global" : "Local") }
     var frame: MRImage? { viewImage ?? preview ?? completed?.image }
     @Published private(set) var exploring = false
     @Published private(set) var viewImage: MRImage?
@@ -328,7 +334,7 @@ final class Workspace: ObservableObject {
 
     func objectName(_ i: Int) -> String {
         if objectLabels.indices.contains(i) { return objectLabels[i] }
-        if ["Plume","Tresses","Tidepool","Stillwater"].contains(exampleName ?? ""), let name = shot.instances[i]["id"] as? String { return name }
+        if ["Plume","Tresses","Tidepool","Stillwater","Solstice"].contains(exampleName ?? ""), let name = shot.instances[i]["id"] as? String { return name }
         if isAtelier {
             return ["Backdrop","Left plinth","Left trim","Right plinth","Right trim","Fluted vase","Glass bowl","Brass sphere","Clay sphere","Small sphere"][i]
         }
@@ -340,6 +346,7 @@ final class Workspace: ObservableObject {
         if materialLabels.indices.contains(i) {
             return "\(materialLabels[i]) · \(i+1)"
         }
+        if exampleName == "Solstice", i < 6 { return ["Azure","Air","Brass","Slate","Backdrop","Stone"][i] }
         if exampleName == "Stillwater", i < 5 { return ["Crystal","Lagoon","Bubble","Slate","Backdrop"][i] }
         if exampleName == "Tidepool", i < 5 { return ["Lagoon","Amber","Pearl","Slate","Backdrop"][i] }
         if exampleName == "Tresses", i < 4 { return ["Amber","Pearl","Ink","Backdrop"][i] }
@@ -440,7 +447,7 @@ final class Workspace: ObservableObject {
                     switch title {
                     case "Plume","Tresses": break
                     case "Studio","Motion","Particles": next.options["spp"] = 128
-                    case "Tidepool","Stillwater": next.options["spp"] = 256
+                    case "Tidepool","Stillwater","Solstice": next.options["spp"] = 256
                     default: next.options["spp"] = 1024
                     }
                 }
@@ -743,7 +750,50 @@ final class Workspace: ObservableObject {
         surfaceCheck = task
         surfaceQueue.asyncAfter(deadline:.now()+0.06,execute:task)
     }
+    func setFogMode(_ mode:String) {
+        guard mode != fogMode else { return }
+        var next:Record = fog ?? ["extinction":0.14,"albedo":0.92,"g":0.15]
+        if mode == "Local" {
+            next["center"] = [0.0,1,0]
+            next["size"] = [4.0,2,4]
+        } else {
+            next.removeValue(forKey:"center")
+            next.removeValue(forKey:"size")
+        }
+        setFog(mode == "Off" ? nil : next)
+    }
+    func fogField(_ key:String,_ value:Any) {
+        guard var next = fog else { return }
+        next[key] = value
+        setFog(next)
+    }
+    private func setFog(_ value:Record?) {
+        guard !exploring && !loading && !checkingFog && source != nil && surfaceDraft == nil else { return }
+        var candidate = shot.scene
+        candidate["medium"] = value
+        let token = generation
+        pending?.cancel()
+        checkingFog = true
+        // Reject incompatible glass and degenerate boxes before changing
+        // the scene. A subsequent edit or file open invalidates this check.
+        surfaceQueue.async { [weak self,candidate] in
+            let validation = Result { try MREngine.validate(candidate) }
+            DispatchQueue.main.async {
+                guard let self, self.generation == token, self.checkingFog else { return }
+                self.checkingFog = false
+                let submit = self.renderAfterFog
+                self.renderAfterFog = false
+                if case .failure(let problem) = validation {
+                    self.error = problem.localizedDescription
+                    return
+                }
+                self.edit { $0.scene["medium"] = value }
+                if submit { self.render() }
+            }
+        }
+    }
     func invalidate() {
+        checkingFog = false; renderAfterFog = false
         surfaceGeneration += 1; surfaceCheck?.cancel(); surfaceCheck = nil; renderAfterSurface = false
         if surfaceDraft != nil { surfaceDraft = nil }
         leaveView()
@@ -799,6 +849,7 @@ final class Workspace: ObservableObject {
     }
 
     func render() {
+        if checkingFog { renderAfterFog = true; return }
         if surfaceDraft != nil { renderAfterSurface = true; return }
         guard source != nil && !loading else { return }
         if exploring {
@@ -990,6 +1041,7 @@ final class Workspace: ObservableObject {
         save(type,to:url)
     }
     func save(_ type: Output,to url: URL) {
+        if type == .mote && checkingFog { error = "Wait for fog validation before saving."; return }
         if type == .mote && surfaceDraft != nil { error = "Wait for material validation before saving the scene."; return }
         guard !saving else { return }
         guard !url.resolvingSymlinksInPath().path.hasPrefix(Bundle.main.bundlePath + "/") else {

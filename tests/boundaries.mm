@@ -68,6 +68,42 @@ static double slabReference(int cell,int step,int events,int channel,double trav
     return std::exp(-sigma[cell]*travel)*(r*r*bounce+(1-r*r)*through);
 }
 
+static void localFog(MetalCache &cache) {
+    auto s=plate();
+    auto &fog=s.settings.medium;
+    fog={.8f,0,0,1,vec(-2,-2,.25f),vec(2,2,.75f)};
+    // Both the primary and the shadow ray cross 0.5 m of the box.
+    s.lights[0]={vec(0,0,1),{},{},vec(piM),SunEmitter};
+    verify(cache,"Box sun shadow",s,.75*std::exp(-.8),1.e-6,8);
+    s.lights[0]={vec(0,0,2),{},{},vec(4*piM),PointEmitter};
+    verify(cache,"Box point shadow",s,.75*std::exp(-.8),1.e-6,8);
+    s.settings.camera.nearClip=.5f;
+    verify(cache,"Box near clip",s,.75*std::exp(-.6),1.e-6,8);
+    s.settings.camera.nearClip=0;
+    s.geometry.instances[0].p.x=5;
+    s.lights.clear();
+    s.environment={1,1,1,0,Luminance,{vec(1)}};
+    verify(cache,"Box window to sky",s,std::exp(-.4),1.e-6,8);
+    s.settings.camera.farClip=.5f;
+    verify(cache,"Box far clip",s,std::exp(-.2),1.e-6,8);
+    s.settings.camera.farClip=0;
+    // Isotropic single scattering in an illuminated slab. A delta sun
+    // parallel to the camera beam makes the optical path constant.
+    s.environment={};
+    s.lights={{vec(0,0,-1),{},{},vec(4*piM),SunEmitter}};
+    fog.albedo=.75f;
+    for (double g:{0.,.35,-.35}) {
+        fog.g=float(g);
+        double phase=(1+g)/((1-g)*(1-g)); // 4 pi * HG(1)
+        double value=phase*.75*.4*std::exp(-.4);
+        // X in [0, .75 * phase]. Five standard errors at 262144 paths.
+        verify(cache,"Box directional scattering",s,value,phase*.0037,256);
+    }
+    auto parallel=fogSpan(fog,vec(2,0,0),vec(-0.f,0,1),0,20);
+    auto edge=fogSpan(fog,vec(-2,0,0),vec(0,0,1),0,20);
+    check(!parallel.length && edge.start==.25f && edge.length==.5f,"Parallel fog ray");
+}
+
 static void nestedGlass(MetalCache &cache,bool boxes=false) {
     puts(boxes?"Closed mesh pair":"Sphere pair");
     // The axial 10 microradian footprint is the slab limit of two spheres.
@@ -96,6 +132,17 @@ static void nestedGlass(MetalCache &cache,bool boxes=false) {
     verify(cache,"Nested outer red",s,outside(4,0),.003,256);
     verify(cache,"Nested core green",s,outside(4,1),.003,256,1);
     verify(cache,"Nested interfaces",s,outside(4,2),.003,256,2);
+    // The outermost surface excludes the fog over exactly one metre,
+    // including the part occupied by the child. Extra internal trips
+    // would exceed the four-event budget.
+    auto mist=s;
+    mist.settings.medium={.6f,0,0,1,vec(-3),vec(3)};
+    verify(cache,"Fog outside glass",mist,std::exp(-.6)*outside(4,0),.0017,256);
+    mist.materials[4].absorption=mist.materials[5].absorption=vec(0);
+    verify(cache,"Clear glass displaces fog",mist,std::exp(-.6)*outside(4,2),.0017,256,2);
+    mist.settings.camera.eye.z=0;
+    mist.settings.depth=2;
+    verify(cache,"Fog after core exit",mist,std::exp(-.3)*1.25*1.25*slabReference(2,1,2,2,.25),.0036,256,2);
     std::swap(outer,inner);
     verify(cache,"Nested reversed",s,outside(4,0),.003,256);
     s.settings.depth=10;
@@ -346,6 +393,7 @@ int main() { @autoreleasepool { try {
     }
     sharedEdge();
     subdivision();
+    localFog(cache);
     nestedGlass(cache);
     nestedGlass(cache,true);
     adaptive(cache);

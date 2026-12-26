@@ -1985,4 +1985,40 @@ The Studio and Particles controls retained exact colour and geometry across ten 
 
 - To isolate timing variation on Tidepool, alternated the 7a8af63 and cf9ce44 development workers at 640 × 400, 256 spp, seed 42, Metal, raw colour and geometry. Used `bench/strands.py`’s draw helper with one warm-up and six measured jobs per build. Median GPU beauty was 911.92 → 911.03 ms. All fourteen films matched exactly. Keep portable and development figures separate.
 - Private arm64 build targeting macOS 15. Apple accepted the Developer ID app in 24.92 s with zero issues. Verified the stapled ticket, Gatekeeper and ZIP contents. The signed and extracted window tests passed. The latter rendered Stillwater in 605.25 ms including 587.31 ms GPU and Tidepool in 535.40 ms including 517.44 ms GPU on the development M5 Max. Peak child RSS was 600.6 MiB across the window suite. Stillwater matched CLI and MCP. Reeds drag, undo and redo took 384.65, 225.99 and 208.73 ms. Isolated BLEND conversion took 1359.41 ms and the render matched CLI colour and geometry. Meridian Motion frame 41 and Silk frame 17.5 retained their reference films.
-- The development `make app-usd` and `python3 tests/mac_app.py` suite passed independently. Direct USD loading, OpenEXR, layered OpenPBR and updates remain excluded from the portable build. No public app release. The signed archive contains the same guide as the public site. `tools/deliver_preview.py --check` passed and a single Taildrop transfer completed (17,670,288 bytes). Awaiting Air timings, boundary readout, undo and offline guide feedback.
+- The development `make app-usd` and `python3 tests/mac_app.py` suite passed independently. Direct USD loading, OpenEXR, layered OpenPBR and updates remain excluded from the portable build. No public app release. The signed archive contains the same guide as the public site. `tools/deliver_preview.py --check` passed and a single Taildrop transfer completed (17,670,288 bytes). The user reported 14.20 s on the 8 GiB M2 Air, 13.15 s after matching the index and 13.43 s after undo and re-render. Boundary and guide checks were confirmed. Network state and GPU-only timings were not recorded.
+
+## Local fog and glass
+
+2026-12-26 · Apple M5 Max, 128 GiB, arm64, macOS 27.4, Xcode 27.3, Apple Clang 21, Python 3.13.12. [Solstice](../fixtures/solstice.mote) is an original scene with nested smooth spheres, two brass spheres, a slatted sun, two rectangles and a point light. The [local medium](INTERFACES.md#local-fog) measures 6.6 × 2.9 × 1.92 m. Extinction is 0.14 per metre, albedo 0.92 and phase anisotropy 0.15. A visible amount of grain remains at the example's 256 spp, especially in the shadows and highlights.
+
+### Optical checks
+
+Ran `MTL_DEBUG_LAYER=1 build/boundaries` and `MTL_DEBUG_LAYER=1 build/traversal`. [Independent references](../tests/boundaries.mm) use a 32 × 32 near-axial view. For a 0.5 m slab with extinction 0.8 per metre, the primary and shadow segments each cross the slab once. A 0.75 diffuse plate under the normalised point or directional source gives 0.75 exp(−0.8). The clip tests shorten only the camera segment. The sun scattering test uses a delta beam parallel to the camera path. At optical depth 0.4 the one-event integral is 0.75 × 0.4 × exp(−0.4) × (1+g)/(1−g)². Use the bounded one-sample range and five worst-case standard errors at 262,144 paths. An absorbing box uses exact attenuation.
+
+| Linear radiance | Reference | CPU | Metal |
+| --- | ---: | ---: | ---: |
+| Absorber under sun or point | 0.33699672 | 0.33699673 | 0.33699673 |
+| Near clip under point | 0.41160873 | 0.41160873 | 0.41160873 |
+| Absorber against white sky | 0.67032005 | 0.67032003 | 0.67032003 |
+| Far clip against white sky | 0.81873075 | 0.81873077 | 0.81873077 |
+| Single scattering, g = 0 | 0.20109601 | 0.20069747 | 0.20069747 |
+| Single scattering, g = 0.35 | 0.64255531 | 0.64128194 | 0.64128200 |
+| Single scattering, g = −0.35 | 0.07172149 | 0.07157934 | 0.07157935 |
+| Box around clear nested spheres | 0.49745927 | 0.49675838 | 0.49675838 |
+| Camera in the clear inner mesh | 1.10204363 | 1.10204418 | 1.10204418 |
+
+Also checked signed-zero parallel rays, clear and absorbing convex and spherical shells, and restoration on exit from the child and parent. The independent white-sky single-scatter quadrature in [tests/fog.py](../tests/fog.py) predicts 0.82040022. CPU and Metal each gave 0.82061081 at 32 × 32, 256 spp, seed 42. Residual error includes the finite scattering sample and the finite slab width. In a separate run of the same test with OpenPBR enabled, both backends reproduced a unit emissive triangle seen through one metre of absorption to within 1.21e−8 at 16 × 16 and 8 spp. The negative test first used an open triangle, which failed the topology check. Replaced it with a closed convex mesh and verified that it passes without fog and fails with the OpenPBR interior and fog together.
+
+### Editing and repeatability
+
+- `python3 tests/interfaces.py --fog` checked the five properties, invalid edits, individual changes from revision zero, camera classification, geometry invariance, disabled versus absent, job readback and exact CLI and MCP agreement. At 80 × 50, 32 spp, seed 42, Solstice relative linear RGB L2 was 7.75011e−6 vs CPU. The full scene used 480 × 300, depth 10, 256 spp and seed 42. The OpenEXR 3.5.5 reader matched all 432,000 RGB half values against rounded raw floats. Mean 0.0949381, peak 230.875, maximum quantisation error 0.0496521. Checked the PNG and geometry EXR.
+- The first portable suite exposed a stable-hit replay failure on 64 coincident triangles. One of ten diagnostic processes lost green and blue in pixels 224–255 with unchanged IDs. Kept the sample call outside the basic Metal accumulation loop, as already done for measured paths. Specialised local fog in the beauty pipelines. All 90 fresh Metal processes then produced identical RGBA at 32 × 24, 8 spp, alternating geometry-only and all outputs. No exactness checks were relaxed. The compiler or hardware cause remains unknown. Reproduce the longer regression with `python3 tests/interfaces.py --hits --stress` in a build without optional SDKs.
+- The aggregate MCP inventory initially lacked the two box fields. Added Solstice to the coverage set while retaining the original global medium round trip. The portable suite passed using `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app` without the optional SDKs, followed by the longer hit-order test. `make test-record`, `make test-cli-usd`, `make test-viewer`, `make test-blender` and `make test-blender-ui` passed on the development build, including live viewport edits. These tests cover existing host capabilities.
+- The first guide capture missed an AppKit sheet before it was ready. A second encountered a field editor focus failure. The test now retries the window capture briefly, makes the window key and verifies registered text undo. The complete isolated capture passed. A later signed run lost focus between two shortcuts. The window test now confirms focus before each shortcut. The guide now has 29 topics and 15 screenshots across 31 pages. `make check-release-guide` verified the app copy, source bundles and agent prompts.
+- Scope is one axis-aligned, homogeneous grey region. Native smooth spheres and the supported convex glass subset displace the medium. Unsupported combinations are rejected while the box is active. No overlapping volumes, heterogeneous grids, self-emission, host volume import, global fog with glass or separate caustics solver.
+
+### Quality and timing
+
+`make -j6 test` passed with OpenEXR and OpenPBR enabled. Inspected the sphere and indexed room PNGs and read both linear EXRs. Relative L2 was 5.036e−5 for the sphere control, 1.04e−6 for the room, 3.0e−7 for the lens and 4.0e−7 for the global fog control.
+
+Run `python3 bench/fog.py --convergence` for the [small image comparison](../bench/fog.py). On Metal at 128 × 80, RMS relative L2 across seeds 42, 7919 and 15838 was 0.0893629 at 64 spp, 0.0467842 at 256 and 0.0259789 at 1,024. The independent 8,192 spp estimate at seed 2026 has mean linear RGB 0.09485074 and carries its own noise. This is a whole-image measure at reduced resolution. It does not establish accuracy of individual highlights or error at the full example size.

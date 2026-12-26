@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 13 | Apple silicon
+26 December 2026 | Preview 14 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -56,6 +56,17 @@ The index of refraction (IOR) controls how much light bends. Absorption colours 
 3. Select **Render camera** to check **Eye medium**. For a sphere study, open **Tidepool** and change Amber from 1.24 to 1.52.
 
 > Leave gaps between surfaces. Use up to eight smooth spheres or closed convex solids with flat faces (128 glass triangles total). Check for an air warning. Glass excludes global fog.
+
+## Shape light with local fog
+<!-- local-fog | Lighting | Solstice | Solstice uses slats to cast bands of sunlight through a fog box around a blue glass sphere. -->
+
+Local fog fills a box. Light scatters in the mist and casts visible shafts. The solid glass displaces the fog inside it.
+
+1. Open **Solstice**. Select **Fog** below Render camera. Set **Extinction** from 0.14 to 0 and press **Command-R**. Undo and render again to restore the shafts.
+2. Change **Albedo** to 0 for absorption alone. With albedo above 0, positive **Anisotropy** favours forward scattering. Negative values favour backscatter.
+3. In another scene, choose **Fog** then **Local**. Move the **Centre** and set the full **Size** in metres. Save a scene copy to keep these settings.
+
+> Use one box with supported nested glass. Global fog fills all space and excludes glass and sky lighting. Use more samples to reduce grain in the shafts.
 
 ## Balance quality and time
 <!-- sampling | Rendering | Progress | The status bar reports progress while a new frame accumulates. -->

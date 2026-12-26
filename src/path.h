@@ -208,9 +208,10 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
 }
 // A fixed pinhole is classified once per camera. Aperture and clip
 // origins can span interfaces, so test the actual first visible point.
-inline float3 initialAbsorption(Tables data,float3 origin) {
+inline float3 initialAbsorption(Tables data,float3 origin,LOCAL bool &inGlass) {
     uint i=data.distribution->layers.primary;
     if (i==~0u) i=glassAt(data.distribution->layers,origin);
+    inGlass=i!=0;
     return i?data.materials[data.distribution->layers.shells[i-1].material].absorption:vec(0);
 }
 inline uint enclosingMaterial(Tables data,uint object) {
@@ -230,6 +231,13 @@ inline float3 outgoingAbsorption(Material m,float3 incident,float3 transmitted,f
 inline float3 beer(float3 sigma,float distance) {
     float3 tau=-distance*sigma;
     return vec(exp(tau.x),exp(tau.y),exp(tau.z));
+}
+// Explicit light connections account for survival analytically. A local
+// medium only contributes on the part of the shadow segment inside it.
+inline float3 shadowBeer(LOCAL const Medium &fog,float3 sigma,float3 p,float3 l,float distance) {
+    if (!fog.bounded || !fog.extinction) return beer(sigma+fog.extinction,distance);
+    float lengthInBox=fogSpan(fog,p,l,0,distance).length;
+    return beer(sigma,distance)*exp(-fog.extinction*lengthInBox);
 }
 // Azimuth zero looks down -Z. Positive rotation moves the central
 // meridian toward +X. Environment images start at the north pole (+Y).

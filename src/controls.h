@@ -89,7 +89,10 @@ inline NSDictionary *controls() {
                           shape(@"point",@"kind center intensity",@"radius"),
                           shape(@"sun",@"kind direction irradiance",@"angle")];
         NSDictionary *medium=record(@"extinction albedo g",@{
-            @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Nonzero fog excludes dielectric materials."},
+            @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Smooth nested glass requires bounded fog. Omit both box fields for global fog."},
+            @"center":vector(@"World centre in metres. Requires size. Inside a supported solid, glass displaces fog."),
+            @"size":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"exclusiveMinimum":@0},
+                      @"description":@"Positive full X, Y and Z extents of an axis-aligned box in metres. Requires center."},
             @"albedo":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"description":@"Grey scattering albedo."},
             @"g":@{@"type":@"number",@"minimum":@(-.95),@"maximum":@.95,@"description":@"HG anisotropy. Positive scatters forward."}
         });
@@ -343,6 +346,7 @@ inline NSDictionary *controls() {
                          @"description":@"Optional top-left X, Y, width, height. Defaults to the full film. Extents must be positive."},
             @"metrics":@"Linear RGB RMSE, per-channel RMSE and signed candidate minus reference bias, different pixel count, maximum absolute error with location and relative L2. For a black reference, relative L2 is zero for a match or null otherwise."};
         result[@"performance"]=@{
+            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A bounded box adds world-space lower and upper corners in metres. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",

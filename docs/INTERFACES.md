@@ -309,6 +309,42 @@ Pass `--scene fixtures/stillwater.mote` to the server. Inspect `interior_stats` 
 
 Other configurations, including rough glass, concave meshes, solid OpenPBR interiors or exceeding a limit, use the air-exterior approximation throughout the scene. `model=isolated` includes a `reason`. Avoid nesting when you see this result. Positive absorption still requires closed, consistently wound geometry. Global fog remains incompatible with glass.
 
+### Local fog
+
+[Solstice](../fixtures/solstice.mote) contains a single grey scattering box. In the scene list choose **Fog**. Switch **Region** between Off, Local and Global. Local defaults to centre (0, 1, 0) and size (4, 2, 4) metres when adding a new box. Adjust the six coordinates in the selection inspector. Press Return to commit a number, Command-R to render and Command-Z to undo. Save the scene to preserve the atmosphere. Render presets do not replace scene media.
+
+```json
+"medium": {
+  "center": [0, 1.45, -0.94], "size": [6.6, 2.9, 1.92],
+  "extinction": 0.14, "albedo": 0.92, "g": 0.15
+}
+```
+
+| Snapshot path | Meaning |
+| --- | --- |
+| `/medium/center` | World-space X, Y, Z in metres. Supply with size. |
+| `/medium/size` | Full axis-aligned lengths in metres. Each must remain positive at the given centre in single precision. |
+| `/medium/extinction` | Nonnegative inverse metres. Zero disables the effect while retaining the box. |
+| `/medium/albedo` | Scattering fraction from 0 (absorb only) to 1 (scatter only). |
+| `/medium/g` | Henyey–Greenstein anisotropy from −0.95 to 0.95. Zero is isotropic, positive is forward. |
+
+Omit both box fields for global fog, which excludes dielectric glass and attenuates all infinite light. Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Compatible [nested glass](#nested-glass) displaces the mist. Active local fog with unsupported glass, or any fog with an OpenPBR solid interior, fails validation. No volume exchange with a host or USD, overlapping boxes, coloured density or voxel grids. Geometry passes ignore fog.
+
+```sh
+build/mote-render validate fixtures/solstice.mote
+build/mote-render render fixtures/solstice.mote --spp 256 --seed 42 --aovs geometry --format all --output build/solstice
+python3 tests/interfaces.py --fog
+python3 bench/fog.py
+```
+
+Register `--scene fixtures/solstice.mote` with the stdio server. Use `mote_describe` with `section="snapshot"` to discover the fields. Call `mote_validate` with `scene="solstice"` and inspect `medium_stats`. It reports shape, active coefficients and whether the eye is in fog at the playhead. The box also reports lower and upper corners. Lens and clipped ray origins may differ from the centre. CLI validation, `result.json` and completed single-frame `mote_status` expose the same report. Use `mote_edit` with this argument object to compare a clear revision to the original.
+
+```json
+{"scene":"solstice","changes":[{"op":"replace","path":"/medium/extinction","value":0}]}
+```
+
+Render revision 0 and the returned revision using identical size, backend, seed and sample count. Use `format="raw"` for `mote_compare`. Change `/medium/size/2` to 0.5 in another revision to make a thinner bank.
+
 ### Tapered strands
 
 Open **Plume** on the Mac. The feather has 411 strands and 4,172 segments across four meshes. Pick a group on the image or select **Lagoon** in the outline. Set **Width scale** to 1.65, render and undo with ⌘Z. The scale applies to all instances of that group. The status bar shows the instanced segment count and the tooltip includes triangles. Save a scene to keep the edit.

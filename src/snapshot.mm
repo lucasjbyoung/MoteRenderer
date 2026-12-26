@@ -270,7 +270,14 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     }
     if (d[@"medium"]) {
         auto m=object(d[@"medium"],@"medium");
-        r.medium={float(scalar(m[@"extinction"])),float(scalar(m[@"albedo"])),float(scalar(m[@"g"])),0};
+        r.medium={float(scalar(m[@"extinction"])),float(scalar(m[@"albedo"])),float(scalar(m[@"g"])),0,{},{}};
+        if (m[@"center"] || m[@"size"]) {
+            check(m[@"center"] && m[@"size"],"Local fog requires both center and size");
+            float3 center=vector3(m[@"center"]),radius=vector3(m[@"size"])*.5f;
+            r.medium.bounded=1;
+            r.medium.lower=center-radius;
+            r.medium.upper=center+radius;
+        }
     }
     MeshReader reader;
     readTextures(s,d[@"textures"],reader);

@@ -95,7 +95,28 @@ inline void reconstruct(LOCAL const Camera &c,LOCAL float &u,LOCAL float &v) {
         v=.5f+r*sin(phi);
     }
 }
-struct Medium { float extinction,albedo,g,pad; };
+struct Medium {
+    float extinction,albedo,g;
+    uint bounded;
+    float3 lower,upper;
+};
+static_assert(sizeof(Medium)==48);
+
+// Clip a finite ray segment to one axis-aligned medium. Parallel rays
+// use a half-open interval and never form a reciprocal of signed zero.
+struct FogSpan { float start,length; };
+inline FogSpan fogSpan(LOCAL const Medium &m,float3 o,float3 d,float start,float end) {
+    for (uint k=0;k<3;++k) {
+        if (d[k]==0) {
+            if (o[k]<m.lower[k] || o[k]>=m.upper[k]) return {};
+        } else {
+            float a=(m.lower[k]-o[k])/d[k],b=(m.upper[k]-o[k])/d[k];
+            start=fmax(start,fmin(a,b));
+            end=fmin(end,fmax(a,b));
+        }
+    }
+    return {start,fmax(0.f,end-start)};
+}
 // A zero ceiling leaves the default fixed-budget pipeline untouched.
 // With a nonzero ceiling and zero noise, measure all samples without adaptation.
 struct SamplingPolicy { uint ceiling,minimum,pilot,noise; };
@@ -111,7 +132,7 @@ struct Settings {
     uint width,height,seed,depth,roulette,first,count,independent;
     Medium medium;
 };
-static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==144 && sizeof(AreaLight)==80);
+static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==176 && sizeof(AreaLight)==80);
 
 // Uniform pupil, constant exposure. Focus is measured along the optical axis.
 struct CameraRay { float3 o,d; };

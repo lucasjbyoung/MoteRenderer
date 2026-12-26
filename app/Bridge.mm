@@ -38,6 +38,7 @@ static void report(NSError **error,const std::exception &e) {
 
 @interface MRImage ()
 @property(nonatomic,readwrite,nullable,copy) NSDictionary<NSString *,id> *interiors;
+@property(nonatomic,readwrite,nullable,copy) NSDictionary<NSString *,id> *mediumStats;
 @end
 
 @implementation MRImage {
@@ -266,7 +267,7 @@ static void report(NSError **error,const std::exception &e) {
         auto snapshot=clip ? clip->pose(clip->time) : decodeSnapshot(scene);
         GlassAnalysis glass{};
         configureRender(snapshot,options,&glass);
-        NSDictionary *interiors=interiorStats(snapshot,glass);
+        NSDictionary *interiors=interiorStats(snapshot,glass),*medium=mediumStats(snapshot,glass);
         uint w=snapshot.settings.width,h=snapshot.settings.height,spp=[options[@"spp"] unsignedIntValue];
         bool measured=snapshot.policy.ceiling!=0;
         bool all=[options[@"aovs"] isEqual:@"all"];
@@ -301,6 +302,7 @@ static void report(NSError **error,const std::exception &e) {
         check(!job.cancelled,"Cancelled");
         MRImage *result=[[MRImage alloc] initWithRenderer:*renderer width:w height:h samples:spp geometry:geometry reuse:nil];
         result.interiors=interiors;
+        result.mediumStats=medium;
         if (motion) [result projectMotion:*motion];
         if (all || [options[@"aovs"] isEqual:@"sampling"]) [result retainSampling:std::move(moments)];
         return result;

@@ -28,7 +28,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
     float3 result=vec(0),weight=vec(1);
     RaySpread spread{};
     float lastPdf=0,etaScale=1;
-    bool straightShadow=false;
+    bool straightShadow=false,inGlass=false;
     FibreOrigin source{};
     for (uint depth=0;depth<=s.depth;++depth) {
         float t;
@@ -44,21 +44,31 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         bool solid=false;
         float3 exterior=vec(0);
 #endif
+        float startT=!depth && s.camera.nearClip>0?nearT:0;
+        if (!depth && data.distribution->layers.count)
+            absorption=initialAbsorption(data,o+startT*d,inGlass);
         Medium fog=s.medium;
+#ifdef __METAL_VERSION__
+        fog.bounded=boundedFog;
+#endif
+        // Track membership independently of colour. Even clear, index-matched
+        // glass displaces the atmosphere. Reflection never changes sides.
+        if (inGlass) fog.extinction=0;
+        bool distantVisible=fog.bounded || !fog.extinction;
         // Both strategies for an explicit light connection must see the
         // same blockers. Split the BSDF/phase-sampled endpoint from the
         // continuation only when the two instance masks disagree. Ideal
         // specular paths have no NEE competitor and use secondary visibility.
         bool separate=lastPdf>0 && data.distribution->splitVisibility;
         if (separate && (emitter<data.distribution->count ||
-                         (((Mapped && data.distribution->skyWidth) || data.distribution->hasSun) && fog.extinction==0))) {
+                         (((Mapped && data.distribution->skyWidth) || data.distribution->hasSun) && distantVisible))) {
             Query q=leaving(Query{o,d,0x1p-126f,t,ShadowRayMask,0},source);
             Contact blocker=traceScene(world,data,q);
 #ifdef MOTE_LAYERED
             blocker=covered(world,data,q,blocker,s,depth,key,0,spread);
 #endif
             if (blocker.t<0) {
-                float3 sigma=absorption+fog.extinction;
+                float3 sigma=absorption;
 #ifdef MOTE_LAYERED
                 sigma+=inside.sigma;
 #endif
@@ -66,27 +76,34 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                     AreaLight light=data.lights[emitter];
                     float3 delta=t*d+displacement;
                     float3 toLight=light.kind==PointEmitter?light.center-o+displacement:delta;
-                    result+=weight*finiteEndpoint(light,toLight,data.distribution->probability[emitter],lastPdf)*beer(sigma,length(delta));
+                    result+=weight*finiteEndpoint(light,toLight,data.distribution->probability[emitter],lastPdf)*shadowBeer(fog,sigma,o-displacement,normalize(delta),length(delta));
                 } else {
                     if (Mapped && data.distribution->skyWidth) {
                         SkyCell sky=skyLookup(data,d);
-                        result+=weight*sky.value*beer(sigma,t)*powerWeight(lastPdf,sky.pdf);
+                        result+=weight*sky.value*shadowBeer(fog,sigma,o-displacement,d,t)*powerWeight(lastPdf,sky.pdf);
                     }
-                    if (data.distribution->hasSun) result+=weight*sunlight(data,d,lastPdf)*beer(sigma,t);
+                    if (data.distribution->hasSun) result+=weight*sunlight(data,d,lastPdf)*shadowBeer(fog,sigma,o-displacement,d,t);
                 }
             }
         }
         float boundary=hit.t<0?t:hit.t;
         // Restore displacement when measuring a glass segment, including
         // the final segment to an emitter at maximum depth.
-        if (!depth && data.distribution->layers.count) {
-            float start=s.camera.nearClip>0?nearT:0;
-            absorption=initialAbsorption(data,o+start*d);
-            weight*=beer(absorption,boundary-start);
+        if (!depth && inGlass) {
+            weight*=beer(absorption,boundary-startT);
         } else if (absorption.x>0 || absorption.y>0 || absorption.z>0)
             weight*=beer(absorption,length(boundary*d+displacement));
-        // Global fog samples survival instead. It is mutually exclusive with glass.
-        float flight=fog.extinction>0?-log(1-dimension(key,388+depth))/fog.extinction:boundary;
+        // Only sample the portion within the box. Scattering flights
+        // already include survival. An absorbing box can integrate it exactly.
+        float flight=boundary;
+        if (fog.extinction>0) {
+            FogSpan span=fog.bounded?fogSpan(fog,o,d,startT,boundary):FogSpan{0,boundary};
+            if (fog.bounded && fog.albedo==0) weight*=exp(-fog.extinction*span.length);
+            else if (span.length>0) {
+                float step=-log(1-dimension(key,388+depth))/fog.extinction;
+                if (step<span.length) flight=span.start+step;
+            }
+        }
 #ifdef MOTE_LAYERED
         if (inside.sigma.x>0 || inside.sigma.y>0 || inside.sigma.z>0) {
             float reach=length(boundary*d+displacement);
@@ -104,7 +121,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                 AreaLight hitLight=data.lights[emitter];
                 float3 toLight=(hitLight.kind==PointEmitter?hitLight.center-o:t*d)+displacement;
                 result+=weight*finiteEndpoint(hitLight,toLight,data.distribution->probability[emitter],lastPdf);
-            } else if (fog.extinction==0) {
+            } else if (distantVisible) {
                 if (Mapped && data.distribution->skyWidth) {
                     SkyCell sky=skyLookup(data,d);
                     result+=weight*sky.value*(lastPdf>0?powerWeight(lastPdf,sky.pdf):1.f);
@@ -122,6 +139,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         float margin=0;
         float eta=1;
         float3 transmitted=vec(0);
+        bool transmittedGlass=false;
         Material m={vec(0),0,1,Diffuse,0};
         if (volume) {
             if (fog.albedo==0) break;
@@ -161,6 +179,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             float outside=1;
             if (m.kind==Dielectric) {
                 uint parent=enclosingMaterial(data,hit.object);
+                transmittedGlass=entering || parent!=0;
                 if (parent) outside=data.materials[parent-1].ior;
                 transmitted=entering?m.absorption:(parent?data.materials[parent-1].absorption:vec(0));
             }
@@ -189,7 +208,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             float pdf=sample.pdf*data.distribution->probability[selected];
             bool distant=light.kind==SunEmitter;
             bool discrete=light.kind!=RectangleEmitter && light.size==0;
-            if (pdf>0 && (!distant || fog.extinction==0)) {
+            if (pdf>0 && (!distant || distantVisible)) {
                 float distance=distant?1.e20f:sqrt(dot(delta,delta));
                 float3 l=distant?delta:delta/distance;
                 Evaluation e;
@@ -222,7 +241,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
 #ifdef MOTE_LAYERED
                             sigma+=solid?(dot(exterior,l)<0?materialVolume.sigma:vec(0)):inside.sigma;
 #endif
-                            float3 visibility=beer(sigma+fog.extinction,distance);
+                            float3 visibility=shadowBeer(fog,sigma,p,l,distance);
                             float mis=discrete?1.f:powerWeight(pdf,e.pdf);
                             result+=weight*sample.radiance*e.value*(mis/pdf)*visibility;
                         }
@@ -232,11 +251,15 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         }
         // Infinite light and rectangles are independent NEE techniques with
         // disjoint endpoints. In global fog no infinite connection survives.
-        if (Mapped && data.distribution->sampleSky && fog.extinction==0) {
+        if (Mapped && data.distribution->sampleSky && distantVisible) {
             uint begin=517+3*depth;
             float3 l;
             auto sky=skySample(data,dimension(key,begin),dimension(key,begin+1),dimension(key,begin+2),l);
             Evaluation e;
+            if (volume) {
+                float phase=phaseHG(dot(d,l),fog.g);
+                e=Evaluation{vec(phase),phase};
+            } else
 #ifdef MOTE_LAYERED
             if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
             else
@@ -252,7 +275,8 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
 #else
                     traceScene(world,data,shadow).t<0)
 #endif
-                    result+=weight*sky.value*e.value*(powerWeight(sky.pdf,e.pdf)/sky.pdf);
+                    result+=weight*sky.value*e.value*(powerWeight(sky.pdf,e.pdf)/sky.pdf)*
+                            shadowBeer(fog,vec(0),p,l,1.e20f);
             }
         }
         float a=dimension(key,dim+2),b=dimension(key,dim+3);
@@ -293,6 +317,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
 #ifdef MOTE_LAYERED
         if (solid) inside=dot(exterior,d)<0?materialVolume:Interior{};
 #endif
+        if (m.kind==Dielectric && dot(n,d)<0) inGlass=transmittedGlass;
         absorption=outgoingAbsorption(m,absorption,transmitted,n,d);
     }
     return result;

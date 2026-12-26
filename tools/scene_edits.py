@@ -75,7 +75,8 @@ def inactive(doc, settings):
         notes["light_sampling"] = "At most one emitter to select."
     if "environment" in doc:
         sky = doc["environment"]
-        if not sky.get("intensity", 1) or doc.get("medium", {}).get("extinction", 0):
+        medium = doc.get("medium", {})
+        if not sky.get("intensity", 1) or (medium.get("extinction") and "size" not in medium):
             notes["/environment"] = "Zero intensity or infinitely thick global medium."
         elif sky["width"] == 1:
             notes["/environment/rotation"] = "Single longitude column."
@@ -89,6 +90,8 @@ def inactive(doc, settings):
         notes["/camera/focus"] = "Pinhole camera."
     if doc.get("medium", {}).get("extinction") == 0:
         notes["/medium"] = "Zero extinction."
+    elif doc.get("medium", {}).get("albedo") == 0:
+        notes["/medium/g"] = "Pure absorption has no phase scattering."
     for i,row in enumerate(doc["materials"]):
         if row["kind"]=="hair" and row.get("melanin")==0:
             notes[f"/materials/{i}/redness"]="Set melanin above zero to mix pigments."

@@ -115,7 +115,10 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             try await Task.sleep(nanoseconds:950_000_000)
         }
     }
-    func historyKey(_ action:String = "Apply Hair",redo:Bool = false,text:Bool = false) throws {
+    func historyKey(_ action:String = "Apply Hair",redo:Bool = false,text:Bool = false) async throws {
+        // A render or screenshot can finish after another app becomes key.
+        // Assert native menu state only once our test window is active.
+        try await focusHistoryWindow()
         guard let menu = NSApp.mainMenu, let edit = menu.item(withTitle:"Edit")?.submenu else {
             throw AppError("Missing Edit menu")
         }
@@ -154,16 +157,9 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try require(orbit.rgba != initial.rgba && !model.modified && model.undoAction == nil,"Orbit edited the scene")
         let dragTime = -start.timeIntervalSinceNow
         try await mark("OrbitHistory")
-        // A window capture can succeed while the app is in the background.
-        // A menu test needs the actual key window, as it does for text undo.
-        if NSApp.keyWindow !== app.window {
-            print("Restore key window for the Edit menu check")
-            app.window.makeKeyAndOrderFront(nil)
-            NSApp.activate()
-            try await wait("Edit menu key window") { NSApp.keyWindow === app.window }
-        }
+        try await focusHistoryWindow()
         let beginUndo = Date()
-        try historyKey("Orbit")
+        try await historyKey("Orbit")
         try require(!model.canUndo && model.canRedo && !model.modified,"A drag must be one action")
         try await wait("orbit undo") { model.viewImage !== orbit && model.viewImage?.samples == 256 }
         let restored = model.viewImage!
@@ -171,7 +167,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try require(restored.rgba == initial.rgba && restored.geometry == initial.geometry &&
                     NSDictionary(dictionary:camera.camera).isEqual(to:model.viewPose!.camera),"Orbit undo changed the image")
         let beginRedo = Date()
-        try historyKey("Orbit",redo:true)
+        try await historyKey("Orbit",redo:true)
         try await wait("orbit redo") { model.viewImage !== restored && model.viewImage?.samples == 256 }
         try require(model.viewImage?.rgba == orbit.rgba && model.viewImage?.geometry == orbit.geometry &&
                     NSDictionary(dictionary:angle.camera).isEqual(to:model.viewPose!.camera),"Orbit replay changed the image")
@@ -181,18 +177,18 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         let pan = model.viewPose!
         for scale in [0.95,0.9,0.85] { model.moveView(["dolly":scale],from:pan,dragging:true) }
         model.endViewGesture()
-        try historyKey("Dolly")
+        try await historyKey("Dolly")
         try require(NSDictionary(dictionary:pan.camera).isEqual(to:model.viewPose!.camera),"Pinch did not coalesce")
-        try historyKey("Pan")
-        try historyKey("Orbit")
+        try await historyKey("Pan")
+        try await historyKey("Orbit")
         model.resetView()
         try require(model.canRedo && !model.canUndo,"No-op reset cleared redo")
-        try historyKey("Orbit",redo:true)
+        try await historyKey("Orbit",redo:true)
         model.frameView()
         try require(!model.canRedo,"New framing retained stale redo")
         model.resetView()
-        try historyKey("Reset View")
-        try historyKey("Framing")
+        try await historyKey("Reset View")
+        try await historyKey("Framing")
         try await wait("rapid view changes") { model.viewImage?.rgba == orbit.rgba && model.viewImage?.samples == 256 }
         try require(model.viewImage?.geometry == orbit.geometry,"Rapid view history lost picking")
         for _ in 0..<35 { model.moveView(["yaw":1.0]) }
@@ -204,7 +200,16 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                     "View history leaked into scene")
         print("Reeds unedited orbit, native undo, redo and exact view history PASS")
     }
-    func checkTextHistory() throws {
+    func focusHistoryWindow() async throws {
+        // Capturing a background window works, but native menu validation
+        // and the field editor require an active, key test window.
+        if NSApp.keyWindow !== app.window || !NSApp.isActive {
+            app.window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+            try await wait("Edit menu key window") { NSApp.keyWindow === app.window && NSApp.isActive }
+        }
+    }
+    func checkTextHistory() async throws {
         let field = NSTextField(frame:NSRect(x:8,y:8,width:100,height:24))
         app.window.contentView?.addSubview(field)
         defer {
@@ -216,24 +221,26 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         }
         editor.insertText("12",replacementRange:NSRange(location:0,length:0))
         editor.breakUndoCoalescing()
-        try historyKey(text:true)
+        try require(editor.string == "12" && editor.undoManager?.canUndo == true,"Field did not register text undo")
+        try await historyKey(text:true)
         try require(editor.string.isEmpty && model.undoAction == .applyHair(1),"Text undo reached the scene")
-        try historyKey(redo:true,text:true)
+        try await historyKey(redo:true,text:true)
         try require(editor.string == "12" && model.undoAction == .applyHair(1),"Text redo reached the scene")
     }
     func checkHairHistory(_ hair: MRImage, original: MRImage) async throws {
         try require(model.undoAction == .applyHair(1),"Missing hair history")
         try await mark("AppliedHair")
-        try checkTextHistory()
+        try await focusHistoryWindow()
+        try await checkTextHistory()
         model.explore()
         try await wait("free hair") { model.viewImage?.samples == 32 }
         try require(model.viewImage?.rgba == hair.rgba,"Hair in free view")
         let start = model.viewImage
         model.moveView(["yaw":8])
-        try historyKey("Orbit")
+        try await historyKey("Orbit")
         try require(model.undoAction == .applyHair(1) && !model.canUndo && model.canRedo,
                     "View undo reached scene history")
-        try historyKey("Orbit",redo:true)
+        try await historyKey("Orbit",redo:true)
         try await wait("orbit hair") { model.viewImage !== start && model.viewImage?.samples == 256 }
         let orbit = model.viewImage, pose = model.viewPose
         try await mark("FreeHair")
@@ -262,17 +269,17 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                     "Stale preview after rapid undo")
         model.leaveView(apply:true)
         try require(!model.exploring && model.canRedo && !model.canUndo,"Unmoved camera entered history")
-        try historyKey(redo:true)
+        try await historyKey(redo:true)
         // Cmd-Z followed by Cmd-R in the same event cycle, before the
         // replacement viewport has returned its reference camera.
         model.explore()
         try await wait("reopen free hair") { model.viewImage != nil }
-        try historyKey()
+        try await historyKey()
         model.render()
         let restored = try await finished("Immediate render after undo")
         try require(restored.rgba == original.rgba && model.canRedo && !model.canUndo,
                     "Immediate render cleared hair redo")
-        try historyKey(redo:true)
+        try await historyKey(redo:true)
         model.render()
         let replay = try await finished("Restore hair")
         try require(replay.rgba == hair.rgba && replay.geometry == hair.geometry,"Immediate render replay")
@@ -998,7 +1005,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try await save("dyed",.mote)
         try await save("dyed",.rgba)
         model.select(.material(2))
-        try historyKey()
+        try await historyKey()
         try require(model.selection == nil && model.shot.materials.count == 2,"Undo applied hair")
         model.render()
         let undone = try await finished("Undo hair")
@@ -1040,6 +1047,29 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.select(.object(1))
         try await mark("Stillwater")
         try await save("stillwater",.rgba)
+        model.open(Workspace.example("Solstice"))
+        let mist = try await finished("Solstice")
+        model.select(.fog)
+        try require(model.fogMode == "Local" && model.mediumStats?["eye_in_fog"] as? Bool == false,"Fog region")
+        try await mark("Solstice")
+        try await save("solstice",.rgba)
+        model.fogField("extinction",0.0)
+        model.render()
+        try await wait("fog preflight") { !model.checkingFog }
+        let clear = try await finished("Clear")
+        try require(mist.rgba != clear.rgba && mist.geometry == clear.geometry,"Fog changed the wrong pass")
+        try await save("clear",.rgba)
+        try await save("clear",.mote)
+        model.undo()
+        model.render()
+        let fogAgain = try await finished("Fog undo")
+        try require(mist.rgba == fogAgain.rgba && model.fogMode == "Local","Undo fog changed the film")
+        model.setFogMode("Off")
+        try await wait("remove fog") { !model.checkingFog }
+        try require(model.fog == nil,"Fog removal")
+        model.setFogMode("Local")
+        try await wait("add fog") { !model.checkingFog }
+        try require(model.fogMode == "Local","Fog creation")
         let layered = folder.appendingPathComponent("glaze.mote")
         if FileManager.default.fileExists(atPath:layered.path) {
             model.open(layered)

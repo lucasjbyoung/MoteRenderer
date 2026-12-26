@@ -1,4 +1,10 @@
 #ifndef MOTE_PBR
+// Keep the sample call outside the accumulation loop, as for measuredSample.
+// Inlining here intermittently dropped colour channels on stable ties on M5 Max.
+__attribute__((noinline))
+float3 basicSample(instance_acceleration_structure world,Tables data,LOCAL const Settings &s,uint pixel,uint sampleId) {
+    return path<false>(world,data,s,pixel,sampleId);
+}
 kernel void integrate(instance_acceleration_structure accel [[buffer(0)]],
                       constant Settings &config [[buffer(1)]],
                       device const float3 *positions [[buffer(2)]],
@@ -15,7 +21,7 @@ kernel void integrate(instance_acceleration_structure accel [[buffer(0)]],
     Tables data={positions,indices,meshes,objects,materials,lights,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,
                  &distribution};
     float3 sum=s.first?previous[i]:vec(0);
-    for (uint j=0;j<s.count;++j) sum+=path<false>(accel,data,s,i,s.first+j);
+    for (uint j=0;j<s.count;++j) sum+=basicSample(accel,data,s,i,s.first+j);
     next[i]=sum;
 }
 

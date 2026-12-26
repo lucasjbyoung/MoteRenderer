@@ -282,12 +282,12 @@ struct Inspector: View {
     }
 
     func camera(_ key:String,_ v:Any) { model.edit { s in var c = s.camera; c[key] = v; s.scene["camera"] = c } }
-    func axis(_ name:String,_ xyz:[Double],change:@escaping ([Double])->Void) -> some View {
+    func axis(_ name:String,_ xyz:[Double],range:ClosedRange<Double> = -1e6...1e6,change:@escaping ([Double])->Void) -> some View {
         VStack(alignment:.leading,spacing:6) {
             Text(name).foregroundStyle(Theme.subtle)
             HStack(spacing:5) {
                 ForEach(0..<3,id:\.self) { i in
-                    ValueField(title:"\(name) \(["X","Y","Z"][i])",value:xyz[i],digits:3,range:-1e6...1e6) {
+                    ValueField(title:"\(name) \(["X","Y","Z"][i])",value:xyz[i],digits:3,range:range) {
                         var next = xyz; next[i] = $0; change(next)
                     }
                 }
@@ -321,7 +321,7 @@ struct Inspector: View {
         if let position = cam["eye"] as? [Double] {
             InspectorGroup(title:"Render camera",icon:"video") {
                 if let stats = model.interiors, let eye = stats["camera_instance"] as? Int {
-                    SettingRow(title:"Eye medium") { Text(medium(eye)).lineLimit(1) }
+                    SettingRow(title:"Eye medium") { Text(model.mediumStats?["eye_in_fog"] as? Bool == true ? "Fog" : medium(eye)).lineLimit(1) }
                     if stats["sampled_origin"] as? Bool == true {
                         Text("Each ray checks its own starting point.").font(Theme.label).foregroundStyle(Theme.muted)
                     }
@@ -445,8 +445,44 @@ struct Inspector: View {
         }
         if kind == "OpenPBR" { SurfaceEditor(model:model,index:i).id(i) }
     }
+    private func fogNumber(_ row:Record,_ key:String,_ title:String,_ range:ClosedRange<Double>) -> some View {
+        SettingRow(title:title) {
+            ValueField(title:title,value:row[key] as? Double ?? 0,digits:3,range:range) {
+                model.fogField(key,$0)
+            }.frame(width:88)
+        }
+    }
+    @ViewBuilder var fogPanel: some View {
+        InspectorGroup(title:"Fog",icon:"cloud.fog") {
+            SettingRow(title:"Region") {
+                Choices(label:"Fog region",selected:model.fogMode,names:["Off","Local","Global"],change:model.setFogMode)
+            }
+            if let fog = model.fog {
+                fogNumber(fog,"extinction","Extinction · /m",0...1e6)
+                fogNumber(fog,"albedo","Albedo",0...1)
+                fogNumber(fog,"g","Anisotropy",-0.95...0.95)
+                Text("Positive anisotropy scatters more light forward. Zero albedo leaves absorption only.")
+                    .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+            } else {
+                Text("Choose Local for a movable box of mist. Global fills the entire scene and excludes glass.")
+                    .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+            }
+        }
+        if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
+            InspectorGroup(title:"Fog box",icon:"cube.transparent") {
+                axis("Centre  ·  X, Y, Z",center) { model.fogField("center",$0) }
+                axis("Size  ·  metres",size,range:0.001...1e6) { model.fogField("size",$0) }
+                if let eye = model.mediumStats?["eye_in_fog"] as? Bool {
+                    SettingRow(title:"Camera in fog") { Text(eye ? "Yes" : "No") }
+                }
+            }
+        }
+        if model.checkingFog { ProgressView().controlSize(.small).padding() }
+    }
+
     @ViewBuilder var properties: some View {
         switch model.selection {
+        case .fog: fogPanel.disabled(model.checkingFog || model.exploring || model.surfaceDraft != nil)
         case .light(let i):
             let lamp = shot.lights[i]
             let kind = lamp["kind"] as? String ?? "rectangle"

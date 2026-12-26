@@ -15,7 +15,7 @@ OUTPUT = ROOT / 'output/pdf/Mote-User-Guide.pdf'
 LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 SHOTS = {'Atelier','Import','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
-         'Motion','Progress','Compare','Timings','Plume','Tresses','Stillwater'}
+         'Motion','Progress','Compare','Timings','Plume','Tresses','Stillwater','Solstice'}
 
 
 def chapters():
@@ -48,7 +48,9 @@ def chapters():
         entries.append(dict(id=key,group=group,title=title,shot=shot,caption=caption,
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
-    assert 14<len(entries)<=28 and 'blocks' in entries[14]
+    # Two contents pages, up to eight links per column.
+    assert 0<len(SHOTS)<=16 and 0<len(entries)-len(SHOTS)<=16
+    assert all(('shot' in item)==(i<len(SHOTS)) for i,item in enumerate(entries))
     return dict(edition=header.strip().splitlines()[-1],chapters=entries)
 
 
@@ -107,10 +109,12 @@ def render(book,folder):
         text(44,581,label,12,lilac,'Helvetica-Bold')
         text(616,581,switch,12,'#DAD3FF','Helvetica-Bold',True)
         link(pages[1-side][0],385,555,234,36)
-        for j,a in enumerate(book['chapters'][side*14:side*14+14]):
-            x,y=44+295*(j//7),612+37*(j%7)
+        start,stop=(0,len(SHOTS)) if side==0 else (len(SHOTS),len(book['chapters']))
+        rows=(stop-start+1)//2
+        for j,a in enumerate(book['chapters'][start:stop]):
+            x,y=44+295*(j//rows),612+(33 if rows>7 else 37)*(j%rows)
             box(x,y-11,271,.6,'#444351')
-            text(x,y+11,f'{j+1+side*14:02}',11,lilac,'Helvetica-Bold')
+            text(x,y+11,f'{j+1+start:02}',11,lilac,'Helvetica-Bold')
             assert c.stringWidth(a['title'],'Helvetica-Bold',13)<243
             text(x+29,y+11,a['title'],13,'#FAF9FF','Helvetica-Bold')
             link(a['id'],x,y-10,270,34)
@@ -164,7 +168,7 @@ def render(book,folder):
             box(44,790,4,67,accent,2)
             if para(61,801,539,a['tip'],12.5,16,ink)>854: raise ValueError(a['id'])
         text(44,893,'<  Contents',11,accent,'Helvetica-Bold')
-        link('home' if i<=14 else 'connections',42,877,110,23)
+        link('home' if i<=len(SHOTS) else 'connections',42,877,110,23)
         text(263,893,'Open this topic online',11,accent)
         c.linkURL(SITE+'#'+a['id'],(260,25,394,45))
         text(616,893,f'{i+2}    /    {len(book["chapters"])+2}',11,grey,right=True)

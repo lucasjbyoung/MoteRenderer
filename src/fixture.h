@@ -28,7 +28,7 @@ inline Snapshot room(uint width=160,uint height=120) {
 inline Snapshot fogRoom(uint width,uint height) {
     auto s=room(width,height);
     s.materials[4]={vec(.5f,.6f,.72f),0,1,Diffuse,0};
-    s.settings.medium={.18f,.88f,.35f,0};
+    s.settings.medium={.18f,.88f,.35f,0,{},{}};
     return s;
 }
 }

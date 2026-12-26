@@ -182,6 +182,7 @@ constant bool stableHitOrder [[function_constant(3)]];
 constant bool analyticShapes [[function_constant(4)]];
 constant bool strandShapes [[function_constant(5)]];
 constant bool fibreTransport [[function_constant(6)]];
+constant bool boundedFog [[function_constant(7)]];
 inline Contact traceMixed(instance_acceleration_structure accel,Query q,device const float3 *positions) {
     intersection_params params;
     params.force_opacity(forced_opacity::non_opaque);

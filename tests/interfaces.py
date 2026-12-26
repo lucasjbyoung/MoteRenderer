@@ -751,7 +751,7 @@ def controls_test(c, tools):
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
-                  medium="extinction albedo g", materials="kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
+                  medium="extinction albedo g center size", materials="kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
                   textures="width height tiles space wrap filter bias missing",
                   meshes="vertices indices uv_sets normals refinement primitive strands", instances="id mesh material transform mask visibility")
     if "openpbr" in native:
@@ -950,9 +950,12 @@ def controls_test(c, tools):
     from daylight import edited_lights, glowing_material
     daylight = dict(light=edited_lights(),materials=[glowing_material()])
     fibres = dict(meshes=PRIMITIVES+[dict(strands=GROUP)],materials=[edited_hair()])
+    # fog.exercise edits and replays the local fields. Keep the original
+    # global-medium test above to exercise omitted bounds as well.
+    local = dict(medium=json.loads((ROOT/"fixtures/solstice.mote").read_bytes())["medium"])
     for key, names in groups.items():
         covered = set()
-        for doc in (expected, full, weave, refined, layered, daylight, fibres):
+        for doc in (expected, full, weave, refined, layered, daylight, fibres, local):
             rows = doc.get(key, {})
             covered.update(set().union(*rows) if isinstance(rows, list) else set(rows))
         assert set(names.split()) == covered, (key, set(names.split()) ^ covered)
@@ -1230,7 +1233,7 @@ def hit_order_test():
     assert json.loads(command("schema"))["render"]["hit_order"]["default"] == "fast"
     command("validate",source,"--hit-order","invalid",fail=True)
     for backend in ("metal","cpu"):
-        for n,mode in enumerate(("geometry","all","geometry")):
+        for n,mode in enumerate(("geometry","all","geometry")*(30 if "--stress" in sys.argv else 2)):
             dest = work/f"ties-{backend}-{n}"
             log = command("render",source,"--output",dest,"--format","raw","--aovs",mode,
                           "--backend",backend,"--spp","8","--hit-order","stable")
@@ -1240,8 +1243,8 @@ def hit_order_test():
             rgb = (dest/"frame.rgba").read_bytes()
             if not n:
                 first = rgb
-            elif n==2:
-                assert rgb==first
+            elif mode=="geometry":
+                assert rgb==first, (backend,mode,n)
     print("Metal and CPU stable order for 64 coincident triangles PASS")
 
 
@@ -1336,6 +1339,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         strands.test(work,command)
         sys.exit(0)
     if "--usd" not in sys.argv:
+        if "--fog" in sys.argv or len(sys.argv) == 1:
+            from fog import exercise
+            exercise(work,command)
+            if "--fog" in sys.argv:
+                sys.exit(0)
         if "--interiors" in sys.argv or len(sys.argv) == 1:
             from interiors import exercise
             exercise(work,command)

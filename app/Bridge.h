@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface MRImage : NSObject
 @property(nonatomic,readonly,nullable) NSDictionary<NSString *,id> *interiors;
+@property(nonatomic,readonly,nullable) NSDictionary<NSString *,id> *mediumStats;
 @property(nonatomic,readonly) NSData *rgba;
 @property(nonatomic,readonly,nullable) NSData *geometry;
 @property(nonatomic,readonly) NSUInteger width, height, samples;
