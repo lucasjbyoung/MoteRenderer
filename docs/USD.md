@@ -2,6 +2,12 @@
 
 For [Blender-assisted USD, USDA, USDC and USDZ import](INTERFACES.md#blender-scene-import), use `import-scene` or the Mac import preview. This route freezes evaluated meshes, cameras and preview materials using Blender’s own USD libraries. It has [separate measurements](RESULTS.md#large-scene-interchange). It provides no evidence for Hydra translation or host ABI compatibility.
 
+## USDZ import work
+
+Preview 24 still needs Blender for USDZ. The [initial check](RESULTS.md#usdz-feasibility-check) separates stage composition from image decoding. The diagnostic can translate the packaged Studio stage. The [material translator](../usd/translate.cpp) passes resolved asset identifiers to [the PNG reader](../src/image.h), which requires a regular local file. A packaged PNG needs a bounded byte source behind the same decode path.
+
+Before widening the file selectors, constrain package members, layers, references and image resolution to the selected package. Check size, alignment and path collisions. Reject external or escaping references, nested archives outside scope, truncation, invalid data and missing members. Keep unrelated sibling files out of the result. Exercise the same loose versus packaged stages with the development and relocated helpers, an extracted app, CLI and an MCP session after deleting the original. Compare linear colour, geometry, scale, camera, UVs, texture roles and import time. Preserve the explicit Blender option for trusted cases.
+
 ## Portable stage reader
 
 Private Preview 19 introduced a separate arm64 reader. Preview 20 adds export in the same helper. From the checkout, use Xcode, Ninja and CMake with the [pinned archives and notices](DEPENDENCIES.md). The SDK is local to `build/sdk/portable`. The separate upstream headless SDK below supplies `usdcat` **only for writing test fixtures**.

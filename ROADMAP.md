@@ -11,7 +11,7 @@ Make Blender a requirement for opening `.blend` files only. Keep each existing c
 3. [Native Alembic](docs/INTERFACES.md#native-alembic) samples one polygon pose in Preview 22. The Air passed Sail and the [Flag height and reset checks](docs/RESULTS.md#preview-23-air-feedback). Keep cache motion samples and velocities with the animation work.
 4. [Native PLY and STL](docs/INTERFACES.md#native-ply-and-stl) passed the Spiral checks on the Air in Preview 23.
 5. [Streaming OBJ](docs/RESULTS.md#streaming-wavefront-obj) in Preview 24 removes automatic Blender routing for large files. Retain the manual alternative. Check Ripple on the Air.
-6. Native USDZ with contained package resolution, size limits and no extraction outside the package. Compare a packaged stage and its loose layers, including a relative texture and missing assets, via app, CLI and MCP on both USD builds.
+6. [Native USDZ](docs/USD.md#usdz-import-work) with contained package resolution, size limits and no extraction outside the package. Compare a packaged stage and its loose layers, including a relative texture and missing assets, via app, CLI and MCP on both USD builds.
 
 ## Scene export and interchange
 

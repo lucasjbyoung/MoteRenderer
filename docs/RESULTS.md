@@ -2513,3 +2513,17 @@ The fresh optional `import-scene FILE --normals source --shading clay` took 17.0
 - In the separate `HAVE_EXR=no WITH_ALEMBIC=1 app-portable-usd` checkout, the Ripple snapshot matched development bytes and `--models` and `--polygons` passed. Both builds ran on macOS 27.4. The minimum deployment version is a build check.
 - `make test-alembic`, `make test-exchange`, `make test-cli-usd`, `python3 tests/studio_exchange.py` with Assimp 6.0, `make test-blender`, `make test-blender-ui`, `python3 tests/licensing.py` and the USD-enabled desktop suite passed. The isolated Blender viewport changed colour and then framed an empty area as expected.
 - `make check-guide` and the portable build’s `check-release-guide` passed. Reviewed the new illustrated page and checked the outlines, links and text bounds of the 38-page PDF. The website import and 22 local site tests passed.
+
+### Private preview 24
+
+Source `c75abf9`, guide site `e1e3260`. The separate `python3 tests/mac_app.py --launch-model` run passed initial preview cancellation and the full desktop replay. Verified the public MCP launchers, PDF and the embedded guide against the checkout. All 22 website tests passed. Compared the production HTML, PDF and 22 screenshots byte for byte. Checked search, keyboard navigation, the Flag and Ripple deep links and image loading at 1,400, 390 and 320 pixels.
+
+Apple accepted the private Developer ID build in 33.62 s with zero issues. Verified signing, stapled ticket, extraction, Finder Print open and export, app and Blender exchange, native FBX, Meridian drop and motion replay, portable OpenUSD, independent export checks and MCP revision retrieval. With Blender disabled the extracted app passed Sail, Flag, both Spiral files and Ripple. The Ripple import took **420.80 ms** and its 960 × 600, 32 spp, seed 42 Metal render took **143.87 ms**, including 40.46 ms on the GPU. Saved meshes and linear RGBA matched the CLI. These figures are from the development M5 Max.
+
+Taildrop completed for the 44,501,148-byte private ZIP, SHA-256 `534e0586ce81946abb57d199e7d3df6f7c974ec8712bc2b76c137ae5b40a839b`. Pending on the 8 GiB M2 Air are Ripple import, first and repeat render timings, material persistence and cancellation. No public app or update feed was published.
+
+### USDZ feasibility check
+
+26 December 2026 · Same machine, local OpenUSD 26.05. Used the SDK’s `usdzip` with the [Studio stage](../fixtures/studio.usda) and, separately, the [Print generator](../fixtures/print_tile.py). Packaged `print.usda` first, followed by `primvars.usda` and the colour, normal and roughness PNGs. Listed the entries and moved both archives away from the loose inputs. Ran the headless diagnostic `build/mote-usd --metal FILE` from scratch with its shader source available.
+
+At 160 × 120 and 32 spp the loose and packaged Studio images matched byte for byte in PNG and half EXR. Metal time including setup was 86.18 and 113.33 ms respectively in one run. Loose Print rendered in 89.40 ms, but packaged Print stopped at `Missing local texture`. The development and private portable `snapshot` commands both rejected the USDZ extension. The [package work](USD.md#usdz-import-work) remains open.
