@@ -122,7 +122,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         edit.update()
         let label = (redo ? "Redo " : "Undo ") + action
         if !text {
-            try require(edit.item(withTitle:label)?.isEnabled == true,"Unavailable " + label + " menu item")
+            try require(edit.item(withTitle:label)?.isEnabled == true,"Unavailable " + label + " menu item (key=\(NSApp.keyWindow === app.window) active=\(NSApp.isActive) title=\(model.undoTitle))")
         }
         let z = redo ? "Z" : "z"
         let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:redo ? [.command,.shift] : .command,
@@ -154,6 +154,14 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try require(orbit.rgba != initial.rgba && !model.modified && model.undoAction == nil,"Orbit edited the scene")
         let dragTime = -start.timeIntervalSinceNow
         try await mark("OrbitHistory")
+        // A window capture can succeed while the app is in the background.
+        // A menu test needs the actual key window, as it does for text undo.
+        if NSApp.keyWindow !== app.window {
+            print("Restore key window for the Edit menu check")
+            app.window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+            try await wait("Edit menu key window") { NSApp.keyWindow === app.window }
+        }
         let beginUndo = Date()
         try historyKey("Orbit")
         try require(!model.canUndo && model.canRedo && !model.modified,"A drag must be one action")
@@ -1003,6 +1011,22 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try await save("tresses",.rgba)
         model.select(.object(0))
         try require(model.strandPick == nil,"Stale strand picking")
+        model.open(Workspace.example("Tidepool"))
+        let glass = try await finished("Tidepool")
+        try require(model.shot.spp == 256 && model.objectName(2) == "Pearl","Tidepool example")
+        model.select(.material(1))
+        try await mark("Tidepool")
+        try await save("tidepool",.rgba)
+        model.edit { shot in
+            var materials = shot.materials
+            materials[1]["ior"] = 1.52
+            shot.scene["materials"] = materials
+        }
+        model.render()
+        let matched = try await finished("Matched glass")
+        try require(glass.rgba != matched.rgba && glass.geometry == matched.geometry,"Index changed the wrong pass")
+        try await save("matched",.rgba)
+        try await save("matched",.mote)
         let layered = folder.appendingPathComponent("glaze.mote")
         if FileManager.default.fileExists(atPath:layered.path) {
             model.open(layered)

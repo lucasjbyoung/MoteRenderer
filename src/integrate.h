@@ -79,7 +79,11 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         float boundary=hit.t<0?t:hit.t;
         // Restore displacement when measuring a glass segment, including
         // the final segment to an emitter at maximum depth.
-        if (absorption.x>0 || absorption.y>0 || absorption.z>0)
+        if (!depth && data.distribution->layers.count) {
+            float start=s.camera.nearClip>0?nearT:0;
+            absorption=initialAbsorption(data,o+start*d);
+            weight*=beer(absorption,boundary-start);
+        } else if (absorption.x>0 || absorption.y>0 || absorption.z>0)
             weight*=beer(absorption,length(boundary*d+displacement));
         // Global fog samples survival instead. It is mutually exclusive with glass.
         float flight=fog.extinction>0?-log(1-dimension(key,388+depth))/fog.extinction:boundary;
@@ -117,6 +121,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         bool perturbed=false;
         float margin=0;
         float eta=1;
+        float3 transmitted=vec(0);
         Material m={vec(0),0,1,Diffuse,0};
         if (volume) {
             if (fog.albedo==0) break;
@@ -153,7 +158,13 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             if (depth==s.depth) break;
             bool entering=dot(n,v)>0;
             if (!entering) { n=-n; ns=-ns; }
-            eta=entering?m.ior:1/m.ior;
+            float outside=1;
+            if (m.kind==Dielectric) {
+                uint parent=enclosingMaterial(data,hit.object);
+                if (parent) outside=data.materials[parent-1].ior;
+                transmitted=entering?m.absorption:(parent?data.materials[parent-1].absorption:vec(0));
+            }
+            eta=entering?m.ior/outside:outside/m.ior;
         }
         bool hair=hasFibre(m);
         FibreState fibre;
@@ -207,7 +218,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
 #else
                             traceScene(world,data,shadow).t<0) {
 #endif
-                            float3 sigma=outgoingAbsorption(m,absorption,eta,n,l);
+                            float3 sigma=outgoingAbsorption(m,absorption,transmitted,n,l);
 #ifdef MOTE_LAYERED
                             sigma+=solid?(dot(exterior,l)<0?materialVolume.sigma:vec(0)):inside.sigma;
 #endif
@@ -282,7 +293,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
 #ifdef MOTE_LAYERED
         if (solid) inside=dot(exterior,d)<0?materialVolume:Interior{};
 #endif
-        absorption=outgoingAbsorption(m,absorption,eta,n,d);
+        absorption=outgoingAbsorption(m,absorption,transmitted,n,d);
     }
     return result;
 }

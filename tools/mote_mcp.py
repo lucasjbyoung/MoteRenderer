@@ -20,6 +20,29 @@ USD_CLI = ROOT / "build/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
+SERVER_VERSION = "0.14.0"
+
+# Prompts are user-invoked templates. Fetching one cannot run a render, write
+# a preset, or change a revision. Keep scene names as literal data.
+PROMPTS = {
+    "first-light": ("Validate a scene and show a small Metal preview.",
+        "Call mote_info and mote_validate. If available render a Metal preview at 32 spp, seed 42, "
+        "format images. Fit within 480 x 300 preserving aspect ratio. Poll mote_status until complete, "
+        "then show the PNG with mote_output and report the actual resolution and render time."),
+    "compare-samples": ("Measure the effect of increasing samples.",
+        "Validate and render the same revision at 16 and 128 spp with the same seed 42, backend, "
+        "resolution and format all. Wait for both jobs. Use mote_compare with the 128 spp job as "
+        "reference. Show both PNGs and report raw RGB error and timing. Treat the reference as noisy."),
+    "glass-study": ("Compare an index change on Tidepool.",
+        "On the Tidepool example inspect /materials/1/ior. If this is not that scene or the value "
+        "is not 1.24, stop and explain. Use mote_edit to replace it with 1.52 in a new revision. "
+        "Render both at 128 spp, seed 42 and format all. Wait for completion, compare linear RGB "
+        "with mote_compare, show both PNGs and explain which boundary changed."),
+    "preset-review": ("Check settings before reusing a preset.",
+        "Use mote_info and mote_describe with section preset. List the available presets. "
+        "Validate with Balanced and report the resolved sampling, seed and output dimensions. "
+        "Explain which settings are inherited. Do not save, replace or remove anything.")
+}
 
 
 def integer(low, high):
@@ -720,9 +743,25 @@ class Server:
                     not isinstance(params.get("clientInfo"), dict) or not isinstance(params.get("capabilities"), dict)):
                 return failure(ident, -32602, "Invalid initialize")
             self.state = "initializing"
-            result = dict(protocolVersion=VERSION, capabilities={"tools": {}}, serverInfo=dict(name="mote", version="0.13.0"))
+            result = dict(protocolVersion=VERSION, capabilities={"tools": {}, "prompts": {}},
+                          serverInfo=dict(name="mote", version=SERVER_VERSION))
         elif self.state != "ready":
             return failure(ident, -32600, "Initialize the session first")
+        elif method == "prompts/list":
+            argument = dict(name="scene", description="Registered scene name from mote_info", required=True)
+            result = dict(prompts=[dict(name=name, description=entry[0], arguments=[argument])
+                                   for name,entry in PROMPTS.items()])
+        elif method == "prompts/get":
+            name, args = params.get("name"), params.get("arguments")
+            if not isinstance(name, str) or name not in PROMPTS:
+                return failure(ident, -32602, "Unknown prompt")
+            if (not isinstance(args, dict) or set(args)!={"scene"} or
+                    not isinstance(args["scene"], str) or args["scene"] not in self.scenes):
+                return failure(ident, -32602, "Expected one registered scene")
+            description, body = PROMPTS[name]
+            text = "Use Mote revision 0 of scene " + json.dumps(args["scene"]) + ". " + body
+            result = dict(description=description,
+                          messages=[dict(role="user",content=dict(type="text",text=text))])
         elif method == "tools/list":
             result = dict(tools=list(self.tools.values()))
         elif method == "tools/call":

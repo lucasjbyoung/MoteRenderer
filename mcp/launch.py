@@ -1,0 +1,25 @@
+"""Start a user-selected local Mote checkout without a shell or a network listener."""
+from pathlib import Path
+import os
+import sys
+
+
+def main():
+    if len(sys.argv) not in (2,3):
+        raise SystemExit("Select a built Mote project folder and optionally one .mote file.")
+    root = Path(sys.argv[1]).resolve(strict=True)
+    script = root/"tools/mote_mcp.py"
+    if not (script.is_file() and os.access(root/"build/mote-render",os.X_OK)):
+        raise SystemExit("Select the Mote source folder after running make build/mote-render.")
+    scenes = [root/"fixtures/studio.mote",root/"fixtures/tidepool.mote"]
+    if len(sys.argv)==3:
+        scene = Path(sys.argv[2]).resolve(strict=True)
+        if not scene.is_file() or scene.suffix.lower()!=".mote":
+            raise SystemExit("Choose one native .mote file.")
+        scenes = [scene]
+    args = [item for scene in scenes for item in ("--scene",str(scene))]
+    os.execv(sys.executable,[sys.executable,"-E","-s","-B",str(script),*args])
+
+
+if __name__=="__main__":
+    main()

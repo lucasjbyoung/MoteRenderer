@@ -108,7 +108,7 @@ struct AppError: LocalizedError {
 
 // The model is owned by the main thread. Workers only receive immutable values.
 final class Workspace: ObservableObject {
-    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses"]
+    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool"]
     static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
     static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
@@ -322,7 +322,7 @@ final class Workspace: ObservableObject {
 
     func objectName(_ i: Int) -> String {
         if objectLabels.indices.contains(i) { return objectLabels[i] }
-        if exampleName == "Plume" || exampleName == "Tresses", let name = shot.instances[i]["id"] as? String { return name }
+        if ["Plume","Tresses","Tidepool"].contains(exampleName ?? ""), let name = shot.instances[i]["id"] as? String { return name }
         if isAtelier {
             return ["Backdrop","Left plinth","Left trim","Right plinth","Right trim","Fluted vase","Glass bowl","Brass sphere","Clay sphere","Small sphere"][i]
         }
@@ -334,6 +334,7 @@ final class Workspace: ObservableObject {
         if materialLabels.indices.contains(i) {
             return "\(materialLabels[i]) · \(i+1)"
         }
+        if exampleName == "Tidepool", i < 5 { return ["Lagoon","Amber","Pearl","Slate","Backdrop"][i] }
         if exampleName == "Tresses", i < 4 { return ["Amber","Pearl","Ink","Backdrop"][i] }
         if isAtelier {
             return ["Midnight","Slate","Brass",exampleName == "Atelier" ? "Clear glass" : "Jade glass",
@@ -428,7 +429,14 @@ final class Workspace: ObservableObject {
                 var next = Shot(scene:doc,options:Shot.defaults)
                 let title = url.deletingPathExtension().lastPathComponent
                 let demo = Self.examples.contains(title) && url == Self.example(title)
-                if demo && title != "Plume" && title != "Tresses" { next.options["spp"] = ["Studio","Motion","Particles"].contains(title) ? 128 : 1024 }
+                if demo {
+                    switch title {
+                    case "Plume","Tresses": break
+                    case "Studio","Motion","Particles": next.options["spp"] = 128
+                    case "Tidepool": next.options["spp"] = 256
+                    default: next.options["spp"] = 1024
+                    }
+                }
                 // Bridge label arrays once, away from the outline and the main thread.
                 let objects = converted?.report["objects"] as? [String] ?? []
                 let materials = converted?.report["materials"] as? [String] ?? []

@@ -290,6 +290,7 @@ test-blender-ui: build/mote-render
 
 .PHONY: test-interfaces test-cli-usd
 test-interfaces: build/mote-render
+	python3 tests/agent_setup.py
 	python3 tests/interfaces.py
 
 test-cli-usd: build/mote-render build/mote-render-usd

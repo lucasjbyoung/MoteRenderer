@@ -1,4 +1,5 @@
 /build/
-/output/pdf/
+/output/pdf/*
+!/output/pdf/Mote-User-Guide.pdf
 .DS_Store
 __pycache__/

@@ -22,14 +22,22 @@ struct AreaLight {
 };
 // Exact 24-bit selection intervals shared by traversal and explicit sampling.
 struct SkyCell { float3 value; float end,pdf,high,low; };
+// Immutable per-scene tables share the constant buffer at slot 10.
+// Object indices run from the smallest radius to the largest. A parent
+// is a one-based material index, or zero for air.
+enum : uint { SphereLayerLimit=8 };
+struct SphereLayers {
+    uint count,object[SphereLayerLimit],parent[SphereLayerLimit];
+};
 struct LightDistribution {
     uint count;
     float end[64],probability[64];
     uint skyWidth,skyHeight,sampleSky;
     float skyRotation;
     uint splitVisibility,hasSun;
+    SphereLayers layers;
 };
-static_assert(sizeof(LightDistribution)==540 && sizeof(SkyCell)==32);
+static_assert(sizeof(SphereLayers)==68 && sizeof(LightDistribution)==608 && sizeof(SkyCell)==32);
 struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0,farClip=0;
     uint reconstruction=0;
     float support=0; // pixel radius, zero selects the kernel default
@@ -199,6 +207,9 @@ inline Scatter scatter(Material m,float3 n,float3 v,float eta,float x,float y,fl
         float3 l=sqrt(1-x)*n+sqrt(x)*azimuth(n,2*piM*y);
         return {l,m.color,fmax(0.f,dot(n,l))/piM,1};
     }
+    // No optical discontinuity at a matched index. Avoid a spurious
+    // grazing reflection and cancellation in Snell's square root.
+    if (m.kind==Dielectric && m.alpha==0 && eta==1) return {-v,vec(1),0,1};
     float3 h=m.alpha==0?n:visibleNormal(n,v,m.alpha,x,y);
     float c=dot(v,h);
     if (c<=0) return reject;

@@ -30,7 +30,7 @@ app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.met
 	cp build/app/Mote.icns LICENSE $(APP_DIR)/Resources/
 	cp app/Display.metal $(APP_SHADERS) $(APP_DIR)/Resources/Shaders/
 	cp build/app/examples/*.mote build/app/examples/*.png $(APP_DIR)/Resources/Examples/
-	@if test -f output/pdf/Mote-User-Guide.pdf; then cp output/pdf/Mote-User-Guide.pdf $(APP_DIR)/Resources/; else rm -f $(APP_DIR)/Resources/Mote-User-Guide.pdf; fi
+	cp output/pdf/Mote-User-Guide.pdf $(APP_DIR)/Resources/
 	rm -f $(APP_DIR)/MacOS/mote-render-usd
 	codesign --force -s - build/Mote.app
 
@@ -38,7 +38,7 @@ app-usd: app build/mote-render-usd
 	cp build/mote-render-usd $(APP_DIR)/MacOS/
 	codesign --force -s - build/Mote.app
 
-build/app/examples.stamp: app/examples.py fixtures/atelier.py fixtures/inlay.py fixtures/plume.py fixtures/tresses.py fixtures/studio.mote fixtures/motion.mote fixtures/particles.mote build/mote-render
+build/app/examples.stamp: app/examples.py fixtures/atelier.py fixtures/inlay.py fixtures/plume.py fixtures/tresses.py fixtures/studio.mote fixtures/motion.mote fixtures/particles.mote fixtures/tidepool.mote build/mote-render
 	mkdir -p build/app/examples
 	python3 app/examples.py build/app/examples
 	touch $@
@@ -61,5 +61,11 @@ guide:
 
 check-guide:
 	python3 tools/guide.py --check
+	python3 tools/mcp_bundles.py --check
+
+.PHONY: check-release-guide
+check-release-guide: check-guide app
+	cmp output/pdf/Mote-User-Guide.pdf $(APP_DIR)/Resources/Mote-User-Guide.pdf
+	python3 tests/agent_setup.py
 
 test: check-guide

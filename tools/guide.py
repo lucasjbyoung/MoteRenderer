@@ -12,9 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / 'docs/USER_GUIDE.md'
 BUILD = ROOT / 'build/guide'
 OUTPUT = ROOT / 'output/pdf/Mote-User-Guide.pdf'
+LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 SHOTS = {'Atelier','Import','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
-         'Motion','Progress','Compare','Timings','Plume','Tresses'}
+         'Motion','Progress','Compare','Timings','Plume','Tresses','Tidepool'}
 
 
 def chapters():
@@ -22,14 +23,32 @@ def chapters():
     entries = []
     for section in sections:
         title, tag, *body = [s.strip() for s in section.strip().splitlines() if s.strip()]
-        key, group, shot, caption = re.fullmatch(r'<!-- (.+) -->',tag).group(1).split(' | ')
+        key, group, shot, *alt = re.fullmatch(r'<!-- (.+) -->',tag).group(1).split(' | ')
         assert re.fullmatch('[a-z-]+',key) and all(x['id'] != key for x in entries)
+        if shot=='reference':
+            assert body[-1].startswith('> ') and not alt
+            blocks=[]
+            code=None
+            for line in body[1:-1]:
+                if line.startswith('```'):
+                    if code is None: code=[]
+                    else:
+                        blocks.append(['code','\n'.join(code)])
+                        code=None
+                elif code is not None: code.append(line)
+                elif line.startswith('### '): blocks.append(['heading',line[4:]])
+                else: blocks.append(['paragraph',line])
+            assert code is None and blocks
+            entries.append(dict(id=key,group=group,title=title,intro=body[0],blocks=blocks,tip=body[-1][2:]))
+            continue
+        caption,=alt
         assert shot in SHOTS and len(body)==5 and body[-1].startswith('> ')
         assert all(body[i].startswith(f'{i}. ') for i in range(1,4))
         assert all(line.count('**')%2==0 for line in body)
         entries.append(dict(id=key,group=group,title=title,shot=shot,caption=caption,
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
-    assert {item['shot'] for item in entries}==SHOTS
+    assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
+    assert 14<len(entries)<=28 and 'blocks' in entries[14]
     return dict(edition=header.strip().splitlines()[-1],chapters=entries)
 
 
@@ -55,6 +74,7 @@ def render(book,folder):
         c.roundRect(x,H-y-h,w,h,r,fill=1,stroke=0)
     def para(x,y,width,s,size=13,lead=18,color=ink):
         html = re.sub(r'\*\*(.+?)\*\*',r'<b>\1</b>',escape(s))
+        html = re.sub(r'\[([^\]]+)\]\((https://[^)]+)\)',r'<link href="\2" color="#5740AB"><u>\1</u></link>',html)
         p = Paragraph(html,ParagraphStyle('body',fontName='Helvetica',fontSize=size,
                                          leading=lead,textColor=HexColor(color)))
         _,h=p.wrap(width,H)
@@ -72,25 +92,53 @@ def render(book,folder):
             buf=BytesIO()
             image.convert('RGB').save(buf,'JPEG',subsampling=0,quality=90,optimize=True)
             c.drawImage(ImageReader(buf),(W-w*scale)/2,H-y-h*scale,w*scale,h*scale)
-    c.bookmarkPage('home')
-    c.addOutlineEntry('Contents','home')
-    box(0,0,W,H,'#111119')
-    text(42,54,'M O T E     /     R E N D E R E R',12,lilac,'Helvetica-Bold')
-    text(618,54,book['edition'],11,'#D6D4EE',right=True)
-    text(40,135,'User Guide',63,'#FFFFFF','Helvetica-Bold')
-    shot('Atelier',171,365)
-    text(44,581,'CONTENTS',12,lilac,'Helvetica-Bold')
-    text(616,581,'Select a topic to jump to it',11,'#CBC8DE',right=True)
-    assert len(book['chapters'])<=14
-    for i,a in enumerate(book['chapters']):
-        x,y=44+295*(i//7),612+37*(i%7)
-        box(x,y-11,271,.6,'#444351')
-        text(x,y+11,f'{i+1:02}',11,lilac,'Helvetica-Bold')
-        text(x+29,y+11,a['title'],13,'#FAF9FF','Helvetica-Bold')
-        link(a['id'],x,y-10,270,34)
-    text(44,888,'moterenderer.com/guide',12,lilac)
-    c.linkURL(SITE,(44,29,220,50))
-    c.showPage()
+    # Split the directory into two illustrated spreads. The page numbers
+    # in the footer include these pages. Topic numbers match the website.
+    pages=[('home','User Guide','RENDERING','Atelier','AI agents and 3D software  >'),
+           ('connections','Connections','AI AGENTS AND 3D SOFTWARE','Tidepool','<  Rendering')]
+    for side,(key,title,label,hero,switch) in enumerate(pages):
+        c.bookmarkPage(key)
+        c.addOutlineEntry(label.capitalize() if not side else 'AI agents and 3D software',key)
+        box(0,0,W,H,'#111119')
+        text(42,54,'M O T E     /     R E N D E R E R',12,lilac,'Helvetica-Bold')
+        text(618,54,book['edition'],11,'#D6D4EE',right=True)
+        text(40,135,title,63,'#FFFFFF','Helvetica-Bold')
+        shot(hero,171,365)
+        text(44,581,label,12,lilac,'Helvetica-Bold')
+        text(616,581,switch,12,'#DAD3FF','Helvetica-Bold',True)
+        link(pages[1-side][0],385,555,234,36)
+        for j,a in enumerate(book['chapters'][side*14:side*14+14]):
+            x,y=44+295*(j//7),612+37*(j%7)
+            box(x,y-11,271,.6,'#444351')
+            text(x,y+11,f'{j+1+side*14:02}',11,lilac,'Helvetica-Bold')
+            assert c.stringWidth(a['title'],'Helvetica-Bold',13)<243
+            text(x+29,y+11,a['title'],13,'#FAF9FF','Helvetica-Bold')
+            link(a['id'],x,y-10,270,34)
+        text(44,888,'moterenderer.com/guide',12,lilac)
+        c.linkURL(SITE,(44,29,220,50))
+        text(616,888,'Select a topic to open it',11,'#CBC8DE',right=True)
+        c.showPage()
+
+    def reference(a):
+        y=para(44,119,572,a['intro'],14,20,grey)+14
+        for kind,value in a['blocks']:
+            if kind=='heading':
+                text(44,y+19,value,17,accent,'Helvetica-Bold')
+                y+=31
+            elif kind=='code':
+                lines=value.splitlines()
+                box(44,y,572,26+len(lines)*17,'#1C1C28',6)
+                for k,line in enumerate(lines):
+                    assert c.stringWidth(line,'Courier',11.25)<544,line
+                    text(58,y+23+k*17,line,11.25,'#F4F2FF','Courier')
+                y+=41+len(lines)*17
+            else:
+                y=para(44,y,572,value,13.5,19)+11
+        if y>771: raise ValueError((a['id'],y))
+        box(44,775,572,84,'#F0EEFB',7)
+        box(44,775,4,84,accent,2)
+        if para(61,789,538,a['tip'],12.5,17,ink)>851: raise ValueError(a['id'])
+
     for i,a in enumerate(book['chapters'],1):
         c.bookmarkPage(a['id'])
         c.addOutlineEntry(a['title'],a['id'])
@@ -99,26 +147,35 @@ def render(book,folder):
         text(616,45,f'{i:02}    /    '+a['group'].upper(),11,grey,'Helvetica-Bold',True)
         text(43,99,a['title'],31,ink,'Helvetica-Bold')
         assert c.stringWidth(a['title'],'Helvetica-Bold',31)<=572
-        assert para(44,115,570,a['intro'],14,19,grey)<=161
-        box(44,173,572,362,'#191920',6)
-        shot(a['shot'],173,362)
-        assert para(44,544,572,a['caption'],10.7,14,grey)<576
-        y=586
-        for j,s in enumerate(a['steps'],1):
-            box(44,y,22,22,'#EEEAFD',11)
-            text(51.5,y+15,str(j),12,accent,'Helvetica-Bold')
-            y=para(78,y+1,536,s)+13
-        if y>788: raise ValueError((a['id'],y))
-        box(44,790,572,67,'#F0EEFB',7)
-        box(44,790,4,67,accent,2)
-        if para(61,801,539,a['tip'],12.5,16,ink)>854: raise ValueError(a['id'])
+        if 'blocks' in a:
+            reference(a)
+        else:
+            assert para(44,115,570,a['intro'],14,19,grey)<=161
+            box(44,173,572,362,'#191920',6)
+            shot(a['shot'],173,362)
+            assert para(44,544,572,a['caption'],10.7,14,grey)<576
+            y=586
+            for j,s in enumerate(a['steps'],1):
+                box(44,y,22,22,'#EEEAFD',11)
+                text(51.5,y+15,str(j),12,accent,'Helvetica-Bold')
+                y=para(78,y+1,536,s)+13
+            if y>788: raise ValueError((a['id'],y))
+            box(44,790,572,67,'#F0EEFB',7)
+            box(44,790,4,67,accent,2)
+            if para(61,801,539,a['tip'],12.5,16,ink)>854: raise ValueError(a['id'])
         text(44,893,'<  Contents',11,accent,'Helvetica-Bold')
-        link('home',42,877,110,23)
+        link('home' if i<=14 else 'connections',42,877,110,23)
         text(263,893,'Open this topic online',11,accent)
         c.linkURL(SITE+'#'+a['id'],(260,25,394,45))
-        text(616,893,f'{i+1}    /    {len(book["chapters"])+1}',11,grey,right=True)
+        text(616,893,f'{i+2}    /    {len(book["chapters"])+2}',11,grey,right=True)
         c.showPage()
     c.save()
+
+
+def fingerprints():
+    inputs=[GUIDE,Path(__file__).resolve(),OUTPUT,ROOT/'tools/mcp_config.py',
+            ROOT/'tools/mote_mcp.py',ROOT/'mcp/Mote-Examples.mcpb',ROOT/'mcp/Mote-Scene.mcpb']
+    return {str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in inputs}
 
 
 def main():
@@ -127,13 +184,8 @@ def main():
     args=parser.parse_args()
     book=chapters()
     if args.check:
-        if OUTPUT.exists():
-            index=json.loads((BUILD/'guide.json').read_text())
-            hashes=index.pop('sha256')
-            assert book==index,'Guide content changed. Rebuild with make guide.'
-            assert hashlib.sha256(OUTPUT.read_bytes()).hexdigest()==hashes[OUTPUT.name]
-            for name,digest in hashes.items():
-                assert hashlib.sha256((BUILD/name).read_bytes()).hexdigest()==digest, name
+        if not LOCK.is_file() or json.loads(LOCK.read_bytes())!=fingerprints():
+            raise SystemExit('Guide or agent files changed. Review docs/USER_GUIDE.md and rebuild with make guide.')
         print('Guide source PASS',len(book['chapters']))
         return
     import shutil
@@ -147,6 +199,7 @@ def main():
         for f in folder.iterdir():
             f.replace(BUILD/f.name)
         shutil.copyfile(BUILD/OUTPUT.name,OUTPUT)
+    LOCK.write_text(json.dumps(fingerprints(),indent=2)+'\n')
     print(OUTPUT)
 
 

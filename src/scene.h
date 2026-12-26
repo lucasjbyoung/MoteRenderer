@@ -192,7 +192,52 @@ struct Snapshot {
         check(finite3(c.eye) && orthogonal(c.forward,c.up) && orthogonal(c.forward,c.right) &&
               orthogonal(c.up,c.right) && std::abs(length(c.forward)-1)<1e-5f,"Invalid camera");
     }
-    void validate() const {
+    // Build a containment tree once per snapshot. The innermost enclosing
+    // sphere wins. A validated pair must be disjoint or strictly nested.
+    // Other glass configurations keep the existing single-interface model.
+    SphereLayers sphereLayers() const {
+        SphereLayers out{};
+        auto &objects=geometry.instances;
+        auto radius=[&](uint i) { return std::abs(objects[i].x.x); };
+        for (uint i=0;i<objects.size();++i) {
+            auto &a=objects[i];
+            if (!a.mask || a.hidden==AllRayMask) continue;
+            auto &m=materials[a.material];
+            if (m.kind==OpenPBR && surfaces.program[m.pad].b) return {};
+            if (m.kind!=Dielectric) continue;
+            if (geometry.meshes[a.mesh].shape!=UnitSphere || m.alpha!=0 || a.hidden ||
+                a.x.y || a.x.z || a.y.x || a.y.z || a.z.x || a.z.y ||
+                std::abs(a.y.y)!=radius(i) || std::abs(a.z.z)!=radius(i) ||
+                out.count==SphereLayerLimit) return {};
+            uint j=out.count++;
+            while (j && radius(out.object[j-1])>radius(i)) {
+                out.object[j]=out.object[j-1];
+                --j;
+            }
+            out.object[j]=i;
+        }
+        for (uint i=0;i<out.count;++i) {
+            uint a=out.object[i];
+            for (uint j=i+1;j<out.count;++j) {
+                uint b=out.object[j];
+                double d2=0,scale=radius(b);
+                for (int k=0;k<3;++k) {
+                    double x=objects[a].p[k],y=objects[b].p[k];
+                    d2+=(x-y)*(x-y);
+                    scale=std::max(scale,std::max(std::abs(x),std::abs(y)));
+                }
+                // Leave room for traversal rounding and secondary ray offsets.
+                double d=std::sqrt(d2),gap=scale*0x1p-17;
+                if (d>double(radius(a))+radius(b)+gap) continue;
+                check(d+radius(a)+gap<radius(b),
+                      "Glass spheres must be strictly nested or separated. Move touching or overlapping surfaces apart.");
+                if (!out.parent[i]) out.parent[i]=objects[b].material+1;
+            }
+        }
+        return out;
+    }
+
+    void validate(SphereLayers *layers=nullptr) const {
         geometry.validate();
         std::vector<bool> checked(geometry.meshes.size());
         for (auto a:geometry.instances) {
@@ -265,6 +310,8 @@ struct Snapshot {
                 check(simd_reduce_max(r.emission)<=1.e20f,"Excessive light strength");
             }
         }
+        auto tree=sphereLayers();
+        if (layers) *layers=tree;
     }
 };
 

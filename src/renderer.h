@@ -241,8 +241,10 @@ protected:
 public:
     const size_t size;
     explicit Renderer(Snapshot s):scene(renderVisibility(std::move(s))),frame(scene.settings),size(size_t(scene.settings.width)*scene.settings.height) {
-        scene.validate();
+        SphereLayers layers{};
+        scene.validate(&layers);
         distribution=lightDistribution(scene);
+        distribution.layers=layers;
         sky=scene.environment.prepare(distribution);
         scene.surfaces.prepare(scene.geometry,scene.materials,&attributes);
     }

@@ -206,11 +206,26 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
     }
     return {};
 }
-// Air and a single glass interior. Reflection (including TIR) stays on
-// the incident side. Evaluate this independently for each light connection.
-inline float3 outgoingAbsorption(Material m,float3 incident,float eta,float3 n,float3 d) {
+// Classify each lens sample at its first visible point. A camera restart
+// can cross any number of boundaries without rebuilding the scene.
+inline float3 initialAbsorption(Tables data,float3 origin) {
+    for (uint i=0;i<data.distribution->layers.count;++i) {
+        Instance a=data.objects[data.distribution->layers.object[i]];
+        float3 delta=origin-a.p;
+        if (dot(delta,delta)<a.x.x*a.x.x) return data.materials[a.material].absorption;
+    }
+    return vec(0);
+}
+inline uint enclosingMaterial(Tables data,uint object) {
+    for (uint i=0;i<data.distribution->layers.count;++i)
+        if (data.distribution->layers.object[i]==object) return data.distribution->layers.parent[i];
+    return 0;
+}
+// Reflection (including TIR) stays on the incident side. Transmission
+// can enter a lower-index material, so eta cannot identify the medium.
+inline float3 outgoingAbsorption(Material m,float3 incident,float3 transmitted,float3 n,float3 d) {
     if (m.kind!=Dielectric || dot(n,d)>=0) return incident;
-    return eta>1?m.absorption:vec(0);
+    return transmitted;
 }
 inline float3 beer(float3 sigma,float distance) {
     float3 tau=-distance*sigma;

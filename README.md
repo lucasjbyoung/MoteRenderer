@@ -8,6 +8,8 @@ Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two sta
 
 Try [Particles](docs/INTERFACES.md#point-prototypes) to pick moving instances or **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery. Enable **Shutter** for whole-scene temporal sampling and choose **Motion** under Passes for projected vectors. See [limits and controls](docs/INTERFACES.md#shutter-and-reconstruction). Generate the four-second native film with `python3 bench/meridian.py --native-movie` using local Blender and FFmpeg.
 
+Open **Tidepool** to try [nested glass](docs/INTERFACES.md#nested-glass). Choose Amber under Materials and change its index of refraction from 1.24 to 1.52. Re-render to see the boundary stop bending light while the amber tint remains. [Six-sphere scene](fixtures/tidepool.mote) · [illustrated steps](https://moterenderer.com/guide/#nested-glass).
+
 Open **Tresses** to try the [hair material](docs/INTERFACES.md#hair-material). Pick **Amber** under Materials, change Melanin to 2 and render. The same controls are available through the scene format, CLI and MCP. Use **Apply Hair** on imported linear strands. **Undo Apply Hair** restores the previous material. In [Free view](docs/INTERFACES.md#explore), choose **Undo Hair** in the inspector’s **Scene** row to restore the material at the current angle. The [CPU and Metal measurements](docs/RESULTS.md#fibre-scattering) include a white furnace, backlighting and the remaining noise on dense grooms.
 
 Open **Plume** to try [tapered strands](docs/INTERFACES.md#tapered-strands). Select **Lagoon** in the outline, change **Width scale** to 1.65 and render again. The 411 strands use existing metal and diffuse surfaces. For a root-textured variation, run `python3 fixtures/plume.py --roots > build/Quill.mote`. Open it and click a coloured strand after rendering to inspect the source ID and UV.
@@ -21,6 +23,29 @@ The Particles shelf uses [analytic spheres and discs](docs/INTERFACES.md#analyti
 Open the [Swarm USD scene](fixtures/swarm.usda) with a USD-enabled build for a [point instancer](docs/USD.md#point-instancers) with shared geometry and masked IDs.
 
 Render on the Mac in the [standalone app](#standalone-macos-app) or [from the CLI](#render-a-scene). Both use the same renderer and scene snapshots.
+
+## Use Mote with an AI agent
+
+[Search the User Guide](https://moterenderer.com/guide/#agent-setup) · [PDF in this repository](output/pdf/Mote-User-Guide.pdf) · [Client instructions](docs/USER_GUIDE.md#connect-an-ai-agent) · [MCP tools](docs/INTERFACES.md#mcp)
+
+From a trusted checkout on Apple silicon with Xcode and Python 3, build the local renderer. Choose **one** registration route. The configuration helper prints commands or JSON and leaves your client settings alone.
+
+```sh
+make build/mote-render
+python3 tools/mcp_config.py json
+```
+
+- **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares a native .mote file you pick. These unsigned [source launchers](mcp/launch.py) run your local checkout.
+- **Codex or Claude Code** users can run `python3 tools/mcp_config.py codex` or `python3 tools/mcp_config.py claude-code` and then run the printed command. Restart the client. For Codex TOML use `python3 tools/mcp_config.py toml`.
+- **Other stdio clients** can merge the JSON entry under `mcpServers`. See [Copilot and VS Code](https://moterenderer.com/guide/#copilot), [Cursor, Windsurf and Zed](https://moterenderer.com/guide/#editors), [Gemini CLI and Antigravity](https://moterenderer.com/guide/#gemini) or [other clients](https://moterenderer.com/guide/#other-clients). For one project use `python3 tools/mcp_config.py json --scene /path/to/shot.mote`.
+
+**Try this prompt** after enabling the server.
+
+> Call mote_info, validate studio, render a 320 × 240 Metal preview with 32 spp and seed 42, wait for completion, then show the PNG and report the GPU time.
+
+Explore [four prompts](https://moterenderer.com/guide/#agent-prompts) or start the child process directly with `python3 tools/mote_mcp.py --scene fixtures/studio.mote --scene fixtures/tidepool.mote`. The server runs locally over stdio. Your AI provider may receive tool results and images. Register trusted files only. A session operates on snapshots separately from the open app. Run `python3 tests/agent_setup.py` to test the two bundles and the generated command.
+
+See [Blender setup](https://moterenderer.com/guide/#blender), [Maya exchange](https://moterenderer.com/guide/#maya), [Houdini licence and USD notes](https://moterenderer.com/guide/#houdini) and [3ds Max and other modellers](https://moterenderer.com/guide/#max).
 
 ## Standalone macOS app
 

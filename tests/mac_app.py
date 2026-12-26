@@ -114,6 +114,11 @@ def window(work):
         settings = dict(backend="metal",spp=32,seed=42,aovs="geometry")
         tresses = plume.with_name("Tresses.mote")
         direct(work,"tresses",tresses,**settings)
+        tidepool = plume.with_name("Tidepool.mote")
+        glass = dict(settings,spp=256)
+        direct(work,"tidepool",tidepool,**glass)
+        direct(work,"matched",work/"matched.mote",**glass)
+        replay(work,[("tidepool",tidepool,glass),("matched",tidepool,glass)])
         direct(work,"dyed",work/"dyed.mote",**settings)
         replay(work,[("plume",plume,settings),("thicker",plume,settings),
                      ("tresses",tresses,settings),("dyed",work/"reeds.mote",settings)])
@@ -171,6 +176,10 @@ def replay(work, cases):
             client.send("notifications/initialized", notify=True)
             for name, scene, settings in cases:
                 revision = 0
+                if name == "matched":
+                    edits = [dict(op="replace",path="/materials/1/ior",value=1.52)]
+                    revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"matched.mote").read_bytes())
                 if name == "dyed":
                     surfaces = json.loads(scene.read_bytes())["materials"]
                     surfaces.append(dict(kind="hair",color=[1]*3))

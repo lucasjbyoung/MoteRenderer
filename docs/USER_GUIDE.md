@@ -46,6 +46,17 @@ Select from the outline or click a finished image with geometry passes enabled.
 
 > Save Scene As writes a .mote copy with the camera, resolution, lights and materials. Save render settings in a separate preset so you can reuse them on other scenes.
 
+## Render glass inside glass
+<!-- nested-glass | Materials | Tidepool | Tidepool shows glass within glass. The Amber material is selected in the inspector. -->
+
+The index of refraction (IOR) controls how much a ray bends at a boundary. Absorption colours the light as it travels through the glass.
+
+1. Open **Tidepool** in the examples strip. Select **Amber** under Materials. Its IOR is 1.24. The surrounding Lagoon glass has an IOR of 1.52.
+2. Set **Index of refraction** to 1.52 and press **Command-R**. The boundary between those two materials stops bending light. Their colours still differ.
+3. Raise the red **Absorption** value and render again. More red light is lost along thicker paths. **Command-Z** undoes the last edit.
+
+> Use up to eight smooth, fully visible spheres with uniform scale and no rotation. Leave a gap between surfaces. Nested meshes, overlapping glass and global fog with glass are unsupported.
+
 ## Balance quality and time
 <!-- sampling | Rendering | Progress | The status bar reports progress while a new frame accumulates. -->
 
@@ -144,3 +155,379 @@ A .motepreset file works in the app, the command-line renderer and the MCP serve
 3. Start **python3 tools/mote_mcp.py --scene fixtures/studio.mote --preset build/review.motepreset**. In your MCP client, list presets with **mote_preset** and submit the scene and preset labels with **mote_render**.
 
 > MCP runs its own authorised scene catalogue. Changes in the app are available to automation after you export the updated files and register them with the server.
+
+## Connect an AI agent
+<!-- agent-setup | AI agents | reference -->
+
+Mote can render on behalf of an assistant through the Model Context Protocol (MCP). A local client starts the server over standard input and output (stdio). The server calls the command-line renderer. You can leave the Mote app closed.
+
+### Build once on an Apple silicon Mac
+
+Use a trusted checkout, Xcode with its command line tools and Python 3. Run these commands from the Mote project folder. The example session includes Studio and Tidepool.
+
+```sh
+make build/mote-render
+build/mote-render info
+build/mote-render validate fixtures/tidepool.mote
+python3 tools/mcp_config.py json
+```
+
+### Connect the client
+
+The last line prints a complete JSON example with absolute paths. It makes no changes. In a client with existing servers, merge only the **mote** entry under **mcpServers**. Keep the command separate from each argument. Save, restart the server and enable its tools in a new conversation.
+
+### Check the connection
+
+Ask the assistant to call **mote_info** and report the registered scenes. Expect **studio** and **tidepool**. Ask it to validate studio and return an 8 spp preview. A server sitting quietly in Terminal is waiting for protocol messages.
+
+> The renderer runs locally. A connected AI provider may receive scene data, file names, tool responses and images. Start with the supplied examples. Review client permissions before sharing private work.
+
+## Install an MCP bundle
+<!-- mcp-bundles | AI agents | reference -->
+
+A desktop extension (.mcpb) can fill in the launch command for you. Use one of these two Python launchers in a client that accepts local MCP bundles. Build Mote first. Both launchers run code from the project folder you select.
+
+### Try the examples
+
+[Download Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) to register **studio** and **tidepool**. The first is a fast light check. The second demonstrates nested glass and changes to the index of refraction.
+
+### Share one scene
+
+[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) to share one native **.mote** file instead. Choose a trusted copy. The scene name is the filename without its extension. Reconnect after changing the source on disk.
+
+### Install in Claude Desktop
+
+Open **Settings → Extensions**. Drag the downloaded file into Settings, review the launcher and confirm installation if your policy allows local extensions. Choose the Mote source folder containing **tools** and **build**, then select a scene if prompted. Enable the extension and call **mote_info**.
+
+The bundles use /usr/bin/python3 from the Mac developer tools. They contain the launch script, an Apache licence and the manifest. You can inspect all three before installing.
+
+```sh
+unzip -l mcp/Mote-Examples.mcpb
+unzip -p mcp/Mote-Scene.mcpb manifest.json
+```
+
+> These are unsigned source launchers. If a client or administrator blocks installation, follow the approved manual configuration workflow. [Claude extension instructions](https://www.anthropic.com/engineering/desktop-extensions) · [MCPB specification](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md)
+
+## Ask for a useful render
+<!-- agent-prompts | AI agents | reference -->
+
+Clients that expose MCP prompts can discover these four templates with **prompts/list**. Pick a prompt and enter the registered scene name. You can also paste the requests below into a chat with Mote enabled.
+
+### first-light  /  studio
+
+Call mote_info and validate studio. Render a 320 × 240 Metal frame at 32 spp with seed 42. Wait for completion. Show the PNG and tell me the actual resolution, sample count and GPU time.
+
+### glass-study  /  tidepool
+
+Inspect the Amber material at /materials/1/ior. Keep the original at 1.24. Create a revision at 1.52. Render both at 128 spp using seed 42 and format all. Show both PNGs. Compare the raw RGB results and explain the change.
+
+### compare-samples  /  tidepool
+
+Render the same camera at 16 and 128 spp. Use identical dimensions, backend and seed. Use format all and wait for each job. Run mote_compare with the second image as a noisy reference. Report the error and elapsed time.
+
+### preset-review  /  studio
+
+Show the available presets. Validate studio with Balanced. Tell me which settings the preset changes and which dimensions come from the scene. Leave all presets untouched.
+
+> Selecting a prompt returns text. The agent still needs to call the tools. Keep the original revision number and both job numbers for comparisons. [MCP prompt protocol](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts)
+
+## Codex and ChatGPT
+<!-- codex | AI clients | reference -->
+
+Choose a surface that can run commands on the Mac holding the project. A remote connector that asks for a URL cannot launch a local Python file.
+
+### Codex CLI and IDE
+
+Run the first command from the Mote folder. Review and run the **codex mcp add** line it prints. Use the second command to confirm registration. Open the MCP panel or use **/mcp** in a new Codex session to inspect the enabled tools.
+
+```sh
+python3 tools/mcp_config.py codex
+codex mcp get mote
+```
+
+Alternatively, print the configuration below and merge its **[mcp_servers.mote]** section into the appropriate config.toml. Use one registration method per host.
+
+```sh
+python3 tools/mcp_config.py toml
+```
+
+### ChatGPT desktop with a local Codex host
+
+In builds with **Settings → MCP servers**, check whether the shared Codex configuration already lists Mote. Otherwise add a stdio server called mote. Copy the command and arguments printed by **python3 tools/mcp_config.py json**. Ask for mote_info before rendering.
+
+### ChatGPT web and remote apps
+
+The standard web connector expects a remote server. Mote currently provides local stdio only. Use a supported local host for this workflow. A localhost address or a path to the Python file is not a connector URL.
+
+> [OpenAI local host setup](https://developers.openai.com/codex/mcp) · [ChatGPT remote connector requirements](https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-connectors-in-chatgpt-beta)
+
+## Claude Desktop and Code
+<!-- claude | AI clients | reference -->
+
+Choose an extension or a manual local server. Avoid running both for the same scene catalogue.
+
+### Claude Desktop
+
+Use the [MCP bundles](https://moterenderer.com/guide/#mcp-bundles) for guided setup. For manual configuration, open the developer settings and choose the configuration editor. Merge the generated entry into **claude_desktop_config.json**, save and fully quit and reopen Claude.
+
+```sh
+python3 tools/mcp_config.py json
+```
+
+### Claude Code
+
+Generate a registration command from Mote. Review it, switch to the working project and run the printed line there. The **local** scope keeps this registration in that project for the current user.
+
+```sh
+python3 tools/mcp_config.py claude-code
+claude mcp get mote
+```
+
+Start Claude Code in that project. Check **/mcp** and approve the trusted local server. Ask for **first-light** on studio or paste the prompt from the guide. If the source folder moves, replace the absolute paths and restart.
+
+### Share a different file
+
+The following prints a configuration for one scene. Change the path to a saved .mote file. Repeat **--scene** for additional files with distinct stems.
+
+```sh
+python3 tools/mcp_config.py json --scene fixtures/tidepool.mote
+```
+
+> [Claude Desktop setup](https://modelcontextprotocol.io/quickstart/user) · [Claude Code stdio and scopes](https://code.claude.com/docs/en/mcp)
+
+## GitHub Copilot and VS Code
+<!-- copilot | AI clients | reference -->
+
+Check which configuration your installed Copilot client uses. Both workflows below start the server on the machine running the agent.
+
+### Copilot CLI
+
+Generate and review the command, then run the printed **copilot mcp add** line. Open Copilot in a new session and inspect **/mcp**. Allow the Mote tools you want to use.
+
+```sh
+python3 tools/mcp_config.py copilot
+```
+
+### VS Code with the Copilot harness
+
+Use the MCP configuration picker to open the Copilot user configuration, normally **~/.copilot/mcp-config.json**. Merge the generated **mcpServers** entry. Check that the Mote server starts and its tools are selected in chat.
+
+```sh
+python3 tools/mcp_config.py json
+```
+
+### VS Code with the older Local harness
+
+When the editor opens **.vscode/mcp.json** with a top-level **servers** key instead, use this output. Run **MCP: List Servers**, select Mote and start it. Check the server log if no tools appear.
+
+```sh
+python3 tools/mcp_config.py vscode-local
+```
+
+> In a remote workspace, check which computer runs the server. A Linux container cannot launch this Apple silicon renderer. [VS Code configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) · [Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers)
+
+## Cursor, Windsurf and Zed
+<!-- editors | AI clients | reference -->
+
+Keep the generated configuration private to this machine. Absolute paths are specific to the Mac where you built Mote.
+
+### Cursor
+
+Choose the local MCP server settings or open **.cursor/mcp.json** in a trusted project. Merge the **mote** entry from the following JSON into **mcpServers**. Reload the MCP server and confirm that the agent can list mote_info.
+
+```sh
+python3 tools/mcp_config.py json
+```
+
+### Windsurf and Devin Local
+
+In Windsurf builds with Cascade, open the MCP configuration editor from the tools panel. In builds using Devin Local, open the local MCP configuration under **~/.config/devin/mcp_config.json**. Where the file uses **mcpServers**, merge the same JSON entry, save and refresh. Check the tools list in a new chat.
+
+### Zed
+
+Open your user settings JSON. Zed names the top-level collection **context_servers**. Merge this version and check the server indicator in the Agent panel. Ask Zed Agent to list the available Mote scenes.
+
+```sh
+python3 tools/mcp_config.py zed
+```
+
+> [Cursor setup](https://cursor.com/docs/context/mcp) · [Windsurf and Devin configuration](https://docs.windsurf.com/windsurf/cascade/mcp) · [Zed Agent](https://zed.dev/docs/ai/mcp)
+
+## Gemini CLI and Antigravity
+<!-- gemini | AI clients | reference -->
+
+Use a local session on the Mac where you built Mote. Server paths in a cloud session or a different development machine point to that other environment.
+
+### Gemini CLI
+
+Generate a JSON entry. Open **~/.gemini/settings.json**, preserve the existing settings and merge the **mote** server into **mcpServers**. Restart Gemini CLI. Use the second command to check discovery.
+
+```sh
+python3 tools/mcp_config.py json
+gemini mcp list
+```
+
+### Google Antigravity
+
+Open the MCP server settings for the app or IDE you are using. Choose the raw **mcp_config.json** editor, add the same server entry and refresh. If your layout hides MCP tools, switch to a layout that shows installed MCP servers. Confirm the server is enabled for this agent.
+
+### Run an edit without changing the original
+
+Ask the agent to **inspect /materials/1/ior on tidepool**. Expect 1.24. Ask it to create a new revision with the value 1.52, then inspect the same field on both revisions. Revision zero must still show 1.24.
+
+> Keep tool approvals on while trying a new configuration. [Gemini CLI MCP guide](https://geminicli.com/docs/tools/mcp-server/) · [Antigravity MCP configuration](https://antigravity.google/docs/mcp)
+
+## Other local AI clients
+<!-- other-clients | AI clients | reference -->
+
+Use the same launch details in clients that support local stdio servers. Check whether your particular client, model and account enable tool use.
+
+```sh
+python3 tools/mcp_config.py json
+```
+
+### JetBrains AI Assistant
+
+Open **Settings → Tools → AI Assistant → Model Context Protocol**. Add a local server, paste the JSON and apply the change. Select the server and check its tools. [JetBrains setup](https://www.jetbrains.com/help/ai-assistant/mcp.html)
+
+### Cline and Roo Code
+
+In the extension’s MCP panel, choose the server configuration editor. Merge the **mote** entry into **mcpServers**. Save and restart the server. Use the extension’s own settings file, separate from the Copilot configuration. [Cline](https://docs.cline.bot/mcp/configuring-mcp-servers) · [Roo Code](https://docs.roocode.com/features/mcp/using-mcp-in-roo)
+
+### LM Studio
+
+Open **Program → Install → Edit mcp.json**. Merge the generated entry and select a model with tool support. Start with mote_info and a small render. A text-only model may need a vision-capable client to discuss the image. [LM Studio](https://lmstudio.ai/docs/app/mcp)
+
+### URL-only clients
+
+If the client asks only for a remote MCP URL, this local server cannot connect directly. That includes the documented Perplexity Mac connector.
+
+> Do not expose the renderer over an unauthenticated public endpoint. [Perplexity requirements](https://www.perplexity.ai/help-center/en/articles/11502712-local-and-remote-mcps-for-perplexity)
+
+## Troubleshoot an agent session
+<!-- mcp-checks | AI agents | reference -->
+
+The scene list is set at launch. A client restart discards temporary revisions and render jobs. Download outputs before disconnecting.
+
+### The server will not start
+
+Check the generated paths and rebuild after moving the checkout. Run this smoke test from the repository root. It extracts both bundles in temporary folders, starts each server, retrieves prompts and renders a small PNG.
+
+```sh
+make build/mote-render
+python3 tests/agent_setup.py
+```
+
+If the tests pass, compare the client log to the generated command. Leave Python and the arguments in separate fields. Look for stale project paths, denied local execution or a protocol version mismatch.
+
+### A scene or tool is missing
+
+Ask for **mote_info**. With no scene arguments the script opens only studio. Both sample scenes are registered by the configuration helper. Model imports, MaterialX and finishing tools depend on the build and launch options. Restart after changing them.
+
+### A preview fails
+
+The default limit is 1,048,576 pixels. Request both width and height, such as 320 × 240. For comparison use **format all**, run one job at a time and poll **mote_status**. Ask for **mote_output** with the completed job number and format png.
+
+> A preset store is optional. Grant access only to a dedicated directory if you want durable writes. For large scenes and optional imports see the [MCP reference](https://github.com/lucasjbyoung/MoteRenderer/blob/main/docs/INTERFACES.md#mcp).
+
+## Use Mote in Blender
+<!-- blender | 3D software | reference -->
+
+Mote has a local render engine adapter tested with Blender 5.3.1 on Apple silicon. A session started this way does not permanently install the adapter.
+
+### Start an isolated session
+
+From the Mote project folder, run the following commands. Adjust the Blender application path if needed. Open a trusted .blend in the new window.
+
+```sh
+make build/mote-render
+B=/Applications/Blender.app/Contents/MacOS/Blender
+"$B" --factory-startup --offline-mode --python blender/mote_engine.py
+```
+
+### Render a test frame
+
+Choose **Mote** under Render Properties. Start with a camera, a rectangular area light and a simple Principled material. Switch a 3D view to Rendered, then render a frame with F12. Check framing, materials and lights against the viewport before starting a sequence.
+
+### Work in the Mac app or with an agent
+
+Drop a .blend onto Mote and choose **Load Preview**. Inspect the camera, scale, shading and lights. Choose **Import Scene**. To let an agent inspect a saved Blender pose, add the following two arguments to a manual server launch.
+
+```text
+--blender-scene "/path/to/scene.blend"
+```
+
+> Import evaluates a snapshot. For animated host frames, render through Blender instead. Scene conversion has limits on node graphs, geometry and lighting. [Blender adapter and tests](https://github.com/lucasjbyoung/MoteRenderer/blob/main/docs/INTERFACES.md#blender)
+
+## Bring a shot from Maya
+<!-- maya | 3D software | reference -->
+
+Use file exchange for now. A native Maya plug-in, interactive Maya render view and Maya batch rendering are still unverified.
+
+### Prepare a small export
+
+In Maya, enable the USD exporter available for your installation. Frame a simple mesh, choose a frame and use **File → Export Selection** or export the scene as USD. Include the camera if you want to preserve framing. Keep referenced layers and textures together.
+
+### Choose the reader
+
+Open the .usda, .usdc or .usd file in a Mote build with the optional OpenUSD helper. Alternatively, use **Preview via Blender** with Blender installed. OBJ is a useful geometry check when the original shader network does not translate.
+
+For the direct developer route, follow the SDK setup first. Use a fresh output folder for every job.
+
+```sh
+make build/mote-render-usd
+build/mote-render-usd render "/path/to/shot.usdc" --output build/maya-shot
+```
+
+### Verify a frame
+
+Check stage units, up axis and camera selection. Inspect normals, material groups, maps and a known-size object before judging the look. A renderer-specific shader may need rebuilding in a supported material.
+
+> This workflow uses the exported file. The Mote build does not load Maya’s USD libraries. [Maya export options](https://help.autodesk.com/view/MAYAUL/2027/ENU/?guid=GUID-3A763D43-E626-4832-9824-57AAA9BC0A00) · [Mote USD setup](https://github.com/lucasjbyoung/MoteRenderer/blob/main/docs/USD.md)
+
+## Houdini and Solaris
+<!-- houdini | 3D software | reference -->
+
+Mote has been tested with upstream OpenUSD and Hydra. A build against Houdini 22.0.508 passed compilation and linking. A Solaris viewport or husk render still needs a suitable host licence and an in-host test.
+
+### Check your licence first
+
+SideFX excludes third-party rendering in Apprentice. Do not install the upstream delegate into Houdini or use scene export as a workaround for licence restrictions. Ask SideFX which terms cover your intended use of a custom renderer.
+
+### Exchange a permitted USD stage
+
+When your licence and project allow external rendering, prepare the stage in Solaris. Inspect the camera, lights and asset paths. Use a USD ROP to write the stage and collect referenced layers and maps. Keep the original directory relationships.
+
+### Inspect in standalone Mote
+
+Open the permitted stage in a USD-enabled Mote build. Check the framing and a simple material before tackling a complex network. A manual MCP session can register that stage with the optional headless helper.
+
+```sh
+make build/mote-render-usd
+python3 tools/mote_mcp.py --scene "/path/to/shot.usda"
+```
+
+> Never mix upstream and host-specific USD libraries. [Apprentice restrictions](https://www.sidefx.com/faq/question/apprentice-restrictions/) · [SideFX USD ROP](https://www.sidefx.com/docs/houdini/nodes/out/usd.html) · [Mote host gates](https://github.com/lucasjbyoung/MoteRenderer/blob/main/ROADMAP.md)
+
+## 3ds Max and other modellers
+<!-- max | 3D software | reference -->
+
+Mote reads legacy 3D Studio **.3ds** files. A **.max** project needs an export from 3ds Max. There is no native Max plug-in in this build.
+
+### Choose an exchange format
+
+For 3ds Max, export the selected objects as **Wavefront OBJ** with normals and UVs. Keep the .mtl and texture maps beside the model and preserve relative paths. For other modelling packages, try glTF or a self-contained GLB where available. FBX uses an installed Blender.
+
+### Inspect the import
+
+Drop the .obj, .3ds, .gltf or .glb onto Mote. Check scale, orientation and framing in the import sheet. Start with preview lighting. Resolve missing texture paths before judging material colour. Save a .mote copy for repeated tests.
+
+### Share a model with an agent
+
+For a trusted .3ds file, pass the source at startup. The server freezes it and exposes the corresponding import tool. For precise control, use the app to set up the view and then register the saved native scene.
+
+```sh
+python3 tools/mote_mcp.py --scene "/path/to/model.3ds"
+```
+
+> Native import covers subsets of each format. Compare silhouette, UV seams and scale first. [Autodesk OBJ export](https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Interoperability/files/GUID-9419957A-B1BE-46BD-B8BB-07155B00167E.htm) · [Mote exchange reference](https://github.com/lucasjbyoung/MoteRenderer/blob/main/docs/INTERFACES.md#obj-and-gltf-import)

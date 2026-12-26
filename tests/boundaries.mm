@@ -52,6 +52,83 @@ static void verify(MetalCache &cache,const char *name,Snapshot s,double truth,do
     failures+=!ok;
 }
 
+// One-dimensional normal-incidence slab reference. Enumerate every allowed
+// path, including the reflected trips. Radiance scaling telescopes to n0^2
+// at the far emitter (in air). No renderer Fresnel or Beer functions here.
+static double slabReference(int cell,int step,int events,int channel,double travel) {
+    if (cell==0 || cell==4) return cell==4?1:0;
+    if (!events) return 0;
+    const double n[]={1,1.5,1.25,1.5,1};
+    const double width[]={0,.25,.5,.25,0};
+    const double sigma[]={0,channel==0?1.:0.,channel==1?2.:0.,channel==0?1.:0.,0};
+    int other=cell+step;
+    double r=(n[cell]-n[other])/(n[cell]+n[other]);
+    double bounce=slabReference(cell,-step,events-1,channel,width[cell]);
+    double through=slabReference(other,step,events-1,channel,width[other]);
+    return std::exp(-sigma[cell]*travel)*(r*r*bounce+(1-r*r)*through);
+}
+
+static void nestedGlass(MetalCache &cache) {
+    // The axial 10 microradian footprint is the slab limit of two spheres.
+    auto s=plate();
+    s.settings.depth=4;
+    auto sphere=s.geometry.addPrimitive(UnitSphere);
+    s.geometry.instances={identity(sphere,4),identity(sphere,5)};
+    auto &outer=s.geometry.instances[0],&inner=s.geometry.instances[1];
+    outer.x.x=outer.y.y=outer.z.z=.5f;
+    inner.x.x=inner.y.y=inner.z.z=.25f;
+    s.materials[4].alpha=0;
+    s.materials[4].absorption=vec(1,0,0);
+    auto core=s.materials[4];
+    core.ior=1.25f;
+    core.absorption=vec(0,2,0);
+    s.materials.push_back(core);
+    s.lights[0]={vec(0,0,-1),vec(1,0,0),vec(0,1,0),vec(1)};
+    auto outside=[](int depth,int c) { return .96*slabReference(1,1,depth-1,c,.25); };
+    // 262144 paths. Bound five standard errors of the Bernoulli
+    // transmission estimator with P >= .90, and scale for an inside eye.
+    verify(cache,"Nested outer red",s,outside(4,0),.003,256);
+    verify(cache,"Nested core green",s,outside(4,1),.003,256,1);
+    verify(cache,"Nested interfaces",s,outside(4,2),.003,256,2);
+    std::swap(outer,inner);
+    verify(cache,"Nested reversed",s,outside(4,0),.003,256);
+    s.settings.depth=10;
+    verify(cache,"Nested reflected trips",s,outside(10,2),.003,256,2);
+    auto trapped=s;
+    // Impact parameter .4 in the outer shell, sin(theta) = .8 > 1/1.5.
+    // Every bounce misses the core and totally reflects at the outer wall.
+    trapped.settings.camera.eye=vec(.4f,0,0);
+    verify(cache,"Nested trapped shell",trapped,0,0,16);
+    s.settings.depth=2;
+    s.settings.camera.eye.z=0;
+    verify(cache,"Nested inside core",s,1.25*1.25*slabReference(2,1,2,1,.25),.0047,256,1);
+    s.settings.depth=1;
+    s.settings.camera.eye.z=-.375f;
+    verify(cache,"Nested inside shell",s,2.25*slabReference(3,1,1,0,.125),.0068,256);
+    s.settings.camera.eye.z=0;
+    s.lights[0].center.z=-.1f;
+    verify(cache,"Nested internal emitter",s,std::exp(-.2),1.e-6,8,1);
+    s.settings.camera.eye.z=1;
+    s.settings.camera.nearClip=.9375f;
+    verify(cache,"Nested clipped origin",s,std::exp(-.325),1.e-6,8,1);
+    // Move the camera through two boundaries while retaining acceleration
+    // structures. A new lens origin must not inherit the old medium.
+    auto restarted=[&](Renderer &renderer) {
+        check(renderer.pass(8),"Initial nested exposure");
+        auto eye=s.settings.camera;
+        eye.nearClip=0;
+        eye.eye.z=0;
+        check(renderer.restartCamera(eye) && renderer.pass(8),"Restart in glass");
+        for (auto color:renderer.read())
+            check(std::abs(color.y-std::exp(-.2))<1.e-6,"Stale camera medium");
+    };
+    CpuRenderer cpu(s);
+    restarted(cpu);
+    restarted(*cache.create(s));
+    puts("Nested camera restart PASS");
+}
+
+
 static void subdivision() {
     auto s=plate();
     auto &settings=s.refinements[0];
@@ -233,6 +310,7 @@ int main() { @autoreleasepool { try {
     }
     sharedEdge();
     subdivision();
+    nestedGlass(cache);
     adaptive(cache);
     // Square of half-width 1 at height 2. Exact Lambertian projected solid angle.
     double k=1/std::sqrt(5.);

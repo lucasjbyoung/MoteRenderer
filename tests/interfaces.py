@@ -1336,6 +1336,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         strands.test(work,command)
         sys.exit(0)
     if "--usd" not in sys.argv:
+        if "--interiors" in sys.argv or len(sys.argv) == 1:
+            from interiors import exercise
+            exercise(work,command)
+            if "--interiors" in sys.argv:
+                sys.exit(0)
         if "--daylight" in sys.argv or len(sys.argv) == 1:
             from daylight import exercise
             exercise(work,command)

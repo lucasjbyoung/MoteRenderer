@@ -1889,3 +1889,40 @@ The extracted app reproduced both viewpoints exactly at 256 spp. Drag, undo and 
 - Ran `MOTE_CAPTURE=1 PYTHONUNBUFFERED=1 make -j6 test-app`, the guide builder, `make check-guide`, `make app-usd`, `python3 tests/mac_app.py`, `make -j6 test` and `python3 tests/interfaces.py --presets`. App, CLI, MCP and CPU/Metal replay passed. Inspected both preview images and EXR windows. The 320 × 200 sphere and 160 × 120 room half-float readbacks passed.
 - ReportLab 4.4.10 produced a 14-page, 7,018,843-byte PDF. Checked links, outlines, bounds and rendered pages. Compared the app copy to the published PDF. Clean source builds can follow the web link without installing the publishing tools.
 - The [online edition](https://moterenderer.com/guide/) passed nine website tests and Chrome checks at 1400, 390 and 320 pixels, including keyboard search, direct links and empty results. All 17 guide files and the home page matched the published bytes. Search runs in the browser. Rebuilding and reviewing both editions remains a release step.
+
+## Nested glass
+
+2026-12-26 · M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21. First [interior subset](DESIGN.md#nested-spheres), ideal native analytic spheres on both backends. Global fog remains excluded. No general mesh nesting, overlapping media, host support for nested materials or new caustics estimator.
+
+### Independent axial reference
+
+`make -j5 build/boundaries build/traversal`, `MTL_DEBUG_LAYER=1 build/boundaries` and `MTL_DEBUG_LAYER=1 build/traversal`. The control uses two concentric spheres of radii 0.50 m and 0.25 m in the normal-incidence slab limit. The outer index is 1.50 with red absorption 1/m. The inner index is 1.25 with green absorption 2/m. A separate scalar recursion enumerates Fresnel paths up to the event budget and applies exponential attenuation per segment. It includes the squared camera-medium index for the exit to air. For example the four-interface blue channel is 0.96² × (1 − (0.25/2.75)²)². No roulette, 32 × 32, seed 42, 256 spp unless noted. The 0.003 absolute tolerance covers five standard errors at 90% transmission, scaled by the squared camera index for inside views. Direct Beer tests at 8 spp use 0.000001. No existing thresholds changed.
+
+| Channel or path | Reference | Before | CPU and Metal |
+|---|---:|---:|---:|
+| Outer red | 0.549778 | 0.699135 | 0.549002 |
+| Core green | 0.333457 | 0.330249 | 0.332987 |
+| Blue, four interfaces | 0.906430 | 0.897709 | 0.905151 |
+| Blue, ten events | 0.909084 | 0.900936 | 0.907898 |
+| Camera inside core, green | 0.902277 | 3.333074 | 0.902276 |
+| Camera inside shell, red | 1.906193 | 2.158255 | 1.904656 |
+| Internal light, green | 0.818731 | 1 | 0.818731 |
+| Clipped origin, green | 0.722527 | 1 | 0.722527 |
+
+All nine initial cases failed before the change. Reversing declaration order now produces the same outer red. Total internal reflection in the outer shell returned zero at 16 spp. Restarting the camera inside reproduced the direct Beer solution on both backends. The finite clearance test is conservative and the slab limit does not prove off-axis accuracy.
+
+### Tidepool
+
+- `python3 tests/interfaces.py --interiors` at 96 × 60, 32 spp, seed 42. CPU versus Metal relative linear RGB L2 was 0.00000745, then 0.00000639 after the IOR and absorption edit. CLI and MCP bytes matched per backend. The separate 0.0001 frame tolerance allows rare FP32 branch differences at curved boundaries. Colour changed while geometry stayed fixed. Rejected overlap, tangency, coincidence, a 0.1 µm gap at metre scale, fog and invalid edits.
+- `python3 bench/interiors.py --before PATH/TO/mote-render` with the saved 81cdb39 worker and matching sources. After one warm-up, five exact repeats at 160 × 100 and 64 spp measured median CPU render 648.50 ms and Metal render 87.01 ms including 21.40 ms GPU beauty. At 640 × 400 and 256 spp Metal measured 908.83 ms including 824.22 ms GPU beauty. Raw colour and geometry matched across repeats. Ten alternating old and new jobs per version at 256 spp matched exactly on Studio and Particles. Median GPU beauty was 11.69 → 13.32 ms for Studio and 23.58 → 23.60 ms for Particles. Studio needs a second timing study. No speedup claim.
+- The isolated capture run measured 921.10 ms total for the 640 × 400, 256 spp Metal example with 890.71 ms on the GPU. The app, CLI and MCP rendered identical raw colour before and after setting Amber to the Lagoon IOR of 1.52. During unattended window capture, the test lost key-window focus at the Reeds menu. Reopening the active test window restored the native Edit check. Undo remained enabled for the orbit and redid the exact view. The app still routes field edits separately.
+- `make -j5 test-record`, `make test-cli-usd` and `make test-viewer` passed for the separate upstream OpenUSD builds. The last lens comparison had half versus float relative RGB L2 of 0.00021261. `make test-blender` and `make test-blender-ui` passed including Combined, IDs, cancellation and Metal viewport edits. These are regression checks on their existing fixtures.
+
+## Agent and host guide
+
+2026-12-26 · The current [PDF](../output/pdf/Mote-User-Guide.pdf) replaces the earlier 14-page edition. The 30-page, 7,950,097-byte book has two linked contents pages, fourteen illustrated tasks and fourteen setup and reference topics. Inspected all rendered pages, topic destinations, bounds, bookmarks and online links. No images of untested client or DCC installations were fabricated.
+
+- Server 0.14.0 supports four [prompt templates](USER_GUIDE.md#ask-for-a-useful-render). `python3 tests/agent_setup.py` exercised the generated local command, both extracted bundle commands from paths containing spaces, discovery, prompt retrieval and errors, validation, a 64 × 40, 8 spp preview and PNG readback. Invalid paths failed. The two manifests passed `mcpb validate` using 2.1.2. Archive generation uses the standard library. These unsigned source launchers need a trusted built checkout.
+- In isolated client settings, the generated Codex command registered a server and `codex mcp get mote --json` matched the generated TOML. Claude Code reported a connected local stdio server. No account settings changed. No live model session or desktop extension installation was tested. Other clients are configuration recipes based on the vendor references linked from the guide. No Maya or Solaris host render was attempted.
+- `make check-release-guide` passed the clean-copy, bundle and smoke checks. In a disposable copy, separate edits to guide source, PDF, the server and one bundle each failed validation. A clean restore passed. The guide and two MCPB archives are tracked distribution documents. Full app packages stay private.
+- `make -j6 test` passed with OpenEXR and the layered material tests. The studio controls, indexed room and both half-float readbacks passed. Inspected the two PNG previews and EXR data windows. A separate `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app` passed in a clean build tree. All 12 packaged shaders matched their sources.

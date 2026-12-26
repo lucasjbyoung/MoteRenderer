@@ -165,7 +165,7 @@ inline NSDictionary *controls() {
                 @"description":@"Pheomelanin fraction of hair pigment. Inactive when melanin is zero."},
             @"alpha":@{@"type":@"number",@"anyOf":@[@{@"const":@0},@{@"minimum":@.02,@"maximum":@1}],
                        @"description":@"GGX alpha. Required and nonzero on conductor. Defaults to zero for ideal glass. Omit for diffuse."},
-            @"ior":@{@"type":@"number",@"minimum":@1.01,@"maximum":@3,@"description":@"Glass requires IOR. Hair defaults to 1.55. Exterior is air."},
+            @"ior":@{@"type":@"number",@"minimum":@1.01,@"maximum":@3,@"description":@"Glass requires absolute IOR. Hair defaults to 1.55. The enclosing glass supplies the outside IOR for up to eight strictly nested or separated smooth, axis-aligned, uniformly scaled spheres with full visibility. Other glass assumes air."},
             @"absorption":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0},
                             @"default":@[@0,@0,@0],@"description":@"Additional absorption in inverse metres for hair or closed glass."}
         }) mutableCopy];

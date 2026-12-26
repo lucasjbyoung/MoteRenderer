@@ -53,10 +53,14 @@ def minimum_os(app):
 
 def build(work,checks=False,fetch=False,upgrade=False):
     """No ambient SDK detection, cached objects, optional PBR or Homebrew dependencies."""
+    run("make","check-guide",cwd=ROOT)
     sdk = work/"sdk"
     unpack(sdk,fetch)
     source = work/"source"
     source.mkdir()
+    manual = Path("output/pdf/Mote-User-Guide.pdf")
+    (source/manual).parent.mkdir(parents=True)
+    shutil.copyfile(ROOT/manual,source/manual)
     for directory in ("app","src","fixtures","blender"):
         shutil.copytree(ROOT/directory,source/directory,ignore=shutil.ignore_patterns("__pycache__",".DS_Store"))
     for name in ("Makefile","LICENSE"):
@@ -103,6 +107,7 @@ def stage(app,sdk,out,feed,public_key,version,number,checks=False):
                     SUSendProfileInfo=False,MoteBundledAdapter=True)
     info.write_bytes(plistlib.dumps(settings))
     resources = contents/"Resources"
+    run("cmp",ROOT/"output/pdf/Mote-User-Guide.pdf",resources/"Mote-User-Guide.pdf")
     adapter = resources/"Blender"
     adapter.mkdir()
     shutil.copyfile(ROOT/"blender/mote_engine.py",adapter/"mote_engine.py")
