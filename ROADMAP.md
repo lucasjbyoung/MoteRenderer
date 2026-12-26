@@ -2,6 +2,18 @@
 
 Updated 2026-12-26. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
 
+## Standalone import order
+
+Make Blender a requirement for opening `.blend` files only. Keep each existing conversion route available until its replacement passes CLI, MCP, app, private package, missing-resource, camera, material and render replay checks with Blender absent. Optional finishing is a separate feature.
+
+1. [Implemented native static FBX](docs/RESULTS.md#native-fbx-import), including binary and ASCII, source cameras, shared geometry and daylight inspection.
+2. Bundle the standalone OpenUSD reader for USD, USDA and USDC, with isolated plug-ins, notices and relocatable tests.
+3. Native Alembic geometry caches, including time selection and motion samples.
+4. Native PLY and STL, then lift the large OBJ fallback with a bounded streaming reader.
+5. Native USDZ with contained package resolution, size limits and no extraction outside the package.
+
+## Renderer milestones
+
 - [x] M0 · Standalone arm64 CPU and Metal compute fixture. Fixed seed, diffuse and rough metal, area shadows, PNG and optional EXR. [Evidence](docs/RESULTS.md).
 - [x] M1 · Independent analytic CPU tests, linear EXR round-trip, triangle and instance Metal intersector probes, measured build and render memory. Compare hit IDs and distances including misses and nonuniform scale.
 - [x] M2 · General scene and camera, indexed mesh, transforms, progressive film, cancellation. Add BSDF sampling, transmission, MIS and roulette. Test energy, mean convergence and deterministic sample scheduling.
@@ -94,7 +106,7 @@ The [Mac workspace](docs/INTERFACES.md#macos-app) uses the [existing renderer an
 
 - [x] **[3D Studio (`.3ds`) static editor subset](docs/INTERFACES.md#3d-studio-import).** Test a multi-object scene with local transforms, smoothing groups, UV seams, per-face materials and relative texture paths. Check imported scale, orientation and framing. List approximations and skipped elements, including unsupported camera, light or animation data.
 - [x] [Wavefront OBJ and MTL, glTF 2.0 and GLB](docs/INTERFACES.md#obj-and-gltf-import). Test indexed polygons, instancing, embedded maps, packed channels, an authored perspective camera, relinking and frozen MCP replay. Record [provenance](docs/DEPENDENCIES.md#active-build).
-- [x] [Optional Blender scene conversion](docs/INTERFACES.md#blender-scene-import) of BLEND, FBX, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ. Select cameras, clip range, material and lighting modes. Test [large imported geometry](docs/RESULTS.md#large-scene-interchange) and frozen MCP variants.
+- [x] [Optional Blender scene conversion](docs/INTERFACES.md#blender-scene-import) of BLEND, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ. Select cameras, clip range, material and lighting modes. Test [large imported geometry](docs/RESULTS.md#large-scene-interchange) and frozen MCP variants.
 - [x] Add optional [stable Metal hit order](docs/INTERFACES.md#hit-order), test exact triangle ties and measure the cost and repeatability on large imports.
 - [x] Render [source daylight and glazing](docs/RESULTS.md#source-daylight-and-glazing). Test sun disks and spherical lights against analytic controls, clear glass with explicit shadow overrides, diffuse HDR emission, packed colour previews and independent Cycles reference frames. Keep a replayable CLI and MCP path.
 - [x] Preserve [evaluated corner normals](docs/RESULTS.md#imported-corner-normals) across mirrored and nonuniform transforms. Expose Source and Flat in the Mac app, CLI and MCP, retain separate geometric passes and compact repeated face-varying data.
@@ -171,6 +183,8 @@ Target a dependable static still-image workflow. Judge it on three tasks.
 - [ ] **Release.** Exercise installation and removal in bundle-capable clients. Test the offline PDF on a disconnected Mac. Version both guide editions with each app release, verify external links and include a short guide to changes with updates.
 
 ## Next handover
+
+**Next standalone milestone** · Follow the [standalone import order](#standalone-import-order). Stage OpenUSD for USD, USDA and USDC in a portable Mac build after checking its dependencies, licences, plug-in discovery and relocatability. Require real renders of a layer stack with edits and no installed DCC or SDK. Keep USDZ separate. Native FBX follow-ups include alpha and cutout foliage, transparent glass, map relinking, animated deformation and lower peak memory on large inputs.
 
 Use the [shot plan](docs/SHOTS.md) in parallel with the engineering items below. The initial native frame, shutter, point, host transfer and [fixed-topology cloth](docs/RESULTS.md#deforming-cloth) paths are in place. The [Air retest](docs/RESULTS.md#private-preview-6) confirmed the Finder drop fix. Keep the desktop pasteboard test. Keep signing details and generated scenes out of Git. The [fibre model](docs/DESIGN.md#fibre-scattering) is in place. Preserve Reeds identity, [transmission through joints and Free view history](docs/RESULTS.md#reeds-joint-shading), Quill root textures, Plume joint IDs and the Tresses convergence comparison. Keep the pinned cloth and particle references. Preserve the sphere, convex mesh, off-axis refraction and [Solstice](docs/RESULTS.md#local-fog-and-glass) controls. Keep the [Render Region](docs/DESIGN.md#render-region) crop comparisons exact. Preserve the [first Air region results](docs/RESULTS.md#macbook-air-region-check) and compare like-for-like resolution and samples in future runs. Preserve the [RGB slab, shadow and scattering references](docs/RESULTS.md#rgb-fog), including cameras in the box and in glass. For [heterogeneous media](docs/SHOTS.md#5-participating-media-glass-and-caustics), keep the [dense reference](docs/DESIGN.md#density-grids) and the independent integral and inverse-flight tests. Next compare sparse active tiles and empty-space skipping against the same field. Preserve exact empty and uniform limits, shadow attenuation, RGB emission and cropped frames. Measure bytes, render time and error as occupancy varies. Review dependencies and redistribution before an OpenVDB reader. Retain the global fog and glass guard and establish explicit overlap rules before generalising containment. Use `python3 tests/interfaces.py --hits --stress` in the portable build when changing Metal path specialisations. Carry new controls through CPU, Metal, app, CLI and MCP. Follow with field transforms, animated velocity grids, focused-light transport and compositing. See the [remaining capability gaps](docs/FEATURES.md#mote-evidence-for-these-workflows).
 

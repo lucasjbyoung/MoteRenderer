@@ -3,7 +3,7 @@ APP_DIR = build/Mote.app/Contents
 # Unlike clang, this Swift driver otherwise links for the build Mac even
 # when the caller supplies an earlier deployment target in the environment.
 APP_TARGET = $(if $(MACOSX_DEPLOYMENT_TARGET),-target arm64-apple-macosx$(MACOSX_DEPLOYMENT_TARGET))
-APP_OBJ = build/app/Bridge.o build/app/snapshot.o build/app/renderer.o $(if $(PBR_SRC),build/pbr-model.o)
+APP_OBJ = build/ufbx.o build/app/Bridge.o build/app/snapshot.o build/app/renderer.o $(if $(PBR_SRC),build/pbr-model.o)
 APP_HEADERS = $(MODEL_HEADERS) $(CORE) $(PBR_DEPS) src/geometry_output.h src/output.h src/controls.h src/render_options.h src/metal.h app/Bridge.h Makefile app/App.mk
 APP_SWIFT = $(wildcard app/*.swift)
 APP_SHADERS = $(addprefix src/,trace.h geometry.h transport.h surface_types.h tables.h shading.h path.h fibre.h integrate.h moments.h path.metal) $(if $(PBR_SRC),src/program.h $(PBR_SHADER))
@@ -27,7 +27,7 @@ app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.met
 	mkdir -p $(APP_DIR)/MacOS $(APP_DIR)/Resources/Shaders $(APP_DIR)/Resources/Examples
 	cp app/Info.plist $(APP_DIR)/
 	cp build/app/Mote $(APP_DIR)/MacOS/
-	cp build/app/Mote.icns LICENSE $(APP_DIR)/Resources/
+	cp build/app/Mote.icns LICENSE LICENSES/ufbx.txt $(APP_DIR)/Resources/
 	cp app/Display.metal $(APP_SHADERS) $(APP_DIR)/Resources/Shaders/
 	cp build/app/examples/*.mote build/app/examples/*.png $(APP_DIR)/Resources/Examples/
 	cp output/pdf/Mote-User-Guide.pdf $(APP_DIR)/Resources/
@@ -54,6 +54,8 @@ test-app: app
 .PHONY: guide guide-captures check-guide
 guide-captures:
 	MOTE_CAPTURE=1 $(MAKE) test-app
+	python3 fixtures/arcade.py build/Arcade.fbx
+	BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx
 
 guide:
 	python3 tools/guide.py

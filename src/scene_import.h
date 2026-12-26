@@ -1,5 +1,5 @@
 #pragma once
-#include "model_io.h"
+#include "fbx_import.h"
 #include <chrono>
 #include <thread>
 
@@ -63,7 +63,8 @@ inline NSDictionary *sceneSource(NSString *path,bool (^cancelled)()=nil) {
         NSData *bytes=dataFor(file,snapshotBytes);
         return [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
     }
-    check([@[@"blend",@"fbx",@"obj",@"abc",@"ply",@"stl",@"usd",@"usda",@"usdc",@"usdz"] containsObject:ext],
+    if ([ext isEqual:@"fbx"]) return fbx::read(file,cancelled);
+    check([@[@"blend",@"obj",@"abc",@"ply",@"stl",@"usd",@"usda",@"usdc",@"usdz"] containsObject:ext],
           "Unsupported Blender scene format");
     check(fs::file_size(file)<=2ull*1024*MiB,"Scene exceeds the 2 GiB converter limit");
     BlenderScratch scratch;
@@ -91,6 +92,62 @@ inline NSDictionary *sceneVariant(NSDictionary *source,NSDictionary *args) {
     check(index<views.count && [views[index] isKindOfClass:NSDictionary.class],"Camera not available");
     NSDictionary *view=views[index];
     for (NSString *key in @[@"width",@"height",@"camera"]) doc[key]=view[key];
+    // A --report export is also a reusable .moteimport. Restore the original
+    // placements before choosing a different camera or reapplying Hide.
+    if (NSArray *hidden=report[@"hidden_instances"]) {
+        check([hidden isKindOfClass:NSArray.class] && [doc[@"instances"] isKindOfClass:NSArray.class],"Invalid hidden FBX boxes");
+        NSMutableArray *all=[doc[@"instances"] mutableCopy];
+        for (id item in hidden) {
+            check([item isKindOfClass:NSDictionary.class] && [item[@"index"] isKindOfClass:NSNumber.class] &&
+                  [item[@"instance"] isKindOfClass:NSDictionary.class] && [item[@"index"] unsignedIntegerValue]<=all.count,
+                  "Invalid hidden FBX box");
+            [all insertObject:item[@"instance"] atIndex:[item[@"index"] unsignedIntegerValue]];
+        }
+        doc[@"instances"]=all;
+        [report removeObjectForKey:@"hidden_instances"];
+        [report removeObjectForKey:@"visible_triangles"];
+    }
+    if (report[@"enclosing_objects"]) {
+        [report removeObjectForKey:@"enclosing_objects"];
+        NSArray *warnings=report[@"warnings"];
+        check([warnings isKindOfClass:NSArray.class] && warnings.count,"Missing FBX box warning");
+        report[@"warnings"]=[warnings subarrayWithRange:NSMakeRange(1,warnings.count-1)];
+    }
+    NSArray *boxes=view[@"enclosures"];
+    bool hide=[options[@"enclosure"] isEqual:@"hide"];
+    check(!boxes || [boxes isKindOfClass:NSArray.class],"Invalid FBX camera boxes");
+    check(!hide || boxes.count,"No FBX boxes enclose the selected camera");
+    if (boxes.count) {
+        NSMutableIndexSet *indices=[NSMutableIndexSet indexSet];
+        NSArray *instances=doc[@"instances"],*objects=report[@"objects"];
+        check([instances isKindOfClass:NSArray.class] && [objects isKindOfClass:NSArray.class] &&
+              objects.count==instances.count && [report[@"warnings"] isKindOfClass:NSArray.class],"Invalid FBX enclosure data");
+        for (id value in boxes) {
+            check([value isKindOfClass:NSNumber.class] && [value unsignedIntegerValue]<instances.count,"Invalid FBX enclosure");
+            [indices addIndex:[value unsignedIntegerValue]];
+        }
+        NSArray *names=[objects objectsAtIndexes:indices];
+        report[@"enclosing_objects"]=names;
+        NSString *warning=[NSString stringWithFormat:hide ? @"Hidden around this camera: %@. Choose Keep to restore." :
+            @"Camera inside %@. If dark, try Hide under Camera box, then Daylight.",names.firstObject];
+        report[@"warnings"]=[@[warning] arrayByAddingObjectsFromArray:report[@"warnings"]];
+        if (hide) {
+            check(indices.count<instances.count,"Cannot hide the entire scene");
+            NSMutableArray *hidden=[NSMutableArray array];
+            [indices enumerateIndexesUsingBlock:^(NSUInteger index,BOOL *) {
+                [hidden addObject:@{@"index":@(index),@"instance":instances[index]}];
+            }];
+            report[@"hidden_instances"]=hidden;
+            NSMutableArray *visible=[instances mutableCopy];
+            [visible removeObjectsAtIndexes:indices];
+            doc[@"instances"]=visible;
+            // A frozen archive must retain the originals for Keep and for
+            // other cameras. Report the visible count independently.
+            check([report[@"triangles"] isKindOfClass:NSNumber.class] &&
+                  [report[@"triangles"] unsignedLongLongValue]>=12*indices.count,"Invalid FBX counts");
+            report[@"visible_triangles"]=@([report[@"triangles"] unsignedLongLongValue]-12*indices.count);
+        }
+    }
     if ([options[@"lighting"] isEqual:@"source"]) {
         NSArray *lamps=report[@"source_lights"];
         NSDictionary *sky=report[@"source_environment"];
@@ -99,6 +156,11 @@ inline NSDictionary *sceneVariant(NSDictionary *source,NSDictionary *args) {
         else [doc removeObjectForKey:@"lights"];
         if (sky) doc[@"environment"]=sky;
         else [doc removeObjectForKey:@"environment"];
+    } else if ([options[@"lighting"] isEqual:@"daylight"]) {
+        // A reproducible outdoor inspection rig, independent of the asset's scale.
+        doc[@"environment"]=@{@"width":@1,@"height":@2,@"pixels":@[@[@.45,@.64,@.98],@[@.16,@.18,@.21]]};
+        doc[@"lights"]=@[@{@"kind":@"sun",@"direction":@[@.48,@.8,@.36],
+                           @"irradiance":@[@2.3,@2.08,@1.75],@"angle":@.018}];
     } else {
         [doc removeObjectForKey:@"environment"];
         check(view[@"light"]!=nil,"Missing preview light");

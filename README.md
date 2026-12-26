@@ -43,7 +43,7 @@ make build/mote-render
 python3 tools/mcp_config.py json
 ```
 
-- **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares a native .mote file you pick. These unsigned [source launchers](mcp/launch.py) run your local checkout.
+- **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares a .mote or trusted .fbx file you pick, including supported local colour maps. These unsigned [source launchers](mcp/launch.py) run your local checkout.
 - **Codex or Claude Code** users can run `python3 tools/mcp_config.py codex` or `python3 tools/mcp_config.py claude-code` and then run the printed command. Restart the client. For Codex TOML use `python3 tools/mcp_config.py toml`.
 - **Other stdio clients** can merge the JSON entry under `mcpServers`. See [Copilot and VS Code](https://moterenderer.com/guide/#copilot), [Cursor, Windsurf and Zed](https://moterenderer.com/guide/#editors), [Gemini CLI and Antigravity](https://moterenderer.com/guide/#gemini) or [other clients](https://moterenderer.com/guide/#other-clients). For one project use `python3 tools/mcp_config.py json --scene /path/to/shot.mote`.
 
@@ -69,6 +69,8 @@ See [Blender setup](https://moterenderer.com/guide/#blender), [Maya exchange](ht
 
 Choose **Help → Mote User Guide** for the PDF. **Render → Save Render Preset** (⇧⌘P) saves current render settings with optional resolution. Use **Manage Render Presets** to apply, import, export or replace them. Save camera, light and material edits with the scene. See [guide maintenance](docs/MAC.md#guide-maintenance) to build an offline copy.
 
+The first app or CLI build retrieves two [pinned ufbx sources](docs/DEPENDENCIES.md#fbx-reader) from GitHub and verifies SHA-256. For an offline build, prepare `build/ufbx` with `python3 tools/fetch_ufbx.py` while online or copy both matching files there. The installed app needs no download for FBX.
+
 From the repository root on an Apple Silicon Mac with Xcode, Python 3 and Metal ray tracing, run
 
 ```sh
@@ -89,7 +91,17 @@ python3 fixtures/interchange.py build/models
 open -a "$PWD/build/Mote.app" build/models/Galleria.glb
 ```
 
-For larger scenes, [import via Blender](docs/INTERFACES.md#blender-scene-import). Mote can preview **BLEND, FBX, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ** using a separately installed Blender. Choose **Load Preview** only for trusted sources. Select the camera, materials and lighting, then click **Import Scene**. **Normals → Source** retains split and smooth corner normals. Use **Flat** to inspect the underlying facets. **Preview** supplies a soft light. Choose **Source** to render supported area, sun and point lights and the World. **Mapped** keeps supported linked and packed colour images at source size. In layered builds, **OpenPBR** also maps supported Principled surfaces and roughness. Check the counts and warnings. On the [interior test](docs/RESULTS.md#source-images-and-principled-materials), Mapped was faster and closer to the reference. [Window glass and packed emission](docs/RESULTS.md#source-daylight-and-glazing) can now bring daylight and a photographed backdrop into an interior. This path evaluates a static mesh snapshot. It approximates complex shaders and lighting. Its output is a normal Mote scene, ready to render without Blender.
+**[Native FBX](docs/INTERFACES.md#native-fbx)** opens directly in the app, CLI and MCP without Blender. Drop a trusted static .fbx, choose a camera and check missing colour maps. For outdoor scenes try **Lighting → Daylight**. If a volume exported as an opaque box around the camera, choose **Camera box → Hide** before **Import Scene**. Keep real walls. Save as .mote to reuse the conversion.
+
+```sh
+python3 fixtures/arcade.py build/Arcade.fbx
+build/mote-render import-scene build/Arcade.fbx --enclosure hide --lighting daylight >build/Arcade.mote
+python3 tools/mote_mcp.py --scene build/Arcade.fbx
+```
+
+Ask the agent to run `mote_import_scene` with `scene` set to `Arcade`, `enclosure` to `hide`, `lighting` to `daylight` and `dry_run` to true. Inspect the report, then apply the same settings with `dry_run` false and render the returned revision. The default session budget is 8 MiB per snapshot. Set `--max-scene-mib 128` at startup for larger trusted inputs.
+
+For the remaining [Blender import routes](docs/INTERFACES.md#blender-scene-import), Mote can preview **BLEND, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ** using a separately installed Blender. Choose **Load Preview** only for trusted sources. Select the camera, materials and lighting, then click **Import Scene**. **Normals → Source** retains split and smooth corner normals. Use **Flat** to inspect the underlying facets. **Preview** supplies a soft light. Choose **Source** to render supported area, sun and point lights and the World. **Mapped** keeps supported linked and packed colour images at source size. In layered builds, **OpenPBR** also maps supported Principled surfaces and roughness. Check the counts and warnings. On the [interior test](docs/RESULTS.md#source-images-and-principled-materials), Mapped was faster and closer to the reference. [Window glass and packed emission](docs/RESULTS.md#source-daylight-and-glazing) can now bring daylight and a photographed backdrop into an interior. This path evaluates a static mesh snapshot. It approximates complex shaders and lighting. Its output is a normal Mote scene, ready to render without Blender.
 
 ```sh
 build/mote-render import-scene "/path/to/room.blend" --lighting source >build/room.mote
@@ -113,6 +125,8 @@ Local development builds update by rebuilding from source. The optional [Mac pac
 ## Licensing
 
 Copyright 2026 Mote Renderer contributors. The original renderer core and supporting source, including the CPU and Metal backends, macOS app, CLI, MCP server and OpenUSD/Hydra integration, are licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`).
+
+The FBX reader uses [ufbx under the MIT option](LICENSES/ufbx.txt). Include its notice with app and CLI distributions.
 
 The following five scripts use Blender’s Python API and are licensed separately under the [GNU General Public License, version 3 or later](LICENSES/GPL-3.0-or-later.txt) (`GPL-3.0-or-later`).
 

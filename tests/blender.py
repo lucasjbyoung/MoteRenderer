@@ -321,6 +321,17 @@ elif MODE == "exchange":
     floor.links.new(link.outputs[0],shader.inputs["Roughness"])
     assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"textile.blend"))
     link.image.pack()
+    uv_node = floor.nodes.new("ShaderNodeTexCoord")
+    mapping = floor.nodes.new("ShaderNodeMapping")
+    reroute = floor.nodes.new("NodeReroute")
+    floor.links.new(uv_node.outputs["UV"],mapping.inputs["Vector"])
+    floor.links.new(mapping.outputs["Vector"],reroute.inputs[0])
+    floor.links.new(reroute.outputs[0],link.inputs["Vector"])
+    assert mote_engine.direct_image(shader) == link
+    mapping.inputs["Scale"].default_value[0] = 2
+    assert mote_engine.direct_image(shader) is None
+    assert mote_engine.image_branch(shader.inputs["Base Color"])
+    mapping.inputs["Scale"].default_value[0] = 1
     assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"packed.blend"))
     floor.nodes.remove(link)
     shader.inputs["Metallic"].default_value = 0

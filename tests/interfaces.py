@@ -1347,6 +1347,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             exercise(work,command)
             if "--region" in sys.argv:
                 sys.exit(0)
+        if "--fbx" in sys.argv or len(sys.argv) == 1:
+            from native_fbx import exercise
+            exercise(work,command)
+            if "--fbx" in sys.argv:
+                sys.exit(0)
         if "--fog" in sys.argv or len(sys.argv) == 1:
             from fog import exercise
             exercise(work,command)

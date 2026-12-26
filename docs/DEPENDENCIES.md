@@ -4,6 +4,18 @@ Engineering inventory for the public source tree. [Original source licences](../
 
 ## Active build
 
+### FBX reader
+
+Use upstream [ufbx v0.25.0](https://github.com/ufbx/ufbx/tree/29903ab594e6c569e41ec1bf683aff23a5356116) at commit `29903ab594e6c569e41ec1bf683aff23a5356116`, choosing alternative A (MIT) of its [licence](https://github.com/ufbx/ufbx/blob/29903ab594e6c569e41ec1bf683aff23a5356116/LICENSE). Keep the upstream notice in `LICENSES/ufbx.txt` and in app distributions. The CLI and app link the C reader directly. No Autodesk SDK or Blender runtime is involved in this reader. The build verifies SHA-256 before compilation. Keep downloaded sources in ignored `build/ufbx`.
+
+| Upstream file | SHA-256 |
+| --- | --- |
+| ufbx.c | `fec0fc4fc19b5448bda73107a55ad3a64f84a05db87137f00d1cb06e77216f97` |
+| ufbx.h | `8143498efaf5d79b78366e1c5017cf6a43302b0d3f80837d051530571ba9ce65` |
+| LICENSE | `0dd48ebadf52273c736256325c8f078c03c8bb4facee22a4122de0ad3f615391` |
+
+### Existing dependencies
+
 The optional illustrated guide uses ReportLab 4.4.10 (BSD), Pillow for raster decoding and the libwebp cwebp utility for screen captures. These are authoring tools only. The PDF uses standard PDF fonts and Mote’s own isolated app captures. No font files, tools or external test scenes ship inside it. Poppler and PyMuPDF are local inspection tools. Building and running the renderer does not require a documentation toolchain.
 
 Sequence integrity uses the macOS system CommonCrypto SHA-256 routine to checksum local inputs and frame files. No extra library is installed or redistributed. These checks detect accidental changes and provide no authenticity guarantee.

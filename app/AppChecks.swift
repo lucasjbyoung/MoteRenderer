@@ -442,6 +442,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             let first = session.converted?.image.rgba
             try require(first != nil && session.converted?.report["camera"] as? String == "Product","Missing product shot")
             session.selectCamera(2)
+            try require(session.settings["enclosure"] == nil,"Unexpected FBX option in glTF settings")
             try await wait("Second camera") { !session.busy }
             try require(session.converted?.report["camera"] as? String == "Right card" &&
                         session.converted?.image.rgba != first,"Camera selection failed")
@@ -1135,9 +1136,13 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     func external() async throws {
         guard let session = model.importer else { throw AppError("Expected a scene import session") }
         try await wait("trust prompt") { self.app.window.attachedSheet?.isVisible == true }
-        try require(session.external && !session.started && !session.busy && session.converted == nil,
-                    "Opened an external file without an explicit request")
-        session.start()
+        if session.nativeFBX {
+            try require(session.started,"Native FBX should preview directly")
+        } else {
+            try require(session.external && !session.started && !session.busy && session.converted == nil,
+                        "Opened an external file without an explicit request")
+            session.start()
+        }
         try await wait("external preview") { !session.busy }
         guard let first = session.converted else { throw AppError(session.error ?? "Missing external preview") }
         let views = first.report["views"] as! [Record]
@@ -1151,6 +1156,23 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             session.reset()
             try await wait("restore camera") { !session.busy }
             try require(session.converted?.image.rgba == first.image.rgba,"Reset external view")
+        }
+        if session.nativeFBX {
+            try require(first.report["reader"] != nil && first.report["blender"] == nil,"Expected native FBX")
+            if let boxes = first.report["enclosing_objects"] as? [String], !boxes.isEmpty {
+                session.set("enclosure","hide")
+                try await wait("hide camera box") { !session.busy }
+                try require(session.error == nil && session.converted?.report["visible_triangles"] != nil,"Hide camera box")
+                session.set("enclosure","keep")
+                try await wait("restore camera box") { !session.busy }
+                try require(session.converted?.image.rgba == first.image.rgba,"Restore camera box")
+                session.set("enclosure","hide")
+                try await wait("repeat hide") { !session.busy }
+            }
+            session.set("lighting","daylight")
+            try await wait("outdoor inspection") { !session.busy }
+            try require(session.error == nil && session.converted?.image.rgba != first.image.rgba,"No daylight change")
+            try await mark("NativeFBX")
         }
         let lamps = first.report["source_lights"] as? [Record] ?? []
         let sun = lamps.firstIndex { $0["kind"] as? String == "sun" }
@@ -1172,7 +1194,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.edit(scene:false) { $0.options["hit_order"] = "stable" }
         model.render()
         let image = try await finished("External stable")
-        try require(model.triangleCount == first.report["triangles"] as? Int && image.geometry != nil,
+        try require(model.triangleCount == (session.converted?.report["visible_triangles"] ?? first.report["triangles"]) as? Int && image.geometry != nil,
                     "Lost packed mesh counts or geometry")
         if let count = first.report["segments"] as? Int {
             try require(model.segmentCount == count,"Lost strand segments on import")

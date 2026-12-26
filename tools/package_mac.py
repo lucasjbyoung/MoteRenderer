@@ -63,7 +63,12 @@ def build(work,checks=False,fetch=False,upgrade=False):
     shutil.copyfile(ROOT/manual,source/manual)
     for directory in ("app","src","fixtures","blender"):
         shutil.copytree(ROOT/directory,source/directory,ignore=shutil.ignore_patterns("__pycache__",".DS_Store"))
-    for name in ("Makefile","LICENSE"):
+    # Use only verified parser sources in the isolated build. Never copy objects.
+    if fetch:
+        run("python3","tools/fetch_ufbx.py",cwd=ROOT)
+    for name in ("Makefile","LICENSE","LICENSES/ufbx.txt","tools/fetch_ufbx.py",
+                 "build/ufbx/ufbx.c","build/ufbx/ufbx.h"):
+        (source/name).parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(ROOT/name,source/name)
     # Resolve -F from the private build tree, even if the checkout contains spaces.
     flags = "-DMOTE_SPARKLE -F ../sdk -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks"

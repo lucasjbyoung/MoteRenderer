@@ -37,7 +37,7 @@ build/traversal: tests/traversal.mm src/environment.h src/attributes.h src/surfa
 	mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@ -framework Metal -framework Foundation
 
-# No downloads during ordinary builds. Run python3 tools/setup_pbr.py once.
+# Optional OpenPBR sources require a separate python3 tools/setup_pbr.py step.
 PBR_ROOT = build/pbr
 ifneq ($(wildcard $(PBR_ROOT)/adobe/openpbr.h),)
 PBR_FLAGS = -DMOTE_PBR -isystem $(PBR_ROOT) -isystem $(PBR_ROOT)/adobe -isystem $(PBR_ROOT)/glm-1.0.1
@@ -259,13 +259,23 @@ test-record:
 	@exit 1
 endif
 
-MODEL_HEADERS = src/particles.h src/motion.h src/exposure.h src/animation.h src/sequence.h src/frame_job.h src/finish.h src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
-CLI_SRC = $(MODEL_HEADERS) src/render_options.h src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
-build/mote-render: $(CLI_SRC) $(PBR_DEPS)
-	mkdir -p build
-	$(CXX) $(FLAGS) $(PBR_FLAGS) src/cli.mm src/snapshot.mm src/renderer.mm $(PBR_SRC) -o $@ $(LIBS)
+# Only the scene reader links ufbx. Validate cached inputs even for offline builds.
+.PHONY: check-ufbx
+check-ufbx:
+	python3 tools/fetch_ufbx.py
 
-build/mote-render-usd: $(CLI_SRC) $(if $(PBR_SRC),build/pbr-model.o) build/usd-standalone.o build/usd-translate.o build/usd-renderer.o
+build/ufbx/ufbx.c build/ufbx/ufbx.h: | check-ufbx
+
+build/ufbx.o: build/ufbx/ufbx.c build/ufbx/ufbx.h Makefile
+	clang -std=c99 -O2 -ffp-contract=off -DUFBX_REAL_IS_FLOAT -c $< -o $@
+
+MODEL_HEADERS = src/fbx_import.h build/ufbx/ufbx.h src/particles.h src/motion.h src/exposure.h src/animation.h src/sequence.h src/frame_job.h src/finish.h src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
+CLI_SRC = $(MODEL_HEADERS) src/render_options.h src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
+build/mote-render: build/ufbx.o $(CLI_SRC) $(PBR_DEPS)
+	mkdir -p build
+	$(CXX) $(FLAGS) $(PBR_FLAGS) src/cli.mm src/snapshot.mm src/renderer.mm build/ufbx.o $(PBR_SRC) -o $@ $(LIBS)
+
+build/mote-render-usd: build/ufbx.o $(CLI_SRC) $(if $(PBR_SRC),build/pbr-model.o) build/usd-standalone.o build/usd-translate.o build/usd-renderer.o
 	$(CXX) $(FLAGS) $(PBR_FLAGS) -DMOTE_USD src/cli.mm src/snapshot.mm $(filter %.o,$^) -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS)
 
 BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender

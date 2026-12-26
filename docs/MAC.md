@@ -8,8 +8,8 @@ The [development app](../README.md) and the [optional package](INTERFACES.md#mac
 | --- | --- | --- |
 | CPU reference, Metal rendering and progressive preview | Yes | Yes |
 | Studio, Atelier, Inlay, Orbit, Jade, Motion, Particles, Plume and Tresses examples | Bundled | Bundled |
-| Mote snapshot, static 3DS, OBJ with MTL, glTF and GLB | Native readers | Same readers |
-| [BLEND, FBX, ABC, PLY, STL, USD, USDA, USDC and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
+| Mote snapshot, static 3DS, [FBX](INTERFACES.md#native-fbx), OBJ with MTL, glTF and GLB | Native readers | Same readers |
+| [BLEND, ABC, PLY, STL, USD, USDA, USDC and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
 | [Linear strands](INTERFACES.md#groom-import-and-picking), width edits, source IDs and root UVs | Native, optional OpenUSD or Blender Poly hair | Native or separately installed Blender |
 | [Hair material](INTERFACES.md#hair-material), pigment, dye, roughness, cuticle, IOR, absorption and undo | CPU and Metal | CPU and Metal |
 | Direct stage loading for trusted USD, USDA and USDC | Optional upstream SDK via `make app-usd` | Excluded |
@@ -86,6 +86,10 @@ The offline tests in `make test` use simulated peers and require no Tailscale in
 4. Public distribution requires a release decision, a persistent update signing key under the maintainer’s control, a signed HTTPS feed, release notices and a reviewed build number. Keep GitHub binaries separate from source pushes. Test the exact downloadable archive before adding its entry to the feed. Preserve the last known working asset and publish a higher build for any fix.
 
 The disposable clients use random identifiers and temporary keys. Never ship them or reuse the private fixture version numbers as evidence of an actual public release.
+
+## Native FBX check
+
+Generate the original guide scene with `python3 fixtures/arcade.py build/Arcade.fbx`. Run `BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx` after building the app. The importer starts directly. Check Keep, Hide, restoration, Daylight, Import Scene and stable IDs against the CLI. Include `Contents/Resources/ufbx.txt` in the signed bundle. The large commercial test remains private.
 
 ## Guide maintenance
 

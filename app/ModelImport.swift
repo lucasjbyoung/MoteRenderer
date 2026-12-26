@@ -16,6 +16,7 @@ final class ModelImport: ObservableObject, Identifiable {
                                 "stl":"STL","usd":"USD","usda":"USD ASCII","usdc":"USD Crate","usdz":"USDZ"]
     static let extensions = (Array(formats.keys) + bridgeFormats.keys).sorted()
     let external: Bool
+    var nativeFBX: Bool { url.pathExtension.lowercased() == "fbx" }
     @Published private(set) var started = false
     @Published private(set) var camera = 0
     // Only the worker reads or writes this evaluated source. No reopening
@@ -44,7 +45,7 @@ final class ModelImport: ObservableObject, Identifiable {
         let fields = external ? MREngine.sceneOptions() : MREngine.importOptions(file:url.path)
         registry = fields
         settings = fields.compactMapValues { $0["default"] as? String }
-        if !external { start() }
+        if !external || nativeFBX { start() }
     }
     func start() {
         started = true
@@ -56,6 +57,7 @@ final class ModelImport: ObservableObject, Identifiable {
         work?.cancel()
     }
     func selectCamera(_ index:Int) {
+        if nativeFBX { settings["enclosure"] = "keep" }
         settings["view"] = index == 0 && external ? "fit" : "camera"
         camera = max(0,index)
         refresh()
@@ -181,7 +183,7 @@ struct ImportSheet: View {
                     } else {
                         HStack {
                             let meshes = report["meshes"] as? Int ?? 0
-                            let triangles = (report["instanced_triangles"] ?? report["triangles"]) as? Int ?? 0
+                            let triangles = (report["visible_triangles"] ?? report["instanced_triangles"] ?? report["triangles"]) as? Int ?? 0
                             let materials = (report["materials"] as? [String])?.count ?? 0
                             if let strands = report["strands"] as? Int, strands > 0 {
                                 Label(strands == 1 ? "1 strand" : "\(strands.formatted()) strands",systemImage:"scribble.variable")
@@ -305,7 +307,7 @@ struct ImportSheet: View {
         }.font(Theme.body).foregroundStyle(Theme.text).background(Theme.base).tint(Theme.accent)
     }
     @ViewBuilder var externalOptions: some View {
-        Label("Blender import",systemImage:"arrow.down.doc").font(.headline)
+        Label(session.nativeFBX ? "Native FBX" : "Blender import",systemImage:"arrow.down.doc").font(.headline)
         if !session.started {
             Text("Mote will use a separate copy of Blender to evaluate this file. It can read linked assets. Automatic scripts and online access are disabled.")
             Text("This preview uses mesh faces and simplified materials. Animation, curves and procedural shading won’t carry over.")
@@ -331,7 +333,10 @@ struct ImportSheet: View {
                     }.padding(9).well()
                 }.flatMenu().disabled(session.busy)
                 Rule()
-                choice("lighting","Lighting",["Preview","Source"])
+                if let boxes = report["enclosing_objects"] as? [String], !boxes.isEmpty {
+                    choice("enclosure","Camera box",["Keep","Hide"]).help(boxes.joined(separator:", "))
+                }
+                choice("lighting","Lighting",["Preview","Source","Daylight"])
                 if let modes = session.registry["shading"]?["enum"] as? [String] {
                     choice("shading","Materials",modes.map { $0=="openpbr" ? "OpenPBR" : $0.capitalized })
                 }
@@ -340,15 +345,17 @@ struct ImportSheet: View {
                 let original = report["full_resolution_maps"] as? Int ?? 0
                 let maps = report["packed_maps"] as? Int ?? 0
                 Label("\(maps) maps · \(original) full resolution",systemImage:"photo")
-                Label(String(max(0,views.count-1))+" perspective cameras",systemImage:"camera")
+                let cameras = max(0,views.count-1)
+                Label(cameras == 1 ? "1 perspective camera" : "\(cameras) perspective cameras",systemImage:"camera")
                 let count = (report["source_lights"] as? [Record])?.count ?? 0
                 let sky = report["source_environment"] != nil
                 Label("\(count) source lights" + (sky ? " + World" : ""),systemImage:"sun.max")
                 if let glass = report["glass_parts"] as? Int, glass > 0 {
                     Label("\(glass) glass parts",systemImage:"square.on.square")
                 }
-                Text(session.settings["lighting"] == "source" ?
-                     "Using supported lights from the scene." : "A soft preview light illuminates this view. Choose Source to use the scene lighting.")
+                Text(session.settings["lighting"] == "daylight" ? "A sun and sky replace the scene lighting for an outdoor preview." :
+                     session.settings["lighting"] == "source" ?
+                     "Using supported lights from the scene." : "A soft light illuminates this view. Try Daylight for exteriors.")
                     .font(.callout).foregroundStyle(Theme.subtle)
             } else if session.busy {
                 Text("Evaluating the scene and preparing a Metal preview…").foregroundStyle(Theme.subtle)

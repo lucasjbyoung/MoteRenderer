@@ -185,13 +185,32 @@ Only operator-registered PNG labels for the matching role are offered. `dry_run`
 
 **Texture placement.** Source applies glTF scale, rotation in radians and offset to active base-colour and metallic-roughness maps. The latter requires OpenPBR. An extension’s `texCoord` overrides the slot index. Choose one shared set between `TEXCOORD_0` and `TEXCOORD_7` per primitive. Independent transforms are allowed. Mixed active sets and a missing selected set fail. Check each map’s `placement` in the import report. With `mote_import_gltf` use `{"scene":"Cards","uv_transform":"identity"}` to create a revision with untransformed coordinates. The source stays available at revision zero. In a layered material with authored placement, inspect nodes `albedo_scale`, `albedo_rotate`, `albedo_offset` and their `packed_` counterparts. `mote_edit` can replace the scale vector, clockwise degrees or converted offset (x, 1−y) in those nodes. Native colour placement is baked into the primitive’s `st` coordinates.
 
+### Native FBX
+
+Drop a trusted ASCII or binary `.fbx` into the Mac app. **Native FBX** starts automatically. Choose **Frame scene** or a perspective camera. Check the metre bounds, materials, lights and missing maps. **Lighting → Daylight** adds a fixed sun and sky in place of source lighting. **Source** supports up to 64 point and directional lights with approximate intensity. The soft **Preview** light is the default. FBX carries static meshes, transforms, material slots, the first UV set and valid corner normals. Mapped uses diffuse colours and supported colour images. Solid removes maps and Clay gives neutral surfaces. A layered build also offers approximate OpenPBR base colour, roughness and metalness. No animation, skinning, shader graphs, transparency, camera shifts, clipping or exact DCC lighting.
+
+A volume can export as an opaque box. **Camera box** appears when the camera is inside a detected local box. Keep preserves geometry. Hide omits the enclosing boxes for that view. The choice resets on camera changes. Check the object warning before hiding real rooms. The preview and saved scene use the visible placements. Bounds and stored mesh counts describe the source. Only simple eight-vertex boxes with six quad sides or triangulated equivalents qualify.
+
+```sh
+python3 fixtures/arcade.py build/Arcade.fbx
+build/mote-render import-scene build/Arcade.fbx --report >build/Arcade.moteimport
+build/mote-render import-scene build/Arcade.moteimport --lighting daylight --enclosure hide >build/Arcade.mote
+build/mote-render render build/Arcade.mote --spp 32 --seed 42 --output build/arcade-frame
+python3 tools/mote_mcp.py --scene build/Arcade.fbx
+```
+
+Direct `validate` and `render` use default import settings. Keep the default `--report` archive for variants. The MCP origin is `fbx_snapshot`. Call `mote_import_scene` with `{"scene":"Arcade","enclosure":"hide","lighting":"daylight","dry_run":true}` to inspect `enclosing_objects`, `missing_maps`, `stored_triangles` and `visible_triangles`. Repeat without `dry_run` to publish a revision. The server reads the original only at startup. Reports list the first 512 placements on large imports. Increase `--max-scene-mib` above 8 for larger snapshots, up to 256. The Scene bundle uses the default budget.
+
+The native reader accepts up to 2 GiB of FBX, 262,144 placements, 4,096 materials and 32 million triangles with sharing. The snapshot still has to fit the 256 MiB JSON and 512 MiB packed array expansion budgets. Use embedded or contained relative opaque RGB8 PNG/JPEG colour maps, up to 32 MiB each, 64 MiB input and 4,194,304 texels total. No absolute file lookup, parent traversal, symlinks or remote textures. Unavailable maps retain constant colours. Large source files can still use several GiB during import. Save a .mote copy for lower-cost reopening.
+
 ### Blender scene import
 
-**Open or drop** a trusted `.blend`, `.fbx`, `.abc`, `.ply`, `.stl` or `.usdz` file. Choose **Load Preview**, inspect the evaluated geometry, then **Import Scene**. A fresh background Blender process evaluates the file once. The existing session stays untouched. The preview and final image use Mote. Cancel to retain the current scene.
+**Open or drop** a trusted `.blend`, `.abc`, `.ply`, `.stl` or `.usdz` file. Choose **Load Preview**, inspect the evaluated geometry, then **Import Scene**. A fresh background Blender process evaluates the file once. The existing session stays untouched. The preview and final image use Mote. Cancel to retain the current scene.
 
 | Source | Mac app route |
 |---|---|
-| BLEND, FBX, ABC, PLY, STL, USDZ | Optional Blender evaluation |
+| FBX | [Native](#native-fbx) in both builds |
+| BLEND, ABC, PLY, STL, USDZ | Optional Blender evaluation |
 | USD, USDA, USDC | The optional OpenUSD build offers **Open with OpenUSD** and **Preview via Blender**. Without that helper, or above 128 MiB of source data, use Blender |
 | OBJ | Native OBJ/MTL up to 32 MiB of source data. Larger files go to Blender. The CLI can explicitly use either route |
 | 3DS, glTF, GLB | Existing native readers and their [documented budgets](#obj-and-gltf-import) |
@@ -202,7 +221,7 @@ Requires the [existing GPL adapter](../blender/mote_engine.py) in the checkout a
 Use the following commands from the project root. The first evaluates the scene once. An optional `.moteimport` archive is plain JSON containing the snapshot and its conversion report. Save a default `--report` conversion before choosing variants to retain the mapped materials.
 
 ```sh
-build/mote-render import-scene "/path/to/room.fbx" --report >build/room.moteimport
+build/mote-render import-scene "/path/to/room.blend" --report >build/room.moteimport
 build/mote-render import-scene build/room.moteimport --camera 1 --lighting preview --shading solid >build/room.mote
 build/mote-render validate build/room.mote --preset Balanced
 build/mote-render render build/room.mote --preset Balanced --output build/room-render
@@ -214,6 +233,7 @@ build/mote-render render build/room.mote --preset Balanced --output build/room-r
 | `--view fit` | Fit the full world bounds at 960 × 600. Excludes a positive camera index. This normally shows the outside of an enclosed room |
 | `--normals source`, `--normals flat` | Preserve evaluated smooth and split corner normals when available, or shade by the geometric normal. The geometry pass always uses the geometric normal. `normal_parts` counts available parts before the override |
 | `--lighting preview` | One soft rectangular light behind the camera’s near plane. An inspection rig independent of the source lights |
+| `--lighting daylight` | A fixed blue sky, ground fill and sun replace unsupported World lighting. This is an inspection rig. |
 | `--lighting source` | Restore supported square and rectangular lights, normalized points and suns, and a supported World. Fails if no supported lamp or World is present |
 | `--shading mapped` | Estimate diffuse and conductor materials. Preserve simple clear dielectrics, supported transparent shadows, and selected linked or packed base-colour and emission inputs as described below |
 | `--shading openpbr` | Layered build only. Translate supported Principled inputs and roughness maps. Keep native glass and emitters. Requires a new conversion with at least one eligible surface |
@@ -614,7 +634,7 @@ A miss is all zeros. The first visible boundary includes glass and opaque lamp b
 
 ### Snapshot v1
 
-[Studio](../fixtures/studio.mote) is an authored JSON example in right-handed metres, Y up. Limit 256 MiB and 16 million triangles counting instances. Only use unique keys. Width and height specify the film. Camera eye is a point, forward a unit vector, right and up orthogonal vectors spanning half the film at unit distance. Optional shift is an XY pair in these half-spans. Optional radius is the pupil radius in metres with positive axial focus for nonzero radius. The defaults give a centered pinhole. Optional `camera.near_clip` and `camera.far_clip` are distances along the optical axis in metres, zero through 1,000,000. Each defaults to zero, which disables that plane. An enabled far plane must be beyond the near plane. The range applies to the first camera intersection and pinhole geometry passes. Depth is still measured from the eye. It does not cut shadow or bounced rays, suppress foreground fog or establish a glass interior at the plane. Use `light` for one analytic emitter or `lights` for an array of 1–64. The environment can accompany either or provide all the illumination. A rectangle has a center, orthogonal half edges u and v, and RGB emission towards u cross v. Optional medium takes extinction per metre, scattering albedo and g. Glass cannot be combined with this global medium.
+[Studio](../fixtures/studio.mote) is an authored JSON example in right-handed metres, Y up. Limit 256 MiB and 16 million stored triangles. Unrefined triangle snapshots may reach 32 million triangles counting placements. Strands, point expansion and refinement keep the earlier 16 million limit. Only use unique keys. Width and height specify the film. Camera eye is a point, forward a unit vector, right and up orthogonal vectors spanning half the film at unit distance. Optional shift is an XY pair in these half-spans. Optional radius is the pupil radius in metres with positive axial focus for nonzero radius. The defaults give a centered pinhole. Optional `camera.near_clip` and `camera.far_clip` are distances along the optical axis in metres, zero through 1,000,000. Each defaults to zero, which disables that plane. An enabled far plane must be beyond the near plane. The range applies to the first camera intersection and pinhole geometry passes. Depth is still measured from the eye. It does not cut shadow or bounced rays, suppress foreground fog or establish a glass interior at the plane. Use `light` for one analytic emitter or `lights` for an array of 1–64. The environment can accompany either or provide all the illumination. A rectangle has a center, orthogonal half edges u and v, and RGB emission towards u cross v. Optional medium takes extinction per metre, scattering albedo and g. Glass cannot be combined with this global medium.
 
 Use zero-based local triangle indices and an array of positions per mesh. Instances reference mesh and material by index. Optional integer mask ranges from 0 to 255, default 255. Zero hides the instance. All nonzero legacy values enable the separate ray visibility settings. Their optional transform contains three basis columns then a translation, identity by default. Materials carry kind and RGB color. Diffuse uses albedo. Conductor uses F0 and requires alpha in [0.02, 1]. Dielectric requires ior in [1.01, 3] and accepts alpha zero for ideal glass or the same range for roughness. Glass defaults to clear. The optional dielectric field `"absorption": [9, 1.25, 3.5]` gives the three nonnegative absorption coefficients per metre. Transmittance is exp(−coefficient × distance) per channel. The required color field remains unused on glass. For nonzero absorption each indexed edge must have one oppositely directed mate within the same mesh. Use outward winding and share indices across seams. For triangle shells keep the camera in air and avoid intersecting or nested shells. See the [sphere exception](#nested-glass). See [transport limits](DESIGN.md).
 
@@ -749,7 +769,7 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.14.0 exposes sixteen baseline tools and adds `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.15.0 exposes sixteen baseline tools and adds `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|

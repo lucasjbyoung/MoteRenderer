@@ -14,7 +14,7 @@ BUILD = ROOT / 'build/guide'
 OUTPUT = ROOT / 'output/pdf/Mote-User-Guide.pdf'
 LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
-SHOTS = {'Atelier','Import','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
+SHOTS = {'Atelier','NativeFBX','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
          'Motion','Progress','Compare','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
 
 

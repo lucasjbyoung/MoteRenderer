@@ -461,7 +461,8 @@ inline NSDictionary *controls() {
             @"camera":integer(0,4096,@0,@"Zero selects the active or first perspective camera, or a fitted view. Positive indices select named cameras."),
             @"view":option(@[@"camera",@"fit"],@"Use a scene camera or frame the entire model."),
             @"normals":option(@[@"source",@"flat"],@"Use evaluated split and smooth corner normals, or force geometric face normals."),
-            @"lighting":option(@[@"preview",@"source"],@"Soft inspection light or supported source rectangles, points, suns and World."),
+            @"enclosure":option(@[@"keep",@"hide"],@"Keep or hide FBX box meshes enclosing this camera. A volume boundary may have become an opaque box."),
+            @"lighting":option(@[@"preview",@"source",@"daylight"],@"Soft inspection light, supported source lighting, or an outdoor sun and sky for inspection."),
             @"shading":option(@[@"mapped",@"solid",@"clay",
 #ifdef MOTE_PBR
                 @"openpbr"
@@ -518,6 +519,7 @@ inline NSDictionary *controls() {
             @"pan_y":real(-10,10,0,@"Vertical translation in frame heights at the pivot."),
             @"dolly":real(.01,100,1,@"Distance multiplier. Values below one move closer.")
         };
+        result[@"static_shared_triangle_limit"]=@(Refinement::sharedTriangleLimit);
         result[@"refinement_limits"]=@{@"triangles":@(Refinement::faceLimit),@"instanced_triangles":@(Refinement::instanceLimit),
             @"probe_points":@(Refinement::probeLimit),@"source_vertices":@(Refinement::vertexLimit),@"attribute_triangles":@(Refinement::attributeLimit)};
         return result;

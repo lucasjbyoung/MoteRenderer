@@ -60,6 +60,7 @@ def exercise(work, command):
         elapsed = (time.perf_counter()-start)*1000
         report = result["report"]
         if ext == "fbx":
+            assert report["reader"].startswith("ufbx ") and "blender" not in report
             assert report["objects"] == sorted(report["objects"])
             assert result == json.loads(command("import-scene",source,"--report"))
         assert report["triangles"] == 8 and not report["discarded"], report

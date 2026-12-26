@@ -38,9 +38,9 @@ mote-render sequence SHOT.mote [--start N --end N --step N] [--limit COUNT]
 mote-render preset NAME [--preset BUILTIN_OR_FILE] [--scene-size] [render options except --output]
 mote-render preset-check FILE.motepreset
     Write a validated version 1 preset to stdout. Explicit settings override the preset.
-mote-render import-scene TRUSTED_MODEL [--view camera|fit] [--camera N] [--lighting preview|source]
-    [--normals source|flat] [--shading mapped|solid|clay|openpbr (layered build)] [--report]
-    Runs a separate installed Blender on trusted BLEND, FBX, OBJ, USD, USDZ, PLY, STL or ABC.
+mote-render import-scene TRUSTED_MODEL [--view camera|fit] [--camera N] [--lighting preview|source|daylight]
+    [--enclosure keep|hide] [--normals source|flat] [--shading mapped|solid|clay|openpbr (layered build)] [--report]
+    Reads FBX natively. Runs installed Blender on trusted BLEND, OBJ, USD, USDZ, PLY, STL or ABC.
     Camera zero uses the active or first perspective view. See --report for numbered views.
 mote-render import-obj MODEL.obj [--units m|cm|mm|in|ft] [--up-axis y|z] [--normals authored|smooth|flat]
     [--colour-space linear|srgb] [--view perspective|front|top] [--textures relative|ignore] [--relink INDEX FILE.png]... [--report]
@@ -423,12 +423,14 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             options[@"fps"]=clip->rate;
         } else s=decodeSnapshot(doc);
     }
+    else if ([[NSString stringWithUTF8String:argv[2]].pathExtension.lowercaseString isEqual:@"fbx"])
+        s=decodeSnapshot(exchange::sceneVariant(exchange::sceneSource([NSString stringWithUTF8String:argv[2]]),@{})[@"snapshot"]);
     else if (exchange::nameFor([NSString stringWithUTF8String:argv[2]]))
         s=decodeSnapshot(exchange::convert([NSString stringWithUTF8String:argv[2]],@{},@{})[@"snapshot"]);
 #ifdef MOTE_USD
     else if (ext==".usd" || ext==".usda" || ext==".usdc") s=loadStage(argv[2]);
 #endif
-    else throw std::runtime_error("Expected .mote, .3ds, .obj, .gltf or .glb scene or use optional USD build for USD stages");
+    else throw std::runtime_error("Expected .mote, .3ds, .obj, .fbx, .gltf or .glb scene or use optional USD build for USD stages");
     std::signal(SIGINT,stop);
     std::signal(SIGTERM,stop);
     return drawFrame(std::move(s),options,target,cache,resources(),start,validate,[]{return interrupted!=0;},{},clip.get());

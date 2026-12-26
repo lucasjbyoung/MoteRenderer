@@ -517,7 +517,14 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             }
         }
     }
-    size_t faces=0;
+    size_t faces=0,stored=0;
+    bool shareable=s.refinements.empty();
+    for (auto mesh:s.geometry.meshes) {
+        stored+=Geometry::primitiveCount(mesh);
+        if (mesh.shape==LinearStrands) shareable=false;
+    }
+    const size_t faceLimit=shareable && stored<=Refinement::instanceLimit ?
+        Refinement::sharedTriangleLimit : Refinement::instanceLimit;
     NSMutableSet *ids=[NSMutableSet set];
     for (id item in array(d[@"instances"])) {
         auto a=object(item,@"instances");
@@ -541,7 +548,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
         }
         check(tr.mesh<s.geometry.meshes.size(),"Unknown mesh");
         faces+=Geometry::primitiveCount(s.geometry.meshes[tr.mesh]);
-        check(faces<=Refinement::instanceLimit,"Too many instanced triangles or strand segments");
+        check(faces<=faceLimit,"Too many instanced triangles or strand segments");
         s.geometry.instances.push_back(tr);
     }
     return s;

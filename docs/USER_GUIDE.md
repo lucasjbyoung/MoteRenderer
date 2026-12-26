@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 17 | Apple silicon
+26 December 2026 | Preview 18 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -14,15 +14,15 @@ Start with a built-in example to get a finished image before importing your own 
 > Press Command-1 for the outline, Command-2 for the inspector and Command-3 for examples. Use Help to reopen this guide.
 
 ## Open a scene or model
-<!-- import | Start | Import | The 3D Studio import preview lets you check a model before replacing your scene. -->
+<!-- import | Start | NativeFBX | Arcade.fbx in Native FBX. Hiding a box around the camera lets daylight reach the arches. -->
 
-Open a native scene directly. For an imported model, check its scale, camera and materials before spending time on a final render.
+Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. Save a **.mote** copy to render again without Blender.
 
-1. Choose **File > Open Scene** (Command-O) or drop a file onto the image. Check the filename in the drop hint. Drag back out to cancel.
-2. Use **.mote** for an editable Mote snapshot. Static 3DS, OBJ with MTL, glTF and GLB have native readers. Keep external textures beside the model and check missing-file warnings.
-3. BLEND, FBX and Alembic require a separate Blender install. Choose **Load Preview** only for a trusted scene. For USD, USDA or USDC use the optional OpenUSD build or the Blender import path.
+1. Mote opens **FBX** directly, along with static 3DS, OBJ up to 32 MiB, glTF and GLB. Keep relative textures beside the model. Check the camera and map warnings.
+2. For a dark FBX exterior, try **Lighting → Daylight**. If a volume became a solid box, set **Camera box → Hide**. Keep it for real walls. Click **Import Scene**.
+3. BLEND, ABC, PLY, STL, USDZ and larger OBJ files still need Blender for **Load Preview**. USD, USDA and USDC can use the optional OpenUSD build or Blender.
 
-> Imported materials can differ from the source. Check one familiar object before accepting the conversion. A .mote copy keeps your original file intact.
+> Missing plants in a .blend can mean broken library links. Restore them in Blender. Daylight supplies a sun and sky when a procedural World cannot be imported.
 
 ## Frame a shot in Explore
 <!-- explore | Camera | OrbitHistory | Undo Orbit is in the toolbar when the inspector is hidden. -->
@@ -237,7 +237,7 @@ A desktop extension (.mcpb) can fill in the launch command for you. Use one of t
 
 ### Share one scene
 
-[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) to share one native **.mote** file instead. Choose a trusted copy. The scene name is the filename without its extension. Reconnect after changing the source on disk.
+[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) to share one **.mote** or trusted **.fbx** with its local colour maps. The snapshot must fit 8 MiB. Reconnect after changing files. Use a manual launch for larger scenes.
 
 ### Install in Claude Desktop
 
@@ -331,7 +331,7 @@ Start Claude Code in that project. Check **/mcp** and approve the trusted local 
 
 ### Share a different file
 
-The following prints a configuration for one scene. Change the path to a saved .mote file. Repeat **--scene** for additional files with distinct stems.
+The following prints a configuration for one scene. Choose a saved .mote or a trusted .fbx file. Repeat **--scene** for additional files with distinct stems.
 
 ```sh
 python3 tools/mcp_config.py json --scene fixtures/tidepool.mote
@@ -560,18 +560,18 @@ Mote reads legacy 3D Studio **.3ds** files. A **.max** project needs an export f
 
 ### Choose an exchange format
 
-For 3ds Max, export the selected objects as **Wavefront OBJ** with normals and UVs. Keep the .mtl and texture maps beside the model and preserve relative paths. For other modelling packages, try glTF or a self-contained GLB where available. FBX uses an installed Blender.
+Export **FBX** with meshes, UVs, normals and a perspective camera. Mote reads ASCII and binary FBX without Blender. Embed PNG or JPEG colour maps or reference them inside the model folder. Absolute paths from another computer will not resolve.
 
 ### Inspect the import
 
-Drop the .obj, .3ds, .gltf or .glb onto Mote. Check scale, orientation and framing in the import sheet. Start with preview lighting. Resolve missing texture paths before judging material colour. Save a .mote copy for repeated tests.
+Check scale and framing. Mote imports a static pose with simplified surfaces. Skinning, animation and opacity do not carry over. Use **Daylight** for outdoor checks. Try OBJ with MTL or GLB if the exporter loses material links.
 
 ### Share a model with an agent
 
-For a trusted .3ds file, pass the source at startup. The server freezes it and exposes the corresponding import tool. For precise control, use the app to set up the view and then register the saved native scene.
+Start the server with a trusted file. Ask the agent to call **mote_import_scene** with **dry_run** enabled, report missing maps and check for boxes around the camera. Ask for a daylight preview before choosing what to hide.
 
 ```sh
-python3 tools/mote_mcp.py --scene "/path/to/model.3ds"
+python3 tools/mote_mcp.py --scene "/path/to/model.fbx" --max-scene-mib 128
 ```
 
 > Native import covers subsets of each format. Compare silhouette, UV seams and scale first. [Autodesk OBJ export](https://help.autodesk.com/cloudhelp/2026/ENU/3DSMax-Interoperability/files/GUID-9419957A-B1BE-46BD-B8BB-07155B00167E.htm) · [Mote exchange reference](https://github.com/lucasjbyoung/MoteRenderer/blob/main/docs/INTERFACES.md#obj-and-gltf-import)

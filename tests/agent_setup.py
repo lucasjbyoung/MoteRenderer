@@ -58,6 +58,10 @@ with tempfile.TemporaryDirectory(dir=ROOT/"build",prefix="Agents ") as tmp:
         parts=shlex.split(config(key))
         assert parts[parts.index("--")+1:]==argv
     assert json.loads(config("json","--scene",chosen))["mcpServers"]["mote"]["args"][-1]==str(chosen)
+    from native_fbx import write
+    source=folder/"gallery.fbx"
+    write(source)
+    assert json.loads(config("json","--scene",source))["mcpServers"]["mote"]["args"][-1]==str(source)
     session(argv,folder,["studio","tidepool"])
     for mode in ("Scene","Examples"):
         dst=folder/("Extension "+mode)
@@ -70,6 +74,9 @@ with tempfile.TemporaryDirectory(dir=ROOT/"build",prefix="Agents ") as tmp:
               .replace("${user_config.scene}",str(chosen)) for s in config["args"]]
         command=[config["command"],*args]
         session(command,folder,["my-test"] if mode=="Scene" else ["studio","tidepool"],manifest["version"])
+        if mode=="Scene":
+            command[-1]=str(source)
+            session(command,folder,["gallery"],manifest["version"])
         command[-1]=str(dst/"manifest.json")
         bad=subprocess.run(command,input=b"",capture_output=True,cwd=folder,timeout=10)
         assert bad.returncode and not bad.stdout

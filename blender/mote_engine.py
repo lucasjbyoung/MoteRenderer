@@ -1124,9 +1124,28 @@ def direct_image(shader):
     if tex.extension not in ('REPEAT','EXTEND') or tex.interpolation not in ('Closest','Linear'):
         return None
     coords = tex.inputs["Vector"].links
-    if coords:
+    # Node wranglers frequently insert a pass-through reroute and an
+    # identity Point mapping. Follow only the exact UV identity chain.
+    visited = set()
+    while coords:
         node = coords[0].from_node
-        if node.mute or not ((node.type=="TEX_COORD" and coords[0].from_socket.name=="UV") or
+        if node in visited or node.mute:
+            return None
+        visited.add(node)
+        if node.type == "REROUTE":
+            coords = node.inputs[0].links
+        elif node.type == "MAPPING" and node.vector_type == "POINT":
+            for key,value in (("Location",0),("Rotation",0),("Scale",1)):
+                pin = node.inputs[key]
+                if pin.is_linked or tuple(pin.default_value) != (value,)*3:
+                    return None
+            coords = node.inputs["Vector"].links
+        else:
+            break
+        if not coords:
+            return None
+    if coords:
+        if not ((node.type=="TEX_COORD" and coords[0].from_socket.name=="UV" and not node.from_instancer) or
                             (node.type=="UVMAP" and not node.uv_map and not node.from_instancer)):
             return None
     return tex
@@ -1159,11 +1178,14 @@ def source_image(tex, available):
 def image_branch(socket):
     # Consider image inputs from trusted scenes. Never inspect group
     # implementations. Blender evaluates the artist's linked sockets.
-    pending = [link.from_node for link in socket.links]
+    pending = list(socket.links)
     visited = set()
     found = False
     while pending:
-        node = pending.pop()
+        link = pending.pop()
+        node = link.from_node
+        if node.type=="TEX_COORD" and link.from_socket.name=="UV" and not node.from_instancer:
+            continue
         if node in visited:
             continue
         visited.add(node)
@@ -1177,7 +1199,7 @@ def image_branch(socket):
             found = True
         elif node.type in {'TEX_COORD','NEW_GEOMETRY','OBJECT_INFO','CAMERA','LIGHT_PATH','SCRIPT'}:
             return False
-        pending.extend(link.from_node for pin in node.inputs for link in pin.links)
+        pending.extend(link for pin in node.inputs for link in pin.links)
     return found
 
 
@@ -1574,6 +1596,11 @@ def exchange_file(source, destination):
     notes = ["Static evaluated meshes and open Poly hair. Legacy curves, animation and volumes are omitted.",
              "Simplified materials. Clear glass preserves IOR, roughness and supported shadow overrides. No glass tint or nested interiors.",
              "UV charts cover one repeating tile, 256 px for colour and 1024 px for emission. View and object inputs can differ."]
+    if "WORLD" in skipped:
+        notes.insert(0,"The World shader could not be imported. Try Daylight for an exterior.")
+    missing = sum(1 for mesh in bpy.data.meshes if mesh.is_missing)
+    if missing:
+        notes.insert(0,f"{missing} linked meshes are missing. Restore the source libraries in Blender before importing.")
     if missed:
         notes.append(f"{missed} image inputs exceeded the preview budget or failed chart evaluation.")
     if dropped:

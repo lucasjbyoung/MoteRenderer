@@ -20,7 +20,7 @@ USD_CLI = ROOT / "build/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.14.0"
+SERVER_VERSION = "0.15.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -230,7 +230,7 @@ def validate(schema, value, name="arguments"):
 
 
 def cli(*args):
-    p = subprocess.run([CLI, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+    p = subprocess.run([CLI, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90 if args[0]=="import-scene" else 15)
     if p.returncode:
         raise ValueError(p.stderr.strip()[-512:] or "CLI failed")
     return p.stdout.strip()
@@ -374,8 +374,8 @@ class Server:
             # Freeze the catalog at launch. Neither paths nor commands come from MCP.
             snapshot = folder / f"scene-{len(self.scenes)}.mote"
             kind = MODEL_TYPES.get(source.suffix.lower())
-            if source in blender_scenes:
-                # Only the operator selects Blender scenes. Freeze the evaluated
+            if source in blender_scenes or source.suffix.lower() == ".fbx":
+                # Only the operator selects source scenes. Freeze the evaluated
                 # result and all camera variants before accepting tool calls.
                 if source.suffix.lower() == ".moteimport":
                     raise ValueError("Expected an original scene")
@@ -391,7 +391,7 @@ class Server:
                 converted = json.loads(model.read_bytes())
                 self.write_conversion(snapshot, converted["snapshot"], checked=True)
                 self.models[name] = ("scene",model)
-                self.origins[name] = "blender_snapshot"
+                self.origins[name] = "fbx_snapshot" if source.suffix.lower() == ".fbx" else "blender_snapshot"
                 del converted
             elif kind:
                 # Freeze exactly the contained assets consumed at launch. Do not
@@ -435,7 +435,7 @@ class Server:
                 self.origins[name] = "usd_snapshot"
             else:
                 if source.suffix != ".mote" or source.stat().st_size > self.scene_bytes:
-                    raise ValueError("Expected .mote within the session limit, 3DS, OBJ, glTF, GLB or a trusted USD stage")
+                    raise ValueError("Expected .mote within the session limit, FBX, 3DS, OBJ, glTF, GLB or a trusted USD stage")
                 shutil.copyfile(source, snapshot)
                 self.origins[name] = "mote"
             self.scenes[name] = snapshot
@@ -466,6 +466,7 @@ class Server:
             raise ValueError("Unsupported control version or pixel limit")
         self.limits = dict(max_pixels=max_pixels, sequence_pixels=67108864, scene_bytes=self.scene_bytes, jobs=32,
                            revisions=scene_edits.MAX_REVISIONS, concurrent_jobs=1,
+                           static_shared_triangle_limit=self.schema["static_shared_triangle_limit"],
                            refinement=self.schema["refinement_limits"])
         # Preserve the original MCP default (all files) and expose the effective value.
         self.presets = render_presets.Library(self.schema["preset"], cli, folder, presets, preset_store)
@@ -563,6 +564,10 @@ class Server:
                 sky = model["report"].get("source_environment")
                 if kind=="scene" and isinstance(sky,dict):
                     sky.pop("pixels",None)
+                if kind=="scene" and len(model["report"].get("objects",[]))>512:
+                    model["report"]["object_count"]=len(model["report"]["objects"])
+                    model["report"]["objects"]=model["report"]["objects"][:512]
+                    model["report"]["objects_truncated"]=True
                 return content(dict(record, valid=True, dry_run=dry, report=model["report"],
                                     relink=args.get("relink", []),relink_packed=args.get("relink_packed", [])))
             if name == "mote_inspect":
@@ -813,7 +818,7 @@ def failure(ident, code, message):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scene", type=Path, action="append",
-                        help="Freeze a .mote file, trusted 3DS/OBJ/glTF/GLB model with local dependencies or trusted USD stage by filename stem")
+                        help="Freeze a .mote file, trusted FBX/3DS/OBJ/glTF/GLB model with local dependencies or trusted USD stage by filename stem")
     parser.add_argument("--blender-scene", type=Path, action="append", default=[],
                         help="Evaluate a trusted scene once using installed Blender at startup")
     parser.add_argument("--enable-finishing", action="store_true",

@@ -155,6 +155,9 @@ struct Refinement {
             check(target || pixels || error,"Adaptive refinement needs a positive target");
         } else check(!minimum && !pixels && !error,"Select adaptive refinement for minimum levels, pixels or displacement error");
     }
+    // Static repeated triangle meshes may share storage. Keep the original
+    // budget for unique faces, refinement, strands and animated point expansion.
+    static constexpr uint sharedTriangleLimit=32000000;
     static constexpr uint faceLimit=1048576,instanceLimit=16000000,vertexLimit=4194304,attributeLimit=4194304;
 };
 struct Displacement {

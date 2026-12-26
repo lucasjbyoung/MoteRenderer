@@ -2216,3 +2216,38 @@ An additional six alternating pairs used Billows at 1.5, unchanged settings and 
 - Developer ID arm64 build 17, minimum macOS 15, 33 system libraries. Notarisation accepted in 25.65 s with zero issues. Verified the staple, signature, Gatekeeper, ZIP integrity, bundled guide, shaders, scenes and window tests before submission and after extraction as applicable. The portable build omits direct USD, OpenEXR, layered OpenPBR and automatic updates. MCP uses the separate source checkout.
 - From the extracted app on the M5 Max, at 480 × 300 and 256 spp, Solstice took 518.79 ms (497.98 GPU), Billows 1.5 took 677.43 ms (659.26 GPU) and the restored uniform frame took 471.21 ms (452.76 GPU). Peak child RSS across the suite was 603.7 MiB. These are individual app measurements. The matched CLI medians above capture a different run. App, CLI and MCP agreed on the raw Billows frame. Reeds BLEND matched CLI colour and geometry with installed Blender. Meridian Motion at 41 and Silk at 17.5 retained prior frame bytes including Silk motion.
 - One private Taildrop transfer completed to the verified Mac, 20,899,597 bytes. No public binary or update feed. For the Air check, keep Billows 1.5 and the film settings unchanged from the full render through Match Final. Record selection dimensions and confirm that Undo from Uniform restores the profile and scale.
+
+## Native FBX import
+
+2026-12-26 · Apple M5 Max, 128 GiB, macOS 27.4 (26D5036g), Xcode 27.3, optimised arm64, Metal ray tracing. The development build includes OpenEXR and OpenPBR. The separate macOS 15.0 target uses `HAVE_EXR=no` and no optional material or host SDK. See [reader provenance](DEPENDENCIES.md#fbx-reader), [import settings](INTERFACES.md#native-fbx) and [roadmap](../ROADMAP.md#standalone-import-order). Timings are individual observations. Some regression jobs overlapped.
+
+### Reproduce the import checks
+
+```sh
+python3 tests/interfaces.py --fbx
+make test-exchange
+python3 fixtures/arcade.py build/Arcade.fbx
+BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx
+build/mote-render import-scene build/Arcade.fbx --lighting daylight --enclosure hide >build/arcade.mote
+build/mote-render render build/arcade.mote --width 320 --height 200 --spp 64 --seed 42 --format all --aovs geometry --output build/arcade-proof
+```
+
+- Original ASCII panel at 64 × 48, 8 spp, seed 42. Linear CPU/Metal RGB relative L2 2.819e-8 with matching instance, material, primitive and emitter IDs. Metal colour and geometry replayed exactly. Tested repeated mesh definitions, different UV indices, reflection, invalid input, absent/outside/symlink maps, source/solid changes, enclosure restoration, invalid settings and frozen MCP dry run and commit after removing the source. The same test passed on the portable CLI.
+- The isolated Blender 5.3.1 exporter generated an eight-triangle binary FBX in the ten-format exchange test. The CLI read the FBX in 18.57 ms including process startup and validation. It matched the authored bounds, selected a source camera and replayed the conversion. Confirmed nonempty Metal beauty and geometry. The original 513 × 7 packed image fixture now includes UV coordinates, an identity Point mapping and a reroute. A nonidentity scale rejects direct substitution. Raw texels, source lighting, glass, roughness, OpenPBR and frozen agent revisions passed.
+- Arcade has 3,204 visible triangles after hiding its enclosing box. With Blender disabled, the Mac sheet converted it in 2.23 ms and exercised Keep, Hide, restore, Daylight, acceptance and rendering. At 960 × 600, 32 spp, seed 42, fast and stable app totals were 244 and 343 ms. Stable RGBA and geometry matched the CLI byte for byte. Peak child RSS 353.5 MiB. At 320 × 200, 64 spp, both build configurations produced identical snapshots, raw colour, geometry and PNG.
+
+### Private exterior stress test
+
+The inputs and their derivatives are outside source control. These numbers describe one file pair and carry no redistribution rights. No source changed. The earlier Blender conversion of a 1.8 GiB binary FBX 7400 reached the converter's 16 million triangle ceiling. The app displayed a generic conversion failure. The failed process recorded a 12.31 GB peak memory footprint. Unresolved absolute texture paths were a separate issue.
+
+- Native conversion retained 31,846,713 visible triangles before the optional camera-box exclusion. One hidden node was skipped and four collapsed triangles failed the existing area test. The snapshot stored 1,851,486 triangles in 78 mesh parts and 29,964 placements. The CLI `--report` took 13.64 s including full validation and serialisation. A Windows path to a wood texture could not resolve on four material slots.
+- The source camera sat inside an opaque box. Its counterpart in the authoring file was a render-disabled volume boundary. The all-black frame had valid hit IDs. With **Camera box → Hide** and **Lighting → Daylight**, the visible count became 31,846,701. With an unavailable Blender path, the app reported 8.54 s conversion and 4,329 MiB peak child RSS. At 1920 × 1080, 32 spp, seed 42, fast took 1.72 s and stable took 2.26 s. Stable app and CLI raw RGBA and IDs matched. The 8 GiB M2 has not been measured on this scene.
+- The same FBX registered through `--scene` with a 128 MiB session limit. MCP startup took 17.57 s. After the enclosure and lighting revision, MCP and CLI raw colour and geometry matched at 480 × 270, 8 spp, seed 42. Allow enough client startup time for large files.
+- The Blender version used a procedural World and no explicit lamps. Nine linked mesh data blocks were missing. Following unchanged UVs through identity nodes recovered four packed 2K colour textures. The two formats contain different geometry and materials. The new inspection rig does not recover the source sky, node groups or view transform.
+- In a private combined study, matching wood, metal and glass assignments from the Blender conversion were applied to the FBX. The ground, climbing plants and daylight were art directed. At 960 × 540, 256 spp, seed 42, stable Metal twice produced identical raw colour, geometry, PNG and EXR. Fast replays differed in one pixel by at most 1.714e-7 linear, relative L2 4.131e-10, with identical IDs and PNG. Fast and stable chose different surfaces at 79 pixels. Keep Stable for overlapping geometry. No thresholds changed.
+
+### Regression checks
+
+- `make -j6 test`, `make test-cli-usd`, `make test-exchange`, `make test-blender`, `make test-app` and `make check-release-guide` passed. Checked the sphere and indexed room PNGs and RGB half EXRs. The first app run caught an enclosure setting leaking into glTF camera selection. Scoped that option to FBX, added a guard and reran the full window test. The initial isolated Blender viewport run read a grey screenshot after the blue surface edit. `make test-blender-ui` passed on a fresh isolated retry with unchanged assertions.
+- A clean `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app` and the portable release guide checks passed. A fresh isolated compile of the optional Sparkle 2.11.1 configuration also included the reader notice. No update feed or public download was enabled.
+- MCP 0.15.0, both deterministic source launchers and the configuration helper exercised real startup, prompts, rendering and PNG output. The guide has 32 topics, 18 original screenshots and 34 PDF pages. Checked every bookmark, contents link, page title, text bound and online chapter link, and inspected rendered pages. The FBX sheet uses Arcade. No private captures or commercial files ship.
