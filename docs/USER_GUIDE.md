@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | macOS | Apple silicon
+26 December 2026 | Preview 13 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -47,15 +47,15 @@ Select from the outline or click a finished image with geometry passes enabled.
 > Save Scene As writes a .mote copy with the camera, resolution, lights and materials. Save render settings in a separate preset so you can reuse them on other scenes.
 
 ## Render glass inside glass
-<!-- nested-glass | Materials | Tidepool | Tidepool shows glass within glass. The Amber material is selected in the inspector. -->
+<!-- nested-glass | Materials | Stillwater | Stillwater with Lagoon selected. The inspector shows the refractive index on each side of the boundary. -->
 
-The index of refraction (IOR) controls how much a ray bends at a boundary. Absorption colours the light as it travels through the glass.
+The index of refraction (IOR) controls how much light bends. Absorption colours light as it travels inside a material.
 
-1. Open **Tidepool** in the examples strip. Select **Amber** under Materials. Its IOR is 1.24. The surrounding Lagoon glass has an IOR of 1.52.
-2. Set **Index of refraction** to 1.52 and press **Command-R**. The boundary between those two materials stops bending light. Their colours still differ.
-3. Raise the red **Absorption** value and render again. More red light is lost along thicker paths. **Command-Z** undoes the last edit.
+1. Open **Stillwater**. After the render, select **Lagoon** under Objects. Look for **Outside** Crystal 1.520 and **Inside** Lagoon 1.330.
+2. Set **Index of refraction** to 1.52 and press **Command-R**. That boundary stops bending light. The tint remains. Press **Command-Z** to undo.
+3. Select **Render camera** to check **Eye medium**. For a sphere study, open **Tidepool** and change Amber from 1.24 to 1.52.
 
-> Use up to eight smooth, fully visible spheres with uniform scale and no rotation. Leave a gap between surfaces. Nested meshes, overlapping glass and global fog with glass are unsupported.
+> Leave gaps between surfaces. Use up to eight smooth spheres or closed convex solids with flat faces (128 glass triangles total). Check for an air warning. Glass excludes global fog.
 
 ## Balance quality and time
 <!-- sampling | Rendering | Progress | The status bar reports progress while a new frame accumulates. -->

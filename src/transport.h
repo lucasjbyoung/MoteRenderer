@@ -22,22 +22,52 @@ struct AreaLight {
 };
 // Exact 24-bit selection intervals shared by traversal and explicit sampling.
 struct SkyCell { float3 value; float end,pdf,high,low; };
-// Immutable per-scene tables share the constant buffer at slot 10.
-// Object indices run from the smallest radius to the largest. A parent
-// is a one-based material index, or zero for air.
-enum : uint { SphereLayerLimit=8 };
-struct SphereLayers {
-    uint count,object[SphereLayerLimit],parent[SphereLayerLimit];
+// Slot 10 also carries immutable glass boundaries. Faces are outward
+// half-spaces relative to the instance origin. A zero face count means
+// an analytic sphere. Parent links are one-based table indices, zero for air.
+enum : uint { GlassLimit=8, GlassFaceLimit=128 };
+struct GlassShell {
+    uint object,material,parent,first,faces;
+    float x,y,z,radius;
 };
+struct GlassPlane { float x,y,z,w; };
+struct GlassLayers {
+    uint count,primary;
+    GlassShell shells[GlassLimit];
+    GlassPlane planes[GlassFaceLimit];
+};
+inline uint glassAt(
+#ifdef __METAL_VERSION__
+    constant
+#endif
+    const GlassLayers &layers,float3 origin) {
+    // Children precede their parents. Strictly separated shells cannot
+    // both contain a point unless one is an ancestor of the other.
+    for (uint i=0;i<layers.count;++i) {
+        GlassShell shell=layers.shells[i];
+        float3 delta=origin-vec(shell.x,shell.y,shell.z);
+        if (!shell.faces) {
+            if (dot(delta,delta)<shell.radius*shell.radius) return i+1;
+            continue;
+        }
+        bool inside=true;
+        for (uint j=0;j<shell.faces;++j) {
+            GlassPlane p=layers.planes[shell.first+j];
+            if (dot(delta,vec(p.x,p.y,p.z))>=p.w) { inside=false; break; }
+        }
+        if (inside) return i+1;
+    }
+    return 0;
+}
 struct LightDistribution {
     uint count;
     float end[64],probability[64];
     uint skyWidth,skyHeight,sampleSky;
     float skyRotation;
     uint splitVisibility,hasSun;
-    SphereLayers layers;
+    GlassLayers layers;
 };
-static_assert(sizeof(SphereLayers)==68 && sizeof(LightDistribution)==608 && sizeof(SkyCell)==32);
+static_assert(sizeof(GlassLayers)==2344 && sizeof(LightDistribution)==2884 && sizeof(SkyCell)==32);
 struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0,farClip=0;
     uint reconstruction=0;
     float support=0; // pixel radius, zero selects the kernel default

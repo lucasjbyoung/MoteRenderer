@@ -36,6 +36,10 @@ static void report(NSError **error,const std::exception &e) {
 - (bool)cancelled { return stopped.load(); }
 @end
 
+@interface MRImage ()
+@property(nonatomic,readwrite,nullable,copy) NSDictionary<NSString *,id> *interiors;
+@end
+
 @implementation MRImage {
     MomentFilm sampling;
     MotionFilm motion;
@@ -260,7 +264,9 @@ static void report(NSError **error,const std::exception &e) {
         std::unique_ptr<shot::Clip> clip;
         if (scene[@"animation"]) clip=std::make_unique<shot::Clip>(scene);
         auto snapshot=clip ? clip->pose(clip->time) : decodeSnapshot(scene);
-        configureRender(snapshot,options);
+        GlassAnalysis glass{};
+        configureRender(snapshot,options,&glass);
+        NSDictionary *interiors=interiorStats(snapshot,glass);
         uint w=snapshot.settings.width,h=snapshot.settings.height,spp=[options[@"spp"] unsignedIntValue];
         bool measured=snapshot.policy.ceiling!=0;
         bool all=[options[@"aovs"] isEqual:@"all"];
@@ -294,6 +300,7 @@ static void report(NSError **error,const std::exception &e) {
         }
         check(!job.cancelled,"Cancelled");
         MRImage *result=[[MRImage alloc] initWithRenderer:*renderer width:w height:h samples:spp geometry:geometry reuse:nil];
+        result.interiors=interiors;
         if (motion) [result projectMotion:*motion];
         if (all || [options[@"aovs"] isEqual:@"sampling"]) [result retainSampling:std::move(moments)];
         return result;

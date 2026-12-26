@@ -108,7 +108,7 @@ struct AppError: LocalizedError {
 
 // The model is owned by the main thread. Workers only receive immutable values.
 final class Workspace: ObservableObject {
-    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool"]
+    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater"]
     static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
     static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
@@ -268,6 +268,12 @@ final class Workspace: ObservableObject {
     @Published var recents = NSDocumentController.shared.recentDocumentURLs
     var title: String { source?.deletingPathExtension().lastPathComponent ?? "Mote" }
     var exampleName: String? { Self.examples.contains(title) && source == Self.example(title) ? title : nil }
+    // Never label a new pose with the previous film's boundaries.
+    var interiors: Record? {
+        guard !exploring, let film = completed, film.shot.revision == shot.revision,
+              film.shot.options["time"] as? Double == shot.options["time"] as? Double else { return nil }
+        return film.image.interiors
+    }
     var frame: MRImage? { viewImage ?? preview ?? completed?.image }
     @Published private(set) var exploring = false
     @Published private(set) var viewImage: MRImage?
@@ -322,7 +328,7 @@ final class Workspace: ObservableObject {
 
     func objectName(_ i: Int) -> String {
         if objectLabels.indices.contains(i) { return objectLabels[i] }
-        if ["Plume","Tresses","Tidepool"].contains(exampleName ?? ""), let name = shot.instances[i]["id"] as? String { return name }
+        if ["Plume","Tresses","Tidepool","Stillwater"].contains(exampleName ?? ""), let name = shot.instances[i]["id"] as? String { return name }
         if isAtelier {
             return ["Backdrop","Left plinth","Left trim","Right plinth","Right trim","Fluted vase","Glass bowl","Brass sphere","Clay sphere","Small sphere"][i]
         }
@@ -334,6 +340,7 @@ final class Workspace: ObservableObject {
         if materialLabels.indices.contains(i) {
             return "\(materialLabels[i]) · \(i+1)"
         }
+        if exampleName == "Stillwater", i < 5 { return ["Crystal","Lagoon","Bubble","Slate","Backdrop"][i] }
         if exampleName == "Tidepool", i < 5 { return ["Lagoon","Amber","Pearl","Slate","Backdrop"][i] }
         if exampleName == "Tresses", i < 4 { return ["Amber","Pearl","Ink","Backdrop"][i] }
         if isAtelier {
@@ -433,7 +440,7 @@ final class Workspace: ObservableObject {
                     switch title {
                     case "Plume","Tresses": break
                     case "Studio","Motion","Particles": next.options["spp"] = 128
-                    case "Tidepool": next.options["spp"] = 256
+                    case "Tidepool","Stillwater": next.options["spp"] = 256
                     default: next.options["spp"] = 1024
                     }
                 }

@@ -1892,7 +1892,7 @@ The extracted app reproduced both viewpoints exactly at 256 spp. Drag, undo and 
 
 ## Nested glass
 
-2026-12-26 · M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21. First [interior subset](DESIGN.md#nested-spheres), ideal native analytic spheres on both backends. Global fog remains excluded. No general mesh nesting, overlapping media, host support for nested materials or new caustics estimator.
+2026-12-26 · M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21. First [interior subset](DESIGN.md#nested-interiors), ideal native analytic spheres on both backends. Global fog remains excluded. No general mesh nesting, overlapping media, host support for nested materials or new caustics estimator.
 
 ### Independent axial reference
 
@@ -1934,4 +1934,47 @@ All nine initial cases failed before the change. Reversing declaration order now
 
 - Meridian Motion frame 41 and Silk frame 17.5 matched the earlier portable references. The extracted app reproduced the checked Tidepool and matched-index images against CLI and MCP. First Tidepool render on the development Mac was 457.08 ms at 640 × 400, 256 spp, including 437.88 ms GPU. Reeds orbit, undo and redo took 387.44, 197.20 and 216.74 ms. Peak child RSS was 557.5 MiB across the main window suite. Isolated Reeds BLEND conversion took 1356.64 ms. Its render matched CLI colour and geometry. The development `make app-usd` and `python3 tests/mac_app.py` suite passed separately.
 - A second `python3 bench/interiors.py --before PATH/TO/mote-render` pass gave 586.68 ms CPU and 79.56 ms Metal at 160 × 100, 64 spp. At 640 × 400 and 256 spp the Metal median was 503.15 ms including 434.66 ms GPU beauty. The alternating Studio medians were 18.33 and 15.73 ms, Particles 26.82 and 21.96 ms. Both controls retained exact colour and geometry. Timing order changed across runs. Measure under fixed load and thermal conditions before drawing performance conclusions.
-- `tools/deliver_preview.py --check` passed and Taildrop completed one transfer of the verified 17,394,949-byte archive. Air testing is pending. Check offline Help, saving and reapplying a preset without resolution after relaunch, and changing Amber from 1.24 to 1.52 in Tidepool.
+- `tools/deliver_preview.py --check` passed and Taildrop completed one transfer of the verified 17,394,949-byte archive. The 8 GiB M2 Air user reported Tidepool at 6.95 s and 6.12 s after changing Amber from 1.24 to 1.52. Preset save, relaunch and application worked. Help opened the guide successfully. Network state and GPU-only timing were not reported.
+
+## Convex glass meshes
+
+2026-12-26 · Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21.0.0, Python 3.13.12. [Stillwater](../fixtures/stillwater.mote) is an original static study with two nested faceted solids (60 and 44 triangles), five analytic spheres, a reflective floor and six lights. The low-index beads use 1.01. They approximate bubbles. The crystal around the teal inclusion is solid, with no open rim, fluid simulation, meniscus or scattering.
+
+### Independent mesh controls
+
+Ran `make -j6 build/traversal build/boundaries build/mote-render` then the two test binaries under `MTL_DEBUG_LAYER=1`. The prior sphere-only implementation failed all eleven mesh checks on CPU and Metal, including zero light through the oblique setup. [Boundaries](../tests/boundaries.mm) reuses the slab reference above on mirrored and non-uniformly scaled boxes, reversing declaration order as a separate control. With the [new classifier](DESIGN.md#nested-interiors), near-axis absorption, reflected paths, camera restart and clipping passed without changing the sphere limits.
+
+| Control | Independent value | CPU | Metal |
+| --- | ---: | ---: | ---: |
+| Outer red, four events | 0.54977752 | 0.54900171 | 0.54900368 |
+| Oblique red | 0.52055967 | 0.51960580 | 0.51960583 |
+| Oblique green | 0.28730586 | 0.28677897 | 0.28677897 |
+| Inside core, two events | 0.90227701 | 0.90227624 | 0.90227624 |
+| Split pupil, green | 0.90936538 | 0.90948271 | 0.90948271 |
+| Near clip, green | 0.72252735 | 0.72252738 | 0.72252738 |
+
+- For incidence sine 0.6, conserve the tangential optical direction across the 1 → 1.5 → 1.25 → 1.5 → 1 stack. Predict the direct beam location using Snell’s law. A 2 mm square emitter and four-event limit isolate that path. Multiply unpolarised interface transmittances and the exponential losses over the refracted distances. With 32 × 32 pixels and 256 samples per pixel, 0.0032 bounds five standard errors of the unattenuated transmission estimator. For the 5 cm pupil centred on the side wall and distant focus, the two halves contribute 1 and exp(−0.2). Five standard errors are below 0.0009.
+- `python3 tests/interfaces.py --interiors` exercised validation, hierarchy independent of instance order, failed revisions, mesh and sphere intersections, winding, concavity, face budget, fallback reasons and camera changes. CLI and MCP matched raw colour and geometry exactly per backend. At 96 × 60, 32 spp, seed 42, Stillwater relative linear RGB L2 was 0.000015164 outside and 0.000003976 with the eye inside Lagoon, 25 mm lens radius and 10 mm near clip. Tidepool was 0.000007447 and 0.000006387 before and after its edit.
+- A first version placed the bottom face on the opaque floor. Relative L2 was 0.09488 even with stable Metal hit ordering. At equal mathematical depth the two traversals can still compute different FP32 distances. The fixture leaves a 0.1 mm clearance. The existing 0.0001 comparison limit is unchanged. Glass pairs are checked in the supported subset. Opaque contacts are not checked. No claim of general coincident-surface handling.
+
+### Application and exchange checks
+
+- The edge control in `tests/interiors.py` places a sphere centre 0.1 m from a long edge. Both adjacent face-normal projections overlap. A radius of 0.095 m clears the edge, 0.1 m and 0.105 m are rejected. A separate 2 m sphere encloses the whole mesh. These cases passed in the development and clean portable builds.
+- `make -j5 app` then `MOTE_CAPTURE=1 python3 tests/mac_app.py` passed. In Stillwater the inspector identified instance 1 as the parent of instance 2 and reported both indices. The Tidepool edit hid stale data. The app film matched the CLI and MCP byte for byte on Metal. Comparing to the preceding renderer, Tidepool retained exact raw colour and geometry at 640 × 400, 256 spp, seed 42. Inspected the Stillwater PNG and the 640 × 400 linear RGB half EXR header. Readback passed for 256,000 pixels and four float plus four integer geometry channels. Noise remains visible in the reflected floor and small highlights.
+- `make -j5 test-record`, `make test-cli-usd`, `make test-viewer`, `make test-blender` and `make test-blender-ui` passed. The six upstream viewer stages exercised the existing adapter. Reeds coverage returned from 251 to 108 on reset. Blender verified the viewport edit and exact final image. These are compatibility tests. They do not establish nested material translation from any host.
+- `make -j5 check-release-guide` passed including MCP bundle and prompt replays. Checked all 30 PDF pages, both contents lists, bookmarks, online links and text bounds with Poppler and PyMuPDF. The app and local site contain the same 8,165,497-byte file as the repository. Search, deep links, the Stillwater image, copy controls and clipboard fallback passed in local Chrome at widths of 1400, 390 and 320 pixels.
+
+### Performance and replay
+
+`make -j6 test` passed on the development build. The clean portable build passed `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app`. Sphere, indexed room, lens and fog relative linear L2 were 0.00005036, 0.00000104, 0.00000030 and 0.00000040. Inspected the sphere and room PNGs and EXR data windows. The development EXR readbacks verified 64,000 and 19,200 pixels respectively.
+
+`python3 bench/interiors.py --before PATH/TO/mote-render` used the 7a8af63 worker and matching sources for the alternating controls. For each glass scene use seed 42, one warm-up and five measured repeats. All six films matched within each backend and configuration, including geometry. Values below are medians in milliseconds for the development build on the M5 Max. Metal render includes work outside the GPU beauty commands.
+
+| Scene | Pixels | spp | CPU render | Metal render | GPU beauty |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Tidepool | 160 × 100 | 64 | 635.57 | 91.06 | 22.88 |
+| Stillwater | 160 × 100 | 64 | 1878.81 | 104.35 | 30.49 |
+| Tidepool | 640 × 400 | 256 | — | 989.25 | 905.59 |
+| Stillwater | 640 × 400 | 256 | — | 1227.38 | 1149.81 |
+
+The Studio and Particles controls retained exact colour and geometry across ten alternating old and new runs per scene. Median GPU beauty was 15.33 → 14.92 ms and 28.87 → 28.66 ms respectively. These differences are small relative to observed run-to-run variation. No speedup claim.

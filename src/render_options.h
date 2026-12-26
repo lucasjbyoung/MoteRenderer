@@ -4,7 +4,7 @@
 // Both the CLI and native app resolve the registry defaults and validate
 // the same immutable snapshot before constructing a device.
 namespace mote {
-inline void configureRender(Snapshot &s,NSDictionary *options) {
+inline void configureRender(Snapshot &s,NSDictionary *options,GlassAnalysis *glass=nullptr) {
     NSDictionary *registry=controls()[@"render"];
     uint w=[options[@"width"] unsignedIntValue],h=[options[@"height"] unsignedIntValue];
     uint spp=[options[@"spp"] unsignedIntValue],seed=[options[@"seed"] unsignedIntValue];
@@ -30,7 +30,7 @@ inline void configureRender(Snapshot &s,NSDictionary *options) {
     s.uniformLights=[options[@"light_sampling"] isEqual:@"uniform"];
     if (noise || stats) s.policy={spp,[options[@"min_spp"] unsignedIntValue],
                                    [options[@"pilot_spp"] unsignedIntValue],noise};
-    s.validate();
+    s.validate(glass);
 }
 
 inline uint renderBatch(uint width,uint height) {

@@ -1,0 +1,179 @@
+#pragma once
+// Host-only classification. Called on validated snapshots, never per ray.
+namespace mote {
+namespace interiors {
+inline double3 precise(float3 v) { return {v.x,v.y,v.z}; }
+struct Face { double3 normal,point; };
+struct Edge { double3 start,vector; };
+struct Body {
+    uint object;
+    double radius=0,scale=0;
+    std::vector<double3> vertices;
+    std::vector<Face> faces;
+    std::vector<Edge> edges;
+
+    bool contains(const Body &b,double gap) const {
+        if (radius) {
+            for (auto v:b.vertices) if (length(v-vertices[0])+b.radius+gap>=radius) return false;
+        } else {
+            for (auto f:faces) for (auto v:b.vertices)
+                if (dot(f.normal,v-f.point)+b.radius+gap>=0) return false;
+        }
+        return true;
+    }
+    // Convex polyhedra separate along a face normal or a cross product
+    // of edges. For a sphere include axes through closest mesh features.
+    bool separated(const Body &b,double gap) const {
+        auto apart=[&](double3 axis) {
+            double size=length(axis);
+            if (!(size>0)) return false;
+            axis/=size;
+            double3 base=vertices[0];
+            double lo=0,hi=0,low=INFINITY,high=-INFINITY;
+            for (auto v:vertices) {
+                double d=dot(v-base,axis);
+                lo=std::min(lo,d); hi=std::max(hi,d);
+            }
+            for (auto v:b.vertices) {
+                double d=dot(v-base,axis);
+                low=std::min(low,d); high=std::max(high,d);
+            }
+            return std::max(low-hi,lo-high)>radius+b.radius+gap;
+        };
+        if (apart(vertices[0]-b.vertices[0])) return true;
+        for (auto f:faces) if (apart(f.normal)) return true;
+        for (auto f:b.faces) if (apart(f.normal)) return true;
+        if (radius || b.radius) {
+            const Body &mesh=radius?b:*this;
+            double3 center=radius?vertices[0]:b.vertices[0];
+            for (auto v:mesh.vertices) if (apart(v-center)) return true;
+            for (auto e:mesh.edges) {
+                double3 d=center-e.start;
+                if (apart(d-e.vector*(dot(d,e.vector)/dot(e.vector,e.vector)))) return true;
+            }
+        } else {
+            for (auto e:edges) for (auto t:b.edges) if (apart(cross(e.vector,t.vector))) return true;
+        }
+        return false;
+    }
+};
+
+inline bool convex(const Geometry &g,const Instance &a,Body &body) {
+    auto m=g.meshes[a.mesh];
+    if (!g.closedBoundary(a.mesh)) return false;
+    auto indices=g.indices.data()+m.index;
+    auto position=[&](uint index) {
+        auto v=g.vertices[m.firstVertex+index];
+        return precise(a.p)+precise(a.x)*v.x+precise(a.y)*v.y+precise(a.z)*v.z;
+    };
+    std::vector<uint> used(indices,indices+3*m.triangles);
+    std::sort(used.begin(),used.end());
+    used.erase(std::unique(used.begin(),used.end()),used.end());
+    if (used.size()!=2+m.triangles/2) return false;
+    for (auto index:used) {
+        auto v=position(index);
+        for (auto other:body.vertices) if (length_squared(other-v)==0) return false;
+        body.vertices.push_back(v);
+        body.scale=std::max(body.scale,simd_reduce_max(simd_abs(v)));
+    }
+    bool mirrored=dot(a.x,cross(a.y,a.z))<0;
+    for (uint j=0;j<3*m.triangles;j+=3) {
+        auto p=position(indices[j]),q=position(indices[j+1]),r=position(indices[j+2]);
+        auto n=normalize(cross(q-p,r-p));
+        if (mirrored) n=-n;
+        // Check supporting planes, not just consistent edge winding.
+        // Reject a flat or inward-facing shell, even if all edges pair.
+        double depth=0;
+        for (auto v:body.vertices) {
+            double d=dot(n,v-p);
+            if (!(d<=body.scale*1.e-12)) return false;
+            depth=std::max(depth,-d);
+        }
+        if (depth<=body.scale*0x1p-17) return false;
+        body.faces.push_back({n,p});
+        for (uint k=0;k<3;++k) {
+            uint u=indices[j+k],v=indices[j+(k+1)%3];
+            if (u<v) body.edges.push_back({position(u),position(v)-position(u)});
+        }
+    }
+    return true;
+}
+
+inline GlassAnalysis analyse(const Snapshot &s) {
+    const auto &g=s.geometry;
+    std::vector<Body> bodies;
+    uint total=0;
+    bool solid=false;
+    for (uint i=0;i<g.instances.size();++i) {
+        auto &a=g.instances[i];
+        if (!a.mask || a.hidden==AllRayMask) continue;
+        auto &m=s.materials[a.material];
+        if (m.kind==OpenPBR && s.surfaces.program[m.pad].b) solid=true;
+        if (m.kind!=Dielectric) continue;
+        if (m.alpha!=0 || a.hidden)
+            return {{}, "Nesting requires smooth glass with all ray visibility enabled."};
+        if (bodies.size()==GlassLimit) return {{}, "Nesting supports at most eight glass objects."};
+        bodies.emplace_back();
+        auto &b=bodies.back();
+        b.object=i;
+        b.scale=simd_reduce_max(simd_abs(precise(a.p)));
+        auto mesh=g.meshes[a.mesh];
+        if (mesh.shape==UnitSphere) {
+            b.radius=std::abs(a.x.x);
+            if (a.x.y || a.x.z || a.y.x || a.y.z || a.z.x || a.z.y ||
+                std::abs(a.y.y)!=b.radius || std::abs(a.z.z)!=b.radius)
+                return {{}, "Glass spheres need uniform scale and no rotation for nesting."};
+            b.vertices.push_back(precise(a.p));
+            b.scale=std::max(b.scale,b.radius);
+        } else {
+            if (mesh.triangles>GlassFaceLimit-total)
+                return {{}, "Nesting supports up to 128 glass triangles across all instances."};
+            total+=mesh.triangles;
+            auto attr=s.surfaces.meshes.find(a.mesh);
+            if (s.refinedGlass || (attr!=s.surfaces.meshes.end() && !attr->second.normals.values.empty()) ||
+                s.surfaces.mappings.count(a.material) || s.refinements.count(a.mesh) ||
+                s.displacements.count(a.material))
+                return {{}, "Use flat faces without maps, refinement or displacement on nested glass."};
+            if (!convex(g,a,b))
+                return {{}, "Nested glass needs a closed convex mesh with outward winding and shared vertices."};
+        }
+    }
+    if (bodies.empty()) return {};
+    if (solid) return {{}, "OpenPBR interiors cannot share a nested glass scene."};
+
+    // Count strict ancestors instead of using instance order or comparing
+    // approximate bounding volumes. The deepest ancestor is the parent.
+    bool contains[GlassLimit][GlassLimit]={};
+    uint depth[GlassLimit]={},order[GlassLimit]={};
+    uint count=uint(bodies.size());
+    for (uint i=0;i<count;++i) {
+        order[i]=i;
+        for (uint j=0;j<i;++j) {
+            auto &a=bodies[i],&b=bodies[j];
+            double gap=std::max(a.scale,b.scale)*0x1p-17;
+            if (a.contains(b,gap)) { contains[i][j]=true; ++depth[j]; }
+            else if (b.contains(a,gap)) { contains[j][i]=true; ++depth[i]; }
+            else check(a.separated(b,gap),
+                       "Glass boundaries must be strictly nested or separated. Move touching or overlapping surfaces apart.");
+        }
+    }
+    std::stable_sort(order,order+count,[&](uint i,uint j){ return depth[i]>depth[j]; });
+    GlassAnalysis result{};
+    auto &layers=result.layers;
+    layers.count=count;
+    uint first=0;
+    for (uint i=0;i<count;++i) {
+        auto &b=bodies[order[i]];
+        auto &a=g.instances[b.object];
+        uint parent=0;
+        for (uint j=i+1;j<count;++j) if (contains[order[j]][order[i]]) { parent=j+1; break; }
+        layers.shells[i]={b.object,a.material,parent,first,uint(b.faces.size()),a.p.x,a.p.y,a.p.z,float(b.radius)};
+        for (auto f:b.faces) {
+            auto n=f.normal;
+            layers.planes[first++]={float(n.x),float(n.y),float(n.z),float(dot(n,f.point-precise(a.p)))};
+        }
+    }
+    return result;
+}
+} // namespace interiors
+} // namespace mote

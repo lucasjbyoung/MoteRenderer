@@ -8,6 +8,26 @@
 
 namespace mote {
 namespace fs=std::filesystem;
+// Report the playhead, like point_stats. IDs follow the geometry pass, with air = 0.
+inline NSDictionary *interiorStats(const Snapshot &s,const GlassAnalysis &analysis) {
+    if (analysis.fallback)
+        return @{@"model":@"isolated",@"reason":[NSString stringWithUTF8String:analysis.fallback]};
+    auto &layers=analysis.layers;
+    if (!layers.count) return nil;
+    auto object=[&](uint layer) { return layer?layers.shells[layer-1].object+1:0; };
+    NSMutableArray *boundaries=[NSMutableArray array];
+    for (uint i=0;i<layers.count;++i) {
+        auto &b=layers.shells[i];
+        float outside=b.parent?s.materials[layers.shells[b.parent-1].material].ior:1;
+        [boundaries addObject:@{@"instance":@(b.object+1),@"material":@(b.material+1),
+            @"shape":b.faces?@"convex_mesh":@"sphere",@"outside_instance":@(object(b.parent)),
+            @"inside_ior":@(s.materials[b.material].ior),@"outside_ior":@(outside)}];
+    }
+    auto &camera=s.settings.camera;
+    return @{@"model":@"containment",@"camera_instance":@(object(glassAt(layers,camera.eye))),
+             @"sampled_origin":@(bool(camera.radius || camera.nearClip)),@"boundaries":boundaries};
+}
+
 inline NSDictionary *refinementStats(const RefinementStats &detail) {
     return @{@"vertices":@(detail.vertices),@"triangles":@(detail.triangles),
             @"instanced_triangles":@(detail.instanced),@"displaced_instances":@(detail.displaced),
@@ -91,7 +111,16 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
     bool stats=aovs=="sampling" || aovs=="all";
     uint noise=[options[@"noise_permille"] unsignedIntValue];
     uint w=[options[@"width"] unsignedIntValue],h=[options[@"height"] unsignedIntValue];
-    configureRender(s,options);
+    GlassAnalysis glass{};
+    configureRender(s,options,&glass);
+    if (NSDictionary *stats=interiorStats(s,glass)) {
+        options[@"interior_stats"]=stats;
+        if (validate) {
+            NSData *json=[NSJSONSerialization dataWithJSONObject:stats options:NSJSONWritingSortedKeys error:nullptr];
+            check(json!=nil,"Interior diagnostic encoding failed");
+            printf("interior_stats %.*s\n",int(json.length),static_cast<const char *>(json.bytes));
+        }
+    }
     if (NSDictionary *window=exposureSettings(clip,options)) options[@"shutter"]=window;
     if (clip && [options[@"seed_mode"] isEqual:@"per_frame"])
         options[@"effective_seed"]=@(s.settings.seed^scramble(uint(int(floor([options[@"time"] doubleValue])))));

@@ -442,6 +442,10 @@ inline void realizeGeometry(Snapshot &s,Eval eval) {
     auto start=std::chrono::steady_clock::now();
     s.validate();
     auto &source=s.geometry;
+    // Preserve the source compatibility decision after baking removes the recipes.
+    for (auto &a:source.instances)
+        if (a.mask && a.hidden!=AllRayMask && s.materials[a.material].kind==Dielectric &&
+            (s.refinements.count(a.mesh) || s.displacements.count(a.material))) s.refinedGlass=true;
     std::map<uint,std::vector<uint>> groups;
     for (uint i=0;i<source.instances.size();++i) groups[source.instances[i].mesh].push_back(i);
     Budget budget;

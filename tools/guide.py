@@ -15,7 +15,7 @@ OUTPUT = ROOT / 'output/pdf/Mote-User-Guide.pdf'
 LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 SHOTS = {'Atelier','Import','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
-         'Motion','Progress','Compare','Timings','Plume','Tresses','Tidepool'}
+         'Motion','Progress','Compare','Timings','Plume','Tresses','Stillwater'}
 
 
 def chapters():
@@ -95,7 +95,7 @@ def render(book,folder):
     # Split the directory into two illustrated spreads. The page numbers
     # in the footer include these pages. Topic numbers match the website.
     pages=[('home','User Guide','RENDERING','Atelier','AI agents and 3D software  >'),
-           ('connections','Connections','AI AGENTS AND 3D SOFTWARE','Tidepool','<  Rendering')]
+           ('connections','Connections','AI AGENTS AND 3D SOFTWARE','Stillwater','<  Rendering')]
     for side,(key,title,label,hero,switch) in enumerate(pages):
         c.bookmarkPage(key)
         c.addOutlineEntry(label.capitalize() if not side else 'AI agents and 3D software',key)

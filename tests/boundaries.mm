@@ -68,7 +68,8 @@ static double slabReference(int cell,int step,int events,int channel,double trav
     return std::exp(-sigma[cell]*travel)*(r*r*bounce+(1-r*r)*through);
 }
 
-static void nestedGlass(MetalCache &cache) {
+static void nestedGlass(MetalCache &cache,bool boxes=false) {
+    puts(boxes?"Closed mesh pair":"Sphere pair");
     // The axial 10 microradian footprint is the slab limit of two spheres.
     auto s=plate();
     s.settings.depth=4;
@@ -78,6 +79,11 @@ static void nestedGlass(MetalCache &cache) {
     outer.x.x=outer.y.y=outer.z.z=.5f;
     inner.x.x=inner.y.y=inner.z.z=.25f;
     s.materials[4].alpha=0;
+    if (boxes) {
+        outer.mesh=inner.mesh=1;
+        outer.x.x=-2; outer.y.y=2;
+        inner.x.x=inner.y.y=1.5f;
+    }
     s.materials[4].absorption=vec(1,0,0);
     auto core=s.materials[4];
     core.ior=1.25f;
@@ -98,7 +104,26 @@ static void nestedGlass(MetalCache &cache) {
     // Impact parameter .4 in the outer shell, sin(theta) = .8 > 1/1.5.
     // Every bounce misses the core and totally reflects at the outer wall.
     trapped.settings.camera.eye=vec(.4f,0,0);
-    verify(cache,"Nested trapped shell",trapped,0,0,16);
+    if (!boxes) verify(cache,"Nested trapped shell",trapped,0,0,16);
+    if (boxes) {
+        // Direct transmitted beam through two nested slabs at sin(theta)=0.6.
+        // n sin(theta) is conserved. A 2 mm target rejects an air/core ratio.
+        auto oblique=s;
+        auto axial=[](double n) { return std::sqrt(n*n-.36); };
+        auto transmit=[&](double a,double b) {
+            double x=axial(a),y=axial(b);
+            double rs=(x-y)/(x+y),rp=(b*b*x-a*a*y)/(b*b*x+a*a*y);
+            return 1-.5*(rs*rs+rp*rp);
+        };
+        double T=transmit(1,1.5)*transmit(1.5,1.25);
+        double x=.75+.3/axial(1.5)+.3/axial(1.25);
+        oblique.settings.depth=4;
+        auto &c=oblique.settings.camera;
+        c.forward=vec(.6f,0,-.8f); c.right=vec(8.e-6f,0,6.e-6f);
+        oblique.lights[0]={vec(x,0,-1),vec(.001f,0,0),vec(0,.001f,0),vec(1)};
+        verify(cache,"Oblique mesh red",oblique,T*T*std::exp(-.75/axial(1.5)),.0032,256);
+        verify(cache,"Oblique mesh green",oblique,T*T*std::exp(-1.25/axial(1.25)),.0032,256,1);
+    }
     s.settings.depth=2;
     s.settings.camera.eye.z=0;
     verify(cache,"Nested inside core",s,1.25*1.25*slabReference(2,1,2,1,.25),.0047,256,1);
@@ -108,6 +133,17 @@ static void nestedGlass(MetalCache &cache) {
     s.settings.camera.eye.z=0;
     s.lights[0].center.z=-.1f;
     verify(cache,"Nested internal emitter",s,std::exp(-.2),1.e-6,8,1);
+    if (boxes) {
+        // A uniform pupil centred on the side wall has half its area
+        // in the core. A distant focus keeps the rays parallel to it.
+        auto lens=s;
+        lens.settings.camera.eye.x=1.5f;
+        lens.settings.camera.radius=.05f;
+        lens.settings.camera.focus=100000;
+        lens.lights[0].center.x=1.5f;
+        // Five standard errors of a half/half mixture at 262144 samples.
+        verify(cache,"Split pupil mesh",lens,.5*(1+std::exp(-.2)),.0009,256,1);
+    }
     s.settings.camera.eye.z=1;
     s.settings.camera.nearClip=.9375f;
     verify(cache,"Nested clipped origin",s,std::exp(-.325),1.e-6,8,1);
@@ -311,6 +347,7 @@ int main() { @autoreleasepool { try {
     sharedEdge();
     subdivision();
     nestedGlass(cache);
+    nestedGlass(cache,true);
     adaptive(cache);
     // Square of half-width 1 at height 2. Exact Lambertian projected solid angle.
     double k=1/std::sqrt(5.);

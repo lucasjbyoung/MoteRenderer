@@ -1022,11 +1022,24 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             materials[1]["ior"] = 1.52
             shot.scene["materials"] = materials
         }
+        try require(model.interiors == nil,"Stale interior readout after IOR change")
         model.render()
         let matched = try await finished("Matched glass")
         try require(glass.rgba != matched.rgba && glass.geometry == matched.geometry,"Index changed the wrong pass")
         try await save("matched",.rgba)
         try await save("matched",.mote)
+        model.open(Workspace.example("Stillwater"))
+        _ = try await finished("Stillwater")
+        let interfaces = model.interiors?["boundaries"] as? [Record] ?? []
+        let lagoon = interfaces.first { $0["instance"] as? Int == 2 }
+        try require(model.interiors?["camera_instance"] as? Int == 0 &&
+                    lagoon?["outside_instance"] as? Int == 1 &&
+                    lagoon?["shape"] as? String == "convex_mesh","Crystal around Lagoon")
+        try require(abs((lagoon?["outside_ior"] as? Double ?? 0)-1.52) < 1e-6 &&
+                    abs((lagoon?["inside_ior"] as? Double ?? 0)-1.33) < 1e-6,"Stillwater indices")
+        model.select(.object(1))
+        try await mark("Stillwater")
+        try await save("stillwater",.rgba)
         let layered = folder.appendingPathComponent("glaze.mote")
         if FileManager.default.fileExists(atPath:layered.path) {
             model.open(layered)

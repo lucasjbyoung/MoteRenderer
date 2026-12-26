@@ -56,4 +56,5 @@ particles["animation"]["points"]["prototypes"][2]["mesh"]=2
 generate("Particles",particles)
 generate("Plume",fixture("plume"))
 generate("Tresses",fixture("tresses"))
-generate("Tidepool",json.loads(Path("fixtures/tidepool.mote").read_text()))
+for glass in ("Tidepool","Stillwater"):
+    generate(glass,json.loads(Path(f"fixtures/{glass.lower()}.mote").read_text()))

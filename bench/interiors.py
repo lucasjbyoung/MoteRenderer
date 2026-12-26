@@ -8,13 +8,13 @@ import tempfile
 from strands import CLI, ROOT, compare_existing, draw
 
 
-def measure(folder):
-    scene=ROOT/"fixtures/tidepool.mote"
+def measure(folder,scene):
+    print(scene.stem,flush=True)
     for backend,width,height,spp in [("cpu",160,100,64),("metal",160,100,64),("metal",640,400,256)]:
         reference=None
         render,gpu=[],[]
         for i in range(6):
-            name=f"{backend}-{width}-{i}"
+            name=f"{scene.stem}-{backend}-{width}-{i}"
             film,ms=draw(folder,scene,name,width,height,spp,backend,quiet=True)
             if i==0:
                 reference=film
@@ -36,4 +36,5 @@ if __name__=="__main__":
         if args.before:
             assert args.before.resolve()!=CLI.resolve()
             compare_existing(Path(temp),args.before.resolve())
-        measure(Path(temp))
+        for scene in ("tidepool","stillwater"):
+            measure(Path(temp),ROOT/f"fixtures/{scene}.mote")

@@ -13,6 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def exercise(work,command):
     path=ROOT/"fixtures/tidepool.mote"
+    crystal=ROOT/"fixtures/stillwater.mote"
     probe=work/"layers.mote"
     doc=json.loads(path.read_bytes())
     # Equal, tangent, partly overlapping and sub-offset gaps are ambiguous.
@@ -31,7 +32,52 @@ def exercise(work,command):
         command("render",scene,"--output",output,"--backend",backend,*args)
         return [(output/("frame."+ext)).read_bytes() for ext in ("rgba","geom")]
 
-    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",path],
+    def interior(scene):
+        line=next(line for line in command("validate",scene).splitlines() if line.startswith("interior_stats "))
+        return json.loads(line.split(" ",1)[1])
+
+    # Swapping declaration order must not change which medium encloses the liquid.
+    candidate=json.loads(crystal.read_bytes())
+    objects=candidate["instances"]
+    objects[0],objects[1]=objects[1],objects[0]
+    probe.write_text(json.dumps(candidate))
+    by_id={row["instance"]:row for row in interior(probe)["boundaries"]}
+    assert [by_id[i]["outside_instance"] for i in (1,2,3)]==[2,0,1]
+    # Mesh crossing a mesh, then sphere crossing a mesh.
+    for index in (1,2):
+        candidate=json.loads(crystal.read_bytes())
+        candidate["instances"][index]["transform"][3][0]=.28
+        probe.write_text(json.dumps(candidate))
+        command("validate",probe,fail=True)
+    # At the long octagonal edge the sphere overlaps the projections on
+    # both neighbouring face normals. Separation needs the edge axis.
+    candidate=json.loads(crystal.read_bytes())
+    mesh,bead=candidate["instances"][0],candidate["instances"][2]
+    candidate["instances"]=[bead,mesh]
+    mesh.pop("transform")
+    centre=[1+.1*math.cos(math.pi/8),0,.5+.1*math.sin(math.pi/8)]
+    for radius in (.095,.1,.105,2):
+        bead["transform"]=[[radius,0,0],[0,radius,0],[0,0,radius],[0,0,0] if radius==2 else centre]
+        probe.write_text(json.dumps(candidate))
+        if radius in (.1,.105):
+            command("validate",probe,fail=True)
+        else:
+            parents={row["instance"]:row["outside_instance"] for row in interior(probe)["boundaries"]}
+            assert parents=={1:0,2:int(radius==2)}
+    for problem in ("concavity","winding","faces"):
+        candidate=json.loads(crystal.read_bytes())
+        mesh=candidate["meshes"][2]
+        if problem=="concavity":
+            mesh["vertices"][8][0]=.4
+        elif problem=="winding":
+            mesh["indices"].reverse()
+        else:
+            candidate["instances"][5]["mesh"]=2
+        probe.write_text(json.dumps(candidate))
+        fallback=interior(probe)
+        assert fallback["model"]=="isolated" and ("128" if problem=="faces" else "convex") in fallback["reason"]
+
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",path,"--scene",crystal,"--scene",probe],
                           cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
         try:
             c=Client(proc)
@@ -48,18 +94,22 @@ def exercise(work,command):
             for invalid in (replace("/materials/0/ior",1),replace("/materials/1/absorption",[-1,0,0]),
                             replace("/instances/1/transform",doc["instances"][0]["transform"])):
                 c.call("edit",scene="tidepool",changes=[invalid],error=True)
-            def replay(revision,source):
+            assert c.call("validate",scene="layers")["interior_stats"]==fallback
+            def replay(revision,source,scene="tidepool"):
+                stats=c.call("validate",scene=scene,revision=revision)["interior_stats"]
+                assert stats==interior(source)
                 frames=[]
                 for backend in ("cpu","metal"):
-                    raw,geom=render(source,f"glass-{revision}-{backend}",backend)
-                    job=c.call("render",scene="tidepool",revision=revision,backend=backend,**opts)["job"]
-                    assert c.wait(job)["state"]=="complete"
+                    raw,geom=render(source,f"{scene}-{revision}-{backend}",backend)
+                    job=c.call("render",scene=scene,revision=revision,backend=backend,**opts)["job"]
+                    result=c.wait(job)
+                    assert result["state"]=="complete" and result["interior_stats"]==stats
                     assert c.read(job,"rgba")==raw and c.read(job,"geom")==geom
                     frames.append(array("f",raw))
                 a,b=frames
                 rgb=[i for i in range(len(a)) if i%4!=3]
                 err=math.sqrt(sum((a[i]-b[i])**2 for i in rgb)/sum(a[i]**2 for i in rgb))
-                print(f"Tidepool revision {revision} CPU/Metal linear RGB L2 {err:.8g}")
+                print(f"{scene} revision {revision} CPU/Metal linear RGB L2 {err:.8g}")
                 # Independent analytic thresholds live in boundaries.mm.
                 # Keep the off-axis, finite-sample backend comparison separate.
                 assert err<1.e-4
@@ -73,7 +123,26 @@ def exercise(work,command):
             edited,unchanged=replay(rev,probe)
             assert edited!=original and unchanged==geometry
             assert render(path,"glass-repeat","metal")==[original,geometry]
+            pose=json.loads(crystal.read_bytes())
+            stats=interior(crystal)
+            assert stats["camera_instance"]==0 and stats["sampled_origin"] is False
+            lagoon=next(row for row in stats["boundaries"] if row["instance"]==2)
+            assert lagoon["shape"]=="convex_mesh" and lagoon["outside_instance"]==1
+            assert math.isclose(lagoon["inside_ior"],1.33,rel_tol=1e-6)
+            assert math.isclose(lagoon["outside_ior"],1.52,rel_tol=1e-6)
+            crossing=replace("/instances/1/transform/3/0",.28)
+            c.call("edit",scene="stillwater",changes=[crossing],error=True)
+            view,_=replay(0,crystal,"stillwater")
+            inside=dict(pose["camera"],eye=[-.49,.88,0],near_clip=.01,radius=.025,focus=.6)
+            previous=rev
+            rev=c.call("edit",scene="stillwater",changes=[replace("/camera",inside)])["revision"]
+            assert rev==previous+1  # A rejected edit must not consume a session revision.
+            probe.write_bytes(c.snapshot("stillwater",rev))
+            stats=interior(probe)
+            assert stats["camera_instance"]==2 and stats["sampled_origin"] is True
+            new,_=replay(rev,probe,"stillwater")
+            assert view!=new
         finally:
             proc.stdin.close()
             assert proc.wait(timeout=10)==0
-    print("Nested sphere validation, absolute index, absorption, geometry and MCP replay PASS")
+    print("Nested sphere and mesh validation, absolute index, absorption, geometry and MCP replay PASS")

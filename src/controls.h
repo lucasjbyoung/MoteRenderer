@@ -165,7 +165,7 @@ inline NSDictionary *controls() {
                 @"description":@"Pheomelanin fraction of hair pigment. Inactive when melanin is zero."},
             @"alpha":@{@"type":@"number",@"anyOf":@[@{@"const":@0},@{@"minimum":@.02,@"maximum":@1}],
                        @"description":@"GGX alpha. Required and nonzero on conductor. Defaults to zero for ideal glass. Omit for diffuse."},
-            @"ior":@{@"type":@"number",@"minimum":@1.01,@"maximum":@3,@"description":@"Glass requires absolute IOR. Hair defaults to 1.55. The enclosing glass supplies the outside IOR for up to eight strictly nested or separated smooth, axis-aligned, uniformly scaled spheres with full visibility. Other glass assumes air."},
+            @"ior":@{@"type":@"number",@"minimum":@1.01,@"maximum":@3,@"description":@"Glass requires absolute IOR. Hair defaults to 1.55. The enclosing glass supplies the outside IOR for up to eight strictly nested or separated smooth objects with full visibility. Use axis-aligned uniformly scaled spheres or closed convex flat meshes (128 glass triangles total). Check interior_stats for air fallback."},
             @"absorption":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0},
                             @"default":@[@0,@0,@0],@"description":@"Additional absorption in inverse metres for hair or closed glass."}
         }) mutableCopy];
@@ -343,6 +343,7 @@ inline NSDictionary *controls() {
                          @"description":@"Optional top-left X, Y, width, height. Defaults to the full film. Extents must be positive."},
             @"metrics":@"Linear RGB RMSE, per-channel RMSE and signed candidate minus reference bias, different pixel count, maximum absolute error with location and relative L2. For a black reference, relative L2 is zero for a match or null otherwise."};
         result[@"performance"]=@{
+            @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",
             @"setup_ms":@"Wall time to construct the renderer and prepare geometry, resources and output staging.",

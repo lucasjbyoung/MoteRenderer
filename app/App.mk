@@ -38,7 +38,7 @@ app-usd: app build/mote-render-usd
 	cp build/mote-render-usd $(APP_DIR)/MacOS/
 	codesign --force -s - build/Mote.app
 
-build/app/examples.stamp: app/examples.py fixtures/atelier.py fixtures/inlay.py fixtures/plume.py fixtures/tresses.py fixtures/studio.mote fixtures/motion.mote fixtures/particles.mote fixtures/tidepool.mote build/mote-render
+build/app/examples.stamp: app/examples.py fixtures/atelier.py fixtures/inlay.py fixtures/plume.py fixtures/tresses.py fixtures/studio.mote fixtures/motion.mote fixtures/particles.mote fixtures/tidepool.mote fixtures/stillwater.mote build/mote-render
 	mkdir -p build/app/examples
 	python3 app/examples.py build/app/examples
 	touch $@

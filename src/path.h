@@ -206,19 +206,19 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
     }
     return {};
 }
-// Classify each lens sample at its first visible point. A camera restart
-// can cross any number of boundaries without rebuilding the scene.
+// A fixed pinhole is classified once per camera. Aperture and clip
+// origins can span interfaces, so test the actual first visible point.
 inline float3 initialAbsorption(Tables data,float3 origin) {
-    for (uint i=0;i<data.distribution->layers.count;++i) {
-        Instance a=data.objects[data.distribution->layers.object[i]];
-        float3 delta=origin-a.p;
-        if (dot(delta,delta)<a.x.x*a.x.x) return data.materials[a.material].absorption;
-    }
-    return vec(0);
+    uint i=data.distribution->layers.primary;
+    if (i==~0u) i=glassAt(data.distribution->layers,origin);
+    return i?data.materials[data.distribution->layers.shells[i-1].material].absorption:vec(0);
 }
 inline uint enclosingMaterial(Tables data,uint object) {
-    for (uint i=0;i<data.distribution->layers.count;++i)
-        if (data.distribution->layers.object[i]==object) return data.distribution->layers.parent[i];
+    for (uint i=0;i<data.distribution->layers.count;++i) {
+        GlassShell shell=data.distribution->layers.shells[i];
+        if (shell.object==object)
+            return shell.parent?data.distribution->layers.shells[shell.parent-1].material+1:0;
+    }
     return 0;
 }
 // Reflection (including TIR) stays on the incident side. Transmission

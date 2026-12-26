@@ -294,10 +294,38 @@ struct Inspector: View {
             }
         }
     }
+    private func medium(_ id: Int) -> String {
+        if id == 0 { return "Air" }
+        return shot.instances.indices.contains(id-1) ? model.objectName(id-1) : "Object \(id)"
+    }
+    @ViewBuilder private func boundary(_ i: Int, material: Int) -> some View {
+        if let stats = model.interiors {
+            if let rows = stats["boundaries"] as? [Record],
+               let row = rows.first(where:{ $0["instance"] as? Int == i+1 }),
+               let parent = row["outside_instance"] as? Int,
+               let outside = row["outside_ior"] as? Double, let inside = row["inside_ior"] as? Double {
+                SettingRow(title:"Outside") {
+                    Text("\(medium(parent)) · \(String(format:"%.3f",outside))").lineLimit(1)
+                }
+                SettingRow(title:"Inside") {
+                    Text("\(model.materialName(material)) · \(String(format:"%.3f",inside))").lineLimit(1)
+                }
+            } else if let reason = stats["reason"] as? String {
+                Text("Air assumed outside. \(reason)").font(Theme.label).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal:false,vertical:true)
+            }
+        }
+    }
     @ViewBuilder var cameraPanel: some View {
         let cam = shot.camera
         if let position = cam["eye"] as? [Double] {
             InspectorGroup(title:"Render camera",icon:"video") {
+                if let stats = model.interiors, let eye = stats["camera_instance"] as? Int {
+                    SettingRow(title:"Eye medium") { Text(medium(eye)).lineLimit(1) }
+                    if stats["sampled_origin"] as? Bool == true {
+                        Text("Each ray checks its own starting point.").font(Theme.label).foregroundStyle(Theme.muted)
+                    }
+                }
                 axis("Position  ·  X, Y, Z",position) { camera("eye",$0) }
                 let shift = cam["shift"] as? [Double] ?? [0,0]
                 ForEach(0..<2,id:\.self) { i in
@@ -559,6 +587,7 @@ struct Inspector: View {
                         }
                     }
                 }
+                if model.materialKind(index) == "Dielectric" { boundary(i,material:index) }
                 let visibility = item["visibility"] as? Record ?? [:]
                 ForEach(["camera","shadow","secondary"],id:\.self) { ray in
                     SettingRow(title:ray.capitalized+" rays") {

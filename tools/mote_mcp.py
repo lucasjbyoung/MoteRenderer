@@ -86,11 +86,11 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "Pass the returned revision explicitly to inspect, edit, validate or render.",
                       {**source, "changes": dict(type="array", items=change, minItems=1, maxItems=256),
                        "dry_run": {"type": "boolean", "default": False}}, ["scene", "changes"]),
-        "mote_validate": ("Check a scene and optional render settings. Returns settings, inactive controls, texture footprint_stats and CPU refinement_stats for detailed meshes. Set width and height to test screen-space refinement.",
+        "mote_validate": ("Check a scene and optional render settings. Returns settings, inactive controls, playhead glass interior_stats (enclosing objects and IOR or fallback reason), texture footprint_stats and CPU refinement_stats for detailed meshes. Set width and height to test screen-space refinement.",
                           {**source, **controls}, ["scene"]),
         "mote_render": ("Start a revision-pinned render. Poll mote_status with the job number. "
                         "Specify width and height together.", {**source, **controls}, ["scene"]),
-        "mote_status": ("Read completed samples, state, available outputs, performance (wall stages, Metal shader setup, GPU command times and memory), texture footprint_stats and final refinement_stats including capped_edges, probe_points and timings.", {"job": job}, ["job"]),
+        "mote_status": ("Read completed samples, state, available outputs, performance (wall stages, Metal shader setup, GPU command times and memory), playhead glass interior_stats (enclosing objects and IOR or fallback reason), texture footprint_stats and final refinement_stats including capped_edges, probe_points and timings.", {"job": job}, ["job"]),
         "mote_compare": ("Compare completed jobs with matching film dimensions and raw or all output. "
                          + comparison["metrics"], {"reference":job, "candidate":job, "region":comparison["region"]},
                          ["reference","candidate"]),
@@ -682,7 +682,7 @@ class Server:
                 lines=[]
                 for line in report.splitlines():
                     key,_,values=line.partition(" ")
-                    if key in ("refinement_stats","footprint_stats"):
+                    if key in ("refinement_stats","footprint_stats","interior_stats"):
                         validation[key]=json.loads(values)
                     else:
                         lines.append(line)

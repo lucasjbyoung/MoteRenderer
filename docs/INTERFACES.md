@@ -292,6 +292,8 @@ In the app, **Particles** shows moving spheres and a tilted disc. Pick one and c
 [Tidepool](../fixtures/tidepool.mote) uses absolute `ior`, RGB `absorption` in inverse metres and the existing `primitive` sphere. An omission or zero for dielectric `alpha` selects ideal refraction. No switch or scene version change is needed.
 
 ```sh
+build/mote-render validate fixtures/stillwater.mote
+build/mote-render render fixtures/stillwater.mote --backend metal --spp 256 --seed 42 --aovs geometry --format all --output build/stillwater
 build/mote-render render fixtures/tidepool.mote --backend metal --spp 256 --seed 42 --aovs geometry --format all --output build/tidepool
 python3 tests/interfaces.py --interiors
 python3 bench/interiors.py
@@ -299,7 +301,13 @@ python3 bench/interiors.py
 
 Pass `--scene fixtures/tidepool.mote` to the MCP server. Use `mote_describe` with `section="snapshot"` and inspect `/materials/1/ior` on scene `tidepool`. Use `mote_edit` to replace the value with 1.52 and render that revision. Matching the surrounding IOR removes the bending at that interface. Change `/materials/1/absorption` to vary the tint. Command-Z in the app reverts a committed edit.
 
-**Scope.** All visible solid glass must be smooth, fully visible analytic spheres with diagonal transforms of equal absolute scale, up to eight in total. Separate them or enclose one completely inside another. The nearest enclosing sphere supplies the surrounding IOR and absorption. The camera may start inside. Avoid a camera or clipping plane exactly on an interface. Preflight rejects touching, overlapping, coincident and numerically inseparable pairs in this subset. Other configurations, including a scene with a rough or triangle glass object, a solid OpenPBR interior or more than eight glass instances, retain the air-exterior model for the whole scene. Avoid nesting in those scenes. Global fog remains incompatible with glass.
+[Stillwater](../fixtures/stillwater.mote) combines a faceted crystal, a teal inclusion and low-index beads. In the app, wait for a completed image and choose Lagoon under Objects. **Outside** identifies the enclosing object and IOR. **Inside** gives the material and IOR. Select **Render camera** to check **Eye medium**. These readouts describe the matching completed scene at the playhead. They are hidden in Explore and after a scene edit until a matching film is available.
+
+Pass `--scene fixtures/stillwater.mote` to the server. Inspect `interior_stats` from `mote_validate` and from `mote_status` after a single render. The same object appears on the CLI validation line and in `result.json`. With `model=containment`, find an entry in `boundaries` by one-based `instance`. Its `material` is also one-based. `shape` is `sphere` or `convex_mesh`. For Lagoon (2), `outside_instance` is Crystal (1), `outside_ior` is 1.52 and `inside_ior` is 1.33. `camera_instance` reports the innermost object at the eye. Zero represents air. When `sampled_origin` is true the actual lens or clipped ray origin may be in a different medium. For an inside view, use `mote_edit` to replace `/camera/eye` with `[-0.49,0.88,0]`, then validate that revision. Expect camera instance 2. No report is emitted without visible native glass.
+
+**Scope.** Use up to eight fully visible smooth glass instances. Analytic spheres need diagonal transforms of equal absolute scale. Closed convex indexed meshes need shared vertices, outward winding and flat faces. The total budget is 128 glass triangles counted across instances. Keep faces free of authored normals, maps, refinement and displacement. Separate solids or enclose one completely inside another. The innermost parent supplies the surrounding IOR and absorption. Within this subset, preflight rejects touching, overlapping or numerically inseparable glass pairs. Keep the camera off the exact boundary. Avoid coplanar contact with opaque surfaces too. Stillwater leaves 0.1 mm above the floor.
+
+Other configurations, including rough glass, concave meshes, solid OpenPBR interiors or exceeding a limit, use the air-exterior approximation throughout the scene. `model=isolated` includes a `reason`. Avoid nesting when you see this result. Positive absorption still requires closed, consistently wound geometry. Global fog remains incompatible with glass.
 
 ### Tapered strands
 

@@ -228,6 +228,11 @@ protected:
     const Snapshot scene;
     Settings frame;
     LightDistribution distribution{};
+    void setGlassOrigin() {
+        auto &layers=distribution.layers;
+        auto &c=frame.camera;
+        if (layers.count) layers.primary=(c.radius || c.nearClip)?~0u:glassAt(layers,c.eye);
+    }
     SurfaceBuffers attributes;
     std::vector<SkyCell> sky;
     GpuProfile gpuProfile{};
@@ -241,10 +246,11 @@ protected:
 public:
     const size_t size;
     explicit Renderer(Snapshot s):scene(renderVisibility(std::move(s))),frame(scene.settings),size(size_t(scene.settings.width)*scene.settings.height) {
-        SphereLayers layers{};
-        scene.validate(&layers);
+        GlassAnalysis analysis{};
+        scene.validate(&analysis);
         distribution=lightDistribution(scene);
-        distribution.layers=layers;
+        distribution.layers=analysis.layers;
+        setGlassOrigin();
         sky=scene.environment.prepare(distribution);
         scene.surfaces.prepare(scene.geometry,scene.materials,&attributes);
     }
@@ -264,6 +270,7 @@ public:
         if (cancelled() || scene.detail.adaptive || scene.detail.displaced || scene.policy.noise) return false;
         Snapshot::validateCamera(camera);
         frame.camera=camera;
+        setGlassOrigin();
         spp=0;
         gpuProfile.shaders={};
         gpuProfile.beautyMs=gpuProfile.geometryMs=0;

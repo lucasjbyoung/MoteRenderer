@@ -118,7 +118,9 @@ def window(work):
         glass = dict(settings,spp=256)
         direct(work,"tidepool",tidepool,**glass)
         direct(work,"matched",work/"matched.mote",**glass)
-        replay(work,[("tidepool",tidepool,glass),("matched",tidepool,glass)])
+        stillwater = plume.with_name("Stillwater.mote")
+        direct(work,"stillwater",stillwater,**glass)
+        replay(work,[("tidepool",tidepool,glass),("matched",tidepool,glass),("stillwater",stillwater,glass)])
         direct(work,"dyed",work/"dyed.mote",**settings)
         replay(work,[("plume",plume,settings),("thicker",plume,settings),
                      ("tresses",tresses,settings),("dyed",work/"reeds.mote",settings)])
