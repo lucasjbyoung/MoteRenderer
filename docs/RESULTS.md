@@ -2259,3 +2259,35 @@ The inputs and their derivatives are outside source control. These numbers descr
 - The stable private study matched the development and portable builds exactly in RGBA, geometry and PNG. The optional OpenUSD app passed its window, CLI and MCP checks including Studio and Reeds. The private portable build omits the optional SDKs and updater.
 - The first signed window test timed out waiting for a 3DS drawable. The unchanged signed app passed on retry with the desktop kept awake and the test window brought to the front. Developer ID validation, private Apple notarisation (31.05 s, no reported issues), stapling, Gatekeeper and ZIP checks passed. Meridian frame 41 and Silk 17.5 matched the prior reference files.
 - The extracted arm64 macOS 15.0 app passed its window suite, the isolated Reeds BLEND check and the new Arcade FBX check with Blender unavailable. Each imported frame matched stable CLI RGBA and geometry, with 362.8 MiB peak child RSS for Arcade. Confirmed the packaged PDF, bundled adapter, FBX licence and example files against their sources. Delivered the verified 21,111,557-byte private ZIP once via the paired Taildrop destination. Recipient hardware results remain pending. No public binary or third-party test scene was published.
+
+## Preview 18 Air feedback
+
+On the 8 GiB M2 Air, the tester confirmed the Arcade FBX camera-box and lighting steps and the saved scene check. First render 2.35 s, repeat 2.41 s. The requested import time was missed, so neither value measures import. Preview 19 highlights conversion time and retains it in the completed render report.
+
+## Portable OpenUSD and import time
+
+26 December 2026 · Preview 19 · Apple M5 Max, 128 GiB, macOS 27.4 (26D5036g), Xcode 27.3, CMake 4.5.2, Ninja 1.13.2 and Python 3.13.12. [Build and reproduce](USD.md#portable-stage-reader). Separate arm64 build with macOS 15.0 deployment target and no EXR or PBR SDK in the portable app. The minimum OS is a link and load-command check on a newer Mac.
+
+- Preview 18 feedback prompted a labelled Import time in the sheet and the completed frame report. The original Arcade binary with Blender disabled measured 2.74 ms conversion on the development Mac. With the box hidden and Daylight selected, the 960 × 600, 32 spp fast frame took 281.86 ms. The stable-hit comparison took 331.47 ms. The native test checked the same conversion value after camera and lighting changes and in the repeat report. The resulting linear and geometry buffers matched the CLI.
+- The first relocation test deliberately supplied an invalid external plug-in index. Clearing the path in main was too late. Disabling the environment path in the portable plug library prevented reading the external index. The new process registered 14 packaged indices. The dependency walk and a separate dynamic loader trace found 33 packaged libraries, all loaded from the relocated Frameworks directory. No external runpaths. The parent still links only system libraries. The portable app grew from about 29 to 94 MiB before private signing and adapter staging.
+- The [regression](../tests/portable_usd.py) uses usdcat to generate the crate, then exercises a moved app with no SDK search path. The text and binary snapshots matched. A stronger layer changed the pyramid from orange to blue. The 160 × 120 Metal render at 8 spp and seed 42 changed raw RGBA with identical geometry. After removing the source files, MCP replayed both buffers exactly. A second colour edit changed RGBA again and preserved geometry. Also checked centimetre/Z-up lens conversion, Reeds, relative PNG maps and rejection of invalid data, missing layers, missing images and oversized roots. The three private example files also passed a 32 spp development render comparison and the Cobalt stage passed usdchecker.
+- Signed window test at 160 × 120, Metal, 32 spp and seed 42. Studio reported 639.45 ms to import and 145.71 ms to render. Reeds rendered in 95.14 ms with strand metadata intact. Concurrent development tests were running. These timings describe this pass only.
+- Limitations include trusted references outside the selected folder, a 128 MiB root limit, a 256 MiB snapshot limit, default-time evaluation and the [translator subset](USD.md#translation-contract). The root limit does not bound composed memory. Timing is diagnostic and clears on reopening a snapshot. Scene export beyond .mote remains [planned](../ROADMAP.md#scene-export-and-interchange).
+
+### Portable reader measurements
+
+Fresh helper process per sample on the M5 Max using the extracted, stapled app. Run each of Clay.usda, Clay.usdc and Cobalt.usd once in that order, then five more times apiece rotating the starting file. Measure wall time from process launch through parsing stdout as JSON, excluding rendering. The first observation is order dependent. The shared libraries may already be cached for the next file. Other regression work was in progress.
+
+| Root | First (ms) | Median of next five (ms) | Range of next five (ms) |
+| --- | ---: | ---: | ---: |
+| Clay.usda | 1370.92 | 259.03 | 251.78–324.49 |
+| Clay.usdc | 315.72 | 248.34 | 226.55–273.18 |
+| Cobalt.usd | 267.47 | 273.91 | 255.36–354.30 |
+
+Peak child RSS across the 18 helper launches was 50.05 MiB. Each decoded snapshot matched the development CLI and all repeats. These are very small stages. Startup cost remains substantial and the numbers do not predict large-scene memory or Air performance. Future work should separate loader, schema, stage and JSON costs before changing process lifetime.
+
+### Preview 19 checks
+
+- Passed the root `make test` and a fresh `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app`. Development room, thin lens and fog relative linear L2 were 1.04e-6, 3.0e-7 and 4.0e-7. Inspected both PNGs and half RGB EXR headers. The room EXR round trip passed for 19,200 pixels.
+- Passed `make test-cli-usd`, `make test-record` including test-usd, `make test-viewer` and `make test-exchange`. The viewer logged real Metal presentation. Existing Blender conversion stays separately selectable. Passed `make test-app`, `make test-portable-usd` and the portable `make check-release-guide`. The signed app matched the standalone reference on the Studio and Reeds linear buffers.
+- The private Developer ID app, including its libraries and helper, was accepted for notarisation in 42.13 s with zero issues. Verified the stapled ticket, Gatekeeper, all original examples and the 34-page PDF including page links, bookmarks and the new capture. Public app distribution and automatic updates remain off. Apps and generated scene files stay out of Git.

@@ -82,7 +82,7 @@ def window(work):
                         if attempt == 3:
                             grab.check_returncode()
                         time.sleep(.1)
-                if line.startswith(("Mac scene drop", "External ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                if line.startswith(("Mac scene drop", "External ", "USD ", "Repeat ", "Import time ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
             assert proc.wait(timeout=5) == 0, "".join(log[-20:])
         finally:
@@ -173,6 +173,13 @@ def direct(work, name, scene, **settings):
     opts = [part for key, val in settings.items()
             for part in ("--"+key.replace("_", "-"), *map(str,val if isinstance(val,list) else [val]))]
     program = root / "build/mote-render-usd" if scene.suffix == ".usda" else cli
+    if scene.suffix == ".usda" and not program.is_file():
+        # The portable reader only snapshots. Render its output independently.
+        frozen = work / (name + "-cli.mote")
+        with frozen.open("xb") as out:
+            subprocess.run([bundle/"Contents/MacOS/mote-render-usd", "snapshot", scene],
+                           stdout=out, check=True, timeout=30)
+        scene, program = frozen, cli
     subprocess.run([program, "render", scene, "--format", "all", "--output", dest, *opts],
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
     exts = ["rgba","geom"] if name == "external" else ["rgba"]
@@ -371,4 +378,6 @@ def run():
 
 
 if __name__ == "__main__":
+    if "--bundle" in sys.argv:
+        bundle = Path(sys.argv[sys.argv.index("--bundle") + 1]).resolve(strict=True)
     run()

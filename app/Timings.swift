@@ -8,6 +8,10 @@ struct TimingReport {
     var text: String {
         ([subtitle] + rows.map { $0.label + "  " + $0.value }).joined(separator:"\n")
     }
+    static func importTime(_ seconds:Double) -> String {
+        String(format:"%.2f ms",seconds*1000)
+    }
+    let hasImport: Bool
     init(_ frame:ResultFrame,device:String) {
         let shot = frame.shot, image = frame.image
         let metal = shot.backend == "metal"
@@ -27,6 +31,8 @@ struct TimingReport {
             items.append((build,image.accelerationReused ? "Reused" : ms(image.accelerationWallMilliseconds)))
             items.append(("GPU shading",ms(image.gpuMilliseconds)))
         }
+        hasImport = frame.importSeconds != nil
+        if let seconds = frame.importSeconds { items.append(("Import time",Self.importTime(seconds))) }
         rows = items
     }
     @discardableResult func copy(to board:NSPasteboard) -> Bool {
@@ -59,7 +65,8 @@ struct TimingDetails: View {
                     Text(row.value).monospacedDigit().foregroundStyle(i == 0 ? Theme.accent : Theme.text)
                 }
             }
-            Text("Elapsed time includes setup and rendering. The timings can overlap.")
+            Text(report.hasImport ? "Import time is separate from total elapsed. Render stages can overlap." :
+                 "Elapsed time includes setup and rendering. The timings can overlap.")
                 .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
         }.lineLimit(nil).font(Theme.body).padding(18).frame(width:328)
     }

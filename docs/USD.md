@@ -2,6 +2,28 @@
 
 For [Blender-assisted USD, USDA, USDC and USDZ import](INTERFACES.md#blender-scene-import), use `import-scene` or the Mac import preview. This route freezes evaluated meshes, cameras and preview materials using Blender’s own USD libraries. It has [separate measurements](RESULTS.md#large-scene-interchange). It provides no evidence for Hydra translation or host ABI compatibility.
 
+## Portable stage reader
+
+Private Preview 19 includes a separate arm64 reader. From the checkout, use Xcode, Ninja and CMake with the [pinned archives and notices](DEPENDENCIES.md). The SDK is local to `build/sdk/portable`. The separate upstream headless SDK below supplies `usdcat` **only for writing test fixtures**.
+
+```sh
+bash usd/build-portable.sh
+make -j4 app-portable-usd
+make test-portable-usd
+python3 tests/mac_app.py --bundle build/portable/Mote.app
+build/portable/Mote.app/Contents/MacOS/mote-render-usd snapshot fixtures/studio.usda >build/from-stage.mote
+build/mote-render render build/from-stage.mote --output build/stage-render
+python3 tools/mote_mcp.py --scene fixtures/studio.usda
+```
+
+The reader is staged by `tools/bundle_usd.py`. The private build disables OpenUSD's environment plug-in path during compilation of the plug library. This is necessary because it reads paths before the helper's main function runs. Only data for linked libraries is listed in the packaged index. The standard developer SDK and host builds keep their original search rules.
+
+The MCP server tries `build/mote-render-usd` first, then the checkout's portable reader. Clients see a frozen `usd_snapshot` and the usual inspect, edit, render and output tools. They cannot open new file paths or author layers. Use a trusted stage with a supported camera, light and material. App and portable helper cap the regular root file at 128 MiB and the encoded scene at 256 MiB. MCP also applies its session limit. USD may read much more through references. This is **not a sandbox**.
+
+Choose **Open with OpenUSD** to evaluate the default time of USD, USDA or USDC with the standalone translator below. Keep relative dependencies beside the stage. Broken layer composition aborts the import. Direct USD does not use the model preview sheet. Click the elapsed time after rendering to see import time including process launch and snapshot decoding. Save a .mote copy to retain the translated scene without the source layers. Layer structure, variants, time samples and DCC-specific shader graphs are not preserved. The private reader excludes the optional MaterialX and EXR builds. USDZ still needs Blender.
+
+`make app` and `make app-usd` keep their existing destinations. The portable target stages a copy in `build/portable/Mote.app`. Use a clean checkout with `MACOSX_DEPLOYMENT_TARGET=15.0` and `HAVE_EXR=no` for the portable parent app. Rebuild the SDK cache when changing the toolchain or pins. Before distribution verify both the parent and the reader. Run `python3 tests/portable_usd.py /path/to/Mote.app` on a relocated copy. Sign libraries first, then the reader, then the parent. No shipping binaries in Git.
+
 ## Reproduce locally
 
 Tested 2026-12-23 on the [results machine](RESULTS.md). No host SDK, host preferences or global plugin registration. From the repository root use existing CMake, Ninja and oneTBB in /opt/homebrew/opt/tbb. The optional scripts fetch pinned upstream OpenSubdiv and OpenUSD archives and verify SHA-256 before extraction. Both SDK builds and Python environments stay in ignored build/. Expect multiple GiB and several minutes of compilation. See [third-party terms](DEPENDENCIES.md). Neither SDK may be injected into Solaris or Maya.

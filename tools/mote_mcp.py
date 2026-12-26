@@ -17,6 +17,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "build/mote-render"
 USD_CLI = ROOT / "build/mote-render-usd"
+PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
@@ -422,10 +423,12 @@ class Server:
                 self.models[name] = (kind,model)
                 self.origins[name] = kind+"_snapshot"
             elif source.suffix in (".usd", ".usda", ".usdc"):
-                if not USD_CLI.is_file():
-                    raise ValueError("USD scenes require make build/mote-render-usd")
+                reader = USD_CLI if USD_CLI.is_file() else PORTABLE_USD
+                if not reader.is_file():
+                    raise ValueError("USD scenes require make build/mote-render-usd or make app-portable-usd")
+                env = None if reader == USD_CLI else {"PATH":"/usr/bin:/bin", "HOME":str(folder), "TMPDIR":str(folder)}
                 with snapshot.open("xb") as output:
-                    converted = subprocess.run([USD_CLI, "snapshot", source], stdin=subprocess.DEVNULL,
+                    converted = subprocess.run([reader, "snapshot", source], stdin=subprocess.DEVNULL, env=env,
                                                stdout=output, stderr=subprocess.PIPE, text=True, timeout=60)
                 if converted.returncode:
                     raise ValueError(converted.stderr.strip()[-512:] or "USD conversion failed")

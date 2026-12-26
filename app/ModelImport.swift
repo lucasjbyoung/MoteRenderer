@@ -95,7 +95,7 @@ final class ModelImport: ObservableObject, Identifiable {
         busy = true; error = nil
         let pending = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            let start = Date()
+            let start = ProcessInfo.processInfo.systemUptime
             do {
                 let output: Record
                 if self.external {
@@ -112,7 +112,7 @@ final class ModelImport: ObservableObject, Identifiable {
                     throw AppError("The model could not be converted.")
                 }
                 // Subsequent variants reuse the same frozen conversion.
-                let elapsed = self.conversionTime ?? -start.timeIntervalSinceNow
+                let elapsed = self.conversionTime ?? (ProcessInfo.processInfo.systemUptime - start)
                 if self.external { self.conversionTime = elapsed }
                 var settings = Shot.defaults
                 let aspect = Double(scene["width"] as? Int ?? 960) / Double(scene["height"] as? Int ?? 600)
@@ -152,7 +152,11 @@ struct ImportSheet: View {
                 Spacer()
                 if session.busy { ProgressView().controlSize(.small) }
                 else if let value = session.converted {
-                    Text(String(format:"%.0f ms import",value.elapsed*1000)).foregroundStyle(Theme.muted).font(Theme.label)
+                    Label("Import time  " + TimingReport.importTime(value.elapsed),systemImage:"timer")
+                        .font(Theme.body).monospacedDigit().foregroundStyle(Theme.accent)
+                        .padding(.horizontal,10).padding(.vertical,6)
+                        .background(Theme.accent.opacity(0.12),in:RoundedRectangle(cornerRadius:7))
+                        .fixedSize().help("Conversion only. After rendering, click the timer to see this time again.")
                 }
             }.padding(.horizontal,22).frame(height:64).background(Theme.bar)
             Rule()

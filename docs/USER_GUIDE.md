@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 18 | Apple silicon
+26 December 2026 | Preview 19 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -20,7 +20,7 @@ Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. 
 
 1. Mote opens **FBX** directly, along with static 3DS, OBJ up to 32 MiB, glTF and GLB. Keep relative textures beside the model. Check the camera and map warnings.
 2. For a dark FBX exterior, try **Lighting → Daylight**. If a volume became a solid box, set **Camera box → Hide**. Keep it for real walls. Click **Import Scene**.
-3. BLEND, ABC, PLY, STL, USDZ and larger OBJ files still need Blender for **Load Preview**. USD, USDA and USDC can use the optional OpenUSD build or Blender.
+3. BLEND, ABC, PLY, STL, USDZ and larger OBJ files still need Blender for **Load Preview**. For trusted USD, USDA or USDC in Preview 19, choose **Open with OpenUSD**. Keep referenced files together.
 
 > Missing plants in a .blend can mean broken library links. Restore them in Blender. Daylight supplies a sun and sky when a procedural World cannot be imported.
 
@@ -183,9 +183,9 @@ Separate display changes from the pixels you save.
 
 When comparing performance, keep the scene, device, resolution and render settings fixed.
 
-1. Click the elapsed time in the status bar. Compare the **first preview** with the total elapsed time. GPU time covers device work and can be shorter than the time you waited.
-2. Repeat the render. A warm run may reuse pipelines or geometry. Keep the first and repeat timings separate. For memory pressure, reduce resolution or remove unneeded passes.
-3. If an output option is unavailable, check the build. The portable app omits OpenEXR, direct USD loading and layered OpenPBR. Try PNG or a native scene first.
+1. Look for **Import time** at the top right of the import window. After rendering, click the elapsed time in the status bar. **Copy** includes import time for imported scenes.
+2. Import time covers conversion, separate from rendering. It stays on repeats and clears when you reopen a saved .mote. Compare first preview, total and GPU times separately.
+3. A repeat may reuse pipelines or geometry. Record both runs. The portable preview omits OpenEXR and layered OpenPBR. Try PNG or a native scene first.
 
 > For a reproducible report, include the build, Mac model, scene, settings, expected result and actual result. A screenshot of the relevant controls helps.
 
@@ -514,9 +514,9 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc or .usd file in a Mote build with the optional OpenUSD helper. Alternatively, use **Preview via Blender** with Blender installed. OBJ is a useful geometry check when the original shader network does not translate.
+Open the .usda, .usdc or .usd file in Preview 19. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
-For the direct developer route, follow the SDK setup first. Use a fresh output folder for every job.
+For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 
 ```sh
 make build/mote-render-usd

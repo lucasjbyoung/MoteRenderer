@@ -1,4 +1,4 @@
-// Only the optional OpenUSD CLI target links this translation unit.
+// Shared by the optional OpenUSD CLI and the isolated app importer.
 #include "translate.h"
 #include <cfloat>
 #include <pxr/usd/usd/stage.h>
@@ -12,6 +12,7 @@ namespace mote {
 Snapshot loadStage(const char *path) {
     auto stage=UsdStage::Open(path);
     check(bool(stage),"Cannot open USD");
+    check(stage->GetCompositionErrors().empty(),"USD composition failed. Check referenced layers and payloads.");
     const auto axis=UsdGeomGetStageUpAxis(stage);
     const bool zUp=axis==TfToken("Z");
     check(zUp || axis==TfToken("Y"),"Expected Y or Z up");

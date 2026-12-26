@@ -211,7 +211,7 @@ The native reader accepts up to 2 GiB of FBX, 262,144 placements, 4,096 material
 |---|---|
 | FBX | [Native](#native-fbx) in both builds |
 | BLEND, ABC, PLY, STL, USDZ | Optional Blender evaluation |
-| USD, USDA, USDC | The optional OpenUSD build offers **Open with OpenUSD** and **Preview via Blender**. Without that helper, or above 128 MiB of source data, use Blender |
+| USD, USDA, USDC | Preview 19 and [USD builds](USD.md#portable-stage-reader) offer **Open with OpenUSD** and **Preview via Blender** up to 128 MiB per root layer. Larger roots are refused. The basic build still uses Blender |
 | OBJ | Native OBJ/MTL up to 32 MiB of source data. Larger files go to Blender. The CLI can explicitly use either route |
 | 3DS, glTF, GLB | Existing native readers and their [documented budgets](#obj-and-gltf-import) |
 | C4D, MAX, archives | No reader. A RAR is a container. Mote does not extract archives |
@@ -267,7 +267,7 @@ Use `python3 tools/package_mac.py --help` for staging. Supply a trusted HTTPS XM
 
 ### Local builds and checks
 
-`make app-usd` adds the existing local headless USD executable to the bundle. Use Open or drop a trusted `.usd`, `.usda` or `.usdc` stage, confirm access to referenced files and export a converted snapshot if needed. The [standalone translation limits](USD.md#translation-contract) apply. The helper still depends on the separately built local libraries. `make app` and `make test-app` rebuild the normal bundle without the USD helper.
+`make app-usd` adds the existing local headless USD executable to the bundle. Use Open or drop a trusted `.usd`, `.usda` or `.usdc` stage, confirm access to referenced files and export a converted snapshot if needed. The [standalone translation limits](USD.md#translation-contract) apply. The developer helper still depends on the separately built local libraries. [`make app-portable-usd`](USD.md#portable-stage-reader) stages a separate app with a relocatable snapshot reader and schema resources. The CLI and MCP can use that reader from the checkout. `make app` and `make test-app` rebuild the normal bundle without the USD helper.
 
 On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed by `python3 tests/mac_app.py`. Use `python3 tests/mac_app.py --launch-model` to exercise cancelling the initial GLB preview and returning to Atelier. Use `python3 tests/mac_app.py --field` separately for [instanced framing](RESULTS.md#large-scene-framing). Keep the test window visible and run GUI suites one at a time. `MOTE_CAPTURE=1 python3 tests/mac_app.py` optionally saves 14 window captures in the layered build or 12 in the baseline to ignored `build/app-captures/`. The [test driver](../app/AppChecks.swift) targets its own window in an isolated run, renders the examples and exercises cancellation, edits, failed opens and export. [Python](../tests/mac_app.py) compares results to independent CLI and MCP runs. See [measurements](RESULTS.md#native-macos-workspace).
 

@@ -89,7 +89,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         let report = TimingReport(model.completed!,device:model.deviceName)
         try require(report.copy(to:board) && board.string(forType:.string) == report.text &&
                     report.text.contains("GPU shading") && report.text.contains("2 new") &&
-                    !report.text.contains("Atelier"),"Render timing copy")
+                    !report.text.contains("Import time") && !report.text.contains("Atelier"),"Render timing copy")
         print("TIMINGS",report.text.replacingOccurrences(of:"\n",with:" / "))
         try await settle()
         let visible = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
@@ -1125,6 +1125,8 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         if Workspace.hasUSD {
             model.open(folder.appendingPathComponent("studio.usda"))
             _ = try await finished("USD")
+            try require((model.completed?.importSeconds ?? 0) > 0,"Missing USD import time")
+            print("USD",TimingReport(model.completed!,device:model.deviceName).text)
             try await save("usd",.rgba)
             model.open(folder.appendingPathComponent("reeds.usda"))
             _ = try await finished("USD Reeds")
@@ -1185,6 +1187,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.live = false
         model.accept(session)
         _ = try await finished("External fast")
+        try require(model.completed?.importSeconds == first.elapsed,"Import time changed on preview edits")
         if let i = sun {
             try require(model.shot.lights.count == lamps.count && model.shot.lights[i]["kind"] as? String == "sun",
                         "Lost source emitters")
@@ -1194,6 +1197,10 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.edit(scene:false) { $0.options["hit_order"] = "stable" }
         model.render()
         let image = try await finished("External stable")
+        let report = TimingReport(model.completed!,device:model.deviceName)
+        try require(report.text.contains("Import time  " + TimingReport.importTime(first.elapsed)) &&
+                    !report.text.contains(session.url.lastPathComponent),"Repeat lost import time or disclosed source")
+        print("Repeat",report.text)
         try require(model.triangleCount == (session.converted?.report["visible_triangles"] ?? first.report["triangles"]) as? Int && image.geometry != nil,
                     "Lost packed mesh counts or geometry")
         if let count = first.report["segments"] as? Int {

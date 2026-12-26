@@ -14,6 +14,10 @@ Use upstream [ufbx v0.25.0](https://github.com/ufbx/ufbx/tree/29903ab594e6c569e4
 | ufbx.h | `8143498efaf5d79b78366e1c5017cf6a43302b0d3f80837d051530571ba9ce65` |
 | LICENSE | `0dd48ebadf52273c736256325c8f078c03c8bb4facee22a4122de0ad3f615391` |
 
+### Portable OpenUSD reader
+
+Private arm64 builds use the OpenUSD 26.05 and OpenSubdiv 3.7.0 source revisions and SHA-256 digests already pinned in [the SDK script](../usd/build-sdk.sh). Both use the Tomorrow Open Source Technology License 1.0 with its own trademark clause. Retain complete [OpenUSD terms and embedded licences](https://github.com/PixarAnimationStudios/OpenUSD/blob/2095fafafd033fa23386d7ec6d58c7cc33974518/LICENSE.txt), [OpenSubdiv terms](https://github.com/PixarAnimationStudios/OpenSubdiv/blob/9dab8a47bfbb1388ec8388fe61f5f916e6123f38/LICENSE.txt) and both upstream NOTICE.txt files. Build [oneTBB v2023.3.0](https://github.com/uxlfoundation/oneTBB/tree/ffcea93a2c43897055bc98b8df296ced0a5faa45) from commit `ffcea93a2c43897055bc98b8df296ced0a5faa45`, codeload tar.gz SHA-256 `24c70a9bd750579a79af79036d7a5ff19a8cc27fb8159680afa2b5886795b815`. Preserve its [Apache-2.0 licence](https://github.com/uxlfoundation/oneTBB/blob/ffcea93a2c43897055bc98b8df296ced0a5faa45/LICENSE.txt) and [third party notices](https://github.com/uxlfoundation/oneTBB/blob/ffcea93a2c43897055bc98b8df296ced0a5faa45/third-party-programs.txt). Keep sources, builds and installed artefacts under ignored build/. No DCC SDK, Homebrew library, Python runtime, viewer, sample asset or DCC plug-in is part of the portable reader. No public binary release is approved.
+
 ### Existing dependencies
 
 The optional illustrated guide uses ReportLab 4.4.10 (BSD), Pillow for raster decoding and the libwebp cwebp utility for screen captures. These are authoring tools only. The PDF uses standard PDF fonts and Mote’s own isolated app captures. No font files, tools or external test scenes ship inside it. Poppler and PyMuPDF are local inspection tools. Building and running the renderer does not require a documentation toolchain.

@@ -1,5 +1,13 @@
 # Technical decisions · 2026-12-24
 
+## Portable interchange boundary
+
+Keep OpenUSD outside the app address space. The portable target uses the same UsdImaging translation and v1 snapshot writer as the standalone CLI. It only accepts the snapshot command. Resolve the explicitly indexed schema data relative to the executable. Bind each non-system load command to a sibling in Frameworks and remove build-machine runpaths. The app supplies a temporary working directory and a clean environment. No host SDK paths cross this boundary. Treat stages as trusted because composition follows assets and a root-size check does not bound the composed scene.
+
+Attach conversion wall time to the accepted document in memory and copy it into each submitted frame. A cancelled preview or failed replacement leaves the previous value intact. The model sheet measures decode before preview. Cached variants retain the original conversion time. USD includes helper launch and JSON decode. Rendering totals, presets, saved documents and scene history exclude this diagnostic.
+
+[Scene export](../ROADMAP.md#scene-export-and-interchange) will use the evaluated snapshot as its source and validate the result through readers. A round trip can establish fidelity only for the agreed subset of each format.
+
 ## Provisional choice
 
 Adopt an original CPU and Metal core for the first feasibility tests. The aim is a small reproducible reference and direct control of Apple memory, startup and host isolation. This commits us to years of work on materials, sampling, geometry, color, production diagnostics and stability. Keep the scene interface replaceable. [License and upstream snapshots](DEPENDENCIES.md) apply to all candidates.

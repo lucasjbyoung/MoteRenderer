@@ -9,10 +9,10 @@ The [development app](../README.md) and the [optional package](INTERFACES.md#mac
 | CPU reference, Metal rendering and progressive preview | Yes | Yes |
 | Studio, Atelier, Inlay, Orbit, Jade, Motion, Particles, Plume and Tresses examples | Bundled | Bundled |
 | Mote snapshot, static 3DS, [FBX](INTERFACES.md#native-fbx), OBJ with MTL, glTF and GLB | Native readers | Same readers |
-| [BLEND, ABC, PLY, STL, USD, USDA, USDC and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
-| [Linear strands](INTERFACES.md#groom-import-and-picking), width edits, source IDs and root UVs | Native, optional OpenUSD or Blender Poly hair | Native or separately installed Blender |
+| [BLEND, ABC, PLY, STL and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
+| [Linear strands](INTERFACES.md#groom-import-and-picking), width edits, source IDs and root UVs | Native, optional OpenUSD or Blender Poly hair | Native, packaged OpenUSD or separately installed Blender |
 | [Hair material](INTERFACES.md#hair-material), pigment, dye, roughness, cuticle, IOR, absorption and undo | CPU and Metal | CPU and Metal |
-| Direct stage loading for trusted USD, USDA and USDC | Optional upstream SDK via `make app-usd` | Excluded |
+| Direct stage loading for trusted USD, USDA and USDC | `make app-usd` with local SDK or [`make app-portable-usd`](USD.md#portable-stage-reader) | Separate reader bundled in private Preview 19. The Sparkle rehearsal remains separate |
 | OpenPBR and supported MaterialX graphs | Optional layered build | Excluded |
 | PNG, linear RGBA32F, geometry and sampling data | Yes | Yes |
 | OpenEXR including geometry or sampling channels | Optional local libraries | Excluded |
@@ -87,9 +87,13 @@ The offline tests in `make test` use simulated peers and require no Tailscale in
 
 The disposable clients use random identifiers and temporary keys. Never ship them or reuse the private fixture version numbers as evidence of an actual public release.
 
+## Portable USD check
+
+Use the [separate SDK and relocation tests](USD.md#portable-stage-reader). On a visible desktop, run `python3 tests/mac_app.py --bundle /path/to/Mote.app` on the private candidate and the extracted app. The original `fixtures/studio.usda` and its binary crate must render identically. The `Cobalt.usd` test layer in [the regression](../tests/portable_usd.py) changes only the pyramid material. Use **Open with OpenUSD** for all three files and compare the orange and blue pyramid. Preserve the layer and crate together. Reopen a saved .mote with the layers absent. Verify **Import time** under the elapsed timer, including on repeat renders. No external Blender, development libraries or host USD plug-ins should be loaded.
+
 ## Native FBX check
 
-Generate the original guide scene with `python3 fixtures/arcade.py build/Arcade.fbx`. Run `BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx` after building the app. The importer starts directly. Check Keep, Hide, restoration, Daylight, Import Scene and stable IDs against the CLI. Include `Contents/Resources/ufbx.txt` in the signed bundle. The large commercial test remains private.
+Look for **Import time** in the top right of the preview. After importing, click the elapsed time in the status bar and check the same value in the report. Generate the original guide scene with `python3 fixtures/arcade.py build/Arcade.fbx`. Run `BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx` after building the app. The importer starts directly. Check Keep, Hide, restoration, Daylight, Import Scene and stable IDs against the CLI. Include `Contents/Resources/ufbx.txt` in the signed bundle. The large commercial test remains private.
 
 ## Guide maintenance
 

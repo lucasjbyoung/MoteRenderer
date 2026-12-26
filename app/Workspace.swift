@@ -86,6 +86,7 @@ struct ResultFrame {
     let shot: Shot
     let elapsed: Double
     let firstPreview: Double?
+    let importSeconds: Double?
 }
 
 enum Output: String {
@@ -178,6 +179,7 @@ final class Workspace: ObservableObject {
     @Published var presetLibrary = PresetLibrary()
     @Published var savingPreset = false
     @Published private(set) var importReport: Record?
+    private var importSeconds: Double?
     private(set) var pointOrder: [Int] = []
     struct StrandPick {
         let index, segment:Int
@@ -411,7 +413,7 @@ final class Workspace: ObservableObject {
             let nativeStage = Self.hasUSD && ["usd","usda","usdc"].contains(ext)
             let size = (try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0
             if (ModelImport.bridgeFormats[ext] != nil && !nativeStage) ||
-                (ext == "obj" && size > 32*1024*1024) || (nativeStage && size > 128*1024*1024) {
+                (ext == "obj" && size > 32*1024*1024) {
                 importer = ModelImport(url:url,external:true)
                 return
             }
@@ -423,6 +425,10 @@ final class Workspace: ObservableObject {
         if ext != "mote" && converted == nil {
             guard Self.hasUSD && ["usd","usda","usdc"].contains(ext) else {
                 error = "Choose a Mote, 3DS, OBJ, glTF, GLB, BLEND, FBX, ABC, PLY, STL or USD scene."
+                return
+            }
+            guard (try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize).map({ $0 <= 128*1024*1024 }) == true else {
+                error = "Choose a readable USD root layer up to 128 MiB."
                 return
             }
             let testStage = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"].map { folder in
@@ -444,7 +450,9 @@ final class Workspace: ObservableObject {
         loading = true; phase = "Opening scene"; error = nil
         queue.async {
             do {
+                let start = ProcessInfo.processInfo.systemUptime
                 let doc = try converted?.scene ?? Self.read(url)
+                let imported = converted?.elapsed ?? (ext == "mote" ? nil : ProcessInfo.processInfo.systemUptime - start)
                 try MREngine.validate(doc)
                 var next = Shot(scene:doc,options:Shot.defaults)
                 let title = url.deletingPathExtension().lastPathComponent
@@ -467,6 +475,7 @@ final class Workspace: ObservableObject {
                     guard generation == token else { return }
                     pointOrder = order; objectLabels = objects; materialLabels = materials
                     selection = nil; panel = .render; importReport = converted?.report
+                    importSeconds = imported
                     shot = next; original = next
                     triangleCount = counts.triangles; segmentCount = counts.segments; strandEnds = counts.ends
                     basis = CGSize(width:next.width,height:next.height)
@@ -505,6 +514,13 @@ final class Workspace: ObservableObject {
             let out = try FileHandle(forWritingTo:file), err = try FileHandle(forWritingTo:log)
             let task = Process()
             task.executableURL = usd
+            if let resources = Bundle.main.resourceURL,
+               fm.fileExists(atPath:resources.appendingPathComponent("OpenUSD/plugInfo.json").path) {
+                // A packaged reader must not inherit host plug-ins or library overrides.
+                task.currentDirectoryURL = folder
+                task.environment = ["PATH":"/usr/bin:/bin", "HOME":folder.path, "TMPDIR":folder.path]
+                task.standardInput = FileHandle.nullDevice
+            }
             task.arguments = ["snapshot",url.path]
             task.standardOutput = out; task.standardError = err
             try task.run(); task.waitUntilExit()
@@ -892,6 +908,7 @@ final class Workspace: ObservableObject {
         if region.active && region.box == nil { phase = "Draw a region"; return }
         if let problem = regionProblem { error = problem; return }
         let token = generation, request = regionRequest(), ticket = MRJob()
+        let imported = importSeconds
         var options = request.settings
         let area = region.box
         if let area {
@@ -924,7 +941,7 @@ final class Workspace: ObservableObject {
                     guard generation == token else { return }
                     if phase == "Cancelling" { finishCancel(); return }
                     let elapsed = Date().timeIntervalSince(begin)
-                    let film = ResultFrame(image:result,shot:request,elapsed:elapsed,firstPreview:firstPreview)
+                    let film = ResultFrame(image:result,shot:request,elapsed:elapsed,firstPreview:firstPreview,importSeconds:imported)
                     if area != nil {
                         region.result = film
                     } else {

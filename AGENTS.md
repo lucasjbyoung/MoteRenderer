@@ -68,4 +68,6 @@ For the [hair material](docs/INTERFACES.md#hair-material) run `make test`, `MTL_
 
 For user-facing changes, update [the shared guide](docs/USER_GUIDE.md), including its edition, and the corresponding [interface reference](docs/INTERFACES.md). Use the [guide workflow](docs/MAC.md#guide-maintenance) with original fixtures. Check both inspector states, menu names, preset fields, PDF bookmarks, screen crops and live search. Bundle the verified PDF before signing.
 
+For the [portable stage reader](docs/USD.md#portable-stage-reader), build the isolated SDK with `bash usd/build-portable.sh`. Run `make test-portable-usd` with the headless fixture writer available. Retain the invalid plug-in path test, composition and missing resource failures, full relocation, MCP freeze, colour edit and raw geometry checks. Repeat on the extracted private app and verify the embedded notices. The development helper and the portable reader are different binaries. Run the native window checks on both.
+
 The user-approved distribution files tracked in Git are the [User Guide PDF](output/pdf/Mote-User-Guide.pdf) and the two source-only .mcpb files in [mcp](mcp/launch.py). Keep the app, rendered frames and raw captures out of Git. Refresh both guide editions every release. Run `make check-release-guide` and record the tests before packaging.

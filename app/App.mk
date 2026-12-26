@@ -38,6 +38,39 @@ app-usd: app build/mote-render-usd
 	cp build/mote-render-usd $(APP_DIR)/MacOS/
 	codesign --force -s - build/Mote.app
 
+# Keep the portable helper independent of the developer and host SDKs.
+PORTABLE_SDK ?= $(CURDIR)/build/sdk/portable
+PORTABLE_PREFIX = $(PORTABLE_SDK)/install
+PORTABLE_OUT = build/portable
+PORTABLE_FLAGS = -DMOTE_USD -std=c++17 -O2 -ffp-contract=off -DNDEBUG -arch arm64 -mmacosx-version-min=15.0 -isystem "$(PORTABLE_PREFIX)/include" -include "$(PORTABLE_PREFIX)/include/tbb/version.h"
+PORTABLE_OBJ = $(addprefix $(PORTABLE_OUT)/,standalone.o translate.o snapshot.o portable.o)
+$(PORTABLE_OUT)/standalone.o: usd/standalone.cpp
+	$(compile_portable)
+$(PORTABLE_OUT)/translate.o: usd/translate.cpp
+	$(compile_portable)
+$(PORTABLE_OUT)/portable.o: usd/portable.mm
+	$(compile_portable)
+$(PORTABLE_OUT)/snapshot.o: src/snapshot.mm
+	$(compile_portable)
+
+$(PORTABLE_OBJ): $(CORE) src/controls.h src/animation.h usd/translate.h usd/openpbr.h app/App.mk $(PORTABLE_PREFIX)/include/pxr/pxr.h
+define compile_portable
+	@mkdir -p $(PORTABLE_OUT)
+	$(CXX) $(PORTABLE_FLAGS) $(if $(filter %.mm,$<),-fobjc-arc) -MMD -MP -c $< -o $@
+endef
+
+-include $(PORTABLE_OBJ:.o=.d)
+
+$(PORTABLE_OUT)/mote-render-usd: $(PORTABLE_OBJ)
+	$(CXX) -arch arm64 -mmacosx-version-min=15.0 -Wl,-headerpad_max_install_names $^ -o $@ -L"$(PORTABLE_PREFIX)/lib" -lusd_usdImaging -ltbb -lusd_hd -lusd_hf -lusd_usdGeom -lusd_usd -lusd_sdf -lusd_plug -lusd_vt -lusd_gf -lusd_tf -lusd_arch -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO -lz
+
+.PHONY: app-portable-usd test-portable-usd
+app-portable-usd: app $(PORTABLE_OUT)/mote-render-usd
+	python3 tools/bundle_usd.py "$(PORTABLE_SDK)"
+
+test-portable-usd: app-portable-usd
+	python3 tests/portable_usd.py
+
 build/app/examples.stamp: app/examples.py fixtures/atelier.py fixtures/inlay.py fixtures/plume.py fixtures/tresses.py fixtures/studio.mote fixtures/motion.mote fixtures/particles.mote fixtures/tidepool.mote fixtures/stillwater.mote fixtures/solstice.mote build/mote-render
 	mkdir -p build/app/examples
 	python3 app/examples.py build/app/examples
