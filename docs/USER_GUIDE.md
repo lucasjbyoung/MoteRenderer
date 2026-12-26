@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 23 | Apple silicon
+26 December 2026 | Preview 24 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -18,9 +18,9 @@ Start with a built-in example to get a finished image before importing your own 
 
 Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. A saved **.mote** copy opens without Blender.
 
-1. Mote opens **FBX** directly, along with static 3DS, OBJ up to 32 MiB, glTF and GLB. Keep relative textures beside the model. Check the camera and map warnings.
+1. Mote opens **FBX** directly, along with static 3DS, OBJ with MTL, glTF and GLB. Keep relative textures beside the model. Check the camera and map warnings.
 2. For a dark FBX exterior, try **Lighting → Daylight**. If a volume became a solid box, set **Camera box → Hide**. Keep it for real walls. Click **Import Scene**.
-3. Open PLY, STL and supported ABC files directly. For USD, USDA or USDC, choose **Open with OpenUSD**. BLEND, USDZ and larger OBJ files still need Blender for **Load Preview**.
+3. Open PLY, STL and supported ABC files directly. For USD, USDA or USDC, choose **Open with OpenUSD**. BLEND and USDZ files still need Blender for **Load Preview**.
 
 > **Unknown field far_clip** after a double-click can mean Finder opened an older copy. Check **About Mote** in the Mote menu. Open the latest app and use **Command-O**. Keep the camera settings intact.
 
@@ -233,6 +233,17 @@ Open a trusted polygon mesh without Blender. Mote fits the camera to the model, 
 
 > Native import uses neutral shading and studio lights. Point clouds, textures and colour data are outside this workflow. For another conversion, choose **Use Blender instead** and then **Load Preview**.
 
+## Open a large OBJ
+<!-- wavefront | Pipeline | Wavefront | Ripple.obj in Native OBJ. The gold bands come from the companion Ripple.mtl file. -->
+
+Mote reads static OBJ meshes directly, including files over 32 MiB. Try the fluted lantern in Preview 24 with Blender closed.
+
+1. Keep **Ripple.obj** and **Ripple.mtl** together. Open the OBJ. Look for **Native OBJ**, 655,360 triangles and two materials. Check **Height Y** below the preview. It should read **1.2 m**.
+2. If the model looks grey, match the MTL filename to the OBJ’s **mtllib** line. Check the warnings for missing maps or omitted polygons. Choose **Import Scene** and save a **.mote** copy to reopen it without the source files.
+3. To try it with an agent, select the OBJ in **Mote Scene**. Ask for **mote_import_obj** with **dry_run** enabled. Check the dimensions and warnings before creating a revision.
+
+> The source limit is 1 GiB. Geometry and memory limits can apply sooner. If the converted scene exceeds 8 MiB, start the MCP server manually with a larger **--max-scene-mib**.
+
 ## Connect an AI agent
 <!-- agent-setup | AI agents | reference -->
 
@@ -270,7 +281,7 @@ A desktop extension (.mcpb) can fill in the launch command for you. Use one of t
 
 ### Share one scene
 
-[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.ply**, **.stl** or **.abc** file. Run **make alembic** first for ABC. Reconnect after changes. Launch manually for snapshots over 8 MiB.
+[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.obj**, **.ply**, **.stl** or **.abc** file. Run **make alembic** first for ABC. Reconnect after changes. Launch manually for snapshots over 8 MiB.
 
 ### Install in Claude Desktop
 
@@ -364,7 +375,7 @@ Start Claude Code in that project. Check **/mcp** and approve the trusted local 
 
 ### Share a different file
 
-The following prints a configuration for one scene. Choose a trusted .mote, .fbx, .ply, .stl or .abc file. Repeat **--scene** for additional files with distinct stems.
+The following prints a configuration for one scene. Choose a trusted .mote, .fbx, .obj, .ply, .stl or .abc file. Repeat **--scene** for additional files with distinct stems.
 
 ```sh
 python3 tools/mcp_config.py json --scene fixtures/tidepool.mote

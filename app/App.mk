@@ -106,6 +106,8 @@ guide-captures:
 	BLENDER=/unavailable MOTE_CAPTURE=Alembic python3 tests/mac_app.py --alembic build/guide-cache/Sail.abc
 	BLENDER=/unavailable MOTE_CAPTURE=Flag python3 tests/mac_app.py --flag build/guide-cache/Flag.abc
 	python3 fixtures/spiral.py build/guide-cache
+	python3 fixtures/ripple.py build/guide-cache
+	BLENDER=/unavailable MOTE_CAPTURE=Wavefront python3 tests/mac_app.py --wavefront build/guide-cache/Ripple.obj
 	BLENDER=/unavailable MOTE_CAPTURE=MeshPLY python3 tests/mac_app.py --polygon build/guide-cache/Spiral.ply
 
 guide:

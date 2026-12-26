@@ -3,7 +3,6 @@
 #define UFBX_REAL_IS_FLOAT
 #include "../build/ufbx/ufbx.h"
 #undef UFBX_REAL_IS_FLOAT
-#include <zlib.h>
 #include <memory>
 
 // The reader owns the parser only until it has built a portable v1 snapshot.
@@ -28,23 +27,7 @@ inline bool equal(const ufbx_mesh &a,const ufbx_mesh &b) {
         same(a.vertex_uv.values,b.vertex_uv.values) && same(a.vertex_uv.indices,b.vertex_uv.indices);
 }
 
-struct Storage {
-    size_t remaining=512*MiB,encoded=0;
-    template<class T> NSDictionary *pack(const std::vector<T> &v,uint width,bool delta=false) {
-        size_t bytes=v.size()*sizeof(T),count=v.size()/width;
-        check(bytes && bytes<=remaining,"FBX exceeds the 512 MiB decoded array budget");
-        remaining-=bytes;
-        uLongf size=compressBound(bytes);
-        NSMutableData *data=[NSMutableData dataWithLength:size];
-        check(compress2((Bytef *)data.mutableBytes,&size,(const Bytef *)v.data(),bytes,1)==Z_OK,"Cannot pack FBX data");
-        data.length=size;
-        encoded+=4*((size+2)/3);
-        check(encoded<=snapshotBytes,"FBX exceeds the snapshot budget");
-        NSString *z=[data base64EncodedStringWithOptions:0];
-        if (delta) return @{@"count":@(count),@"zlib":z,@"delta":@YES};
-        return @{@"count":@(count),@"zlib":z};
-    }
-
+struct Storage : PackedArrays {
     // Compact each material's vertex domain independently. Corner attributes
     // have their own indices so seams never split the geometric topology.
     template<class Attribute> NSDictionary *attribute(const Attribute &attr,const std::vector<uint> &corners,uint width,bool normal=false) {

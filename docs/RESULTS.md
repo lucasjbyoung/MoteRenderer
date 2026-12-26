@@ -2465,4 +2465,51 @@ The separate arm64 macOS 15 deployment build used `HAVE_EXR=no WITH_ALEMBIC=1 ap
 
 Source `1a2af1b`, guide site `d62ec49`. The extracted package passed the desktop suite, Print open and export, native FBX, Blender exchange, relocated USD, independent stage import, MCP revision export and motion regressions. With Blender disabled, Flag displayed 2 → 2.25 → 2 m across the sample and reset check. Smooth Spiral at 960 × 600, 32 spp, seed 42 took 108.79 ms for PLY (43.15 ms GPU) and 141.45 ms for STL (21.01 ms GPU). Each saved mesh and linear film matched the CLI. These are individual M5 Max measurements.
 
-Taildrop completed for the 36,645,794-byte private ZIP, SHA-256 `acdedb27deb265011e0d941c51565d30be6535313f710947e4ec12fd1a8900ad`. Awaiting the 8 GiB Air checks. The [online guide](https://moterenderer.com/guide/#polygon-import) has 35 topics, 21 screenshots and the matching 37-page PDF. All 21 website tests passed. Verified the live HTML, PDF, source launchers and screenshots byte for byte. Checked search, keyboard navigation, both new illustrated examples and deep links at 1,400, 390 and 320 pixels.
+Taildrop completed for the 36,645,794-byte private ZIP, SHA-256 `acdedb27deb265011e0d941c51565d30be6535313f710947e4ec12fd1a8900ad`. The [8 GiB Air checks](#preview-23-air-feedback) followed. The [online guide](https://moterenderer.com/guide/#polygon-import) has 35 topics, 21 screenshots and the matching 37-page PDF. All 21 website tests passed. Verified the live HTML, PDF, source launchers and screenshots byte for byte. Checked search, keyboard navigation, both new illustrated examples and deep links at 1,400, 390 and 320 pixels.
+
+### Preview 23 Air feedback
+
+26 December 2026 · 8 GiB Apple M2 MacBook Air. The tester confirmed the Flag height change at 0.0625 s and Reset, then reported **29.61 ms import and 0.36 s render** for Spiral.ply in the smooth shading workflow. The STL comparison, normal controls and dimension labels passed. No separate STL timings were supplied.
+
+## Streaming Wavefront OBJ
+
+26 December 2026 · Preview 24 · arm64 Apple M5 Max, 128 GiB, macOS 27.4 (26D5036g), Xcode 27.3, Apple Clang 21, Python 3.13.12, OpenEXR 3.5.5. See the [reader design](DESIGN.md#model-interchange), [limits and reports](INTERFACES.md#obj-and-gltf-import), [guide](https://moterenderer.com/guide/#wavefront) and [window checks](MAC.md#native-mesh-checks). No new dependency or shader change.
+
+### Ripple
+
+[Original generator](../fixtures/ripple.py), 640 columns × 512 quad rows, 328,320 points, an independent UV seam and one smoothing group over two material assignments. Source 39,807,985 bytes plus 61 bytes of MTL. The Preview 23 CLI rejected the OBJ at its 32 MiB resource limit. The Preview 24 reader produced 655,360 triangles at a height of 1.2 m with no discarded triangles or skipped polygons. Small Arcade OBJ snapshot bytes still matched Preview 23.
+
+`python3 bench/wavefront.py` measures separate CLI processes with Blender disabled. Each import includes startup, text input, validation, serialisation and delivery to a pipe. RSS is the largest import process measurement from `/usr/bin/time -l` across six runs. The separate Metal measurement uses the saved snapshot at 320 × 200, 32 spp, seed 42, geometry on. Other checks ran concurrently. These individual render times are indicative.
+
+| Normals | Snapshot bytes | First import ms | Next five median ms | Peak RSS MiB | Render ms |
+|---|---:|---:|---:|---:|---:|
+| As authored | 6,945,302 | 629.90 | 620.46 | 161.9 | 249.41 |
+| Smooth | 6,945,302 | 574.70 | 614.32 | 161.8 | 268.21 |
+| Flat | 3,766,696 | 454.32 | 460.82 | 118.7 | 176.06 |
+
+Each mode returned identical snapshot bytes across all six imports. Authored and Smooth matched in raw linear RGBA and geometry. Flat changed the film. `python3 bench/polygons.py` still matched the PLY and STL snapshots, films and geometry in both modes. The development window showed **433.74 ms** conversion and **157.16 ms** total for the accepted 960 × 600, 32 spp image (37.05 ms GPU). Saved meshes and linear RGBA matched the CLI. Window conversion excludes process startup, output JSON and preview rendering.
+
+### Private interior comparison
+
+Used the same operator-provided OBJ as the [earlier exchange comparison](#large-scene-interchange). No source files, paths, converted scenes or images are redistributed. One `import-obj FILE --report` run with Blender unavailable took 10.01 s and peaked at 1,726 MiB RSS. The supplied filename differed from the material library reference. The reader reported the missing library and kept neutral materials. A scratch copy with the expected MTL filename took 8.05 s, peak 1,709 MiB. The MTL supplied constants but all 19 image references remained unresolved.
+
+The 601,406,149-byte input had 4,320,694 faces, 234 object labels and 96 materials. Imported 6,827,148 triangles in 326 parts. Counted 160 collapsed triangles, six omitted invalid boundaries and 1,795 twisted quads with projected edge crossings split along the shorter diagonal. The fitted camera sees the exterior. Two 256 × 160 Metal renders, 4 spp, seed 42 with geometry, matched byte for byte in both raw outputs. The first process peaked at 3.21 GiB RSS. An MCP session launched with `--max-scene-mib 160` froze the scene in 19.70 s. After removing the scratch originals, `mote_import_obj` dry run took 10.15 s, reproduced the report and revision zero matched the CLI colour and geometry. This case exceeds the default 8 MiB session limit.
+
+For a matched framing check, used the earlier BLEND snapshot’s camera, 1.27 m near clip and single preview light, replaced all materials with neutral 0.55 diffuse and rendered 512 × 512 Metal, 32 spp, seed 42, stable hit order. The comparison is between two importers rendering the same OBJ through Mote. An initial comparison to a previously frozen flat Blender conversion gave 0.135808 relative linear RGB L2 with native authored normals. Removing the normals isolated the difference. Removing UVs as well left the flat film unchanged. A fresh `import-obj --normals flat` returned the same mesh records as the stripped version.
+
+| Native and external options | Relative linear RGB L2 vs external | Absolute depth error median | Pixels within 1 mm |
+|---|---:|---:|---:|
+| Flat vs legacy flat | 0.00410227 | 0.0000002384 m | 262,141 of 262,144 |
+| As authored vs Blender 5.3.1 source normals | 0.01831964 | 0.0000002384 m | 262,141 of 262,144 |
+
+The fresh optional `import-scene FILE --normals source --shading clay` took 17.03 s. The earlier 5.97 s measurement used a different converter and payload. Neither timing is a controlled speed ratio. Blender supplied normals on 325 of 326 parts, Mote on all 326. Remaining differences in shading, triangulation and small geometry need further investigation. No tolerance changed. This comparison does not test original shader fidelity. Streaming avoids holding the whole input text, but the indexed source, compressed snapshot, validation buffers and Metal resources can still require gigabytes. Use Ripple for the first 8 GiB check.
+
+### Preview 24 regression checks
+
+`make -j5 test` passed with room, thin lens and fog relative linear L2 of 0.00000104, 0.00000030 and 0.00000040. Inspected the sphere and room previews, fitted exterior, matched interiors and Ripple sheet. Independent OpenEXR reads verified finite RGB and peaks of 3.484375, 10, 4.6171875 and 0.68212891 respectively for sphere, room, fitted exterior and native matched interior.
+
+- `BLENDER=/unavailable python3 tests/interfaces.py --large-obj` passed on the development and macOS 15 deployment builds. Checked byte boundaries in continued faces and comments, signed indices, invalid numbers and references, line and source limits, collapsed faces and twisted quads. Decoded packed delta indices and corner attributes independently. Compared with the plain path and the analytic average at a shared edge. The 4 × 10⁻⁸ absolute vector bound accommodates rounding the two 1/√2 components to float32.
+- The scene launcher opened the generated 38 MiB OBJ with default snapshot settings. After removing the original OBJ and MTL, the dry run matched the CLI report and a revision changed all six import options. CLI, saved and frozen MCP colour and geometry matched for both revisions at 96 × 60, 8 spp, seed 42.
+- In the separate `HAVE_EXR=no WITH_ALEMBIC=1 app-portable-usd` checkout, the Ripple snapshot matched development bytes and `--models` and `--polygons` passed. Both builds ran on macOS 27.4. The minimum deployment version is a build check.
+- `make test-alembic`, `make test-exchange`, `make test-cli-usd`, `python3 tests/studio_exchange.py` with Assimp 6.0, `make test-blender`, `make test-blender-ui`, `python3 tests/licensing.py` and the USD-enabled desktop suite passed. The isolated Blender viewport changed colour and then framed an empty area as expected.
+- `make check-guide` and the portable build’s `check-release-guide` passed. Reviewed the new illustrated page and checked the outlines, links and text bounds of the 38-page PDF. The website import and 22 local site tests passed.

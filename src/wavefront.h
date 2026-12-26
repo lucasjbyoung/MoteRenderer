@@ -1,6 +1,9 @@
 #pragma once
 #include "model_io.h"
 #include <numeric>
+#include <fstream>
+#include <deque>
+#include <unordered_map>
 
 namespace mote::exchange::obj {
 using Text=std::string;
@@ -9,7 +12,6 @@ struct Corner { int p,uv,n; };
 struct Triangle {
     Corner v[3];
     unsigned group;
-    double3 normal;
 };
 struct Paint {
     double3 kd={.65,.65,.65};
@@ -25,7 +27,7 @@ inline Text pathText(Text s) {
     if (s.size()>1 && s.front()=='"' && s.back()=='"') s=s.substr(1,s.size()-2);
     return s;
 }
-template<class T> T number(const Text &s) {
+template<class T> T number(const std::conditional_t<std::is_same_v<T,double>,Text,std::string_view> &s) {
     T value{};
     auto first=s.data(),end=first+s.size();
     if (first!=end && *first=='+') {
@@ -40,43 +42,101 @@ template<class T> T number(const Text &s) {
     }
     return value;
 }
-inline int index(const Text &s,size_t count) {
+inline int index(std::string_view s,size_t count) {
     int i=number<int>(s);
     check(i && i>=-int(count) && i<=int(count),"Wavefront index out of range");
     return i<0?int(count)+i:i-1;
 }
-template<class Fn> void lines(NSData *data,Fn consume) {
-    Text raw((const char *)data.bytes,data.length);
-    check(raw.find('\0')==Text::npos,"Expected Wavefront text");
-    if (raw.rfind("\xef\xbb\xbf",0)==0) raw.erase(0,3);
-    std::istringstream input(raw);
+// Share the tokenizer with small in-memory MTL files. Bound both physical and
+// continued lines before allocating, including a newline-free input.
+template<class Fn> struct Lines {
+    Fn &consume;
+    size_t limit,row=0;
     Text line,full;
-    size_t row=0;
-    while (std::getline(input,line)) {
-        ++row;
-        check(line.size()+full.size()<=65536 && row<=1000000,"Excessive Wavefront text");
-        line=trim(line.substr(0,line.find('#')));
-        if (!line.empty() && line.back()=='\\') { full+=line.substr(0,line.size()-1)+" "; continue; }
-        line=trim(full+line); full.clear();
-        if (line.empty()) continue;
-        auto end=line.find_first_of(" \t");
-        Text key=line.substr(0,end),args=end==Text::npos?"":trim(line.substr(end));
+    std::vector<Text> words;
+
+    Lines(Fn &function,size_t maxRows):consume(function),limit(maxRows) {}
+    void flush() {
+        check(++row<=limit,"Too many Wavefront lines");
+        size_t start=row==1 && line.rfind("\xef\xbb\xbf",0)==0?3:0;
+        size_t end=line.find('#',start);
+        if (end!=Text::npos) line.resize(end);
+        start=line.find_first_not_of(" \t\r",start);
+        if (start!=Text::npos) {
+            end=line.find_last_not_of(" \t\r");
+            bool more=line[end]=='\\';
+            full.append(line,start,end+1-start-more);
+            if (more) { full+=' '; return; }
+        }
+        if (full.empty()) return;
+        end=full.find_first_of(" \t");
+        Text key=full.substr(0,end);
+        start=full.find_first_not_of(" \t",end);
+        Text args=start==Text::npos?"":full.substr(start,full.find_last_not_of(" \t")-start+1);
+        full.clear();
         check(key.size()<=128 && (key=="f" || args.size()<=2048),"Excessive Wavefront field");
-        std::istringstream stream(args);
-        std::vector<Text> words;
-        for (Text w;stream>>w;) words.push_back(w);
+        words.clear();
+        for (size_t i=0;i<args.size();) {
+            size_t j=args.find_first_of(" \t\r\v\f",i);
+            words.emplace_back(args,i,j-i);
+            i=args.find_first_not_of(" \t\r\v\f",j);
+        }
         try { consume(key,args,words); }
         catch (const std::exception &e) {
             throw std::runtime_error("Wavefront line "+std::to_string(row)+": "+e.what());
         }
     }
-    check(full.empty(),"Incomplete Wavefront continuation");
+    void feed(const char *p,size_t n) {
+        check(!memchr(p,0,n),"Expected Wavefront text");
+        while (n) {
+            auto e=static_cast<const char *>(memchr(p,'\n',n));
+            size_t count=e?size_t(e-p):n;
+            check(line.size()+full.size()+count<=65536,"Excessive Wavefront text");
+            line.append(p,count);
+            if (!e) break;
+            flush(); line.clear();
+            n-=count+1; p=e+1;
+        }
+    }
+    void finish() {
+        if (!line.empty()) flush();
+        check(full.empty(),"Incomplete Wavefront continuation");
+    }
+};
+template<class Fn> void lines(NSData *data,Fn consume) {
+    Lines<Fn> reader(consume,1000000);
+    reader.feed(static_cast<const char *>(data.bytes),data.length);
+    reader.finish();
 }
+
+inline void active(bool (^cancelled)()) {
+    check(!cancelled || !cancelled(),"Operation cancelled");
+}
+template<class Fn> size_t stream(const fs::path &path,bool (^cancelled)(),Fn consume) {
+    check(fs::is_regular_file(path),"Expected a local OBJ file");
+    size_t size=fs::file_size(path);
+    check(size && size<=1024*MiB,"Expected an OBJ file up to 1 GiB");
+    std::ifstream input(path,std::ios::binary);
+    std::vector<char> buffer(256*1024);
+    Lines<Fn> reader(consume,32000000);
+    for (size_t offset=0;offset<size;) {
+        active(cancelled);
+        size_t count=std::min(buffer.size(),size-offset);
+        check(bool(input.read(buffer.data(),count)),"Could not read OBJ file");
+        reader.feed(buffer.data(),count);
+        offset+=count;
+    }
+    check(input.peek()==EOF && !input.bad(),"OBJ file changed during import");
+    reader.finish();
+    return size;
+}
+
+struct InvalidPolygon : std::runtime_error { using std::runtime_error::runtime_error; };
 
 // Ear clipping on the dominant projection. Retain the original corner indices,
 // including distinct UV and normal references at a shared position.
 inline std::vector<std::array<int,3>> triangulate(const std::vector<Corner> &face,
-                                                 const std::vector<double3> &v,size_t &budget) {
+                                                 const std::vector<double3> &v,size_t &budget,size_t *warped=nullptr) {
     int n=int(face.size());
     check(n>=3 && n<=1024,"Expected 3 to 1024 polygon corners");
     if (n==3) return {{0,1,2}};
@@ -84,7 +144,7 @@ inline std::vector<std::array<int,3>> triangulate(const std::vector<Corner> &fac
     for (int i=1;i<n-1;++i) normal+=cross(v[face[i].p]-origin,v[face[i+1].p]-origin);
     int k=std::abs(normal.x)>std::abs(normal.y)?0:1;
     if (std::abs(normal.z)>std::abs(normal[k])) k=2;
-    check(std::abs(normal[k])>1e-20,"Degenerate polygon");
+    if (std::abs(normal[k])<=1e-20) throw InvalidPolygon("Degenerate polygon");
     double winding=normal[k]>0?1:-1;
     std::vector<Vec2> p;
     for (auto c:face) {
@@ -105,7 +165,20 @@ inline std::vector<std::array<int,3>> triangulate(const std::vector<Corner> &fac
                (w==0 && inBox(c,d,a)) || (t==0 && inBox(c,d,b)) || (u*v<0 && w*t<0);
     };
     for (int i=0;i<n;++i) for (int j=i+2;j<n;++j)
-        if ((j+1)%n!=i) check(!intersects(i,i+1,j,(j+1)%n),"Self-intersecting polygon");
+        if ((j+1)%n!=i && intersects(i,i+1,j,(j+1)%n)) {
+            // Opposite edges of a twisted quad can cross in projection only.
+            // Require measurable 3D volume. Never split a planar bow tie.
+            if (warped && n==4) {
+                auto b=v[face[1].p]-origin,c=v[face[2].p]-origin,d=v[face[3].p]-origin;
+                double scale=std::max({length(b),length(c),length(d)});
+                if (std::abs(dot(cross(b,c),d))>1e-12*scale*scale*scale) {
+                    ++*warped;
+                    if (length_squared(c)<length_squared(b-d)) return {{0,1,2},{0,2,3}};
+                    return {{1,2,3},{1,3,0}};
+                }
+            }
+            throw InvalidPolygon("Self-intersecting polygon");
+        }
     std::vector<int> ring(n);
     std::iota(ring.begin(),ring.end(),0);
     std::vector<std::array<int,3>> result;
@@ -122,12 +195,67 @@ inline std::vector<std::array<int,3>> triangulate(const std::vector<Corner> &fac
             result.push_back({a,b,c});
             ring.erase(ring.begin()+((j+1)%count)); clipped=true; break;
         }
-        check(clipped,"Cannot triangulate polygon");
+        if (!clipped) throw InvalidPolygon("Cannot triangulate polygon");
     }
-    check(turn(ring[0],ring[1],ring[2])>0,"Degenerate polygon ear");
+    if (turn(ring[0],ring[1],ring[2])<=0) throw InvalidPolygon("Degenerate polygon ear");
     result.push_back({ring[0],ring[1],ring[2]});
     return result;
 }
+
+// Reuse remap tables across parts. Only clear the entries actually touched by
+// the last part, even for models with thousands of small material groups.
+struct Remap {
+    std::vector<uint> slots,touched;
+    explicit Remap(size_t n):slots(n,UINT_MAX) {}
+    uint &operator[](uint k) {
+        if (slots[k]==UINT_MAX) touched.push_back(k);
+        return slots[k];
+    }
+    void clear() {
+        for (auto i:touched) slots[i]=UINT_MAX;
+        touched.clear();
+    }
+};
+
+struct Attribute {
+    std::vector<uint> indices;
+    std::vector<float> values;
+    uint previous=0;
+    void add(uint &slot,double3 v,uint width=3) {
+        if (slot==UINT_MAX) {
+            slot=uint(values.size()/width);
+            for (uint i=0;i<width;++i) values.push_back(float(v[i]));
+        }
+        indices.push_back(slot-previous);
+        previous=slot;
+    }
+    NSDictionary *pack(PackedArrays &storage,uint width) const {
+        return @{@"values":storage.pack(values,width),@"indices":storage.pack(indices,1,true)};
+    }
+};
+
+// Most smoothed points belong to just one group. Keep a sparse lookup for
+// creases and accumulate across object/UV/material splits in file order.
+struct Sums {
+    struct Entry { uint group=0,index=0; };
+    std::vector<Entry> first;
+    std::unordered_map<uint64_t,uint> other;
+    std::vector<double3> values;
+    uint slot(int p,uint group) {
+        if (size_t(p)>=first.size()) first.resize(p+1);
+        auto &entry=first[p];
+        if (entry.group==group) return entry.index;
+        uint index=uint(values.size());
+        if (!entry.group) entry={group,index};
+        else {
+            auto result=other.emplace((uint64_t(group)<<32)|uint(p),index);
+            if (!result.second) return result.first->second;
+        }
+        check(index<8000000,"Too many smoothing group entries");
+        values.push_back(double3{});
+        return index;
+    }
+};
 
 struct Reader {
     Model &model;
@@ -136,8 +264,10 @@ struct Reader {
     std::map<Text,Paint> paints;
     std::map<Text,unsigned> ids;
     std::set<Text> skipped,libraries,objects;
-    std::map<std::tuple<Text,unsigned,bool>,std::vector<Triangle>> parts;
-    std::map<std::pair<int,unsigned>,double3> sums;
+    std::map<std::tuple<Text,unsigned,bool>,std::deque<Triangle>> parts;
+    Sums sums;
+    size_t discarded=0,warped=0,rejected=0;
+    bool wavefront=false;
     size_t budget=32000000,faces=0,triangles=0;
     unsigned smoothing=0;
     Text object="Mesh",material;
@@ -198,7 +328,7 @@ struct Reader {
     }
     void polygon(const std::vector<Text> &words) {
         std::vector<Corner> face;
-        for (const auto &word:words) {
+        for (std::string_view word:words) {
             size_t a=word.find('/'),b=a==Text::npos?a:word.find('/',a+1);
             Corner c{index(word.substr(0,a),positions.size()),-1,-1};
             if (a!=Text::npos) {
@@ -209,32 +339,143 @@ struct Reader {
                   "Inconsistent OBJ face corners");
             face.push_back(c);
         }
-        appendFace(face);
+        try { appendFace(face); }
+        catch (const InvalidPolygon &) {
+            // Never guess the interior of a crossing or collapsed boundary.
+            // Syntax, index, resource and complexity failures are still fatal.
+            ++faces;
+            ++rejected;
+        }
     }
     // Native polygon readers share winding, UVs and area-weighted smoothing
     // without writing intermediate OBJ text or loading a material library.
     void appendFace(const std::vector<Corner> &face) {
-        auto ears=triangulate(face,positions,budget);
-        check((triangles+=ears.size())<=250000,"Too many mesh triangles");
+        auto ears=triangulate(face,positions,budget,wavefront?&warped:nullptr);
+        check((triangles+=ears.size())<=(wavefront?8000000u:250000u),"Too many mesh triangles");
         ++faces;
-        objects.insert(object);
         unsigned mat=paint(material);
-        auto &group=parts[{object,mat,face[0].uv>=0}];
-        check(parts.size()<=16384,"Too many OBJ parts");
+        std::deque<Triangle> *group=nullptr;
         for (auto ix:ears) {
             auto a=face[ix[0]],b=face[ix[1]],c=face[ix[2]];
             double3 n=cross(positions[b.p]-positions[a.p],positions[c.p]-positions[a.p]);
+            if (wavefront) {
+                auto point=[&](int i) {
+                    auto p=positions[i];
+                    return vec(float(p.x),float(p.y),float(p.z));
+                };
+                auto p=point(a.p);
+                float area2=length_squared(cross(point(b.p)-p,point(c.p)-p));
+                check(std::isfinite(area2),"Nonfinite triangle");
+                if (area2<=1e-24f || length_squared(n)<=1e-24) { ++discarded; continue; }
+            }
             check(std::isfinite(length_squared(n)) && length_squared(n)>1e-24,"Invalid or degenerate mesh triangle");
+            if (!group) {
+                objects.insert(object);
+                group=&parts[{object,mat,face[0].uv>=0}];
+                check(parts.size()<=16384,"Too many OBJ parts");
+            }
             unsigned sg=flat?0:smooth?1:smoothing;
-            if (sg) for (auto i:{a,b,c}) sums[{i.p,sg}]+=n;
-            group.push_back({{a,b,c},sg,n});
+            if (sg) for (auto i:{a,b,c}) {
+                uint slot=sums.slot(i.p,sg);
+                sums.values[slot]+=n;
+            }
+            group->push_back({{a,b,c},sg});
         }
+    }
+    double3 faceNormal(const Triangle &tri) const {
+        double3 a=positions[tri.v[0].p];
+        return cross(positions[tri.v[1].p]-a,positions[tri.v[2].p]-a);
+    }
+    NSMutableDictionary *packedMesh(const std::deque<Triangle> &part,bool hasUV,Remap &points,
+                                    Remap &coords,Remap &normalSlots,PackedArrays &storage,bool (^stop)()) {
+        Attribute v,t,n;
+        for (const auto &tri:part) {
+            if ((v.indices.size()&16383)==0) active(stop);
+            uint faceSlot=UINT_MAX;
+            for (auto c:tri.v) {
+                auto &slot=points[c.p];
+                if (slot==UINT_MAX) model.bounds.include(positions[c.p]);
+                v.add(slot,positions[c.p]);
+                if (hasUV) t.add(coords[c.uv],double3{uv[c.uv].x,uv[c.uv].y,0},2);
+                if (flat) continue;
+                if (!smooth && c.n>=0) {
+                    n.add(normalSlots[c.n],normals[c.n]);
+                } else {
+                    if (tri.group) {
+                        uint index=sums.slot(c.p,tri.group);
+                        auto value=sums.values[index];
+                        if (length_squared(value)>=1e-24) {
+                            n.add(normalSlots[uint(normals.size())+index],normalize(value));
+                            continue;
+                        }
+                    }
+                    n.add(faceSlot,normalize(faceNormal(tri)));
+                }
+            }
+        }
+        points.clear(); coords.clear(); normalSlots.clear();
+        active(stop);
+        auto position=v.pack(storage,3);
+        NSMutableDictionary *mesh=[@{@"vertices":position[@"values"],@"indices":position[@"indices"]} mutableCopy];
+        if (hasUV) {
+            NSMutableDictionary *st=[t.pack(storage,2) mutableCopy];
+            st[@"name"]=@"st";
+            mesh[@"uv_sets"]=@[st];
+        }
+        if (!flat) mesh[@"normals"]=n.pack(storage,3);
+        model.vertices+=v.values.size()/3;
+        model.triangles+=part.size();
+        return mesh;
+    }
+    NSMutableDictionary *plainMesh(const std::deque<Triangle> &faces,bool hasUV,bool pointNormals) {
+        auto v=[NSMutableArray array],ix=[NSMutableArray array],t=[NSMutableArray array],ti=[NSMutableArray array];
+        auto n=[NSMutableArray array],ni=[NSMutableArray array];
+        std::map<int,unsigned> vertices,coords;
+        std::vector<int> normalSlot;
+        if (pointNormals) normalSlot.assign(positions.size(),-1);
+        for (auto &tri:faces) for (auto c:tri.v) {
+            if (!vertices.count(c.p)) {
+                vertices[c.p]=unsigned(v.count);
+                [v addObject:components3(positions[c.p])];
+                model.bounds.include(positions[c.p]);
+            }
+            [ix addObject:@(vertices[c.p])];
+            if (hasUV) {
+                if (!coords.count(c.uv)) {
+                    coords[c.uv]=unsigned(t.count);
+                    [t addObject:@[@(uv[c.uv].x),@(uv[c.uv].y)]];
+                }
+                [ti addObject:@(coords[c.uv])];
+            }
+            if (!flat) {
+                if (pointNormals && normalSlot[c.p]>=0) {
+                    [ni addObject:@(normalSlot[c.p])];
+                    continue;
+                }
+                auto value=tri.group?sums.values[sums.slot(c.p,tri.group)]:faceNormal(tri);
+                if (!smooth && c.n>=0) value=normals[c.n];
+                if (length_squared(value)<1e-24) value=faceNormal(tri);
+                else if (pointNormals) normalSlot[c.p]=int(n.count);
+                [ni addObject:@(n.count)]; [n addObject:components3(normalize(value))];
+            }
+        }
+        model.reserveGeometry(v.count,faces.size());
+        NSMutableDictionary *mesh=[@{@"vertices":v,@"indices":ix} mutableCopy];
+        if (hasUV) mesh[@"uv_sets"]=@[@{@"name":@"st",@"values":t,@"indices":ti}];
+        if (n.count) mesh[@"normals"]=@{@"values":n,@"indices":ni};
+        return mesh;
     }
     // A reader with one normal per point may reuse the first normal index.
     // OBJ keeps independent corner normals and smoothing groups.
-    void emit(bool pointNormals=false) {
+    void emit(bool pointNormals=false,bool (^stop)()=nil) {
+        bool packed=wavefront && triangles-discarded>65536;
+        PackedArrays storage;
+        Remap points(packed?positions.size():0),coords(packed?uv.size():0);
+        Remap normalSlots(packed && !flat?normals.size()+sums.values.size():0);
+        if (wavefront) model.extra[@"packed"]=@(packed);
         std::map<unsigned,unsigned> untextured;
-        for (const auto &[key,faces]:parts) {
+        for (auto &[key,faces]:parts) {
+            active(stop);
             auto [label,mat,hasUV]=key;
             if (!hasUV && model.materials[mat][@"maps"]) {
                 if (!untextured.count(mat)) {
@@ -247,53 +488,23 @@ struct Reader {
                 }
                 mat=untextured[mat];
             }
-            auto v=[NSMutableArray array],ix=[NSMutableArray array],t=[NSMutableArray array],ti=[NSMutableArray array];
-            auto n=[NSMutableArray array],ni=[NSMutableArray array];
-            std::map<int,unsigned> vertices,coords;
-            std::vector<int> normalSlot;
-            if (pointNormals) normalSlot.assign(positions.size(),-1);
-            for (auto &tri:faces) for (auto c:tri.v) {
-                if (!vertices.count(c.p)) {
-                    vertices[c.p]=unsigned(v.count);
-                    [v addObject:components3(positions[c.p])];
-                    model.bounds.include(positions[c.p]);
-                }
-                [ix addObject:@(vertices[c.p])];
-                if (hasUV) {
-                    if (!coords.count(c.uv)) {
-                        coords[c.uv]=unsigned(t.count);
-                        [t addObject:@[@(uv[c.uv].x),@(uv[c.uv].y)]];
-                    }
-                    [ti addObject:@(coords[c.uv])];
-                }
-                if (!flat) {
-                    if (pointNormals && normalSlot[c.p]>=0) {
-                        [ni addObject:@(normalSlot[c.p])];
-                        continue;
-                    }
-                    auto value=tri.group?sums.at({c.p,tri.group}):tri.normal;
-                    if (!smooth && c.n>=0) value=normals[c.n];
-                    if (length_squared(value)<1e-24) value=tri.normal;
-                    else if (pointNormals) normalSlot[c.p]=int(n.count);
-                    [ni addObject:@(n.count)]; [n addObject:components3(normalize(value))];
-                }
-            }
-            model.reserveGeometry(v.count,faces.size());
-            NSMutableDictionary *mesh=[@{@"vertices":v,@"indices":ix} mutableCopy];
-            if (hasUV) mesh[@"uv_sets"]=@[@{@"name":@"st",@"values":t,@"indices":ti}];
-            if (n.count) mesh[@"normals"]=@{@"values":n,@"indices":ni};
+            auto mesh=packed?packedMesh(faces,hasUV,points,coords,normalSlots,storage,stop)
+                            :plainMesh(faces,hasUV,pointNormals);
             NSString *name=[NSString stringWithFormat:@"%@ · %@",studio::label(label),model.names[mat]];
             model.instance(name,unsigned(model.meshes.count),mat);
             [model.meshes addObject:mesh];
+            faces.clear();
         }
     }
-    NSDictionary *read() {
-        lines(model.input,[&](const Text &key,Text args,const std::vector<Text> &w) {
+    NSDictionary *read(bool (^stop)()) {
+        wavefront=true;
+        budget=256000000;
+        size_t bytes=stream(model.source,stop,[&](const Text &key,Text args,const std::vector<Text> &w) {
             if (key=="v" || key=="vn") {
-                check(w.size()>=3 && positions.size()+normals.size()<900000,"Invalid or excessive OBJ vertex data");
+                check(w.size()>=3 && positions.size()+normals.size()<12000000,"Invalid or excessive OBJ vertex data");
                 double3 p={number<double>(w[0]),number<double>(w[1]),number<double>(w[2])};
                 if (key=="v") {
-                    check(positions.size()<300000,"Too many OBJ positions");
+                    check(positions.size()<8000000,"Too many OBJ positions");
                     if (w.size()>3) skipped.insert("vertex weights or colours");
                     positions.push_back(model.point(p));
                 } else {
@@ -301,7 +512,7 @@ struct Reader {
                     normals.push_back(studio::axes(normalize(p),model.zUp));
                 }
             } else if (key=="vt") {
-                check(!w.empty() && w.size()<=3 && uv.size()<750000,"Invalid OBJ texture coordinates");
+                check(!w.empty() && w.size()<=3 && uv.size()<8000000,"Invalid OBJ texture coordinates");
                 uv.push_back(Vec2{number<double>(w[0]),w.size()>1?number<double>(w[1]):0});
             } else if (key=="mtllib") {
                 check(!w.empty(),"Missing material library");
@@ -314,7 +525,19 @@ struct Reader {
             else skipped.insert(key);
             check(skipped.size()<=1024,"Too many unknown Wavefront statements");
         });
-        emit();
+        emit(false,stop);
+        active(stop);
+        model.extra[@"source_bytes"]=@(bytes);
+        model.extra[@"discarded_triangles"]=@(discarded);
+        model.extra[@"reader"]=@"OBJ";
+        model.extra[@"skipped_polygons"]=@(rejected);
+        if (rejected) [model.warnings addObject:[NSString stringWithFormat:@"Omitted %zu invalid polygon boundaries. Check for holes.",rejected]];
+        model.extra[@"warped_quads"]=@(warped);
+        if (warped) [model.warnings addObject:[NSString stringWithFormat:@"Split %zu twisted quads on the shorter diagonal.",warped]];
+        if (discarded) [model.warnings addObject:[NSString stringWithFormat:@"Discarded %zu collapsed triangles.",discarded]];
+        // Release parser storage before expanding the snapshot for validation.
+        parts.clear(); sums=Sums{};
+        std::vector<double3>().swap(positions); std::vector<double3>().swap(normals); std::vector<Vec2>().swap(uv);
         auto keys=[NSMutableArray array];
         for (auto &key:skipped) [keys addObject:studio::label(key)];
         model.skipped[@"statements"]=keys;

@@ -1338,6 +1338,11 @@ def mcp():
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
+    if "--large-obj" in sys.argv or len(sys.argv)==1:
+        import wavefront
+        wavefront.exercise(work/"wavefront",command)
+        if "--large-obj" in sys.argv:
+            sys.exit(0)
     if "--polygons" in sys.argv or len(sys.argv)==1:
         import polygon_import
         polygon_import.exercise(work/"polygons",command)

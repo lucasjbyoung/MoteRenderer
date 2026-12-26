@@ -23,6 +23,7 @@ final class ModelImport: ObservableObject, Identifiable {
               bounds.allSatisfy({ $0.count == 3 }) else { return nil }
         return zip(bounds[1],bounds[0]).map { $0 - $1 }
     }
+    var nativeOBJ: Bool { !external && url.pathExtension.lowercased() == "obj" }
     var nativeABC: Bool { !external && url.pathExtension.lowercased() == "abc" }
     @Published private(set) var seconds: Double?
     func sample(_ time: Double) {
@@ -259,7 +260,11 @@ struct ImportSheet: View {
                     } else if session.external {
                         externalOptions
                     } else {
-                        Text("Scene settings").font(.headline)
+                        if session.nativeOBJ {
+                            Label("Native OBJ",systemImage:"cube").font(.headline)
+                        } else {
+                            Text("Scene settings").font(.headline)
+                        }
                         choice("units","Units",["Metres","Centimetres","Millimetres","Inches","Feet"])
                         if session.registry["scale_mode"] != nil {
                             choice("scale_mode","File scale",["Multiply","Divide","Ignore"])
@@ -308,6 +313,12 @@ struct ImportSheet: View {
                                     }.disabled(session.settings["textures"] == "ignore")
                                 }
                             }.frame(maxWidth:.infinity,alignment:.leading).font(Theme.label)
+                        }
+                        if session.nativeOBJ {
+                            Button("Use Blender instead…") {
+                                session.cancel()
+                                model.importer = ModelImport(url:session.url,external:true)
+                            }
                         }
                     }
                 }.frame(width:248).padding(19)

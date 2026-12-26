@@ -1335,6 +1335,24 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         _ = try await finished("Flag")
         print("Flag height 2 → 2.25 → 2 m PASS")
     }
+    func checkWavefront() async throws {
+        guard let session = model.importer, session.nativeOBJ else { throw AppError("Expected native OBJ") }
+        try await wait("Ripple preview") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
+        guard let conversion = session.converted else { throw AppError(session.error ?? "Missing preview") }
+        try require(conversion.report["reader"] as? String == "OBJ" && conversion.report["packed"] as? Bool == true,
+                    "Expected packed OBJ")
+        try require(conversion.report["triangles"] as? Int == 655360 && session.dimensions?[1] == 1.2,
+                    "Unexpected Ripple dimensions or topology")
+        try require((conversion.report["materials"] as? [String]) == ["Ochre","Jade"],"Missing MTL")
+        print(String(format:"Import time Ripple %.2f ms",1000*conversion.elapsed))
+        try await settle()
+        try await mark("Wavefront")
+        model.accept(session)
+        _ = try await finished("Ripple")
+        try await save("mesh",.mote)
+        try await save("mesh",.rgba)
+        print("Native Wavefront preview and render PASS")
+    }
     func checkPolygon() async throws {
         guard let session = model.importer, session.nativePolygon else { throw AppError("Expected native mesh") }
         try await wait("Native mesh") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
@@ -1378,8 +1396,9 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
             if CommandLine.arguments.contains("--alembic") || CommandLine.arguments.contains("--polygon")
-                || CommandLine.arguments.contains("--flag") {
+                || CommandLine.arguments.contains("--wavefront") || CommandLine.arguments.contains("--flag") {
                 if CommandLine.arguments.contains("--polygon") { try await checkPolygon() }
+                else if CommandLine.arguments.contains("--wavefront") { try await checkWavefront() }
                 else if CommandLine.arguments.contains("--flag") { try await checkFlag() }
                 else { try await checkCache() }
                 print("Mote app PASS")

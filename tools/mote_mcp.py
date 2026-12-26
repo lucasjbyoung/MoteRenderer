@@ -21,7 +21,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.17.0"
+SERVER_VERSION = "0.18.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -238,6 +238,21 @@ def validate(schema, value, name="arguments"):
             raise ValueError(f"Invalid value for {name}")
 
 
+def read_model(kind, source, *flags):
+    if kind != "obj":
+        return json.loads(cli("import-"+kind, source, *flags))
+    # Keep the compact JSON off the text pipe for dense OBJ meshes. The CLI
+    # enforces its snapshot cap before output. The session cap still applies
+    # to the frozen document, independently of the OBJ source byte count.
+    with tempfile.TemporaryFile() as output:
+        result = subprocess.run([CLI, "import-obj", source, *flags], stdin=subprocess.DEVNULL,
+                                stdout=output, stderr=subprocess.PIPE, timeout=180)
+        if result.returncode:
+            raise ValueError(result.stderr.decode(errors="replace")[-512:] or "OBJ import failed")
+        output.seek(0)
+        return json.load(output)
+
+
 def cli(*args):
     p = subprocess.run([CLI, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90 if args[0] in ("import-scene","import-abc","import-ply","import-stl") else 15)
     if p.returncode:
@@ -405,13 +420,14 @@ class Server:
             elif kind:
                 # Freeze exactly the contained assets consumed at launch. Do not
                 # copy unrelated siblings, or let revisions reopen the originals.
-                if source.stat().st_size > 32*1024*1024:
+                source_limit = (1024 if kind == "obj" else 32)*1024*1024
+                if source.stat().st_size > source_limit:
                     raise ValueError("Model file too large")
                 directory = folder / f"model-{len(self.models)}"
                 directory.mkdir()
                 model = directory / source.name
                 shutil.copyfile(source, model)
-                converted = json.loads(cli("import-"+kind, model if kind in ("abc","ply","stl") else source, "--report"))
+                converted = read_model(kind, model if kind in ("abc","ply","stl") else source, "--report")
                 self.write_conversion(snapshot, converted["snapshot"])
                 report = converted["report"]
                 needed = report.get("dependencies", [m["reference"] for m in report["maps"] if m["status"]=="resolved"])
@@ -425,9 +441,10 @@ class Server:
                     frozen.parent.mkdir(exist_ok=True, parents=True)
                     if not frozen.exists():
                         shutil.copyfile(original, frozen)
-                replay = json.loads(cli("import-"+kind, model))
+                replay = read_model(kind, model)
                 if replay != converted["snapshot"]:
                     raise ValueError("Model changed while freezing dependencies")
+                del converted, replay
                 self.models[name] = (kind,model)
                 self.origins[name] = kind+"_snapshot"
             elif source.suffix in (".usd", ".usda", ".usdc"):
@@ -619,7 +636,7 @@ class Server:
                 for slot in ("relink","relink_packed"):
                     for mapping in args.get(slot, []):
                         flags.extend(["--"+slot.replace("_","-"), str(mapping["material"]), self.pngs[mapping["texture"]][1]])
-                model = json.loads(cli("import-"+kind, source, "--report", *flags))
+                model = read_model(kind, source, "--report", *flags)
                 new = len(self.revisions)+1
                 if not dry and new > self.limits["revisions"]:
                     raise ValueError("Session revision limit reached")

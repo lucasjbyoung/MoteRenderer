@@ -15,7 +15,7 @@ OUTPUT = ROOT / 'output/pdf/Mote-User-Guide.pdf'
 LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 SHOTS = {'Atelier','NativeFBX','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
-         'Motion','Progress','Compare','USDExport','Flag','MeshPLY','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
+         'Motion','Progress','Compare','USDExport','Flag','MeshPLY','Wavefront','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
 
 
 def chapters():

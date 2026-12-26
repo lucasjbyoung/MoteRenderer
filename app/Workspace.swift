@@ -428,9 +428,7 @@ final class Workspace: ObservableObject {
                 return
             }
             let nativeStage = Self.hasUSD && ["usd","usda","usdc"].contains(ext)
-            let size = (try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0
-            if (ModelImport.bridgeFormats[ext] != nil && !nativeStage) ||
-                (ext == "obj" && size > 32*1024*1024) {
+            if ModelImport.bridgeFormats[ext] != nil && !nativeStage {
                 importer = ModelImport(url:url,external:true)
                 return
             }

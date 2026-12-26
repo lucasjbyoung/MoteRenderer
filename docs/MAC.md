@@ -8,7 +8,8 @@ The [development app](../README.md) and the [optional package](INTERFACES.md#mac
 | --- | --- | --- |
 | CPU reference, Metal rendering and progressive preview | Yes | Yes |
 | Studio, Atelier, Inlay, Orbit, Jade, Motion, Particles, Plume and Tresses examples | Bundled | Bundled |
-| Mote snapshot, static 3DS, [FBX](INTERFACES.md#native-fbx), OBJ with MTL, glTF and GLB | Native readers | Same readers |
+| Mote snapshot, static 3DS, [FBX](INTERFACES.md#native-fbx), glTF and GLB | Native readers | Same readers |
+| [Wavefront OBJ with MTL](INTERFACES.md#obj-and-gltf-import) | Native streaming reader | Preview 24 opens large files directly. Optional Blender evaluation |
 | [Alembic polygon pose](INTERFACES.md#native-alembic) | Optional `make alembic` then `make WITH_ALEMBIC=1 app` | Preview 22 includes the reader. Blender remains optional for other caches |
 | [PLY and STL meshes](INTERFACES.md#native-ply-and-stl) | Included in `make app` | Native since Preview 23. Optional Blender evaluation |
 | [BLEND and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
@@ -105,7 +106,7 @@ python3 tests/mac_app.py --bundle build/portable/Mote.app --finder-print
 
 Repeat with the extracted app and add `--print-file "/path/to/Print.mote"` to use an exact copy of the enclosed example. Default fixture generation uses the bundled helper to freeze the original Print stage and removes the source assets before launch. The harness uses `open -n -W -a` with the selected bundle and a real document event. It checks the 1,000,000 m far plane, three embedded textures, render completion, menu action, blocked write before approval, successful export after approval and a reopened moved folder. It also compares the original file bytes.
 
-A targeted launch cannot establish the user's default. On the test Mac, launch the new app once, check **About Mote · Preview 23** in the Mote menu, quit it, double-click the file and check the menu again. If another version wins, use [Finder → Open With](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac) to select the current copy for this file. Keep a separate record of which version handled the double-click.
+A targeted launch cannot establish the user's default. On the test Mac, launch the new app once, check **About Mote · Preview 24** in the Mote menu, quit it, double-click the file and check the menu again. If another version wins, use [Finder → Open With](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac) to select the current copy for this file. Keep a separate record of which version handled the double-click.
 
 ## USD export check
 
@@ -118,12 +119,17 @@ Run `MOTE_CAPTURE=USDExport python3 tests/mac_app.py --bundle build/portable/Mot
 ```sh
 make app
 python3 tests/interfaces.py --polygons
+BLENDER=/unavailable python3 tests/interfaces.py --large-obj
+python3 fixtures/ripple.py build/mesh-examples
+BLENDER=/unavailable python3 tests/mac_app.py --wavefront build/mesh-examples/Ripple.obj
 python3 fixtures/spiral.py build/mesh-examples
 BLENDER=/unavailable python3 tests/mac_app.py --polygon build/mesh-examples/Spiral.ply
 BLENDER=/unavailable python3 tests/mac_app.py --polygon build/mesh-examples/Spiral.stl
 python3 bench/polygons.py
 make test-exchange
 ```
+
+Keep [Ripple.obj and its MTL](../fixtures/ripple.py) together. Confirm **Native OBJ**, 655,360 triangles, two materials, **Height Y** 1.2 m. Record **Import time** before choosing **Import Scene** and the first and repeat render times. Check the gold bands and teal flutes after saving and reopening a separate .mote. Reopen the OBJ, change the normals and cancel. The current document should survive unchanged. Capture the sheet with `MOTE_CAPTURE=Wavefront`. Verify the saved mesh and linear film against the CLI. See [the guide](https://moterenderer.com/guide/#wavefront).
 
 The two [Spiral files](../fixtures/spiral.py) have 15,360 triangles. Below the image and counts, check **Width X**, **Height Y** and **Depth Z** before choosing **Import Scene**. Height is 0.12 m for both. Change **Units** and check that the measurement changes even when the fitted camera keeps the vase centred. Reset, compare Flat and Smooth normals and match the two smooth renders. The exchange test independently writes both formats with a factory Blender instance. Supply `--bundle` to test a packaged app.
 

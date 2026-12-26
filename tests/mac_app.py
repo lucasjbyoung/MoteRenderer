@@ -77,7 +77,7 @@ def window(work):
     start = time.monotonic()
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
-    mesh_check = next((flag for flag in ("--alembic","--polygon","--flag") if flag in sys.argv),None)
+    mesh_check = next((flag for flag in ("--alembic","--polygon","--wavefront","--flag") if flag in sys.argv),None)
     if mesh_check:
         args.extend([mesh_check,Path(sys.argv[sys.argv.index(mesh_check)+1]).resolve(strict=True)])
     elif "--usd-export" in sys.argv:
@@ -129,9 +129,12 @@ def window(work):
         assert "Flag height 2 → 2.25 → 2 m PASS" in text
         print("Flag height 2 → 2.25 → 2 m PASS")
         return
-    if mesh_check=="--polygon":
-        assert "Native mesh dimensions, scale, smooth and render PASS" in text
-        expected=json.loads(subprocess.check_output([cli,"import-"+args[-1].suffix[1:].lower(),args[-1],"--normals","smooth"]))
+    if mesh_check in ("--polygon","--wavefront"):
+        wavefront=mesh_check=="--wavefront"
+        assert ("Native Wavefront preview and render PASS" if wavefront else
+                "Native mesh dimensions, scale, smooth and render PASS") in text
+        flags=[] if wavefront else ["--normals","smooth"]
+        expected=json.loads(subprocess.check_output([cli,"import-"+args[-1].suffix[1:].lower(),args[-1],*flags]))
         assert json.loads((work/"mesh.mote").read_bytes())["meshes"]==expected["meshes"]
         direct(work,"mesh",work/"mesh.mote",backend="metal",spp=32,seed=42,aovs="geometry")
         return
@@ -327,7 +330,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--region","--usd-export","--alembic","--polygon","--flag")):
+        if any(opt in sys.argv for opt in ("--region","--usd-export","--alembic","--polygon","--wavefront","--flag")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

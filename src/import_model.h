@@ -12,7 +12,7 @@ inline NSDictionary *convert(NSString *file,NSDictionary *settings,NSDictionary 
     if ([section isEqual:@"import_ply"]) return polygon::readPLY(model,cancelled);
     if ([section isEqual:@"import_stl"]) return polygon::readSTL(model,cancelled);
     if ([section isEqual:@"import_abc"]) return abc::read(model,cancelled);
-    if ([section isEqual:@"import_obj"]) return obj::Reader(model).read();
+    if ([section isEqual:@"import_obj"]) return obj::Reader(model).read(cancelled);
     return gltf::Reader(model).read();
 }
 }
