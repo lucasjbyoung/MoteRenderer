@@ -357,6 +357,12 @@ inline NSDictionary *controls() {
             @{@"properties":@{@"materials":@{@"contains":@{@"required":@[@"emission"]}}}}];
         schema[@"not"]=@{@"required":@[@"light",@"lights"]};
         NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432,@"max_scene_bytes":@(snapshotBytes)} mutableCopy];
+        result[@"export_scene"]=@{
+            @"format":@{@"type":@"string",@"enum":@[@"usda",@"usdc"],@"default":@"usda",
+                        @"description":@"Readable USD text or binary crate in a new scene folder."},
+            @"dry_run":@{@"type":@"boolean",@"default":@YES,@"description":@"Inspect the export plan without publishing files."},
+            @"allow_lossy":@{@"type":@"boolean",@"default":@NO,@"description":@"Accept listed approximations. Blocked features still prevent export."},
+            @"time":time};
         result[@"sequence"]=@{@"time":time,@"shutter":shutter,@"start":frame,@"end":frame,@"step":stride,
             @"limit":integer(1,100000,nil,@"Pause after this many newly completed frames. Omit for the full range.")};
         result[@"comparison"]=@{

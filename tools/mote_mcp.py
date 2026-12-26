@@ -76,7 +76,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "render_region", "sequence", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand")}, []),
+                          {"section": choice("all", "render", "render_region", "sequence", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand", "export_scene")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -105,6 +105,14 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                          "offset": integer(0, 2**31-1)}, ["job", "format"]),
     }
     dry = {"type":"boolean", "default":False}
+    if USD_CLI.is_file() or PORTABLE_USD.is_file():
+        specs["mote_export_scene"] = ("Preflight one evaluated USD frame from a frozen revision. "
+            "Defaults to strict dry_run. Set dry_run false to stage files for mote_export_file. "
+            "Only accept listed losses after user approval. No client filesystem paths.",
+            {**source, **schema["export_scene"]}, ["scene"])
+        specs["mote_export_file"] = ("Read an immutable export file by zero-based manifest index. "
+            "Decode base64, follow next until null and keep all files together.",
+            {"export":integer(1,32), "file":integer(0,2**31-1), "offset":integer(0,2**31-1)}, ["export","file"])
     preset_name = schema["preset"]["document"]["properties"]["name"]
     temporal = schema["sequence"]
     for key in ("mote_validate", "mote_render", "mote_inspect"):
@@ -478,6 +486,8 @@ class Server:
         self.revisions = {}
         self.tools = definitions(self.scenes, self.controls, self.textures, self.environments, "openpbr" in self.schema, self.schema["comparison"],
                                  self.schema, self.models, self.pngs, finishing)
+        self.exports = []
+        self.export_bytes = 0
         self.jobs = {}
         self.state = "new"
 
@@ -489,8 +499,60 @@ class Server:
         if not checked:
             cli("validate", path)
 
+    def export_scene(self, scene, args):
+        reader = USD_CLI if USD_CLI.is_file() else PORTABLE_USD
+        command = [reader, "export-scene", scene, "--format", args.get("format","usda")]
+        dry = args.get("dry_run", True)
+        if "time" in args:
+            command.extend(["--time", str(args["time"])])
+        if args.get("allow_lossy"):
+            command.append("--allow-lossy")
+        folder = self.folder / f"export-{len(self.exports)+1}"
+        if not dry:
+            if len(self.exports) >= 32:
+                raise ValueError("32 exports per session")
+            command.extend(["--output", folder])
+        env = None if reader == USD_CLI else {"PATH":"/usr/bin:/bin", "HOME":str(self.folder), "TMPDIR":str(self.folder)}
+        keep = False
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, env=env,
+                                    stdin=subprocess.DEVNULL, timeout=90)
+            if result.returncode:
+                raise ValueError(result.stderr.strip()[-512:] or "USD export failed")
+            report = json.loads(result.stdout)
+            report.update(scene=args["scene"], revision=args.get("revision",0))
+            if not dry:
+                files = [folder / name for name in report["files"]]
+                if not files or any(p.parent != folder or p.is_symlink() or not p.is_file() for p in files):
+                    raise ValueError("Invalid export manifest")
+                size = sum(p.stat().st_size for p in files)
+                if self.export_bytes + size > 256*1024*1024:
+                    raise ValueError("Session export limit is 256 MiB")
+                self.exports.append(files)
+                self.export_bytes += size
+                report.update(export=len(self.exports), bytes=size)
+                keep = True
+            return content(report)
+        finally:
+            if not dry and not keep:
+                shutil.rmtree(folder,ignore_errors=True)
+
     def call(self, name, args):
         validate(self.tools[name]["inputSchema"], args)
+        if name == "mote_export_file":
+            number, index, offset = args["export"], args["file"], args.get("offset",0)
+            if number > len(self.exports) or index >= len(self.exports[number-1]):
+                raise ValueError("Unknown export or file")
+            item = self.exports[number-1][index]
+            size = item.stat().st_size
+            if offset >= size:
+                raise ValueError("Offset outside exported file")
+            with item.open("rb") as stream:
+                stream.seek(offset)
+                block = stream.read(CHUNK)
+            end = offset + len(block)
+            return content(dict(name=item.name, offset=offset, size=size, next=end if end<size else None,
+                                base64=base64.b64encode(block).decode("ascii")))
         if name == "mote_preset":
             if "job" in args:
                 job = self.jobs.get(args["job"])
@@ -518,6 +580,8 @@ class Server:
             for key in ("render","render_region","sequence","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
+            if "mote_export_scene" in self.tools and section in ("all","export_scene"):
+                result["export_scene"] = self.schema["export_scene"]
             if "mote_finish" in self.tools and section in ("all","finish"):
                 result["finish"] = self.schema["finish"]
             return content(result)
@@ -536,6 +600,8 @@ class Server:
                 if self.revisions.get(rev, {}).get("scene") != label:
                     raise ValueError("Unknown revision for this scene")
                 scene = self.folder / f"revision-{rev}.mote"
+            if name == "mote_export_scene":
+                return self.export_scene(scene,args)
             if name == "mote_strand":
                 return content(json.loads(cli("strand",scene,"--instance",str(args["instance"]),
                                               "--primitive",str(args["primitive"]))))

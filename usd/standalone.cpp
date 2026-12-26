@@ -35,7 +35,21 @@ Snapshot loadStage(const char *path) {
     UsdImagingCreateSceneIndicesInfo info;
     info.stage=stage;
     auto indices=UsdImagingCreateSceneIndices(info);
-    auto scene=translate(indices.finalSceneIndex,160,120);
+    // Our interchange files author standard USD render settings. Keep the
+    // legacy film for unrelated stages without an explicit render product.
+    uint width=160,height=120;
+    std::string settingsPath;
+    if (stage->GetMetadata(TfToken("renderSettingsPrimPath"),&settingsPath) &&
+        settingsPath=="/Mote/Render") {
+        auto settings=stage->GetPrimAtPath(SdfPath(settingsPath));
+        GfVec2i size;
+        if (settings && settings.GetTypeName()==TfToken("RenderSettings") &&
+            settings.GetAttribute(TfToken("resolution")).Get(&size)) {
+            check(size[0]>0 && size[0]<=16384 && size[1]>0 && size[1]<=16384,"Invalid USD film");
+            width=uint(size[0]); height=uint(size[1]);
+        }
+    }
+    auto scene=translate(indices.finalSceneIndex,width,height);
     check(!zUp || scene.environment.pixels.size()<=1,"Textured domes require Y up");
     if (!zUp && units==1) return scene;
     check(scene.surfaces.program.empty(),"OpenPBR stages require Y up and metres");

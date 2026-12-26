@@ -120,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(withTitle:"Save Scene As…",action:#selector(saveScene),keyEquivalent:"S")
         file.addItem(.separator())
         file.addItem(withTitle:"Finish with Blender…",action:#selector(finish),keyEquivalent:"")
+        if Workspace.hasUSD { file.addItem(withTitle:"Export USD Scene…",action:#selector(exportUSD),keyEquivalent:"") }
         file.addItem(withTitle:"Export PNG…",action:#selector(png),keyEquivalent:"s")
         if MREngine.hasEXR() { file.addItem(withTitle:"Export OpenEXR…",action:#selector(exr),keyEquivalent:"e") }
         file.addItem(.separator())
@@ -204,6 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc func userGuide() { NSWorkspace.shared.open(Self.guideURL) }
     @objc func searchGuide() { NSWorkspace.shared.open(Self.guideSite) }
+    @objc func exportUSD() { model.exportUSD() }
     @objc func saveScene() { if model.source != nil { model.export(.mote) } }
     @objc func finish() { model.finishRender() }
     @objc func png() { if model.completed != nil { model.export(.png) } }

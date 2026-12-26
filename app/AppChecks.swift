@@ -1252,9 +1252,48 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.leaveView()
         try require(model.completed?.image === saved,"Field changed the render")
     }
+    func stageRoundTrip() async throws {
+        _ = try await finished("Studio")
+        model.live = false
+        model.edit { shot in
+            var materials = shot.materials
+            materials[1]["color"] = [0.04,0.32,0.75]
+            shot.scene["materials"] = materials
+            shot.scene["width"] = 480
+            shot.scene["height"] = 360
+        }
+        let revision = model.shot.revision
+        for ext in ["usda","usdc"] {
+            model.exportUSD()
+            guard let session = model.stageExport else { throw AppError("Missing USD export sheet") }
+            try await wait("USD preflight") { !session.busy && app.window.attachedSheet?.isVisible == true }
+            try require(session.ready && !session.allowLossy && session.format == "usda",session.issue ?? "USD strict preflight")
+            session.format = ext
+            if ext == "usdc" { try await settle(); try await mark("USDExport") }
+            let dir = folder.appendingPathComponent("USD copy " + ext)
+            session.run(in:model,to:dir)
+            try await wait("USD export") { !session.busy }
+            try require(model.lastExport == dir && model.stageExport == nil,session.issue ?? "USD export failed")
+            try await wait("dismiss USD export") { app.window.attachedSheet == nil }
+            try require(model.modified && model.shot.revision == revision,"USD export marked the Mote scene saved")
+            let reopened = try Workspace.read(dir.appendingPathComponent("Scene." + ext))
+            try MREngine.validate(reopened)
+            let copy = Shot(scene:reopened,options:Shot.defaults)
+            try require(copy.width == 480 && copy.height == 360 &&
+                        (copy.materials[1]["color"] as? [Double])?[2] == 0.75,"USD copy lost pending edits")
+        }
+        print("USD export strict preflight, edited frame and reopen PASS")
+    }
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
+            if CommandLine.arguments.contains("--usd-export") {
+                try await stageRoundTrip()
+                print("Mote app PASS")
+                fflush(stdout)
+                NSApp.terminate(nil)
+                return
+            }
             if CommandLine.arguments.contains("--region") {
                 model.open(Workspace.example("Solstice"))
                 let full = try await finished("Solstice")

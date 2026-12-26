@@ -36,6 +36,9 @@ private struct Header: View {
                         .disabled(type == .mote ? model.source == nil :
                                     model.completed == nil || (type == .exr && !MREngine.hasEXR()))
                 }
+                if Workspace.hasUSD {
+                    Button("USD scene…") { model.exportUSD() }.disabled(!model.canExportUSD)
+                }
             } label: {
                 HStack(spacing:7) {
                     Image(systemName:"square.and.arrow.up")
@@ -402,6 +405,7 @@ struct WorkspaceView: View {
             }
         }
         .ignoresSafeArea()
+        .sheet(item:$model.stageExport) { SceneExportSheet(model:model,session:$0) }
         .sheet(item:$model.finishing) { FinishSheet(session:$0) }
         .sheet(isPresented:$model.presetSheet) { PresetSheet(model:model) }
         .sheet(item:$model.importer,onDismiss:{

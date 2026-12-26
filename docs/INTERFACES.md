@@ -211,7 +211,7 @@ The native reader accepts up to 2 GiB of FBX, 262,144 placements, 4,096 material
 |---|---|
 | FBX | [Native](#native-fbx) in both builds |
 | BLEND, ABC, PLY, STL, USDZ | Optional Blender evaluation |
-| USD, USDA, USDC | Preview 19 and [USD builds](USD.md#portable-stage-reader) offer **Open with OpenUSD** and **Preview via Blender** up to 128 MiB per root layer. Larger roots are refused. The basic build still uses Blender |
+| USD, USDA, USDC | Preview 19 onward and [USD builds](USD.md#portable-stage-reader) offer **Open with OpenUSD** and **Preview via Blender** up to 128 MiB per root layer. Larger roots are refused. The basic build still uses Blender |
 | OBJ | Native OBJ/MTL up to 32 MiB of source data. Larger files go to Blender. The CLI can explicitly use either route |
 | 3DS, glTF, GLB | Existing native readers and their [documented budgets](#obj-and-gltf-import) |
 | C4D, MAX, archives | No reader. A RAR is a container. Mote does not extract archives |
@@ -749,6 +749,28 @@ The tests create their own scenes. The UI test needs a desktop and exits its own
 - **Sampling Passes** adds Mote Samples, Mote Luminance, Mote Variance and Mote Std Error to Blender final and batch. Choose 32-bit multilayer EXR to preserve values.
 - Enable **Geometry Passes** for the final or batch result. In Blender 5.3 choose Multi-Layer Image and 32-bit OpenEXR to preserve all six extra passes. Mote Depth uses metres, Mote Normal is in Blender XYZ, and Mote Instance, Material, Primitive and Light are scalar indices. Blender stores these channels as floats. Values above 2²⁴ are rejected. IDs refer to exported tables and material groups, independent of Blender pass indices. Viewport remains beauty-only.
 - Final and batch return full linear float RGBA to Combined, flipped to Blender row order. Final checks for cancellation while waiting. Blender controls the saved image. Viewport previews are pinhole, capped at 640 pixels on the long edge, with Reinhard followed by Blender viewport display conversion. No matched AgX preview. The adapter writes a full snapshot per submission, reuses a Metal worker across viewport edits and skips superseded results. [Window redraws](RESULTS.md#blender-viewport-presentation) can continue briefly after the worker completes. They reuse the display texture without rendering additional samples. New geometry rebuilds acceleration structures. Preview data crosses disk and CPU memory. No progressive viewport refinement or zero-copy texture sharing.
+
+## USD scene export
+
+Use the optional development CLI or the [portable helper](USD.md#portable-stage-reader). Both accept a .mote snapshot. Run once without `--output` for a version 1 JSON plan. Choose a **new** directory in an existing parent to write the files. Existing destinations are refused.
+
+```sh
+make build/mote-render build/mote-render-usd
+build/mote-render-usd export-scene fixtures/studio.mote
+build/mote-render-usd export-scene fixtures/studio.mote --format usdc --output build/copy-usdc
+build/mote-render-usd snapshot build/copy-usdc/Scene.usdc >build/reloaded.mote
+build/mote-render-usd export-scene fixtures/motion.mote --time 2.5
+python3 tools/mote_mcp.py --scene fixtures/studio.mote
+```
+
+With either helper available, call `mote_describe` with `{"section":"export_scene"}`. Try this workflow in the session above.
+
+1. Call `mote_export_scene` with `{"scene":"studio","format":"usdc"}`. Defaults are USDA, revision 0, `dry_run: true` and `allow_lossy: false`. Use a revision ID to include edits. Omit `time` for the saved frame. Only animated inputs accept a frame override.
+2. Check `ready`, `blocked`, `losses`, `notes`, counts and `files`. Blocked scenes require editing. If the user accepts specific losses, request `allow_lossy: true` or pass `--allow-lossy` on the CLI. See [conversion details](USD.md#static-scene-export).
+3. Repeat with the same scene, revision and options plus `"dry_run":false`. On success the result adds a numeric `export` ID and total `bytes`. The client cannot choose a server destination.
+4. For each index in `files`, call `mote_export_file`. For the first file of export 1 use `{"export":1,"file":0,"offset":0}`. Decode `base64`, append bytes and pass `next` as the next byte offset until null. Check `size`, preserve each `name` in a new client folder and move the entire folder together. Each page carries at most 48 KiB before encoding. Session storage expires at shutdown and is capped at 32 exports and 256 MiB in aggregate.
+
+The portable helper in the checkout also works without the full development USD CLI. The operator still builds the ordinary `build/mote-render` for the MCP server. The .mcpb launchers reuse that checkout.
 
 ## MCP
 

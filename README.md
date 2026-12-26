@@ -101,7 +101,17 @@ python3 tools/mote_mcp.py --scene build/Arcade.fbx
 
 Ask the agent to run `mote_import_scene` with `scene` set to `Arcade`, `enclosure` to `hide`, `lighting` to `daylight` and `dry_run` to true. Inspect the report, then apply the same settings with `dry_run` false and render the returned revision. The default session budget is 8 MiB per snapshot. Set `--max-scene-mib 128` at startup for larger trusted inputs.
 
-**[Portable USD import](docs/USD.md#portable-stage-reader)** in Preview 19 opens trusted .usd, .usda and .usdc stages directly. Keep layers and textures together. Choose **Open with OpenUSD** to freeze the supported scene at default time. The same reader works with `python3 tools/mote_mcp.py --scene fixtures/studio.usda` in a checkout built with `make app-portable-usd`. The dedicated development CLI takes precedence when installed. See [scene export plans](ROADMAP.md#scene-export-and-interchange).
+**[Portable USD import](docs/USD.md#portable-stage-reader)** in Preview 19 and later opens trusted .usd, .usda and .usdc stages directly. Keep layers and textures together. Choose **Open with OpenUSD** to freeze the supported scene at default time. The same reader works with `python3 tools/mote_mcp.py --scene fixtures/studio.usda` in a checkout built with `make app-portable-usd`. The dedicated development CLI takes precedence when installed.
+
+**[Export a USD scene](https://moterenderer.com/guide/#usd-export)** in Preview 20 with **File → Export USD Scene**. Choose USDA text or USDC binary for a separate copy of the current frame. Supported scenes include triangle meshes, a perspective camera, simple materials, relative PNG maps and rectangle lights. Keep the .mote master for animation. Review losses before export. Hair and fog block this first version.
+
+```sh
+make build/mote-render-usd
+build/mote-render-usd export-scene fixtures/studio.mote
+build/mote-render-usd export-scene fixtures/studio.mote --format usdc --output build/Studio-copy
+```
+
+With the USD helper in your checkout, ask your agent to run `mote_export_scene` on a named scene or revision, review the plan, repeat with `dry_run: false` and retrieve every file with `mote_export_file`. See [CLI and MCP examples](docs/INTERFACES.md#usd-scene-export) and [remaining formats](ROADMAP.md#scene-export-and-interchange).
 
 For the remaining [Blender import routes](docs/INTERFACES.md#blender-scene-import), Mote can preview **BLEND, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ** using a separately installed Blender. Choose **Load Preview** only for trusted sources. Select the camera, materials and lighting, then click **Import Scene**. **Normals → Source** retains split and smooth corner normals. Use **Flat** to inspect the underlying facets. **Preview** supplies a soft light. Choose **Source** to render supported area, sun and point lights and the World. **Mapped** keeps supported linked and packed colour images at source size. In layered builds, **OpenPBR** also maps supported Principled surfaces and roughness. Check the counts and warnings. On the [interior test](docs/RESULTS.md#source-images-and-principled-materials), Mapped was faster and closer to the reference. [Window glass and packed emission](docs/RESULTS.md#source-daylight-and-glazing) can now bring daylight and a photographed backdrop into an interior. This path evaluates a static mesh snapshot. It approximates complex shaders and lighting. Its output is a normal Mote scene, ready to render without Blender.
 

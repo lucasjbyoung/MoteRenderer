@@ -275,7 +275,11 @@ build/mote-render: build/ufbx.o $(CLI_SRC) $(PBR_DEPS)
 	mkdir -p build
 	$(CXX) $(FLAGS) $(PBR_FLAGS) src/cli.mm src/snapshot.mm src/renderer.mm build/ufbx.o $(PBR_SRC) -o $@ $(LIBS)
 
-build/mote-render-usd: build/ufbx.o $(CLI_SRC) $(if $(PBR_SRC),build/pbr-model.o) build/usd-standalone.o build/usd-translate.o build/usd-renderer.o
+build/usd-export.o: usd/export.mm $(CLI_SRC) $(PBR_DEPS)
+	mkdir -p build
+	$(CXX) $(USD_FLAGS) -fobjc-arc -c $< -o $@
+
+build/mote-render-usd: build/usd-export.o build/ufbx.o $(CLI_SRC) $(if $(PBR_SRC),build/pbr-model.o) build/usd-standalone.o build/usd-translate.o build/usd-renderer.o
 	$(CXX) $(FLAGS) $(PBR_FLAGS) -DMOTE_USD src/cli.mm src/snapshot.mm $(filter %.o,$^) -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS)
 
 BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender

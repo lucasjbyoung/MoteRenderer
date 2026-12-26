@@ -1,4 +1,5 @@
 """Exercise the packaged reader after relocation, including crate composition and MCP."""
+import base64
 import json
 import runpy
 from pathlib import Path
@@ -76,6 +77,14 @@ def serve(lab, layer, expected):
             assert c.wait(job)["state"] == "complete"
             assert c.read(job,"rgba") != (expected / "frame.rgba").read_bytes()
             assert c.read(job,"geom") == (expected / "frame.geom").read_bytes()
+            plan = c.call("export_scene", scene="Cobalt", revision=rev, format="usdc", dry_run=False)
+            page = c.call("export_file", export=plan["export"], file=0)
+            assert page["next"] is None and page["name"] == "Scene.usdc"
+            stage = lab / "portable.usdc"
+            stage.write_bytes(base64.b64decode(page["base64"], validate=True))
+            reader = lab / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
+            assert json.loads(run(reader, "snapshot", stage))["materials"][1]["color"] == change["value"]
+            print("Portable MCP export and reimport of edited revision PASS")
         finally:
             proc.stdin.close()
             proc.wait(timeout=15)

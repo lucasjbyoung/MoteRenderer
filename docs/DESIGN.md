@@ -2,11 +2,13 @@
 
 ## Portable interchange boundary
 
-Keep OpenUSD outside the app address space. The portable target uses the same UsdImaging translation and v1 snapshot writer as the standalone CLI. It only accepts the snapshot command. Resolve the explicitly indexed schema data relative to the executable. Bind each non-system load command to a sibling in Frameworks and remove build-machine runpaths. The app supplies a temporary working directory and a clean environment. No host SDK paths cross this boundary. Treat stages as trusted because composition follows assets and a root-size check does not bound the composed scene.
+Keep OpenUSD outside the app address space. The portable target uses the same UsdImaging translation and v1 snapshot writer as the standalone CLI. The two entry points are `snapshot` and `export-scene`. Resolve the explicitly indexed schema data relative to the executable. Bind each non-system load command to a sibling in Frameworks and remove build-machine runpaths. The app supplies a temporary working directory and a clean environment. No host SDK paths cross this boundary. Treat stages as trusted because composition follows assets and a root-size check does not bound the composed scene.
 
 Attach conversion wall time to the accepted document in memory and copy it into each submitted frame. A cancelled preview or failed replacement leaves the previous value intact. The model sheet measures decode before preview. Cached variants retain the original conversion time. USD includes helper launch and JSON decode. Rendering totals, presets, saved documents and scene history exclude this diagnostic.
 
-[Scene export](../ROADMAP.md#scene-export-and-interchange) will use the evaluated snapshot as its source and validate the result through readers. A round trip can establish fidelity only for the agreed subset of each format.
+[Static scene export](USD.md#static-scene-export) freezes the edited shot when the panel opens. This prevents a stale completed render from selecting the frame or materials. Each invocation rebuilds the plan from the snapshot, including export after consent. USDA and USDC share one authored layer and the same import checks. Stage assets together in a private sibling directory and publish the whole directory with an exclusive rename. The MCP server chooses its own private destination and hands out file indices. No sampling, Metal buffer layouts or host APIs change.
+
+Check [raw frame fidelity](RESULTS.md#static-usd-scene-export) separately from structural checks. Shared placements can acquire new mesh or material IDs during translation. Compare depth and normals before comparing local identifiers. Keep direct validation with a second reader because matching two Mote paths alone can hide common errors.
 
 ## Provisional choice
 

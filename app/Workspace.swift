@@ -151,6 +151,18 @@ final class Workspace: ObservableObject {
     @Published private(set) var shot = Shot(scene:[:],options:Shot.defaults)
     @Published private(set) var triangleCount = 0
     @Published private(set) var segmentCount = 0
+    @Published var stageExport: SceneExport?
+    var canExportUSD: Bool {
+        Self.hasUSD && source != nil && !saving && !loading && !checkingFog && surfaceDraft == nil &&
+        !exploring && stageExport == nil && importer == nil && finishing == nil
+    }
+    func exportUSD() {
+        guard canExportUSD else { return }
+        let session = SceneExport(shot,title:title)
+        stageExport = session
+        session.run(in:self)
+    }
+    func setExportBusy(_ busy:Bool) { saving = busy }
     @Published var finishing: FinishSession?
     var canFinish: Bool { completed != nil && !saving && !loading && !rendering && finishing == nil }
     func finishRender() {
@@ -298,7 +310,7 @@ final class Workspace: ObservableObject {
     private var viewport: MRViewport?
     var updateCanRestart: Bool {
         !rendering && !loading && !saving && !modified && !renderingView && !exploring &&
-        surfaceDraft == nil && importer == nil && finishing == nil && !presetSheet && !savingPreset &&
+        surfaceDraft == nil && importer == nil && finishing == nil && stageExport == nil && !presetSheet && !savingPreset &&
         documentWindow?.attachedSheet == nil && !liveEditPending
     }
     private var liveEditPending: Bool { pending != nil && pending?.isCancelled == false && !rendering }
@@ -498,6 +510,17 @@ final class Workspace: ObservableObject {
         }
     }
 
+    static func isolateUSD(_ task:Process,in folder:URL) {
+        let fm = FileManager.default
+        if let resources = Bundle.main.resourceURL,
+           fm.fileExists(atPath:resources.appendingPathComponent("OpenUSD/plugInfo.json").path) {
+            // A packaged reader must not inherit host plug-ins or library overrides.
+            task.currentDirectoryURL = folder
+            task.environment = ["PATH":"/usr/bin:/bin", "HOME":folder.path, "TMPDIR":folder.path]
+            task.standardInput = FileHandle.nullDevice
+        }
+    }
+
     static func read(_ url: URL) throws -> Record {
         let fm = FileManager.default
         let limit = Int(MREngine.snapshotLimit)
@@ -514,13 +537,7 @@ final class Workspace: ObservableObject {
             let out = try FileHandle(forWritingTo:file), err = try FileHandle(forWritingTo:log)
             let task = Process()
             task.executableURL = usd
-            if let resources = Bundle.main.resourceURL,
-               fm.fileExists(atPath:resources.appendingPathComponent("OpenUSD/plugInfo.json").path) {
-                // A packaged reader must not inherit host plug-ins or library overrides.
-                task.currentDirectoryURL = folder
-                task.environment = ["PATH":"/usr/bin:/bin", "HOME":folder.path, "TMPDIR":folder.path]
-                task.standardInput = FileHandle.nullDevice
-            }
+            isolateUSD(task,in:folder)
             task.arguments = ["snapshot",url.path]
             task.standardOutput = out; task.standardError = err
             try task.run(); task.waitUntilExit()

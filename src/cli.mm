@@ -22,6 +22,7 @@ namespace mote {
 Snapshot loadSnapshot(const char *);
 #ifdef MOTE_USD
 Snapshot loadStage(const char *);
+int exportStage(int,const char *const *);
 void writeSnapshot(const Snapshot &);
 #endif
 }
@@ -71,6 +72,8 @@ mote-render render SCENE --output NEW_DIRECTORY [--preset BUILTIN_OR_FILE] [--sc
     [--filter box|tent|gaussian] [--filter-radius 0..4000] [--seed-mode locked|per_frame]
     [--depth 1..64] [--roulette 1..65] [--sampler stratified|independent]
 Defaults: metal, 32 spp, seed 42, images. Resolution overrides preserve the authored frustum.
+Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc] [--time FRAME]
+    [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
 Optional USD build: mote-render-usd snapshot STAGE.usd (write snapshot v1 JSON to stdout))";
 
 static uint number(const std::string &s) {
@@ -314,6 +317,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         return (NSDictionary *)copy;
     };
 #ifdef MOTE_USD
+    if (action=="export-scene") return exportStage(argc,argv);
     if (action=="snapshot" && argc==3) {
         auto ext=fs::path(argv[2]).extension();
         check(ext==".usd" || ext==".usda" || ext==".usdc","Expected USD stage");

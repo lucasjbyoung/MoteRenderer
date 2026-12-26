@@ -12,7 +12,8 @@ The [development app](../README.md) and the [optional package](INTERFACES.md#mac
 | [BLEND, ABC, PLY, STL and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
 | [Linear strands](INTERFACES.md#groom-import-and-picking), width edits, source IDs and root UVs | Native, optional OpenUSD or Blender Poly hair | Native, packaged OpenUSD or separately installed Blender |
 | [Hair material](INTERFACES.md#hair-material), pigment, dye, roughness, cuticle, IOR, absorption and undo | CPU and Metal | CPU and Metal |
-| Direct stage loading for trusted USD, USDA and USDC | `make app-usd` with local SDK or [`make app-portable-usd`](USD.md#portable-stage-reader) | Separate reader bundled in private Preview 19. The Sparkle rehearsal remains separate |
+| Direct stage loading for trusted USD, USDA and USDC | `make app-usd` with local SDK or [`make app-portable-usd`](USD.md#portable-stage-reader) | Separate reader since private Preview 19. The Sparkle rehearsal remains separate |
+| [Export USDA or USDC](USD.md#static-scene-export) | `make app-usd` or `make app-portable-usd` | Private Preview 20, one evaluated frame |
 | OpenPBR and supported MaterialX graphs | Optional layered build | Excluded |
 | PNG, linear RGBA32F, geometry and sampling data | Yes | Yes |
 | OpenEXR including geometry or sampling channels | Optional local libraries | Excluded |
@@ -91,6 +92,12 @@ The disposable clients use random identifiers and temporary keys. Never ship the
 
 Use the [separate SDK and relocation tests](USD.md#portable-stage-reader). On a visible desktop, run `python3 tests/mac_app.py --bundle /path/to/Mote.app` on the private candidate and the extracted app. The original `fixtures/studio.usda` and its binary crate must render identically. The `Cobalt.usd` test layer in [the regression](../tests/portable_usd.py) changes only the pyramid material. Use **Open with OpenUSD** for all three files and compare the orange and blue pyramid. Preserve the layer and crate together. Reopen a saved .mote with the layers absent. Verify **Import time** under the elapsed timer, including on repeat renders. No external Blender, development libraries or host USD plug-ins should be loaded.
 
+## USD export check
+
+In a USD build, open **File → Export USD Scene** with a dirty shot. The action is available before a new render. In Explore, commit the camera first. Export a copy into a new folder, confirm the document is still dirty and reopen the exported layer from a moved folder. Try a mapped scene requiring consent and Reeds for a hard stop. Check that a cancelled picker leaves the sheet usable. [Guide task](https://moterenderer.com/guide/#usd-export) on page 20.
+
+Run `MOTE_CAPTURE=USDExport python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export` to capture the real Studio sheet and test both encodings at 480 × 360 after edits. This supplies test destinations directly. Exercise the native name and location picker separately. Repeat the window check and [file comparisons](USD.md#static-scene-export) on the extracted candidate.
+
 ## Native FBX check
 
 Look for **Import time** in the top right of the preview. After importing, click the elapsed time in the status bar and check the same value in the report. Generate the original guide scene with `python3 fixtures/arcade.py build/Arcade.fbx`. Run `BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx` after building the app. The importer starts directly. Check Keep, Hide, restoration, Daylight, Import Scene and stable IDs against the CLI. Include `Contents/Resources/ufbx.txt` in the signed bundle. The large commercial test remains private.
@@ -99,7 +106,7 @@ Look for **Import time** in the top right of the preview. After importing, click
 
 [User Guide](USER_GUIDE.md) is the single authoring source for the [searchable guide](https://moterenderer.com/guide/) and PDF. Update affected steps, captions and edition date with every user-facing change. The comment below each heading holds a permanent fragment, category, capture name and alt text. Maintain the original fixture allowlist in [the builder](../tools/guide.py). Use three numbered steps and a tip for illustrated topics. For agent or host pages use a reference tag, subheadings, paragraphs, code blocks and a closing tip. Check long headings and page breaks when extending the current layout.
 
-1. On a visible Mac with the optional documentation tools in [dependencies](DEPENDENCIES.md), run `make guide-captures`. This runs the isolated app test with window captures. Keep private scenes and user settings out of the images. Review the selected screenshots in `build/app-captures`.
+1. On a visible Mac with the [headless USD SDK](USD.md#reproduce-locally) and optional documentation tools in [dependencies](DEPENDENCIES.md), run `make guide-captures`. This runs the isolated app test with window captures, the native FBX check and the [USD export sheet](#usd-export-check). Keep private scenes and user settings out of the images. Review the selected screenshots in `build/app-captures`.
 2. Rebuild source launchers with `python3 tools/mcp_bundles.py`. Verify the manifests and use `make guide` then `make check-release-guide`. Inspect every page with Poppler, check links and exercise the app. The bundle picks up `output/pdf/Mote-User-Guide.pdf` before signing. The PDF is tracked in Git so a clean build always includes it. No guide toolchain or download is required to compile. Confirm the PDF in the extracted signed bundle.
 3. Refresh the separate website checkout with `python3 tools/guide.py` there, pointing at the renderer’s `build/guide` when necessary. Check the hashes, desktop and mobile search, deep links, PDF and the deployed revision. Commit the reviewed PDF, guide source, digest record and the two MCPB files to the renderer repository. Keep raw captures and the app private.
 

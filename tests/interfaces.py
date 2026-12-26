@@ -1263,7 +1263,12 @@ def mcp():
             c.send("notifications/initialized", notify=True)
             assert c.send("ping") == {}
             tools = {t["name"]:t for t in c.send("tools/list")["tools"]}
-            assert len(tools) == 16+int("mote_materialx" in tools)
+            available = (ROOT/"build/mote-render-usd").is_file() or (ROOT/"build/portable/Mote.app/Contents/MacOS/mote-render-usd").is_file()
+            assert len(tools) == 16+int("mote_materialx" in tools)+2*available
+            for tool in ("mote_export_scene","mote_export_file"):
+                assert (tool in tools) == available
+            if available:
+                assert c.call("describe",section="export_scene")["export_scene"] == json.loads(command("schema"))["export_scene"]
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
             assert "mote_finish" not in tools
@@ -1442,6 +1447,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     two = render("two", scene=multi)
     assert sum(array("f", two)[2::4]) > 1.2*sum(array("f", gpu)[2::4])
     if "--usd" in sys.argv:
+        import usd_export
+        export_folder = work / "usd-export"
+        export_folder.mkdir()
+        usd_export.test(export_folder, usd_export.USD)
+        usd_export.agent(export_folder, STUDIO)
         stage = render("usd", program=ROOT / "build/mote-render-usd", scene=ROOT / "fixtures/studio.usda")
         compare(gpu, stage, "Snapshot / OpenUSD")
         pair_usd = render("usd-pair", program=ROOT / "build/mote-render-usd", scene=ROOT / "fixtures/two-lights.usda")

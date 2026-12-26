@@ -4,7 +4,7 @@ For [Blender-assisted USD, USDA, USDC and USDZ import](INTERFACES.md#blender-sce
 
 ## Portable stage reader
 
-Private Preview 19 includes a separate arm64 reader. From the checkout, use Xcode, Ninja and CMake with the [pinned archives and notices](DEPENDENCIES.md). The SDK is local to `build/sdk/portable`. The separate upstream headless SDK below supplies `usdcat` **only for writing test fixtures**.
+Private Preview 19 introduced a separate arm64 reader. Preview 20 adds export in the same helper. From the checkout, use Xcode, Ninja and CMake with the [pinned archives and notices](DEPENDENCIES.md). The SDK is local to `build/sdk/portable`. The separate upstream headless SDK below supplies `usdcat` **only for writing test fixtures**.
 
 ```sh
 bash usd/build-portable.sh
@@ -18,11 +18,29 @@ python3 tools/mote_mcp.py --scene fixtures/studio.usda
 
 The reader is staged by `tools/bundle_usd.py`. The private build disables OpenUSD's environment plug-in path during compilation of the plug library. This is necessary because it reads paths before the helper's main function runs. Only data for linked libraries is listed in the packaged index. The standard developer SDK and host builds keep their original search rules.
 
-The MCP server tries `build/mote-render-usd` first, then the checkout's portable reader. Clients see a frozen `usd_snapshot` and the usual inspect, edit, render and output tools. They cannot open new file paths or author layers. Use a trusted stage with a supported camera, light and material. App and portable helper cap the regular root file at 128 MiB and the encoded scene at 256 MiB. MCP also applies its session limit. USD may read much more through references. This is **not a sandbox**.
+The MCP server tries `build/mote-render-usd` first, then the checkout's portable reader. Clients see a frozen `usd_snapshot` and the usual inspect, edit, render and output tools. They can [export a copy](INTERFACES.md#usd-scene-export) to session storage. They cannot choose arbitrary file paths or edit source layers. Use a trusted stage with a supported camera, light and material. App and portable helper cap the regular root file at 128 MiB and the encoded scene at 256 MiB. MCP also applies its session limit. USD may read much more through references. This is **not a sandbox**.
 
 Choose **Open with OpenUSD** to evaluate the default time of USD, USDA or USDC with the standalone translator below. Keep relative dependencies beside the stage. Broken layer composition aborts the import. Direct USD does not use the model preview sheet. Click the elapsed time after rendering to see import time including process launch and snapshot decoding. Save a .mote copy to retain the translated scene without the source layers. Layer structure, variants, time samples and DCC-specific shader graphs are not preserved. The private reader excludes the optional MaterialX and EXR builds. USDZ still needs Blender.
 
 `make app` and `make app-usd` keep their existing destinations. The portable target stages a copy in `build/portable/Mote.app`. Use a clean checkout with `MACOSX_DEPLOYMENT_TARGET=15.0` and `HAVE_EXR=no` for the portable parent app. Rebuild the SDK cache when changing the toolchain or pins. Before distribution verify both the parent and the reader. Run `python3 tests/portable_usd.py /path/to/Mote.app` on a relocated copy. Sign libraries first, then the reader, then the parent. No shipping binaries in Git.
+
+## Static scene export
+
+`usd/export.mm` takes one validated Mote snapshot, evaluating animation at the specified frame or saved playhead. It writes a Y-up, metre-based stage with a default prim, reuses mesh definitions through internal references and binds UsdPreviewSurface materials per placement. Both encodings go through Sdf. A write stages the layer and its relative PNGs in a temporary sibling folder, reopens through the standalone translator, checks placement count, rectangle light count and resolution, then publishes only to a new directory. Preflight reports conversion choices. Disk, size, parsing and composition failures can still prevent a write.
+
+- Supports indexed triangles, reflected transforms, face-varying normals and UVs, diffuse and metal, single-tile colour, roughness and tangent normal maps, rectangular lights and a constant dome. Mote ray visibility uses custom primvars. External renderers can ignore them. Imported references may expand to distinct mesh and material IDs.
+- Reconstructs a perspective gate and pupil with a 50 mm lens. Carries shift, focus, clip range and RenderSettings resolution. The standalone reader honours resolution for the authored `/Mote/Render` settings path and keeps its existing 160 × 120 default for other stages. An unlimited far distance becomes 1,000,000 m. Original lens metadata, animation, shutter samples, source graph, simulation caches, render quality and edit history stay outside the export.
+- Review `losses` before opting into approximations such as 8-bit texture rounding, filter changes, mask changes, omitted hidden placements or opaque glass tint. `blocked` always wins. Unsupported content includes curves, analytic primitives, layered surfaces, fog, mesh emission, displacement, refinement, HDR skies, UDIMs and non-rectangle explicit lights.
+- Limits include 65,536 visible placements, 1,048,576 texture pixels total and 128 MiB each for layer text and output layer. Large shared meshes may consume considerably more memory when reopened. Save the editable master separately.
+
+```sh
+make test-cli-usd
+python3 tests/usd_export.py --blender
+python3 tests/usd_export.py build/portable/Mote.app/Contents/MacOS/mote-render-usd
+python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export
+```
+
+The [regression](../tests/usd_export.py) also requires the headless SDK's `usdchecker`, development CLI and Metal. Only the optional `--blender` check requires Blender. [Results](RESULTS.md#static-usd-scene-export) distinguish strict pixel tests from independent geometry inspection. See [commands and MCP](INTERFACES.md#usd-scene-export).
 
 ## Reproduce locally
 

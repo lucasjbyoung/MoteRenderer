@@ -1,0 +1,157 @@
+import SwiftUI
+
+// The sheet owns a snapshot of the current edit, independent of the completed film.
+final class SceneExport: ObservableObject, Identifiable {
+    let title: String
+    let scene: Record
+    @Published var format = "usda"
+    @Published var allowLossy = false
+    @Published private(set) var report: Record?
+    @Published private(set) var issue: String?
+    @Published private(set) var busy = false
+
+    init(_ shot: Shot, title: String) {
+        self.title = title
+        scene = shot.scene
+    }
+    var losses: [String] { report?["losses"] as? [String] ?? [] }
+    var blocked: [String] { report?["blocked"] as? [String] ?? [] }
+    var ready: Bool { report != nil && blocked.isEmpty && (losses.isEmpty || allowLossy) && !busy }
+
+    func run(in model: Workspace, to url: URL? = nil) {
+        guard !busy, url == nil || ready else { return }
+        if let url, url.resolvingSymlinksInPath().path.hasPrefix(Bundle.main.bundlePath + "/") {
+            issue = "Choose a location outside the Mote app."
+            return
+        }
+        busy = true
+        issue = nil
+        if url != nil { model.setExportBusy(true) }
+        let doc = scene, choice = format, accept = allowLossy
+        DispatchQueue.global(qos:.userInitiated).async {
+            let result = Result { try Self.convert(doc,format:choice,accept:accept,to:url) }
+            DispatchQueue.main.async { [self] in
+                busy = false
+                if url != nil { model.setExportBusy(false) }
+                guard self === model.stageExport else { return }
+                switch result {
+                case .success(let plan):
+                    report = plan
+                    if let url {
+                        model.lastExport = url
+                        model.stageExport = nil
+                    }
+                case .failure(let failure): issue = failure.localizedDescription
+                }
+            }
+        }
+    }
+    private static func convert(_ doc:Record,format:String,accept:Bool,to url:URL?) throws -> Record {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at:temp,withIntermediateDirectories:false)
+        defer { try? fm.removeItem(at:temp) }
+        let input = temp.appendingPathComponent("input.mote")
+        try Workspace.write(type:.mote,doc:doc,image:nil,to:input)
+        let plan = temp.appendingPathComponent("plan.json"), log = temp.appendingPathComponent("log")
+        try Data().write(to:plan)
+        try Data().write(to:log)
+        let out = try FileHandle(forWritingTo:plan), err = try FileHandle(forWritingTo:log)
+        let process = Process()
+        process.executableURL = Workspace.usd
+        var args = ["export-scene",input.path,"--format",format]
+        if accept { args.append("--allow-lossy") }
+        if let url { args += ["--output",url.path] }
+        process.arguments = args
+        Workspace.isolateUSD(process,in:temp)
+        process.standardOutput = out
+        process.standardError = err
+        try process.run()
+        process.waitUntilExit()
+        try out.close()
+        try err.close()
+        guard process.terminationStatus == 0 else {
+            let reason = try String(contentsOf:log,encoding:.utf8).trimmingCharacters(in:.whitespacesAndNewlines)
+            throw AppError(reason.isEmpty ? "Could not export the scene." : String(reason.suffix(512)))
+        }
+        guard let summary = try JSONSerialization.jsonObject(with:Data(contentsOf:plan)) as? Record,
+              summary["version"] as? Int == 1, summary["format"] as? String == format else {
+            throw AppError("The USD helper returned an invalid export report.")
+        }
+        return summary
+    }
+}
+
+struct SceneExportSheet: View {
+    @ObservedObject var model: Workspace
+    @ObservedObject var session: SceneExport
+    private func chooseFolder() {
+        let panel = NSSavePanel()
+        panel.title = "Export USD scene"
+        panel.prompt = "Export"
+        panel.message = "Choose a name for a new folder. Existing folders are never replaced."
+        panel.nameFieldStringValue = session.title + " – USD"
+        if panel.runModal() == .OK, let url = panel.url { session.run(in:model,to:url) }
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:12) {
+                Image(systemName:"cube.transparent").font(.system(size:22)).foregroundStyle(Theme.accent)
+                    .frame(width:38,height:38).background(Theme.selected,in:RoundedRectangle(cornerRadius:10))
+                VStack(alignment:.leading,spacing:3) {
+                    Text("Export USD scene").font(.system(size:16,weight:.semibold))
+                    Text(session.title).font(Theme.label).foregroundStyle(Theme.subtle).lineLimit(1)
+                }
+                Spacer()
+                if session.busy { ProgressView().controlSize(.small) }
+            }.padding(20).background(Theme.bar)
+            Rule()
+            VStack(alignment:.leading,spacing:16) {
+                Picker("Format",selection:$session.format) {
+                    Text("USDA · Text").tag("usda")
+                    Text("USDC · Binary").tag("usdc")
+                }.pickerStyle(.segmented).labelsHidden().disabled(session.busy)
+                if let report = session.report {
+                    HStack(spacing:0) {
+                        ForEach(["meshes","instances","materials","lights"],id:\.self) { key in
+                            VStack(spacing:4) {
+                                Text(String(report[key] as? Int ?? 0)).font(.system(size:18,weight:.medium)).monospacedDigit()
+                                Text(key.capitalized).font(Theme.label).foregroundStyle(Theme.subtle)
+                            }.frame(maxWidth:.infinity)
+                        }
+                    }.padding(.vertical,13).background(Theme.field,in:RoundedRectangle(cornerRadius:9))
+                    let maps = (report["files"] as? [String] ?? []).count - 1
+                    let frame = (report["time"] as? NSNumber).map { " · Frame " + $0.stringValue } ?? ""
+                    Label("Scene.\(session.format) · \(maps) PNG maps" + frame,systemImage:"folder")
+                        .font(Theme.label).foregroundStyle(Theme.accent)
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:9) {
+                            ForEach(session.blocked + session.losses,id:\.self) { message in
+                                Label(message,systemImage:"exclamationmark.triangle").foregroundStyle(Theme.gold)
+                            }
+                            ForEach(report["notes"] as? [String] ?? [],id:\.self) { note in
+                                Label(note,systemImage:"info.circle").foregroundStyle(Theme.subtle)
+                            }
+                        }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
+                    }.frame(height:124)
+                    if !session.losses.isEmpty && session.blocked.isEmpty {
+                        Toggle("Accept the listed changes for this copy",isOn:$session.allowLossy).disabled(session.busy)
+                    }
+                } else if session.issue == nil {
+                    Text("Checking the current scene…").frame(height:100)
+                }
+                if let issue = session.issue { Text(issue).foregroundStyle(Theme.gold).lineLimit(4) }
+            }.font(Theme.body).padding(20)
+            Rule()
+            HStack {
+                if !session.blocked.isEmpty { Text("Cannot export this scene").foregroundStyle(Theme.gold) }
+                else if session.ready { Label("Ready to export",systemImage:"checkmark.circle").foregroundStyle(Theme.green) }
+                Spacer()
+                Button("Cancel") { model.stageExport = nil }.keyboardShortcut(.cancelAction).disabled(model.saving)
+                Button("Export Folder…",action:chooseFolder).keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent).disabled(!session.ready)
+            }.padding(16).background(Theme.bar)
+        }.frame(width:490).background(Theme.base).foregroundStyle(Theme.text)
+            .interactiveDismissDisabled(model.saving)
+    }
+}

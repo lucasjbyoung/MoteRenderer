@@ -48,7 +48,9 @@ def window(work):
     start = time.monotonic()
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
-    if "--exchange" in sys.argv:
+    if "--usd-export" in sys.argv:
+        args.extend(["--usd-export",studio])
+    elif "--exchange" in sys.argv:
         args.extend(["--exchange",Path(sys.argv[sys.argv.index("--exchange")+1]).resolve(strict=True)])
     elif "--field" in sys.argv:
         subprocess.run([sys.executable,root/"fixtures/interchange.py",work,"--field"],check=True)
@@ -90,6 +92,9 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
+    if "--usd-export" in sys.argv:
+        assert "USD export strict preflight, edited frame and reopen PASS" in text
+        return
     if "--exchange" not in sys.argv and "--field" not in sys.argv:
         assert "Region drag, resize, undo, raw replay, detail, live and cancellation PASS" in text
         scene = bundle/"Contents/Resources/Examples/Solstice.mote"
@@ -269,7 +274,7 @@ def run():
     with tempfile.TemporaryDirectory(prefix="mote-app-", dir=root/"build") as tmp:
         work = Path(tmp)
         window(work)
-        if "--region" in sys.argv:
+        if "--region" in sys.argv or "--usd-export" in sys.argv:
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

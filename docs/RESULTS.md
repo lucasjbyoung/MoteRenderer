@@ -2298,4 +2298,30 @@ Source `f5fd3c4` and guide site `9fd9477`. The extracted, notarised app passed t
 
 Repeated relocation, composition and MCP checks on the extracted app. Moved the source layers after exporting a Cobalt snapshot from the packaged helper. Reopening the snapshot with the portable CLI reproduced the development render's linear colour, geometry and PNG at 32 spp. Verified all six third-party reader licence and notice files byte for byte and checked the relocated library metadata.
 
-All 17 guide site tests passed. The live HTML, PDF and 18 images matched the local edition after deployment. Verified search for import time and direct USD, keyboard navigation and deep links at 1400, 390 and 320 px. The public PDF matched the one embedded in the app. Taildrop reported successful transfer of the 33,838,476-byte private ZIP to the paired Mac. Opening and measuring Preview 19 on the 8 GiB Air remains a separate check.
+All 17 guide site tests passed. The live HTML, PDF and 18 images matched the local edition after deployment. Verified search for import time and direct USD, keyboard navigation and deep links at 1400, 390 and 320 px. The public PDF matched the one embedded in the app. Taildrop reported successful transfer of the 33,838,476-byte private ZIP to the paired Mac. The tester subsequently confirmed all four Preview 19 checks passed on the 8 GiB M2 Air, including the binary layer, blue override, saved copy and FBX timing display. No new Air timings were provided.
+
+## Static USD scene export
+
+26 December 2026 · Preview 20 · Apple M5 Max, 128 GiB, macOS 27.4 (26D5036g), Xcode 27.3, CMake 4.5.2, Ninja 1.13.2, Python 3.13.12. See [scene subset](USD.md#static-scene-export), [CLI and agent workflow](INTERFACES.md#usd-scene-export) and the [app check](MAC.md#usd-export-check). Existing OpenUSD and system zlib. No new third-party library.
+
+### Correctness and timing
+
+`make -j4 test-cli-usd` measured a fresh development CLI process per export, including validation, writing the layer and reimport before publication. Single wall times during concurrent build and window checks. Excludes usdchecker and render time. These small fixtures do not establish production throughput.
+
+| Scene | Film | USDA ms | USDA bytes | USDC ms | USDC bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Studio, two meshes | 160 × 120 | 374.25 | 3,319 | 623.78 | 3,134 |
+| Clay, frozen from studio.usda | 160 × 120 | 377.12 | 3,330 | 734.61 | 3,134 |
+| Third placement, reflected | 192 × 144 | 418.02 | 3,800 | 1,079.93 | 3,392 |
+
+- Moved each directory, ran `usdchecker`, reopened through the standalone translator and rendered Metal, 8 spp, seed 42. Linear RGBA32F was byte-identical on all six cases. Studio and Clay matched complete geometry buffers. For a shared placement with negative X scale, disabled shadow visibility, shifted camera and clip planes, depth and normals matched pixel for pixel. Reimport expands references so snapshot-local IDs can differ.
+- An earlier candidate matched Studio but changed 2,848 Clay depth samples by up to 2.86 × 10⁻⁶ m. The PNG was identical. The gate from the USD camera differed from the native literal by one float step. SIMD normalisation produced a vertical basis of 0.99999994. Dividing the axis by the same length used for the aperture fixes this case. Both camera encodings now require exact comparisons. No tolerance changed.
+- `python3 tests/usd_export.py --blender` also read both mirrored copies via stock Blender 5.3.1 in isolated processes. Three meshes, fourteen triangles, two materials and identical imported snapshots across encodings. Camera eye, rectangle centre, half-edges and emitted RGB were within 0.000002 of source after axis conversion. The tolerance covers single-precision conversion at the fixture's scale. This check does not compare Blender shading or film gate conventions.
+- Evaluated motion at frame 2.5, checked strict defaults, rejected duplicate flags, existing output, missing maps and unsupported curves. A moved three-map Print fixture retained mesh and material records. Reopened texels differed by at most half an 8-bit step plus float roundoff after explicit consent. The exported folder omits source graphs, motion, render controls and undo history.
+- MCP tested discovery, schema, invalid requests, dry runs, edits, USDC readback, a 200-placement paged USDA transfer, strict loss refusal and all four files of the approved mapped export. The portable-only session deleted the original layers and re-exported a revised material. The app test changed colour and film to 480 × 360, opened the sheet, exported both encodings without another render and verified pending edits stayed dirty. Automated destinations bypass the native save panel.
+
+### Preview 20 checks
+
+- `make -j5 test`, `make test-app`, `make test-exchange`, `make -j4 test-viewer` and `make -j5 test-record` including headless USD passed. Checked the sphere and room PNGs, 160 × 120 half-float RGB room EXR, real Metal viewport commands and edits. The ten CLI half vs usdrecord float comparisons gave relative linear RGB L2 from 0.00019837 to 0.00021261.
+- Built a separate arm64 tree with `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app`, `make app-portable-usd` and `make HAVE_EXR=no check-release-guide`. Portable app excludes EXR, layered OpenPBR and updates. Tested on macOS 27.4. macOS 15 runtime and the Air picker check remain open.
+- Updated [the illustrated guide](../output/pdf/Mote-User-Guide.pdf) to 35 pages with 33 topics and 19 screenshots. Page 20 covers [USD export](https://moterenderer.com/guide/#usd-export). Checked PDF links, outline, text bounds and rendered pages.

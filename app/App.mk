@@ -43,12 +43,14 @@ PORTABLE_SDK ?= $(CURDIR)/build/sdk/portable
 PORTABLE_PREFIX = $(PORTABLE_SDK)/install
 PORTABLE_OUT = build/portable
 PORTABLE_FLAGS = -DMOTE_USD -std=c++17 -O2 -ffp-contract=off -DNDEBUG -arch arm64 -mmacosx-version-min=15.0 -isystem "$(PORTABLE_PREFIX)/include" -include "$(PORTABLE_PREFIX)/include/tbb/version.h"
-PORTABLE_OBJ = $(addprefix $(PORTABLE_OUT)/,standalone.o translate.o snapshot.o portable.o)
+PORTABLE_OBJ = $(addprefix $(PORTABLE_OUT)/,standalone.o translate.o snapshot.o portable.o export.o)
 $(PORTABLE_OUT)/standalone.o: usd/standalone.cpp
 	$(compile_portable)
 $(PORTABLE_OUT)/translate.o: usd/translate.cpp
 	$(compile_portable)
 $(PORTABLE_OUT)/portable.o: usd/portable.mm
+	$(compile_portable)
+$(PORTABLE_OUT)/export.o: usd/export.mm
 	$(compile_portable)
 $(PORTABLE_OUT)/snapshot.o: src/snapshot.mm
 	$(compile_portable)
@@ -89,6 +91,8 @@ guide-captures:
 	MOTE_CAPTURE=1 $(MAKE) test-app
 	python3 fixtures/arcade.py build/Arcade.fbx
 	BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx
+	$(MAKE) app-usd
+	MOTE_CAPTURE=USDExport python3 tests/mac_app.py --usd-export
 
 guide:
 	python3 tools/guide.py
