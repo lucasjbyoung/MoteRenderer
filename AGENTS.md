@@ -73,3 +73,5 @@ For the [portable stage reader](docs/USD.md#portable-stage-reader), build the is
 The user-approved distribution files tracked in Git are the [User Guide PDF](output/pdf/Mote-User-Guide.pdf) and the two source-only .mcpb files in [mcp](mcp/launch.py). Keep the app, rendered frames and raw captures out of Git. Refresh both guide editions every release. Run `make check-release-guide` and record the tests before packaging.
 
 For [static USD export](docs/USD.md#static-scene-export), run `make test-cli-usd` and `python3 tests/usd_export.py build/portable/Mote.app/Contents/MacOS/mote-render-usd`. Check the [actual app sheet](docs/MAC.md#usd-export-check) with `MOTE_CAPTURE=USDExport python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export`. Preserve strict loss handling, moved-folder replay, MCP revision and paged retrieval tests. Keep native picker checks separate.
+
+Keep [Finder registration](docs/MAC.md#finder-document-check) on private previews. Use `prepare_scene_registration` before signing. Test `--finder-print` with the extracted app and its Print.mote. Only the isolated update rehearsal strips all document declarations.

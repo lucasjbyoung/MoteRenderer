@@ -75,7 +75,7 @@ For each subsequent private build, set `ZIP` to the finished preview archive. Af
 python3 tools/deliver_preview.py --send "$ZIP"
 ```
 
-Use `--check` in place of `--send` for a dry run. The helper verifies the private app identifier, signature, stapled ticket and Gatekeeper decision on a temporary copy. It sends that same ZIP to the paired Mac on the same account using its current eligible Taildrop IPv4 address. If the Mac is unavailable, keep the verified archive and retry when it reconnects. A replacement machine needs a new pairing. A completed transfer still needs a launch and render check on the receiving Mac.
+Use `--check` in place of `--send` for a dry run. The helper verifies the private app identifier, native document registration, signature, stapled ticket and Gatekeeper decision on a temporary copy. It sends that same ZIP to the paired Mac on the same account using its current eligible Taildrop IPv4 address. If the Mac is unavailable, keep the verified archive and retry when it reconnects. A replacement machine needs a new pairing. A completed transfer still needs a launch and render check on the receiving Mac.
 
 The offline tests in `make test` use simulated peers and require no Tailscale installation. Run them separately with `python3 tests/deliver_preview.py`.
 
@@ -92,11 +92,24 @@ The disposable clients use random identifiers and temporary keys. Never ship the
 
 Use the [separate SDK and relocation tests](USD.md#portable-stage-reader). On a visible desktop, run `python3 tests/mac_app.py --bundle /path/to/Mote.app` on the private candidate and the extracted app. The original `fixtures/studio.usda` and its binary crate must render identically. The `Cobalt.usd` test layer in [the regression](../tests/portable_usd.py) changes only the pyramid material. Use **Open with OpenUSD** for all three files and compare the orange and blue pyramid. Preserve the layer and crate together. Reopen a saved .mote with the layers absent. Verify **Import time** under the elapsed timer, including on repeat renders. No external Blender, development libraries or host USD plug-ins should be loaded.
 
+## Finder document check
+
+When preparing the private Air copy, call `tools.deliver_preview.prepare_scene_registration(info)` on the original plist before writing the private identifier and signing. This keeps the `com.moterenderer.scene` editor and exported `mote` extension. The [handler rank](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html) describes the app as the creator of its own format. Do not reuse the plist stripping step from the isolated Sparkle rehearsal.
+
+```sh
+python3 tests/deliver_preview.py
+python3 tests/mac_app.py --bundle build/portable/Mote.app --finder-print
+```
+
+Repeat with the extracted app and add `--print-file "/path/to/Print.mote"` to use an exact copy of the enclosed example. Default fixture generation uses the bundled helper to freeze the original Print stage and removes the source assets before launch. The harness uses `open -n -W -a` with the selected bundle and a real document event. It checks the 1,000,000 m far plane, three embedded textures, render completion, menu action, blocked write before approval, successful export after approval and a reopened moved folder. It also compares the original file bytes.
+
+A targeted launch cannot establish the user's default. On the test Mac, launch the new app once, check **About Mote · Preview 21** in the Mote menu, quit it, double-click the file and check the menu again. If another version wins, use [Finder → Open With](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac) to select the current copy for this file. Keep a separate record of which version handled the double-click.
+
 ## USD export check
 
 In a USD build, open **File → Export USD Scene** with a dirty shot. The action is available before a new render. In Explore, commit the camera first. Export a copy into a new folder, confirm the document is still dirty and reopen the exported layer from a moved folder. Try a mapped scene requiring consent and Reeds for a hard stop. Check that a cancelled picker leaves the sheet usable. [Guide task](https://moterenderer.com/guide/#usd-export) on page 20.
 
-Run `MOTE_CAPTURE=USDExport python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export` to capture the real Studio sheet and test both encodings at 480 × 360 after edits. This supplies test destinations directly. Exercise the native name and location picker separately. Repeat the window check and [file comparisons](USD.md#static-scene-export) on the extracted candidate.
+Run `MOTE_CAPTURE=USDExport python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export` to test both Studio encodings at 480 × 360 after edits, then capture the real Print sheet before accepting the PNG conversion. This supplies test destinations directly. Exercise the native name and location picker separately. Repeat the window check and [file comparisons](USD.md#static-scene-export) on the extracted candidate.
 
 ## Native FBX check
 

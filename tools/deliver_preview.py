@@ -47,6 +47,29 @@ def peer(status, targets, *, node=None, name=None):
     raise ValueError("The selected Mac has no available IPv4 Taildrop target")
 
 
+SCENE = "com.moterenderer.scene"
+
+
+def scene_registration(info):
+    """Select the native scene declarations without registering DCC formats."""
+    docs = [item for item in info.get("CFBundleDocumentTypes", [])
+            if item.get("LSItemContentTypes") == [SCENE] and item.get("CFBundleTypeRole") == "Editor"]
+    types = [item for item in info.get("UTExportedTypeDeclarations", [])
+             if item.get("UTTypeIdentifier") == SCENE and
+             item.get("UTTypeTagSpecification", {}).get("public.filename-extension") == ["mote"]]
+    if len(docs) != 1 or len(types) != 1:
+        raise ValueError("Missing or ambiguous Finder registration for .mote scenes")
+    return docs[0], types[0]
+
+
+def prepare_scene_registration(info):
+    """Use on the unsigned private Air copy only, before signing."""
+    doc, scene = scene_registration(info)
+    info["CFBundleDocumentTypes"] = [dict(doc, LSHandlerRank="Owner")]
+    info["UTExportedTypeDeclarations"] = [scene]
+    info.pop("UTImportedTypeDeclarations", None)
+
+
 def verify(archive, folder):
     run("ditto", "-xk", archive, folder)
     apps = [a for a in folder.rglob("Mote.app") if a.is_dir()]
@@ -56,6 +79,9 @@ def verify(archive, folder):
     info = plistlib.loads((app/"Contents/Info.plist").read_bytes())
     if info.get("CFBundleIdentifier") != "com.moterenderer.Mote.PrivateAir":
         raise ValueError("Expected the private preview bundle identifier")
+    doc, _ = scene_registration(info)
+    if doc.get("LSHandlerRank") != "Owner":
+        raise ValueError("Private preview must declare its native .mote document rank")
     run("codesign", "--verify", "--deep", "--strict", app)
     run("xcrun", "stapler", "validate", app)
     if "Notarized Developer ID" not in run("spctl", "--assess", "--type", "execute", "-vv", app):

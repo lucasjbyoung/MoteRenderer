@@ -36,6 +36,23 @@ class TaildropTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             delivery.peer(STATUS, "", node="test-node")
 
+    def test_native_registration(self):
+        source = Path(__file__).resolve().parents[1] / "app/Info.plist"
+        settings = plistlib.loads(source.read_bytes())
+        delivery.prepare_scene_registration(settings)
+        doc, scene = delivery.scene_registration(settings)
+        self.assertEqual(doc["LSHandlerRank"], "Owner")
+        self.assertEqual(settings["CFBundleDocumentTypes"], [doc])
+        self.assertEqual(settings["UTExportedTypeDeclarations"], [scene])
+        self.assertNotIn("UTImportedTypeDeclarations", settings)
+        for key in ("CFBundleDocumentTypes", "UTExportedTypeDeclarations"):
+            for values in ([], settings[key] * 2):
+                with self.assertRaisesRegex(ValueError, "Finder"):
+                    delivery.scene_registration(dict(settings, **{key: values}))
+        scene["UTTypeTagSpecification"]["public.filename-extension"] = ["wrong"]
+        with self.assertRaisesRegex(ValueError, "Finder"):
+            delivery.scene_registration(settings)
+
     def test_verify_private_app_only(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(delivery, "run") as run:
             extracted = Path(folder)/"extracted"
@@ -46,6 +63,15 @@ class TaildropTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "identifier"):
                 delivery.verify("mock.zip", extracted)
             info.write_bytes(plistlib.dumps(dict(CFBundleIdentifier="com.moterenderer.Mote.PrivateAir")))
+            with self.assertRaisesRegex(ValueError, "Finder"):
+                delivery.verify("mock.zip", extracted)
+            settings = plistlib.loads((Path(__file__).resolve().parents[1]/"app/Info.plist").read_bytes())
+            settings["CFBundleIdentifier"] = "com.moterenderer.Mote.PrivateAir"
+            info.write_bytes(plistlib.dumps(settings))
+            with self.assertRaisesRegex(ValueError, "rank"):
+                delivery.verify("mock.zip", extracted)
+            delivery.prepare_scene_registration(settings)
+            info.write_bytes(plistlib.dumps(settings))
             run.return_value = "accepted"
             with self.assertRaisesRegex(ValueError, "Gatekeeper"):
                 delivery.verify("mock.zip", extracted)

@@ -103,7 +103,9 @@ Ask the agent to run `mote_import_scene` with `scene` set to `Arcade`, `enclosur
 
 **[Portable USD import](docs/USD.md#portable-stage-reader)** in Preview 19 and later opens trusted .usd, .usda and .usdc stages directly. Keep layers and textures together. Choose **Open with OpenUSD** to freeze the supported scene at default time. The same reader works with `python3 tools/mote_mcp.py --scene fixtures/studio.usda` in a checkout built with `make app-portable-usd`. The dedicated development CLI takes precedence when installed.
 
-**[Export a USD scene](https://moterenderer.com/guide/#usd-export)** in Preview 20 with **File → Export USD Scene**. Choose USDA text or USDC binary for a separate copy of the current frame. Supported scenes include triangle meshes, a perspective camera, simple materials, relative PNG maps and rectangle lights. Keep the .mote master for animation. Review losses before export. Hair and fog block this first version.
+Private Preview 21 registers .mote scenes with Finder. Check **About Mote · Preview 21** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
+
+**[Export a USD scene](https://moterenderer.com/guide/#usd-export)** in Preview 20 or later with **File → Export USD Scene**. Choose USDA text or USDC binary for a separate copy of the current frame. Supported scenes include triangle meshes, a perspective camera, simple materials, relative PNG maps and rectangle lights. Keep the .mote master for animation. Opening Print.mote preserves the embedded textures. Only USD export asks for approval to round the maps to 8-bit PNG. Hair and fog block this first version.
 
 ```sh
 make build/mote-render-usd

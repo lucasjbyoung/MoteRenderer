@@ -106,7 +106,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return list
         }
         let app = menu("Mote")
-        app.addItem(withTitle:"About Mote",action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
+        var about = "About Mote"
+        if Bundle.main.bundleIdentifier == "com.moterenderer.Mote.PrivateAir",
+           let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String {
+            about += " · Preview " + build
+        }
+        app.addItem(withTitle:about,action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
         #if MOTE_SPARKLE
         app.addItem(withTitle:"Check for Updates…",action:#selector(checkUpdates),keyEquivalent:"")
         app.addItem(.separator())
@@ -189,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return model.region.active || model.canStartRegion
         }
         if item.action == #selector(fullFrame) { return !model.rendering && model.source != nil && !model.loading }
+        if item.action == #selector(exportUSD) { return model.canExportUSD && window.attachedSheet == nil }
         if item.action == #selector(finish) { return model.canFinish && window.attachedSheet == nil }
         if item.action == #selector(frameView) {
             return model.exploring && !(window.firstResponder is NSTextView) && window.attachedSheet == nil

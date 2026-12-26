@@ -135,7 +135,15 @@ struct SceneExportSheet: View {
                         }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
                     }.frame(height:124)
                     if !session.losses.isEmpty && session.blocked.isEmpty {
-                        Toggle("Accept the listed changes for this copy",isOn:$session.allowLossy).disabled(session.busy)
+                        VStack(alignment:.leading,spacing:6) {
+                            Toggle("Accept the listed changes for this USD copy",isOn:$session.allowLossy)
+                                .toggleStyle(.checkbox).disabled(session.busy)
+                            if maps > 0 {
+                                Text("Export writes 8-bit PNG maps. Opening or saving the .mote scene keeps the original textures.")
+                                    .font(Theme.label).foregroundStyle(Theme.subtle)
+                                    .fixedSize(horizontal:false,vertical:true)
+                            }
+                        }
                     }
                 } else if session.issue == nil {
                     Text("Checking the current scene…").frame(height:100)

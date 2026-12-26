@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 20 | Apple silicon
+26 December 2026 | Preview 21 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -16,13 +16,13 @@ Start with a built-in example to get a finished image before importing your own 
 ## Open a scene or model
 <!-- import | Start | NativeFBX | Arcade.fbx in Native FBX. Hiding a box around the camera lets daylight reach the arches. -->
 
-Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. Save a **.mote** copy to render again without Blender.
+Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. A saved **.mote** copy opens without Blender.
 
 1. Mote opens **FBX** directly, along with static 3DS, OBJ up to 32 MiB, glTF and GLB. Keep relative textures beside the model. Check the camera and map warnings.
 2. For a dark FBX exterior, try **Lighting → Daylight**. If a volume became a solid box, set **Camera box → Hide**. Keep it for real walls. Click **Import Scene**.
-3. BLEND, ABC, PLY, STL, USDZ and larger OBJ files still need Blender for **Load Preview**. For trusted USD, USDA or USDC in Preview 20, choose **Open with OpenUSD**. Keep referenced files together.
+3. BLEND, ABC, PLY, STL, USDZ and larger OBJ files still need Blender for **Load Preview**. For trusted USD, USDA or USDC in Preview 21, choose **Open with OpenUSD**. Keep referenced files together.
 
-> Missing plants in a .blend can mean broken library links. Restore them in Blender. Daylight supplies a sun and sky when a procedural World cannot be imported.
+> **Unknown field far_clip** after a double-click can mean Finder opened an older copy. Check **About Mote** in the Mote menu. Open the latest app and use **Command-O**. Keep the camera settings intact.
 
 ## Frame a shot in Explore
 <!-- explore | Camera | OrbitHistory | Undo Orbit is in the toolbar when the inspector is hidden. -->
@@ -190,13 +190,13 @@ When comparing performance, keep the scene, device, resolution and render settin
 > For a reproducible report, include the build, Mac model, scene, settings, expected result and actual result. A screenshot of the relevant controls helps.
 
 ## Export a USD scene
-<!-- usd-export | Output | USDExport | The export panel checks the current frame and lists any changes before saving a separate copy. -->
+<!-- usd-export | Output | USDExport | Print needs permission to round three texture maps to 8-bit PNG when exporting a USD copy. -->
 
-Use **File → Export USD Scene** or **Export → USD scene** in a USD build. The copy includes your current edits, even before rendering. In Explore, choose **Use View** first.
+Choose **File → Export USD Scene** in a USD build. The copy includes current edits before rendering. In Explore, choose **Use View** first.
 
-1. Choose **USDA** for editable text or **USDC** for a compact binary layer. Both export one frame. Check the mesh, placement, material and rectangle light counts.
-2. Review warnings. Glass can become opaque only with your approval. Unsupported fog or hair blocks export. Choose **Export Folder** and give the copy a new name.
-3. Keep **Scene.usda** or **Scene.usdc** with any PNG maps. Move the folder and reopen the layer with **Open with OpenUSD**. Check framing, materials and lighting.
+1. Choose **USDA** for text or **USDC** for binary. Both export one frame. Check the counts and warnings. Fog and hair block export.
+2. Opening **Print.mote** keeps its textures intact. Only USD export asks to round them to 8-bit PNG. Tick **Accept the listed changes for this USD copy** to enable **Export Folder**.
+3. Name a new folder. Keep **Scene.usda** or **Scene.usdc** beside its PNGs. Move the folder and reopen the layer with **Open with OpenUSD**.
 
 > Save a .mote master for animation and further edits. With a USD helper, ask your agent to preflight with **mote_export_scene** and retrieve each file with **mote_export_file**.
 
@@ -525,7 +525,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc or .usd file in Preview 20. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc or .usd file in Preview 21. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

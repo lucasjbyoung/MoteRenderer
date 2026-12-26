@@ -752,6 +752,8 @@ The tests create their own scenes. The UI test needs a desktop and exits its own
 
 ## USD scene export
 
+Opening a .mote document retains its embedded texture data. **File → Export USD Scene** runs a separate loss check for the copy. For Print, the panel lists three PNGs and requires **Accept the listed changes for this USD copy** before **Export Folder** becomes available. Cancelling preserves the original. For unexpected `far_clip` errors from Finder, check the active build using the [document check](MAC.md#finder-document-check).
+
 Use the optional development CLI or the [portable helper](USD.md#portable-stage-reader). Both accept a .mote snapshot. Run once without `--output` for a version 1 JSON plan. Choose a **new** directory in an existing parent to write the files. Existing destinations are refused.
 
 ```sh

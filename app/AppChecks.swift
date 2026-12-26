@@ -1252,6 +1252,42 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.leaveView()
         try require(model.completed?.image === saved,"Field changed the render")
     }
+    func checkPrint() async throws {
+        try await wait("Print document") { model.source?.lastPathComponent == "Print.mote" }
+        _ = try await finished("Print")
+        let scene = model.shot.scene
+        try require((scene["camera"] as? Record)?["far_clip"] as? Double == 1_000_000 &&
+                    (scene["textures"] as? [Record])?.count == 3 && model.stageExport == nil &&
+                    !model.modified && !model.loading && app.window.attachedSheet == nil,
+                    "Opening Print must preserve clipping and three textures without conversion")
+        guard let menu = NSApp.mainMenu?.item(withTitle:"File")?.submenu,
+              let item = menu.item(withTitle:"Export USD Scene…") else { throw AppError("Missing USD menu") }
+        menu.update()
+        try require(item.isEnabled && app.validateMenuItem(item),"USD menu disabled")
+        menu.performActionForItem(at:menu.index(of:item))
+        guard let session = model.stageExport else { throw AppError("File menu did not start USD export") }
+        try await wait("Print preflight") { !session.busy && app.window.attachedSheet?.isVisible == true }
+        try require(session.issue == nil && session.blocked.isEmpty && !session.allowLossy &&
+                    !session.ready && session.losses.contains(where:{ $0.contains("8-bit PNG") }) &&
+                    !app.validateMenuItem(item),session.issue ?? "Missing PNG rounding consent")
+        try await settle()
+        try await mark("USDExport")
+        let target = folder.appendingPathComponent("Print copy")
+        session.run(in:model,to:target)
+        try require(!session.busy && !FileManager.default.fileExists(atPath:target.path),"Wrote without consent")
+        session.allowLossy = true
+        try require(session.ready,"Approval did not enable export")
+        session.run(in:model,to:target)
+        try await wait("Print export") { !session.busy }
+        try require(model.lastExport == target && !model.modified,session.issue ?? "Print export failed")
+        let moved = folder.appendingPathComponent("Moved Print")
+        try FileManager.default.moveItem(at:target,to:moved)
+        let maps = try FileManager.default.contentsOfDirectory(atPath:moved.path).filter { $0.hasSuffix(".png") }
+        let copy = try Workspace.read(moved.appendingPathComponent("Scene.usda"))
+        try MREngine.validate(copy)
+        try require(maps.count == 3 && (copy["textures"] as? [Record])?.count == 3,"Moved Print maps")
+        print("Print open, File menu, explicit export consent and moved PNGs PASS")
+    }
     func stageRoundTrip() async throws {
         _ = try await finished("Studio")
         model.live = false
@@ -1269,7 +1305,6 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             try await wait("USD preflight") { !session.busy && app.window.attachedSheet?.isVisible == true }
             try require(session.ready && !session.allowLossy && session.format == "usda",session.issue ?? "USD strict preflight")
             session.format = ext
-            if ext == "usdc" { try await settle(); try await mark("USDExport") }
             let dir = folder.appendingPathComponent("USD copy " + ext)
             session.run(in:model,to:dir)
             try await wait("USD export") { !session.busy }
@@ -1287,8 +1322,15 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
-            if CommandLine.arguments.contains("--usd-export") {
-                try await stageRoundTrip()
+            if CommandLine.arguments.contains("--usd-export") || CommandLine.arguments.contains("--finder-print") {
+                if CommandLine.arguments.contains("--usd-export") {
+                    try await stageRoundTrip()
+                    model.open(folder.appendingPathComponent("Print.mote"))
+                } else {
+                    try require(!CommandLine.arguments.contains(where:{ $0.hasSuffix(".mote") }),
+                                "Expected an AppKit document event")
+                }
+                try await checkPrint()
                 print("Mote app PASS")
                 fflush(stdout)
                 NSApp.terminate(nil)

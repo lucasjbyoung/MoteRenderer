@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import resource
+import runpy
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,34 @@ root = Path(__file__).resolve().parents[1]
 bundle = root / "build/Mote.app"
 cli = root / "build/mote-render"
 studio = root / "fixtures/studio.mote"
+
+
+def print_scene(work):
+    target = work / "Print.mote"
+    if "--print-file" in sys.argv:
+        shutil.copyfile(sys.argv[sys.argv.index("--print-file") + 1], target)
+    else:
+        assets = work / "print-maps"
+        assets.mkdir()
+        stage = runpy.run_path(str(root/"fixtures/print_tile.py"))["generate"](assets)
+        reader = bundle/"Contents/MacOS/mote-render-usd"
+        target.write_bytes(subprocess.check_output([reader, "snapshot", stage], timeout=30))
+        shutil.rmtree(assets)
+    return target
+
+
+def finder_print(work):
+    # Let Launch Services send a document event to this exact bundle. Never set the default.
+    target = print_scene(work)
+    original = target.read_bytes()
+    output, error = work/"stdout", work/"stderr"
+    subprocess.run(["/usr/bin/open", "-n", "-W", "-a", bundle, "--stdout", output, "--stderr", error,
+                    "--env", "MOTE_APP_CHECKS=" + str(work), target, "--args", "--app-test", "--finder-print"],
+                   check=True, timeout=75)
+    log = output.read_text()
+    print(log, end="")
+    assert "Print open, File menu, explicit export consent and moved PNGs PASS" in log, error.read_text()[-1000:]
+    assert "Mote app PASS" in log and target.read_bytes() == original
 
 
 def window(work):
@@ -49,6 +78,7 @@ def window(work):
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
     if "--usd-export" in sys.argv:
+        print_scene(work)
         args.extend(["--usd-export",studio])
     elif "--exchange" in sys.argv:
         args.extend(["--exchange",Path(sys.argv[sys.argv.index("--exchange")+1]).resolve(strict=True)])
@@ -93,6 +123,7 @@ def window(work):
                 proc.kill()
     text = "".join(log)
     if "--usd-export" in sys.argv:
+        assert "Print open, File menu, explicit export consent and moved PNGs PASS" in text
         assert "USD export strict preflight, edited frame and reopen PASS" in text
         return
     if "--exchange" not in sys.argv and "--field" not in sys.argv:
@@ -273,6 +304,9 @@ def replay(work, cases):
 def run():
     with tempfile.TemporaryDirectory(prefix="mote-app-", dir=root/"build") as tmp:
         work = Path(tmp)
+        if "--finder-print" in sys.argv:
+            finder_print(work)
+            return
         window(work)
         if "--region" in sys.argv or "--usd-export" in sys.argv:
             return

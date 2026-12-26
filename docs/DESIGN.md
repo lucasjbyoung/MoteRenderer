@@ -10,6 +10,12 @@ Attach conversion wall time to the accepted document in memory and copy it into 
 
 Check [raw frame fidelity](RESULTS.md#static-usd-scene-export) separately from structural checks. Shared placements can acquire new mesh or material IDs during translation. Compare depth and normals before comparing local identifiers. Keep direct validation with a second reader because matching two Mote paths alone can hide common errors.
 
+## Finder and private previews
+
+A document event and **File → Open Scene** converge on `Workspace.open` for .mote scenes. Validate against the same camera schema in both cases. An older binary can reject a valid newer field before rendering. Preserve the scene and its clip planes. Show the private build number in the application menu so the tester can identify the active copy.
+
+The Air package retains the native exported UTI and matching editor declaration, with owner rank only for .mote. It omits third-party types. The isolated updater rehearsal still removes document declarations. Never edit the user's default handler. Test the assembled bundle because inspecting the source plist alone cannot detect packaging mistakes. See [Finder checks](MAC.md#finder-document-check).
+
 ## Alembic cache evaluation
 
 The [development probe](RESULTS.md#alembic-sdk-check) checks independent transform and shape samples from a known trusted file. It is deliberately separate from the production reader. The next step is an isolated Ogawa helper with limits on input bytes, nodes, hierarchy depth, faces, indices, points, output and elapsed time. Restrict the first reader to a documented polygon subset. Test inherited transforms, the source winding convention, normals and UV indices with explicit units and axes. Evaluate each property on its own clock. Interpolate positions only between matching topologies. Keep velocities and motion samples out of the first static pose until their units and time interval are tested. Validate a frozen snapshot before replacing the active scene. Compare raw CPU and Metal buffers to an independent analytic pose and run replay with the source removed.
