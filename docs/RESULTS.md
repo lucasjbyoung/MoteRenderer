@@ -2148,4 +2148,10 @@ For a direct regression check, reran the original grey Solstice at 480 × 300 an
 
 - Private Developer ID build 16 targets arm64, macOS 15 or later and 33 system libraries. Notarisation accepted in 23.05 s, zero issues. Verified the staple, Gatekeeper assessment, signature, ZIP integrity, sample files and bundled PDF. Direct USD, layered OpenPBR, OpenEXR and automatic updates remain outside this preview. MCP runs separately from source.
 - Ran the window suite before submission and again from the extracted archive. On the M5 Max, extracted Solstice at 480 × 300 and 256 spp took 545.30 ms grey (523.33 GPU), 706.36 ms coloured (685.95 GPU) and 538.40 ms after Undo (517.70 GPU). These are individual app timings. Raw CLI and MCP replays matched. Peak child RSS across the suite was 583.2 MiB. The additional Reeds BLEND check with installed Blender matched CLI colour and geometry. Meridian Motion frame 41 and Silk at 17.5 reproduced previous portable frames including Silk motion.
-- Verified the paired Mac and completed one private Taildrop transfer of 20,028,709 bytes. Awaiting Air timings for the original Solstice frame, two colour renders and the Match Final box. Check zero grey extinction, Off, Undo and inspector fit. No public binary or update feed was published.
+- Verified the paired Mac and completed one private Taildrop transfer of 20,028,709 bytes. See the [Air results](#macbook-air-colour-fog-check). No public binary or update feed was published.
+
+### MacBook Air colour fog check
+
+2026-12-26 · Preview 16, 8 GiB M2 Air. The tester reported 8.91 s for the original Solstice frame and 8.52 s then 8.44 s with the guide’s colour settings (mean 8.48 s). Requested full settings were 480 × 300 and 256 spp. One original and two colour runs cannot establish a speed advantage.
+
+The tester confirmed that setting grey extinction to zero retained the colour, Off cleared it and Undo worked. The 129 × 161 Match Final region took 1.52 s, with a comfortable inspector fit. That rectangle contains 20,769 pixels, 14.42% of the requested full film. The workflow changed extinction before the crop. The final full-frame settings and exact region origin were not reported, so no paired speedup is claimed.

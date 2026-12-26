@@ -68,6 +68,7 @@ See the [five-renderer review](docs/FEATURES.md) and [shot specification](docs/S
 - [x] [Convex glass meshes](docs/RESULTS.md#convex-glass-meshes). Support mixed convex and sphere hierarchies, report the medium on both sides and test oblique transmission, split pupils, clipping, edits and replay with Stillwater.
 - [x] [Local fog and glass](docs/RESULTS.md#local-fog-and-glass). Support one homogeneous box, HG scattering, shadow attenuation, sky and sun, displacement by supported solid glass and the Solstice example in the app, CLI and MCP.
 - [x] [RGB fog](docs/RESULTS.md#rgb-fog). Add absorption, scattering and emission per channel to one local box. Test camera, shadow, nested glass, light transport, region replay and Mac, CLI and MCP edits.
+- [x] [Preview 16 on the M2 Air](docs/RESULTS.md#macbook-air-colour-fog-check). Verify the colour workflow, Off, Undo, region rendering and inspector fit.
 - [ ] Test overlapping media, general interiors, sparse grids and velocity. Keep the global fog and glass guard. Test a separate bounded caustics estimator for focused light.
 - [ ] Compare temporal errors, artist controls, compositing and memory at matched quality. Keep each vendor, hardware configuration and engine mode separate.
 
