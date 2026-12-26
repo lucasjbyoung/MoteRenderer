@@ -1880,4 +1880,4 @@ Tested on an Apple M5 Max, 128 GiB, macOS 27.4, Xcode 27.3, Python 3.13.12. The 
 
 For the development build, `make app-usd` followed by `python3 tests/mac_app.py` passed, including orbit history, an immediate render on scene undo, exact USD Reeds colour versus the CLI, and the app versus MCP comparisons.
 
-The extracted app reproduced both viewpoints exactly at 256 spp. Drag, undo and redo took 358.81, 203.59 and 184.50 ms respectively. The main window test peaked at 557.9 MiB child RSS. Isolated Reeds BLEND import took 1224.84 ms. Raw colour and geometry matched the CLI. The paired Mac was offline at the final Taildrop check. Retained the verified ZIP for retry. Transfer and Air testing are pending.
+The extracted app reproduced both viewpoints exactly at 256 spp. Drag, undo and redo took 358.81, 203.59 and 184.50 ms respectively. The main window test peaked at 557.9 MiB child RSS. Isolated Reeds BLEND import took 1224.84 ms. Raw colour and geometry matched the CLI. After the paired Mac reconnected, the checksum and private preview checks passed. Taildrop completed one transfer of the verified ZIP. Air testing is pending.
