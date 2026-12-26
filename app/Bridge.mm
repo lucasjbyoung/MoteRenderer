@@ -214,8 +214,8 @@ static void report(NSError **error,const std::exception &e) {
 }
 + (NSDictionary *)importOptionsForFile:(NSString *)file { return controls()[exchange::nameFor(file)]; }
 + (NSDictionary *)convertModel:(NSString *)path settings:(NSDictionary *)settings
-                       links:(NSDictionary *)links error:(NSError **)error {
-    try { return exchange::convert(path,settings,links); }
+                       links:(NSDictionary *)links job:(MRJob *)job error:(NSError **)error {
+    try { return exchange::convert(path,settings,links,^bool(){return job.cancelled;}); }
     catch (const std::exception &e) { report(error,e); return nil; }
 }
 - (MetalCache *)deviceCache {

@@ -269,7 +269,7 @@ build/ufbx/ufbx.c build/ufbx/ufbx.h: | check-ufbx
 build/ufbx.o: build/ufbx/ufbx.c build/ufbx/ufbx.h Makefile
 	clang -std=c99 -O2 -ffp-contract=off -DUFBX_REAL_IS_FLOAT -c $< -o $@
 
-MODEL_HEADERS = src/fbx_import.h build/ufbx/ufbx.h src/particles.h src/motion.h src/exposure.h src/animation.h src/sequence.h src/frame_job.h src/finish.h src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
+MODEL_HEADERS = src/alembic_import.h src/fbx_import.h build/ufbx/ufbx.h src/particles.h src/motion.h src/exposure.h src/animation.h src/sequence.h src/frame_job.h src/finish.h src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
 CLI_SRC = $(MODEL_HEADERS) src/render_options.h src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
 build/mote-render: build/ufbx.o $(CLI_SRC) $(PBR_DEPS)
 	mkdir -p build
@@ -283,6 +283,21 @@ build/mote-render-usd: build/usd-export.o build/ufbx.o $(CLI_SRC) $(if $(PBR_SRC
 	$(CXX) $(FLAGS) $(PBR_FLAGS) -DMOTE_USD src/cli.mm src/snapshot.mm $(filter %.o,$^) -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS)
 
 BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
+ABC_SDK ?= $(CURDIR)/build/sdk/alembic
+ABC_ROOT = $(ABC_SDK)/install
+.PHONY: alembic test-alembic
+alembic:
+	bash tools/build_alembic.sh
+	$(MAKE) build/mote-abc
+
+build/mote-abc: src/alembic_reader.mm $(ABC_ROOT)/lib/libAlembic.a $(ABC_ROOT)/lib/libImath-3_2.a
+	mkdir -p build
+	$(CXX) -std=c++17 -fobjc-arc -O2 -ffp-contract=off -Wall -arch arm64 -mmacosx-version-min=15.0 \
+		-isystem "$(ABC_ROOT)/include" -isystem "$(ABC_ROOT)/include/Imath" $^ -framework Foundation -o $@
+
+test-alembic: build/mote-render build/mote-abc
+	BLENDER="$(BLENDER)" python3 tests/interfaces.py --alembic
+
 .PHONY: test-blender test-blender-ui test-exchange test-finish
 test-finish: build/mote-render
 	BLENDER="$(BLENDER)" python3 tests/interfaces.py --finish

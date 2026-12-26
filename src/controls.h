@@ -489,6 +489,12 @@ inline NSDictionary *controls() {
                       @"textures":option(@[@"relative",@"ignore"],@"Resolve embedded or contained local colour maps, or use solid colours."),
                       @"view":result[@"import_3ds"][@"view"]} mutableCopy];
         };
+        auto abc=commonImport();
+        [abc removeObjectForKey:@"textures"];
+        abc[@"seconds"]=@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000,
+                         @"description":@"Cache time in seconds. Omit for the first animated sample. Static geometry has time zero."};
+        abc[@"normals"]=option(@[@"authored",@"flat"],@"Use source normals where available or use face normals.");
+        result[@"import_abc"]=abc;
         auto obj=commonImport();
         obj[@"normals"]=option(@[@"authored",@"smooth",@"flat"],@"Use explicit normals and smoothing groups, smooth all shared vertices or use face normals.");
         obj[@"colour_space"]=option(@[@"linear",@"srgb"],@"Treat MTL Kd values as linear RGB or decode them from sRGB. Colour maps use sRGB.");

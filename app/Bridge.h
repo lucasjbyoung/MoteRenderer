@@ -49,7 +49,7 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 + (NSDictionary<NSString *,NSDictionary *> *)importOptionsForFile:(NSString *)file NS_SWIFT_NAME(importOptions(file:));
 + (nullable NSDictionary<NSString *,id> *)convertModel:(NSString *)path
                                              settings:(NSDictionary<NSString *,id> *)settings
-                                                links:(NSDictionary<NSNumber *,NSString *> *)links
+                                                links:(NSDictionary<NSNumber *,NSString *> *)links job:(MRJob *)job
                                                 error:(NSError **)error;
 - (nullable MRImage *)preview:(MRViewport *)viewport pose:(MRPose *)pose
                       samples:(NSUInteger)samples error:(NSError **)error;

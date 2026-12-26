@@ -1,5 +1,5 @@
 #!/bin/bash
-# Developer-only Ogawa evaluation. Keep both static builds under build/sdk.
+# Opt-in Ogawa helper dependencies. Keep both static builds under build/sdk.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build/sdk/alembic
@@ -38,6 +38,26 @@ cmake --build ogawa -j "$jobs" --target install
 mkdir -p "$prefix/licenses"
 cp "Imath-$imath/LICENSE.md" "$prefix/licenses/Imath.md"
 cp "alembic-$abc/LICENSE.txt" "$prefix/licenses/Alembic.txt"
+# Retain the file-specific BSD attributions as well as the root licence.
+python3 - "alembic-$abc/lib/Alembic" "$prefix/licenses/Alembic-notices.txt" <<'PYTHON'
+from pathlib import Path
+import sys
+
+notices = set()
+for path in Path(sys.argv[1]).rglob("*"):
+    if path.suffix not in {".cpp", ".h"} or "Tests" in path.parts:
+        continue
+    source = path.read_text()
+    if "// Copyright (c)" in source:
+        start = source.index("// Copyright (c)")
+        end = source.index("SUCH DAMAGE.", start) + len("SUCH DAMAGE.")
+        notices.add(source[start:end])
+    for line in source.splitlines():
+        if line.startswith(("// By Bob Jenkins", "// MurmurHash3 was written", "// domain. The author")):
+            notices.add(line)
+assert len(notices) >= 10
+Path(sys.argv[2]).write_text("\n\n".join(sorted(notices)) + "\n")
+PYTHON
 test -f "$prefix/lib/libAlembic.a"
 test -x "$prefix/bin/abcls"
 otool -L "$prefix/bin/abcls"

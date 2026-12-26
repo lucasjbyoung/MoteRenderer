@@ -21,7 +21,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.15.0"
+SERVER_VERSION = "0.16.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -54,7 +54,7 @@ def choice(*values):
     return {"type": "string", "enum": list(values)}
 
 
-MODEL_TYPES = {".3ds":"3ds", ".obj":"obj", ".gltf":"gltf", ".glb":"gltf"}
+MODEL_TYPES = {".abc":"abc", ".3ds":"3ds", ".obj":"obj", ".gltf":"gltf", ".glb":"gltf"}
 
 
 def definitions(scenes, controls, textures, environments, layered, comparison, schema, models, pngs, finishing):
@@ -76,7 +76,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "render_region", "sequence", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand", "export_scene")}, []),
+                          {"section": choice("all", "render", "render_region", "sequence", "preset", "snapshot", "performance", "comparison", "import_abc", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand", "export_scene")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -147,13 +147,13 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         "Orbit, pan, dolly or fit a revision's render camera. Frame selection requires a zero-based target "
         "instance. Preview with dry_run or publish a new revision. The source remains unchanged.",
         {**source, **schema["navigate"], "dry_run":dry}, ["scene"])
-    for kind in ("3ds","obj","gltf","scene"):
+    for kind in ("abc","3ds","obj","gltf","scene"):
         labels = [label for label,(fmt,_) in models.items() if fmt == kind]
         if not labels:
             continue
         parameters = {"scene":choice(*labels), **schema["import_"+kind], "dry_run":dry}
         for key,role in (("relink","srgb"),("relink_packed","raw")):
-            if kind == "scene" or (role == "raw" and (kind != "gltf" or not layered)):
+            if kind in ("abc","scene") or (role == "raw" and (kind != "gltf" or not layered)):
                 continue
             available = [label for label,(space,_) in pngs.items() if space == role]
             if available:
@@ -239,7 +239,7 @@ def validate(schema, value, name="arguments"):
 
 
 def cli(*args):
-    p = subprocess.run([CLI, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90 if args[0]=="import-scene" else 15)
+    p = subprocess.run([CLI, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90 if args[0] in ("import-scene","import-abc") else 15)
     if p.returncode:
         raise ValueError(p.stderr.strip()[-512:] or "CLI failed")
     return p.stdout.strip()
@@ -411,7 +411,7 @@ class Server:
                 directory.mkdir()
                 model = directory / source.name
                 shutil.copyfile(source, model)
-                converted = json.loads(cli("import-"+kind, source, "--report"))
+                converted = json.loads(cli("import-"+kind, model if kind=="abc" else source, "--report"))
                 self.write_conversion(snapshot, converted["snapshot"])
                 report = converted["report"]
                 needed = report.get("dependencies", [m["reference"] for m in report["maps"] if m["status"]=="resolved"])
@@ -577,7 +577,7 @@ class Server:
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","render_region","sequence","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
+            for key in ("render","render_region","sequence","preset","snapshot","performance","comparison","openpbr","import_abc","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             if "mote_export_scene" in self.tools and section in ("all","export_scene"):
@@ -887,7 +887,7 @@ def failure(ident, code, message):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scene", type=Path, action="append",
-                        help="Freeze a .mote file, trusted FBX/3DS/OBJ/glTF/GLB model with local dependencies or trusted USD stage by filename stem")
+                        help="Freeze a .mote file, trusted ABC/FBX/3DS/OBJ/glTF/GLB model with local dependencies or trusted USD stage by filename stem")
     parser.add_argument("--blender-scene", type=Path, action="append", default=[],
                         help="Evaluate a trusted scene once using installed Blender at startup")
     parser.add_argument("--enable-finishing", action="store_true",

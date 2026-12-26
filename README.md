@@ -43,7 +43,7 @@ make build/mote-render
 python3 tools/mcp_config.py json
 ```
 
-- **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares a .mote or trusted .fbx file you pick, including supported local colour maps. These unsigned [source launchers](mcp/launch.py) run your local checkout.
+- **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares one chosen .mote, trusted .fbx with supported local colour maps, or trusted Ogawa .abc after `make alembic`. These unsigned [source launchers](mcp/launch.py) run your local checkout.
 - **Codex or Claude Code** users can run `python3 tools/mcp_config.py codex` or `python3 tools/mcp_config.py claude-code` and then run the printed command. Restart the client. For Codex TOML use `python3 tools/mcp_config.py toml`.
 - **Other stdio clients** can merge the JSON entry under `mcpServers`. See [Copilot and VS Code](https://moterenderer.com/guide/#copilot), [Cursor, Windsurf and Zed](https://moterenderer.com/guide/#editors), [Gemini CLI and Antigravity](https://moterenderer.com/guide/#gemini) or [other clients](https://moterenderer.com/guide/#other-clients). For one project use `python3 tools/mcp_config.py json --scene /path/to/shot.mote`.
 
@@ -103,7 +103,7 @@ Ask the agent to run `mote_import_scene` with `scene` set to `Arcade`, `enclosur
 
 **[Portable USD import](docs/USD.md#portable-stage-reader)** in Preview 19 and later opens trusted .usd, .usda and .usdc stages directly. Keep layers and textures together. Choose **Open with OpenUSD** to freeze the supported scene at default time. The same reader works with `python3 tools/mote_mcp.py --scene fixtures/studio.usda` in a checkout built with `make app-portable-usd`. The dedicated development CLI takes precedence when installed.
 
-Private Preview 21 registers .mote scenes with Finder. Check **About Mote · Preview 21** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
+Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 22** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
 
 **[Export a USD scene](https://moterenderer.com/guide/#usd-export)** in Preview 20 or later with **File → Export USD Scene**. Choose USDA text or USDC binary for a separate copy of the current frame. Supported scenes include triangle meshes, a perspective camera, simple materials, relative PNG maps and rectangle lights. Keep the .mote master for animation. Opening Print.mote preserves the embedded textures. Only USD export asks for approval to round the maps to 8-bit PNG. Hair and fog block this first version.
 
@@ -115,7 +115,17 @@ build/mote-render-usd export-scene fixtures/studio.mote --format usdc --output b
 
 With the USD helper in your checkout, ask your agent to run `mote_export_scene` on a named scene or revision, review the plan, repeat with `dry_run: false` and retrieve every file with `mote_export_file`. See [CLI and MCP examples](docs/INTERFACES.md#usd-scene-export) and [remaining formats](ROADMAP.md#scene-export-and-interchange).
 
-The [Alembic SDK test](docs/RESULTS.md#alembic-sdk-check) is for developers. Opening .abc files in Mote still requires Blender.
+[Open an Alembic cache](https://moterenderer.com/guide/#alembic) in Preview 22 without Blender. Choose a time in seconds or try **Start**, **Middle** and **End**. Import one clay pose with a fitted camera and lights. Use trusted Ogawa polygon meshes with fixed topology, triangles or convex quads, up to 32 MiB. [Limits and fallback](docs/INTERFACES.md#native-alembic) include no animation tracks or motion blur from the cache.
+
+```sh
+make alembic
+make build/mote-render
+make WITH_ALEMBIC=1 app
+build/mote-render import-abc Sail.abc --seconds 0.25 --report
+python3 tools/mcp_config.py json --scene Sail.abc
+```
+
+Replace `Sail.abc` with a local file. Ask an agent to call `mote_import_abc` on `Sail` with `dry_run` enabled, check the time range and repeat with `seconds` set to 0.25. Render the returned revision. For the sample files, see [fixture generation](docs/MAC.md#native-alembic-check).
 
 For the remaining [Blender import routes](docs/INTERFACES.md#blender-scene-import), Mote can preview **BLEND, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ** using a separately installed Blender. Choose **Load Preview** only for trusted sources. Select the camera, materials and lighting, then click **Import Scene**. **Normals → Source** retains split and smooth corner normals. Use **Flat** to inspect the underlying facets. **Preview** supplies a soft light. Choose **Source** to render supported area, sun and point lights and the World. **Mapped** keeps supported linked and packed colour images at source size. In layered builds, **OpenPBR** also maps supported Principled surfaces and roughness. Check the counts and warnings. On the [interior test](docs/RESULTS.md#source-images-and-principled-materials), Mapped was faster and closer to the reference. [Window glass and packed emission](docs/RESULTS.md#source-daylight-and-glazing) can now bring daylight and a photographed backdrop into an interior. This path evaluates a static mesh snapshot. It approximates complex shaders and lighting. Its output is a normal Mote scene, ready to render without Blender.
 
@@ -142,7 +152,7 @@ Local development builds update by rebuilding from source. The optional [Mac pac
 
 Copyright 2026 Mote Renderer contributors. The original renderer core and supporting source, including the CPU and Metal backends, macOS app, CLI, MCP server and OpenUSD/Hydra integration, are licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`).
 
-The FBX reader uses [ufbx under the MIT option](LICENSES/ufbx.txt). Include its notice with app and CLI distributions.
+The FBX reader uses [ufbx under the MIT option](LICENSES/ufbx.txt). Include its notice with app and CLI distributions. Include [Alembic and Imath licences and notices](docs/DEPENDENCIES.md#native-alembic-evaluation) with the optional Ogawa helper.
 
 The following five scripts use Blender’s Python API and are licensed separately under the [GNU General Public License, version 3 or later](LICENSES/GPL-3.0-or-later.txt) (`GPL-3.0-or-later`).
 

@@ -2376,3 +2376,40 @@ Renderer `d838cd4` and guide site `aac1f2a`. On the development Mac, checked the
 `make -j5 test`, `make check-guide`, `make HAVE_EXR=no check-release-guide` in the separate portable tree, the extracted app suite, native FBX, Blender exchange, relocated helper, USD round trips, independent Blender import and MCP file retrieval passed. Inspected the sphere and room PNGs and half RGB room EXR. The 19 website tests passed. The first production PDF fetch briefly returned the previous edition. A fresh request matched the repository and the app. Verified all 19 images, 35 PDF pages, live search for Print.mote and far_clip, keyboard navigation and deep links. Two mobile image requests reset during navigation. Explicit decode checks for both and the two revised guide topics passed at 320, 390 and 1400 px. See [opening scenes](https://moterenderer.com/guide/#import) and [exporting USD](https://moterenderer.com/guide/#usd-export).
 
 Taildrop reported success for the 34,184,648-byte private ZIP. No public binary or update feed.
+
+### Preview 21 Air feedback
+
+The tester confirmed both checks passed on the 8 GiB M2 Air. Finder opened Print and the USD copy workflow with texture approval worked. No new timings supplied.
+
+## Native Alembic pose import
+
+26 December 2026 · Preview 22 · Apple M5 Max, 128 GiB, macOS 27.4 (26D5036g), Xcode 27.3 (27C47), Apple Clang 21, Python 3.13.12. [Dependency provenance](DEPENDENCIES.md#native-alembic-evaluation) and [supported subset](INTERFACES.md#native-alembic).
+
+```sh
+make alembic
+python3 tests/alembic_sdk.py
+make test-alembic
+python3 tests/alembic_import.py --fixtures build/guide-cache
+BLENDER=/unavailable python3 tests/interfaces.py --alembic --existing build/guide-cache
+make -j5 WITH_ALEMBIC=1 app-usd
+BLENDER=/unavailable MOTE_CAPTURE=Alembic python3 tests/mac_app.py --alembic build/guide-cache/Sail.abc
+```
+
+The isolated factory writer in Blender 5.3.1, build 6dba84d904e6, authored both caches. The reader needs neither a Blender process nor a host SDK. Replay from existing files ran with an unavailable Blender path. Archive metadata varies between writer runs. The checks compare decoded results and linear output.
+
+- **Flag.** At 24 fps the three samples translate by 0, 0.5, 1 m and deform from 2 to 3 m in height. Frame 1.5 at 0.0625 s produced 0.25 m translation and 2.25 m height. With the same fitted lights and camera, an independent triangle from the fixture equations gave byte-identical RGBA and geometry buffers on each backend at 96 × 60, 8 spp, seed 42. CPU versus Metal linear RGB relative L2 was `1.07e-7`. Keep the same cyclic starting corner for exact barycentric rounding. Reordering the triangle during test development changed raw bytes.
+- **Sail.** 25 samples over 0–1 s, mirrored animated parent, 1,961 points and 1,872 quads. One hard corner forces Blender to write normals. Checked winding, all 11,232 UV indices, normal direction, changing image and six equal decoded midpoints. A 2,952,166-byte input took 88.82 ms first, 88.83 ms median of the next five, including CLI launch, worker and Python JSON decode. The middle pose in the development window rendered at 960 × 600, 32 spp in 96.15 ms including 23.15 ms GPU work. The app's saved mesh matched the CLI import and raw RGBA matched the CLI render. Inspected 360 × 225 Metal images at 0, 0.25, 0.5 and 1 s with 32 spp and seed 42.
+- **Validation and automation.** Checked a single-sample Studio archive (2 meshes, 8 triangles, time zero), missing helper, broken and oversized files, time bounds, units, axes, camera and normal choices. MCP 0.16.0 and the extracted Scene bundle accepted a trusted .abc, discovered the schema, rejected invalid values, ran a dry run and created two revisions. Removing the operator file after initialisation left the sampled and original Metal films and geometry passes byte-identical to their CLI controls. This exercises the stdio launcher without claiming installation in a third-party client.
+- **Limits.** This is a single clay pose, with a camera fitted to its bounds. Interpolated positions can disagree with nearest-sampled normals between keys. Rotation and scale changes hold the preceding transform. Camera, lights, materials, velocity blur and topology changes need further work. The 32 MiB input cap does not bound decoded memory. Use trusted archives only.
+
+### Private preview 22
+
+The clean portable build used `MACOSX_DEPLOYMENT_TARGET=15.0`, `HAVE_EXR=no`, `WITH_ALEMBIC=1` and `app-portable-usd`. The signed arm64 Ogawa worker is 1,149,472 bytes with only Apple system dependencies. The three licence and notice files total 48,148 bytes. The private Developer ID build was accepted in 34.92 s with zero issues. Stapled the ticket and verified the extracted app and scenes. No Sparkle feed, automatic updates, layered OpenPBR or OpenEXR output in this package.
+
+The extracted app rendered Sail at 960 × 600, 32 spp in 108.77 ms, 52.88 ms on the GPU. The saved geometry and linear RGBA matched the independent CLI replay. A clean basic build without the helper prompted before Blender evaluation of Studio. It reported two cameras, took 1,167.65 ms to import and matched both RGBA and geometry on the 960 × 540 stable replay. This is a different scene and conversion path.
+
+Passed `make -j5 test`, `make test-exchange`, `make test-cli-usd`, `make test-blender`, `make test-blender-ui`, `python3 tests/licensing.py`, the window suite with USD and the extracted bundle suite. Covered Print open and explicit texture conversion, native FBX, Blender exchange, relocated USD, independent reimport and raw motion regressions. Inspected the sphere and room previews. Read back both EXRs with OpenEXR 3.5.5. All RGB values were finite, with respective peaks of 3.484375 and 10. Linear relative L2 was 0.00005036 for the spheres, 0.00000104 for the room, 0.00000030 for thin lens and 0.00000040 for fog.
+
+`make check-guide` and the clean portable tree's `make HAVE_EXR=no WITH_ALEMBIC=1 check-release-guide` passed. The PDF has 34 topics, 20 illustrated workflows and 36 pages. Verified titles, text bounds, links, bookmarks and the exact bundled PDF. The two source launchers and config helper support the updated server. The Scene launcher alone takes a selected file. Replayed both examples and custom inputs on the no-EXR build.
+
+Taildrop completed for the 36,072,110-byte private ZIP, SHA-256 `bb785fd5db98eeb101e1ecca2acd0e7339990c3b29c2b445432b891d09eb7275`. Air performance and the new controls on that screen still need confirmation. Finder Quick Actions, Shortcuts and Siri remain [planned work](../ROADMAP.md#macos-integration-and-automation).

@@ -1338,6 +1338,10 @@ def mcp():
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
+    if "--alembic" in sys.argv:
+        import alembic_import
+        alembic_import.exercise(work,command)
+        sys.exit(0)
     if "--hair" in sys.argv:
         import hair
         hair.test(work,command)

@@ -23,6 +23,9 @@ build/app/Mote: $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 	mv build/app/link/Mote $@
 
 .PHONY: app app-usd test-app
+ifeq ($(WITH_ALEMBIC),1)
+app: build/mote-abc
+endif
 app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.metal $(APP_SHADERS) app/Info.plist
 	mkdir -p $(APP_DIR)/MacOS $(APP_DIR)/Resources/Shaders $(APP_DIR)/Resources/Examples
 	cp app/Info.plist $(APP_DIR)/
@@ -31,7 +34,12 @@ app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.met
 	cp app/Display.metal $(APP_SHADERS) $(APP_DIR)/Resources/Shaders/
 	cp build/app/examples/*.mote build/app/examples/*.png $(APP_DIR)/Resources/Examples/
 	cp output/pdf/Mote-User-Guide.pdf $(APP_DIR)/Resources/
-	rm -f $(APP_DIR)/MacOS/mote-render-usd
+	rm -f $(APP_DIR)/MacOS/mote-render-usd $(APP_DIR)/MacOS/mote-abc
+	rm -f $(APP_DIR)/Resources/Alembic.txt $(APP_DIR)/Resources/Imath.md $(APP_DIR)/Resources/Alembic-notices.txt
+ifeq ($(WITH_ALEMBIC),1)
+	cp build/mote-abc $(APP_DIR)/MacOS/
+	cp "$(ABC_ROOT)/licenses/Alembic.txt" "$(ABC_ROOT)/licenses/Imath.md" "$(ABC_ROOT)/licenses/Alembic-notices.txt" $(APP_DIR)/Resources/
+endif
 	codesign --force -s - build/Mote.app
 
 app-usd: app build/mote-render-usd
@@ -91,8 +99,11 @@ guide-captures:
 	MOTE_CAPTURE=1 $(MAKE) test-app
 	python3 fixtures/arcade.py build/Arcade.fbx
 	BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx
-	$(MAKE) app-usd
+	$(MAKE) alembic
+	$(MAKE) WITH_ALEMBIC=1 app-usd
 	MOTE_CAPTURE=USDExport python3 tests/mac_app.py --usd-export
+	BLENDER="$(BLENDER)" python3 tests/alembic_import.py --fixtures build/guide-cache
+	BLENDER=/unavailable MOTE_CAPTURE=Alembic python3 tests/mac_app.py --alembic build/guide-cache/Sail.abc
 
 guide:
 	python3 tools/guide.py

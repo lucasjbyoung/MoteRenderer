@@ -422,6 +422,11 @@ final class Workspace: ObservableObject {
     func open(_ url: URL,converted: ModelConversion? = nil) {
         let ext = url.pathExtension.lowercased()
         if converted == nil {
+            if ext == "abc", let root = Bundle.main.executableURL?.deletingLastPathComponent(),
+               FileManager.default.isExecutableFile(atPath:root.appendingPathComponent("mote-abc").path) {
+                importer = ModelImport(url:url)
+                return
+            }
             let nativeStage = Self.hasUSD && ["usd","usda","usdc"].contains(ext)
             let size = (try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0
             if (ModelImport.bridgeFormats[ext] != nil && !nativeStage) ||

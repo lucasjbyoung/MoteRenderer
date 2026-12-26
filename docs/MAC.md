@@ -9,7 +9,8 @@ The [development app](../README.md) and the [optional package](INTERFACES.md#mac
 | CPU reference, Metal rendering and progressive preview | Yes | Yes |
 | Studio, Atelier, Inlay, Orbit, Jade, Motion, Particles, Plume and Tresses examples | Bundled | Bundled |
 | Mote snapshot, static 3DS, [FBX](INTERFACES.md#native-fbx), OBJ with MTL, glTF and GLB | Native readers | Same readers |
-| [BLEND, ABC, PLY, STL and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
+| [Alembic polygon pose](INTERFACES.md#native-alembic) | Optional `make alembic` then `make WITH_ALEMBIC=1 app` | Preview 22 includes the reader. Blender remains optional for other caches |
+| [BLEND, PLY, STL and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
 | [Linear strands](INTERFACES.md#groom-import-and-picking), width edits, source IDs and root UVs | Native, optional OpenUSD or Blender Poly hair | Native, packaged OpenUSD or separately installed Blender |
 | [Hair material](INTERFACES.md#hair-material), pigment, dye, roughness, cuticle, IOR, absorption and undo | CPU and Metal | CPU and Metal |
 | Direct stage loading for trusted USD, USDA and USDC | `make app-usd` with local SDK or [`make app-portable-usd`](USD.md#portable-stage-reader) | Separate reader since private Preview 19. The Sparkle rehearsal remains separate |
@@ -103,13 +104,28 @@ python3 tests/mac_app.py --bundle build/portable/Mote.app --finder-print
 
 Repeat with the extracted app and add `--print-file "/path/to/Print.mote"` to use an exact copy of the enclosed example. Default fixture generation uses the bundled helper to freeze the original Print stage and removes the source assets before launch. The harness uses `open -n -W -a` with the selected bundle and a real document event. It checks the 1,000,000 m far plane, three embedded textures, render completion, menu action, blocked write before approval, successful export after approval and a reopened moved folder. It also compares the original file bytes.
 
-A targeted launch cannot establish the user's default. On the test Mac, launch the new app once, check **About Mote · Preview 21** in the Mote menu, quit it, double-click the file and check the menu again. If another version wins, use [Finder → Open With](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac) to select the current copy for this file. Keep a separate record of which version handled the double-click.
+A targeted launch cannot establish the user's default. On the test Mac, launch the new app once, check **About Mote · Preview 22** in the Mote menu, quit it, double-click the file and check the menu again. If another version wins, use [Finder → Open With](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac) to select the current copy for this file. Keep a separate record of which version handled the double-click.
 
 ## USD export check
 
 In a USD build, open **File → Export USD Scene** with a dirty shot. The action is available before a new render. In Explore, commit the camera first. Export a copy into a new folder, confirm the document is still dirty and reopen the exported layer from a moved folder. Try a mapped scene requiring consent and Reeds for a hard stop. Check that a cancelled picker leaves the sheet usable. [Guide task](https://moterenderer.com/guide/#usd-export) on page 20.
 
 Run `MOTE_CAPTURE=USDExport python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export` to test both Studio encodings at 480 × 360 after edits, then capture the real Print sheet before accepting the PNG conversion. This supplies test destinations directly. Exercise the native name and location picker separately. Repeat the window check and [file comparisons](USD.md#static-scene-export) on the extracted candidate.
+
+## Native Alembic check
+
+Build [the pinned dependencies](DEPENDENCIES.md#native-alembic-evaluation) under `build/`. The factory Blender writer is for generating test files. Reading an existing supported cache needs only the built helper. Use the configured `BLENDER` path for a non-default writer location.
+
+```sh
+make alembic
+make test-alembic
+python3 tests/alembic_import.py --fixtures build/guide-cache
+BLENDER=/unavailable python3 tests/interfaces.py --alembic --existing build/guide-cache
+make WITH_ALEMBIC=1 app
+BLENDER=/unavailable python3 tests/mac_app.py --alembic build/guide-cache/Sail.abc
+```
+
+Keep `WITH_ALEMBIC=1` on subsequent app targets, including `app-portable-usd` with the portable SDK. A plain `make app` removes optional helpers from the development bundle. Check `mote-abc` with `otool -L` for system dependencies only, compare the three notice files in Resources with `build/sdk/alembic/install/licenses` and sign both helpers before signing the app. Exercise the relocated package with `--bundle` and the Sail test. Check **Import time**, shape changes, fractional time entry, flat normals and reopening the saved .mote on the Air. Verify fallback in a build without the helper. Keep the Sparkle rehearsal separate.
 
 ## Native FBX check
 
@@ -119,7 +135,7 @@ Look for **Import time** in the top right of the preview. After importing, click
 
 [User Guide](USER_GUIDE.md) is the single authoring source for the [searchable guide](https://moterenderer.com/guide/) and PDF. Update affected steps, captions and edition date with every user-facing change. The comment below each heading holds a permanent fragment, category, capture name and alt text. Maintain the original fixture allowlist in [the builder](../tools/guide.py). Use three numbered steps and a tip for illustrated topics. For agent or host pages use a reference tag, subheadings, paragraphs, code blocks and a closing tip. Check long headings and page breaks when extending the current layout.
 
-1. On a visible Mac with the [headless USD SDK](USD.md#reproduce-locally) and optional documentation tools in [dependencies](DEPENDENCIES.md), run `make guide-captures`. This runs the isolated app test with window captures, the native FBX check and the [USD export sheet](#usd-export-check). Keep private scenes and user settings out of the images. Review the selected screenshots in `build/app-captures`.
+1. On a visible Mac with the [headless USD SDK](USD.md#reproduce-locally) and optional documentation tools in [dependencies](DEPENDENCIES.md), run `make guide-captures`. This runs the isolated app test with window captures, the native FBX check, the [USD export sheet](#usd-export-check) and [Sail import](#native-alembic-check). It builds the optional Ogawa dependencies and needs the factory Blender writer for the generated Sail example. Keep private scenes and user settings out of the images. Review the selected screenshots in `build/app-captures`.
 2. Rebuild source launchers with `python3 tools/mcp_bundles.py`. Verify the manifests and use `make guide` then `make check-release-guide`. Inspect every page with Poppler, check links and exercise the app. The bundle picks up `output/pdf/Mote-User-Guide.pdf` before signing. The PDF is tracked in Git so a clean build always includes it. No guide toolchain or download is required to compile. Confirm the PDF in the extracted signed bundle.
 3. Refresh the separate website checkout with `python3 tools/guide.py` there, pointing at the renderer’s `build/guide` when necessary. Check the hashes, desktop and mobile search, deep links, PDF and the deployed revision. Commit the reviewed PDF, guide source, digest record and the two MCPB files to the renderer repository. Keep raw captures and the app private.
 

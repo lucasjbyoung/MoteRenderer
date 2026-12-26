@@ -16,6 +16,13 @@ final class ModelImport: ObservableObject, Identifiable {
                                 "stl":"STL","usd":"USD","usda":"USD ASCII","usdc":"USD Crate","usdz":"USDZ"]
     static let extensions = (Array(formats.keys) + bridgeFormats.keys).sorted()
     let external: Bool
+    var nativeABC: Bool { !external && url.pathExtension.lowercased() == "abc" }
+    @Published private(set) var seconds: Double?
+    func sample(_ time: Double) {
+        guard nativeABC, time.isFinite, !busy else { return }
+        seconds = time
+        refresh()
+    }
     var nativeFBX: Bool { url.pathExtension.lowercased() == "fbx" }
     @Published private(set) var started = false
     @Published private(set) var camera = 0
@@ -81,13 +88,13 @@ final class ModelImport: ObservableObject, Identifiable {
     }
     func reset() {
         settings = registry.compactMapValues { $0["default"] as? String }
-        links = [:]; camera = 0
+        links = [:]; camera = 0; seconds = nil
         refresh()
     }
     private func refresh() {
         generation += 1
         work?.cancel()
-        let token = generation, params = settings, selected = camera
+        let token = generation, params = settings, selected = camera, time = seconds
         // Keep replacements when switching modes, but only send active slots.
         let files = links.filter { key,_ in
             params["textures"] == "relative" && (key.intValue < 4096 || params["shading"] == "openpbr")
@@ -106,7 +113,8 @@ final class ModelImport: ObservableObject, Identifiable {
                 } else {
                     var options:Record = params
                     if selected != 0 { options["camera"] = selected }
-                    output = try MREngine.convertModel(self.url.path,settings:options,links:files)
+                    if let time { options["seconds"] = time }
+                    output = try MREngine.convertModel(self.url.path,settings:options,links:files,job:self.ticket)
                 }
                 guard let scene = output["snapshot"] as? Record, let report = output["report"] as? Record else {
                     throw AppError("The model could not be converted.")
@@ -238,7 +246,9 @@ struct ImportSheet: View {
                 }.padding(19)
                 VerticalRule()
                 VStack(alignment:.leading,spacing:14) {
-                    if session.external {
+                    if session.nativeABC {
+                        alembicOptions
+                    } else if session.external {
                         externalOptions
                     } else {
                         Text("Scene settings").font(.headline)
@@ -309,6 +319,36 @@ struct ImportSheet: View {
                 }
             }.padding(.horizontal,20).frame(height:54).background(Theme.bar)
         }.font(Theme.body).foregroundStyle(Theme.text).background(Theme.base).tint(Theme.accent)
+    }
+    @ViewBuilder var alembicOptions: some View {
+        Label("Native Alembic",systemImage:"waveform.path").font(.headline)
+        if let lo = report["start"] as? Double, let hi = report["end"] as? Double, hi > lo {
+            let t = session.seconds ?? lo
+            SettingRow(title:"Seconds") {
+                ValueField(title:"Cache time",value:t,digits:7,range:lo...hi) { session.sample($0) }
+            }.disabled(session.busy)
+            HStack(spacing:6) {
+                ForEach([lo,(lo+hi)/2,hi],id:\.self) { time in
+                    Button { session.sample(time) } label: {
+                        Text(time == lo ? "Start" : time == hi ? "End" : "Middle")
+                            .frame(maxWidth:.infinity).padding(.vertical,5)
+                            .foregroundStyle(t == time ? Theme.accent : Theme.subtle)
+                            .background(t == time ? Theme.selected : Theme.field,in:RoundedRectangle(cornerRadius:6))
+                    }.buttonStyle(.plain).disabled(session.busy)
+                }
+            }
+            Text(String(format:"%.7g – %.7g seconds",lo,hi)).font(Theme.label).foregroundStyle(Theme.muted)
+        } else if session.converted != nil {
+            Text("Single sample").foregroundStyle(Theme.muted)
+        }
+        Rule()
+        choice("units","Units",["Metres","Centimetres","Millimetres","Inches","Feet"])
+        choice("up_axis","Up axis",["Y up","Z up"])
+        choice("normals","Normals",["As authored","Flat"])
+        choice("view","Camera",["Perspective","Front","Top"])
+        Spacer(minLength:0)
+        Button("Use Blender instead…") { model.importer = ModelImport(url:session.url,external:true) }
+            .disabled(session.busy)
     }
     @ViewBuilder var externalOptions: some View {
         Label(session.nativeFBX ? "Native FBX" : "Blender import",systemImage:"arrow.down.doc").font(.headline)

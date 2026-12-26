@@ -294,6 +294,42 @@ elif MODE == "alembic-cache":
     scene.frame_set(1)
     assert 'FINISHED' in bpy.ops.wm.alembic_export(
         filepath=str(OUT/"Flag.abc"), start=1, end=3, as_background_job=False)
+
+    # A second, asymmetric sheet with a mirrored parent and indexed corner UVs.
+    bpy.data.objects.remove(flag, do_unlink=True)
+    nx, ny = 52, 36
+    coords = [(x/nx, y/ny) for y in range(ny+1) for x in range(nx+1)]
+    def cloth(u, v, wind):
+        wave = math.sin(21*u + 3*v + wind*4)
+        return (4*u + .32*v*v, u*(.22*wave + wind*.85*math.sin(math.pi*v)),
+                2.7*v + u*(.3*wave + .65*wind - .45))
+    mesh = bpy.data.meshes.new("Silk")
+    faces = [(k, k+1, k+nx+2, k+nx+1) for k in range(nx*ny+ny) if k%(nx+1)<nx]
+    mesh.from_pydata([cloth(u,v,0) for u,v in coords], [], faces)
+    uv = mesh.uv_layers.new()
+    for loop in mesh.loops:
+        uv.data[loop.index].uv = coords[loop.vertex_index]
+    for polygon in mesh.polygons:
+        polygon.use_smooth = True
+    # Blender omits normals for wholly smooth objects. One hard corner
+    # forces the exporter to include an explicit face-varying normal stream.
+    mesh.polygons[0].use_smooth = False
+    sail = add("Sail", mesh, (0,0,0))
+    rig = add("Rig", None, (0,0,0))
+    rig.scale.x = -1
+    sail.parent = rig
+    sail.shape_key_add(name="Basis")
+    gust = sail.shape_key_add(name="Gust")
+    for pt,(u,v) in zip(gust.data,coords):
+        pt.co = cloth(u,v,1)
+    for frame, amount in [(0,0.), (12,.5), (24,1.)]:
+        rig.location.x = amount
+        rig.keyframe_insert("location",frame=frame)
+        gust.value = amount
+        gust.keyframe_insert("value",frame=frame)
+    scene.frame_set(0)
+    assert 'FINISHED' in bpy.ops.wm.alembic_export(
+        filepath=str(OUT/"Sail.abc"), start=0, end=24, as_background_job=False)
 elif MODE == "exchange":
     mote_engine.register()
     make_scene()

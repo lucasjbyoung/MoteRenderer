@@ -10,6 +10,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFIX = ROOT / "build/sdk/alembic/install"
 
 
+def generate(work):
+    # Only the fixture writer gets Blender's environment. Never attach to an artist session.
+    host = os.environ.get("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
+    writer = dict(os.environ, MOTE_BLENDER_OUT=str(work), TMPDIR=str(work),
+                  BLENDER_USER_RESOURCES=str(work / "env"), PYTHONDONTWRITEBYTECODE="1",
+                  MOTE_TEST="alembic-cache")
+    subprocess.run([host, "--background", "--factory-startup", "--offline-mode", "--disable-autoexec",
+                    "--python-exit-code", "1", "--python", ROOT / "tests/blender.py"],
+                   cwd=work, env=writer, check=True, timeout=60, stdout=subprocess.DEVNULL)
+
+
 def test(work):
     reader = work / "read-flag"
     subprocess.run(["clang++", "-std=c++17", "-arch", "arm64", "-O2", "-mmacosx-version-min=15.0",
@@ -19,14 +30,7 @@ def test(work):
     assert subprocess.check_output(["lipo", "-archs", reader], text=True).strip() == "arm64"
     libraries = subprocess.check_output(["otool", "-L", reader], text=True).splitlines()[1:]
     assert {line.split()[0] for line in libraries} == {"/usr/lib/libSystem.B.dylib", "/usr/lib/libc++.1.dylib"}
-    # Only the fixture writer gets Blender's environment. Never attach to an artist session.
-    host = os.environ.get("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
-    writer = dict(os.environ, MOTE_BLENDER_OUT=str(work), TMPDIR=str(work),
-                  BLENDER_USER_RESOURCES=str(work / "env"), PYTHONDONTWRITEBYTECODE="1",
-                  MOTE_TEST="alembic-cache")
-    subprocess.run([host, "--background", "--factory-startup", "--offline-mode", "--disable-autoexec",
-                    "--python-exit-code", "1", "--python", ROOT / "tests/blender.py"],
-                   cwd=work, env=writer, check=True, timeout=60, stdout=subprocess.DEVNULL)
+    generate(work)
     cache = work / "Flag.abc"
     timings = []
     output = []

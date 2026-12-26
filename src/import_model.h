@@ -1,13 +1,15 @@
 #pragma once
 #include "wavefront.h"
+#include "alembic_import.h"
 #include "gltf_scene.h"
 
 namespace mote::exchange {
-inline NSDictionary *convert(NSString *file,NSDictionary *settings,NSDictionary *links) {
+inline NSDictionary *convert(NSString *file,NSDictionary *settings,NSDictionary *links,bool (^cancelled)()=nil) {
     auto section=nameFor(file);
     check(section!=nil,"Unknown model type");
     if ([section isEqual:@"import_3ds"]) return studio::convert(file,settings,links);
     Model model(file,settings,links);
+    if ([section isEqual:@"import_abc"]) return abc::read(model,cancelled);
     if ([section isEqual:@"import_obj"]) return obj::Reader(model).read();
     return gltf::Reader(model).read();
 }

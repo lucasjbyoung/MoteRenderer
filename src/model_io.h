@@ -42,6 +42,7 @@ inline bool decimal(const char *text,double &value) {
 inline NSString *nameFor(NSString *file) {
     NSString *ext=file.pathExtension.lowercaseString;
     if ([ext isEqual:@"3ds"]) return @"import_3ds";
+    if ([ext isEqual:@"abc"]) return @"import_abc";
     if ([ext isEqual:@"obj"]) return @"import_obj";
     if ([ext isEqual:@"gltf"] || [ext isEqual:@"glb"]) return @"import_gltf";
     return nil;

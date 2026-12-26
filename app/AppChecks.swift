@@ -1319,9 +1319,33 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         }
         print("USD export strict preflight, edited frame and reopen PASS")
     }
+    func checkCache() async throws {
+        guard let session = model.importer, session.nativeABC else { throw AppError("Expected native Alembic") }
+        try await wait("Sail initial preview") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
+        try require(session.converted?.report["seconds"] as? Double == 0,"Wrong start time")
+        for t in [1.0,0.5] {
+            session.sample(t)
+            try await wait("Sail resample") { !session.busy }
+            try require(session.converted?.report["seconds"] as? Double == t,"Wrong cache pose")
+        }
+        try await settle()
+        try await mark("Alembic")
+        model.accept(session)
+        _ = try await finished("Sail")
+        try await save("sail",.mote)
+        try await save("sail",.rgba)
+        print("Alembic sampled preview and render PASS")
+    }
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
+            if CommandLine.arguments.contains("--alembic") {
+                try await checkCache()
+                print("Mote app PASS")
+                fflush(stdout)
+                NSApp.terminate(nil)
+                return
+            }
             if CommandLine.arguments.contains("--usd-export") || CommandLine.arguments.contains("--finder-print") {
                 if CommandLine.arguments.contains("--usd-export") {
                     try await stageRoundTrip()

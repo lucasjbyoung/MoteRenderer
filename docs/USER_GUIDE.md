@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 21 | Apple silicon
+26 December 2026 | Preview 22 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -20,7 +20,7 @@ Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. 
 
 1. Mote opens **FBX** directly, along with static 3DS, OBJ up to 32 MiB, glTF and GLB. Keep relative textures beside the model. Check the camera and map warnings.
 2. For a dark FBX exterior, try **Lighting → Daylight**. If a volume became a solid box, set **Camera box → Hide**. Keep it for real walls. Click **Import Scene**.
-3. BLEND, ABC, PLY, STL, USDZ and larger OBJ files still need Blender for **Load Preview**. For trusted USD, USDA or USDC in Preview 21, choose **Open with OpenUSD**. Keep referenced files together.
+3. For ABC, try **Native Alembic**. For USD, USDA or USDC, choose **Open with OpenUSD**. BLEND, PLY, STL, USDZ and larger OBJ files still need Blender for **Load Preview**.
 
 > **Unknown field far_clip** after a double-click can mean Finder opened an older copy. Check **About Mote** in the Mote menu. Open the latest app and use **Command-O**. Keep the camera settings intact.
 
@@ -210,6 +210,17 @@ A .motepreset file works in the app, the command-line renderer and the MCP serve
 3. Start **python3 tools/mote_mcp.py --scene fixtures/studio.mote --preset build/review.motepreset**. In your MCP client, list presets with **mote_preset** and submit the scene and preset labels with **mote_render**.
 
 > MCP runs its own authorised scene catalogue. Changes in the app are available to automation after you export the updated files and register them with the server.
+
+## Open an Alembic cache
+<!-- alembic | Pipeline | Alembic | The Sail cache at half a second. The preview shows 3,744 triangles, one clay material and a time range of 0 to 1 second. -->
+
+Preview 22 reads trusted **Ogawa .abc** polygon caches without Blender. Import a single pose to check a cloth fold or a moving shape.
+
+1. Drop **Sail.abc** on the image. Under **Native Alembic**, try **Start**, **Middle** and **End**. Enter **0.25** in **Seconds** and press Return. The clock uses seconds, even for subframes.
+2. Check **Units** and **Up axis**. Try **Flat** normals to inspect faces. Choose **Import Scene**, then save a .mote copy. It keeps this pose and the fitted camera. Animation and original materials stay in the source file.
+3. For an agent, build with **make alembic** and **make build/mote-render**. Register **--scene Sail.abc** on the MCP server. Ask it to call **mote_import_abc** with **seconds** set to 0.25 and render the returned revision.
+
+> Use fixed triangle or convex quad meshes up to 32 MiB. If a file needs another reader, choose **Use Blender instead** and review the separate preview before importing.
 
 ## Connect an AI agent
 <!-- agent-setup | AI agents | reference -->
@@ -525,7 +536,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc or .usd file in Preview 21. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc or .usd file in Preview 22. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

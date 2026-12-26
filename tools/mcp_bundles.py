@@ -7,7 +7,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 FOLDER=ROOT/"mcp"
-VERSION="0.15.0"
+VERSION="0.16.0"
 
 
 def manifest(scene):
@@ -16,13 +16,13 @@ def manifest(scene):
                             description="Choose the checkout containing tools/mote_mcp.py and build/mote-render. Its local code will run.")}
     args=["-I","-B","${__dirname}/server/launch.py","${user_config.checkout}"]
     if scene:
-        fields["scene"]=dict(type="file",title="Mote scene or FBX",required=True,
-                             description="Select one .mote or trusted .fbx with its local colour maps. The snapshot limit is 8 MiB.")
+        fields["scene"]=dict(type="file",title="Mote scene, FBX or Alembic",required=True,
+                             description="Select one trusted .mote, .fbx or Ogawa .abc. For Alembic run make alembic first. The snapshot limit is 8 MiB.")
         args.append("${user_config.scene}")
     return dict(manifest_version="0.3",name="mote-"+mode.lower(),display_name="Mote "+mode,
                 version=VERSION,author=dict(name="Mote Renderer"),license="Apache-2.0",
                 description="Run a trusted local Mote build on Apple silicon with "+
-                            ("one selected .mote or .fbx file." if scene else "the Studio and Tidepool examples."),
+                            ("one selected .mote, .fbx or .abc file." if scene else "the Studio and Tidepool examples."),
                 homepage="https://moterenderer.com/",documentation="https://moterenderer.com/guide/#mcp-bundles",
                 compatibility=dict(platforms=["darwin"],runtimes=dict(python=">=3.9")),
                 server=dict(type="python",entry_point="server/launch.py",

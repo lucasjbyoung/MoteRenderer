@@ -43,6 +43,9 @@ mote-render import-scene TRUSTED_MODEL [--view camera|fit] [--camera N] [--light
     [--enclosure keep|hide] [--normals source|flat] [--shading mapped|solid|clay|openpbr (layered build)] [--report]
     Reads FBX natively. Runs installed Blender on trusted BLEND, OBJ, USD, USDZ, PLY, STL or ABC.
     Camera zero uses the active or first perspective view. See --report for numbered views.
+mote-render import-abc CACHE.abc [--seconds TIME] [--units m|cm|mm|in|ft] [--up-axis y|z]
+    [--normals authored|flat] [--view perspective|front|top] [--report]
+    Native Ogawa polygon pose. Requires mote-abc beside the CLI. import-scene uses Blender for ABC.
 mote-render import-obj MODEL.obj [--units m|cm|mm|in|ft] [--up-axis y|z] [--normals authored|smooth|flat]
     [--colour-space linear|srgb] [--view perspective|front|top] [--textures relative|ignore] [--relink INDEX FILE.png]... [--report]
 mote-render import-gltf MODEL.gltf|MODEL.glb [--units m|cm|mm|in|ft] [--up-axis y|z] [--view perspective|front|top|camera] [--camera N]
@@ -103,7 +106,7 @@ static double frameNumber(const char *text) {
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
     if (argc==2 && action=="--help") { puts(usage); return 0; }
-    if (action=="import-scene" || action=="import-3ds" || action=="import-obj" || action=="import-gltf" || action=="navigate" || action=="strand" || action=="finish") {
+    if (action=="import-scene" || action=="import-3ds" || action=="import-abc" || action=="import-obj" || action=="import-gltf" || action=="navigate" || action=="strand" || action=="finish") {
         check(argc>=3,usage);
         bool finishing=action=="finish",importing=!finishing && action!="navigate" && action!="strand",report=false;
         fs::path output;
@@ -434,7 +437,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
 #ifdef MOTE_USD
     else if (ext==".usd" || ext==".usda" || ext==".usdc") s=loadStage(argv[2]);
 #endif
-    else throw std::runtime_error("Expected .mote, .3ds, .obj, .fbx, .gltf or .glb scene or use optional USD build for USD stages");
+    else throw std::runtime_error("Expected .mote, .3ds, .obj, .abc, .fbx, .gltf or .glb scene or use optional USD build for USD stages");
     std::signal(SIGINT,stop);
     std::signal(SIGTERM,stop);
     return drawFrame(std::move(s),options,target,cache,resources(),start,validate,[]{return interrupted!=0;},{},clip.get());

@@ -77,7 +77,9 @@ def window(work):
     start = time.monotonic()
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
-    if "--usd-export" in sys.argv:
+    if "--alembic" in sys.argv:
+        args.extend(["--alembic",Path(sys.argv[sys.argv.index("--alembic")+1]).resolve(strict=True)])
+    elif "--usd-export" in sys.argv:
         print_scene(work)
         args.extend(["--usd-export",studio])
     elif "--exchange" in sys.argv:
@@ -122,6 +124,12 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
+    if "--alembic" in sys.argv:
+        assert "Alembic sampled preview and render PASS" in text
+        expected = json.loads(subprocess.check_output([cli,"import-abc",args[-1],"--seconds",".5"]))
+        assert json.loads((work/"sail.mote").read_bytes())["meshes"] == expected["meshes"]
+        direct(work,"sail",work/"sail.mote",backend="metal",spp=32,seed=42,aovs="geometry")
+        return
     if "--usd-export" in sys.argv:
         assert "Print open, File menu, explicit export consent and moved PNGs PASS" in text
         assert "USD export strict preflight, edited frame and reopen PASS" in text
@@ -308,7 +316,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if "--region" in sys.argv or "--usd-export" in sys.argv:
+        if "--region" in sys.argv or "--usd-export" in sys.argv or "--alembic" in sys.argv:
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

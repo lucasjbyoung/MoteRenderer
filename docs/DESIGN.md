@@ -18,7 +18,11 @@ The Air package retains the native exported UTI and matching editor declaration,
 
 ## Alembic cache evaluation
 
-The [development probe](RESULTS.md#alembic-sdk-check) checks independent transform and shape samples from a known trusted file. It is deliberately separate from the production reader. The next step is an isolated Ogawa helper with limits on input bytes, nodes, hierarchy depth, faces, indices, points, output and elapsed time. Restrict the first reader to a documented polygon subset. Test inherited transforms, the source winding convention, normals and UV indices with explicit units and axes. Evaluate each property on its own clock. Interpolate positions only between matching topologies. Keep velocities and motion samples out of the first static pose until their units and time interval are tested. Validate a frozen snapshot before replacing the active scene. Compare raw CPU and Metal buffers to an independent analytic pose and run replay with the source removed.
+The [independent SDK probe](RESULTS.md#alembic-sdk-check) checks transform and shape samples. The [production path](INTERFACES.md#native-alembic) keeps the two static libraries in a separate arm64 executable. A CLI or app import copies a bounded input into a private temporary directory, launches the sibling `mote-abc` with a minimal environment and decodes plain mesh arrays into the existing model builder. MCP freezes its source once per session. The app rereads the cache on parameter changes and accepts the last successful preview. A failed conversion cannot replace the document.
+
+Read the supported sample clocks before choosing a time. Clamp each property to its own interval. Interpolate position arrays only with fixed topology, and translate between transform keys only when the basis and inheritance match. Compose transforms before unit and axis conversion. Reverse Alembic winding unless the composed transform already reflects it. Reorder the corner UV and inverse-transpose normal indices with the triangles. Hold visibility, use nearest attribute samples and expose approximations in the report. Leave materials, velocities, shutter integration and changing topology outside this first reader.
+
+The worker separates SDK failures and allocations from the renderer. Wall time, CPU time, file and geometry limits constrain work. The library can allocate memory before returning arrays for validation. This is a trusted-file workflow without a security sandbox. See [measurements and controls](RESULTS.md#native-alembic-pose-import).
 
 ## Provisional choice
 
