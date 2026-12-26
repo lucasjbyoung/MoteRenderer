@@ -752,7 +752,7 @@ The tests create their own scenes. The UI test needs a desktop and exits its own
 
 ## MCP
 
-See the [agent guide](https://moterenderer.com/guide/#agent-setup) and [local client recipes](USER_GUIDE.md#connect-an-ai-agent). Use `python3 tools/mcp_config.py --help` for JSON, TOML and command generators. The two [MCP bundles](../mcp/launch.py) are Python launchers for a trusted local checkout. The examples bundle registers Studio and Tidepool. The other bundle takes one operator-selected native file. Neither bundle grants a preset store, unrestricted paths or host access.
+See the [agent guide](https://moterenderer.com/guide/#agent-setup) and [local client recipes](USER_GUIDE.md#connect-an-ai-agent). Use `python3 tools/mcp_config.py --help` for JSON, TOML and command generators. The two [MCP bundles](../mcp/launch.py) are Python launchers for a trusted local checkout. The examples bundle registers Studio and Tidepool. The other bundle accepts a .mote or a trusted .fbx with its supported local colour maps. The 8 MiB snapshot budget applies to both bundles. Use the manual launch for larger snapshots. Neither bundle grants a preset store, unrestricted paths or host access.
 
 The [prompts capability](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts) supplies `first-light`, `compare-samples`, `glass-study` and `preset-review`. Use `prompts/list` then `prompts/get` with a name and exactly one string argument, `scene`. The server rejects unknown scenes. Retrieving a prompt produces a user message without editing a scene or starting work. Clients without prompt support can use the [same requests in chat](USER_GUIDE.md#ask-for-a-useful-render).
 
