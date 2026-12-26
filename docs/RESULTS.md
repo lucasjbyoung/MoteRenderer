@@ -1978,3 +1978,11 @@ Ran `make -j6 build/traversal build/boundaries build/mote-render` then the two t
 | Stillwater | 640 × 400 | 256 | — | 1227.38 | 1149.81 |
 
 The Studio and Particles controls retained exact colour and geometry across ten alternating old and new runs per scene. Median GPU beauty was 15.33 → 14.92 ms and 28.87 → 28.66 ms respectively. These differences are small relative to observed run-to-run variation. No speedup claim.
+
+### Private preview 13
+
+2026-12-26 · Renderer source `cf9ce44`, guide site `3df2941`. Deployment checks compared the live HTML, PDF and all fourteen screenshots to the reviewed files. The public repository PDF and both source-only MCP bundles matched their local counterparts. All eleven website tests passed. Repeated the Chrome search, keyboard, copy, image and deep-link checks on the production site at 1400, 390 and 320 pixels.
+
+- To isolate timing variation on Tidepool, alternated the 7a8af63 and cf9ce44 development workers at 640 × 400, 256 spp, seed 42, Metal, raw colour and geometry. Used `bench/strands.py`’s draw helper with one warm-up and six measured jobs per build. Median GPU beauty was 911.92 → 911.03 ms. All fourteen films matched exactly. Keep portable and development figures separate.
+- Private arm64 build targeting macOS 15. Apple accepted the Developer ID app in 24.92 s with zero issues. Verified the stapled ticket, Gatekeeper and ZIP contents. The signed and extracted window tests passed. The latter rendered Stillwater in 605.25 ms including 587.31 ms GPU and Tidepool in 535.40 ms including 517.44 ms GPU on the development M5 Max. Peak child RSS was 600.6 MiB across the window suite. Stillwater matched CLI and MCP. Reeds drag, undo and redo took 384.65, 225.99 and 208.73 ms. Isolated BLEND conversion took 1359.41 ms and the render matched CLI colour and geometry. Meridian Motion frame 41 and Silk frame 17.5 retained their reference films.
+- The development `make app-usd` and `python3 tests/mac_app.py` suite passed independently. Direct USD loading, OpenEXR, layered OpenPBR and updates remain excluded from the portable build. No public app release. The signed archive contains the same guide as the public site. `tools/deliver_preview.py --check` passed and a single Taildrop transfer completed (17,670,288 bytes). Awaiting Air timings, boundary readout, undo and offline guide feedback.
