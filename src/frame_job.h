@@ -36,8 +36,14 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
         bool inBox=!fog.bounded || (simd_reduce_min(camera.eye-fog.lower)>=0 && simd_reduce_min(fog.upper-camera.eye)>0);
         NSMutableDictionary *stats=[@{@"shape":fog.bounded?@"box":@"global",
             @"extinction":@(fog.extinction),@"albedo":@(fog.albedo),@"g":@(fog.g),
-            @"eye_in_fog":@(fog.extinction>0 && clear && inBox)} mutableCopy];
+            @"eye_in_fog":@((fog.extinction>0 || colouredFog(fog)) && clear && inBox)} mutableCopy];
         if (fog.bounded) {
+            auto rgb=[](float3 v) { return @[@(v.x),@(v.y),@(v.z)]; };
+            stats[@"absorption"]=rgb(fog.absorption);
+            stats[@"scattering"]=rgb(fog.scattering);
+            stats[@"emission"]=rgb(fog.emission);
+            stats[@"total_extinction"]=rgb(fogExtinction(fog));
+            stats[@"total_scattering"]=rgb(fogScattering(fog));
             stats[@"lower"]=@[@(fog.lower.x),@(fog.lower.y),@(fog.lower.z)];
             stats[@"upper"]=@[@(fog.upper.x),@(fog.upper.y),@(fog.upper.z)];
         }

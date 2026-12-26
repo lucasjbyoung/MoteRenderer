@@ -9,6 +9,10 @@ PAGE_BYTES = 48 * 1024
 def resolve(doc, schema):
     """Expand optional defaults on a freshly decoded snapshot for inspection only."""
     fields = schema["properties"]
+    if "size" in doc.get("medium",{}):
+        for key, prop in fields["medium"]["properties"].items():
+            if "default" in prop:
+                doc["medium"].setdefault(key,prop["default"].copy())
     light = fields["light"]["properties"]
     for row in ([doc["light"]] if "light" in doc else doc.get("lights",[])):
         kind = row.setdefault("kind",light["kind"]["default"])
@@ -88,10 +92,14 @@ def inactive(doc, settings):
         notes["roulette"] = "First roulette event is beyond path depth."
     if not doc["camera"].get("radius") and "focus" in doc["camera"]:
         notes["/camera/focus"] = "Pinhole camera."
-    if doc.get("medium", {}).get("extinction") == 0:
-        notes["/medium"] = "Zero extinction."
-    elif doc.get("medium", {}).get("albedo") == 0:
-        notes["/medium/g"] = "Pure absorption has no phase scattering."
+    if "medium" in doc:
+        fog = doc["medium"]
+        if not fog["extinction"]:
+            notes["/medium/albedo"] = "Zero grey extinction."
+            if not any(any(fog.get(k,[])) for k in ("absorption","scattering","emission")):
+                notes["/medium"] = "Zero extinction and emission."
+        if not (fog["extinction"] and fog["albedo"]) and not any(fog.get("scattering",[])):
+            notes["/medium/g"] = "No phase scattering."
     for i,row in enumerate(doc["materials"]):
         if row["kind"]=="hair" and row.get("melanin")==0:
             notes[f"/materials/{i}/redness"]="Set melanin above zero to mix pigments."

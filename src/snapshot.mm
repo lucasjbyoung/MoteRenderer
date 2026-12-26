@@ -278,6 +278,19 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             r.medium.lower=center-radius;
             r.medium.upper=center+radius;
         }
+        auto coefficient=[&](NSString *key) {
+            if (!m[key]) return vec(0);
+            check(r.medium.bounded,"RGB fog requires center and size");
+            NSArray *v=array(m[key],3);
+            for (id channel in v) {
+                double value=scalar(channel);
+                check(value>=0 && value<=1.e6,"Fog coefficient outside 0 to 1000000");
+            }
+            return vector3(v);
+        };
+        r.medium.absorption=coefficient(@"absorption");
+        r.medium.scattering=coefficient(@"scattering");
+        r.medium.emission=coefficient(@"emission");
     }
     MeshReader reader;
     readTextures(s,d[@"textures"],reader);
@@ -542,7 +555,7 @@ void writeSnapshot(const Snapshot &s) { @autoreleasepool {
         }
         [materials addObject:item];
     }
-    check(r.medium.extinction==0,"Cannot export USD volumes");
+    check(!r.medium.bounded && r.medium.extinction==0,"Cannot export USD volumes");
     for (auto &m:s.geometry.meshes) {
         if (m.shape==LinearStrands) {
             auto counts=[NSMutableArray array],points=[NSMutableArray array],widths=[NSMutableArray array];

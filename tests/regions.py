@@ -83,6 +83,13 @@ def exercise(work,command):
         check("layered",source,"metal",37,23,[1,1,31,19],2,"all",4)
     box = [17,9,35,27]
     part = check("mist",SOLSTICE,"metal",80,50,box,2,"geometry",16)
+    from fog import COLOUR
+    tinted=json.loads(SOLSTICE.read_bytes())
+    tinted["medium"].update(COLOUR)
+    window=work/"rgb.mote"
+    window.write_text(json.dumps(tinted))
+    for backend in ("metal","cpu"):
+        check("rgb",window,backend,80,50,box,2,"all",32,"--noise-permille","50")
     for args in [["--region","1","2","3"],["--region-scale","2"],["--region","0","0","0","1"],
                  ["--region","0","0","1","1","--region-scale","3"],["--region","-1","0","1","1"],
                  ["--region","1","0","4294967295","1"],["--region","159","119","1","2"],

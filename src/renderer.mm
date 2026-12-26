@@ -60,7 +60,7 @@ struct MetalCache::Impl {
     }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
-    Pipeline layeredMeasured[256]={};
+    Pipeline layeredMeasured[512]={};
     Pipeline displacement=nil;
     void loadLayered(ShaderSetup &setup) {
         if (!layeredLibrary) {
@@ -99,7 +99,7 @@ struct MetalCache::Impl {
         return pipe;
     }
 #endif
-    Pipeline basic[32]={},measuredPipeline[128]={},compactPipeline=nil,geometryPipeline[8]={};
+    Pipeline basic[64]={},measuredPipeline[256]={},compactPipeline=nil,geometryPipeline[8]={};
     Geometry sourceGeometry;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
@@ -190,7 +190,7 @@ class MetalRenderer final:public Renderer {
         } else {
             check(!extended(),"Mapped Metal scenes require sample tracking");
             auto &cached=context->basic[variant>>3];
-            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&248));
+            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&504));
             pipe=cached;
         }
         dispatch(enc,pipe,size);
@@ -237,7 +237,11 @@ public:
             puts("Mote Metal fibre scattering");
             break;
         }
-        if (scene.settings.medium.bounded && scene.settings.medium.extinction>0) {
+        if (colouredFog(scene.settings.medium)) {
+            variant|=256;
+            puts("Mote Metal RGB fog");
+        }
+        if (scene.settings.medium.bounded && (scene.settings.medium.extinction>0 || (variant&256))) {
             variant|=128;
             puts("Mote Metal bounded fog");
         }

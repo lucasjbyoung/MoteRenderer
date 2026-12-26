@@ -53,7 +53,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
 #endif
         // Track membership independently of colour. Even clear, index-matched
         // glass displaces the atmosphere. Reflection never changes sides.
-        if (inGlass) fog.extinction=0;
+        if (inGlass) { fog.extinction=0; fog.bounded=0; }
         bool distantVisible=fog.bounded || !fog.extinction;
         // Both strategies for an explicit light connection must see the
         // same blockers. Split the BSDF/phase-sampled endpoint from the
@@ -96,7 +96,14 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         // Only sample the portion within the box. Scattering flights
         // already include survival. An absorbing box can integrate it exactly.
         float flight=boundary;
-        if (fog.extinction>0) {
+        if (fog.bounded && colouredFog(fog)) {
+            FogSpan span=fogSpan(fog,o,d,startT,boundary);
+            if (span.length>0) {
+                float step=fogFlight(fog,span.length,key,depth,weight,result);
+                if (step<span.length) flight=span.start+step;
+                fog.albedo=1; // freeFlight already applied the RGB collision weight.
+            }
+        } else if (fog.extinction>0) {
             FogSpan span=fog.bounded?fogSpan(fog,o,d,startT,boundary):FogSpan{0,boundary};
             if (fog.bounded && fog.albedo==0) weight*=exp(-fog.extinction*span.length);
             else if (span.length>0) {

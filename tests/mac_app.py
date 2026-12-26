@@ -144,7 +144,8 @@ def window(work):
         solstice = plume.with_name("Solstice.mote")
         direct(work,"solstice",solstice,**glass)
         direct(work,"clear",work/"clear.mote",**glass)
-        replay(work,[("solstice",solstice,glass),("clear",solstice,glass)])
+        direct(work,"colour-fog",work/"colour-fog.mote",**glass)
+        replay(work,[("solstice",solstice,glass),("clear",solstice,glass),("colour-fog",solstice,glass)])
         direct(work,"dyed",work/"dyed.mote",**settings)
         replay(work,[("plume",plume,settings),("thicker",plume,settings),
                      ("tresses",tresses,settings),("dyed",work/"reeds.mote",settings)])
@@ -203,6 +204,11 @@ def replay(work, cases):
             client.send("notifications/initialized", notify=True)
             for name, scene, settings in cases:
                 revision = 0
+                if name == "colour-fog":
+                    from fog import COLOUR
+                    edits = [dict(op="add",path="/medium/"+k,value=v) for k,v in COLOUR.items()]
+                    revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"colour-fog.mote").read_bytes())
                 if name == "clear":
                     edits = [dict(op="replace",path="/medium/extinction",value=0)]
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]

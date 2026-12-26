@@ -1,4 +1,4 @@
-"""Run after make app. Compare the bounded medium with a dry Solstice and earlier builds."""
+"""Compare Solstice with no fog or added RGB fog, optionally checking an earlier worker."""
 import argparse
 from array import array
 import json
@@ -28,9 +28,8 @@ def compare(folder, earlier):
         print(name,"exact colour and geometry, GPU median ms",*[round(median(t),3) for t in times],flush=True)
 
 
-def convergence(folder):
+def convergence(folder, scene, colour=False):
     """Measure noise on linear films against a separate finite-sample estimate."""
-    scene=ROOT/"fixtures/solstice.mote"
     def rgb(spp,seed):
         (raw,_),_=draw(folder,scene,f"quality-{spp}-{seed}",128,80,spp,seed=seed,quiet=True)
         values=[x for i,x in enumerate(array("f",raw)) if i%4!=3]
@@ -38,7 +37,8 @@ def convergence(folder):
         return values
     reference=rgb(8192,2026)
     norm=sum(x*x for x in reference)
-    print(f"Solstice Metal 128x80 8192 spp seed 2026 linear RGB mean {mean(reference):.8f}",flush=True)
+    name = "RGB Solstice" if colour else "Solstice"
+    print(f"{name} Metal 128x80 8192 spp seed 2026 linear RGB mean {mean(reference):.8f}",flush=True)
     for spp in (64,256,1024):
         errors=[]
         for seed in (42,7919,15838):
@@ -47,19 +47,25 @@ def convergence(folder):
         print(f"{spp} spp RMS relative L2 {math.sqrt(mean(errors)):.7f}",flush=True)
 
 
-def measure(folder):
+def measure(folder,colour=False,earlier=None):
     scene=ROOT/"fixtures/solstice.mote"
     doc=json.loads(scene.read_bytes())
-    del doc["medium"]
-    dry=folder/"dry.mote"
-    dry.write_text(json.dumps(doc))
+    if colour:
+        doc["medium"].update(absorption=[.24,.08,.02],scattering=[.02,.05,.09],emission=[.11,.032,.008])
+        names=("grey","rgb")
+    else:
+        del doc["medium"]
+        names=("dry","grey")
+    alternative=folder/"variant.mote"
+    alternative.write_text(json.dumps(doc))
+    sources=(scene,alternative) if colour else (alternative,scene)
     for backend,w,h,spp in [("cpu",128,80,64),("metal",128,80,64),("metal",480,300,256)]:
         render,gpu=[[],[]],[[],[]]
         films=[None,None]
         for i in range(6):
             for k in ((1,0) if i%2 else (0,1)):
                 name=f"{backend}-{w}-{i}-{k}"
-                film,ms=draw(folder,(dry,scene)[k],name,w,h,spp,backend,quiet=True)
+                film,ms=draw(folder,sources[k],name,w,h,spp,backend,quiet=True)
                 if i==0:
                     films[k]=film
                     continue
@@ -68,14 +74,19 @@ def measure(folder):
                 if ms is not None:
                     gpu[k].append(ms)
         assert films[0][0]!=films[1][0] and films[0][1]==films[1][1]
+        if colour and earlier:
+            old,_=draw(folder,scene,f"old-{backend}-{w}",w,h,spp,backend,cli=earlier,quiet=True)
+            assert old==films[0],"Grey fog changed"
         for k in (0,1):
-            print(f"{backend} {w}x{h} {spp} spp seed 42 {('dry','mist')[k]} replay identical, "
+            print(f"{backend} {w}x{h} {spp} spp seed 42 {names[k]} replay identical, "
                   f"median render {median(render[k]):.3f} ms"+
                   (f", GPU beauty {median(gpu[k]):.3f} ms" if gpu[k] else ""),flush=True)
+    return alternative if colour else scene
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--colour",action="store_true",help="Compare original Solstice to the guide's RGB settings")
     parser.add_argument("--convergence",action="store_true",help="Also compare three seeds to 8192 spp")
     parser.add_argument("--before",type=Path,help="Earlier worker with its matching shader sources")
     args=parser.parse_args()
@@ -83,6 +94,6 @@ if __name__=="__main__":
         if args.before:
             assert args.before.resolve()!=CLI.resolve()
             compare(Path(tmp),args.before.resolve())
-        measure(Path(tmp))
+        medium = measure(Path(tmp),args.colour,args.before.resolve() if args.before else None)
         if args.convergence:
-            convergence(Path(tmp))
+            convergence(Path(tmp),medium,args.colour)

@@ -766,6 +766,7 @@ final class Workspace: ObservableObject {
         } else {
             next.removeValue(forKey:"center")
             next.removeValue(forKey:"size")
+            for key in ["absorption","scattering","emission"] { next.removeValue(forKey:key) }
         }
         setFog(mode == "Off" ? nil : next)
     }

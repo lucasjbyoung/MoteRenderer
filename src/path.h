@@ -232,11 +232,47 @@ inline float3 beer(float3 sigma,float distance) {
     float3 tau=-distance*sigma;
     return vec(exp(tau.x),exp(tau.y),exp(tau.z));
 }
+struct Interior { float3 sigma,albedo; float g; };
+// Equal mixture over three independent exponential densities. A zero rate
+// contributes the whole survival mass and never schedules a collision.
+inline float freeFlight(Interior medium,float distance,float pick,float u,LOCAL float3 &weight) {
+    if (dot(medium.albedo,medium.albedo)==0) {
+        weight*=beer(medium.sigma,distance);
+        return distance;
+    }
+    float rate=medium.sigma[pick<1.f/3?0:pick<2.f/3?1:2];
+    float t=rate>0?-log(1-u)/rate:distance;
+    float3 tr=beer(medium.sigma,fmin(t,distance));
+    float3 mass=t<distance?tr*medium.sigma:tr;
+    float total=mass.x+mass.y+mass.z;
+    weight*=total>0?3*mass/total:vec(0);
+    if (t<distance) weight*=medium.albedo;
+    return fmin(t,distance);
+}
+// Integrate the constant source over the entire uninterrupted segment.
+// At small optical depth use the series for (1-exp(-x))/x, including x=0.
+inline float emissionLength(float sigma,float distance) {
+    float x=sigma*distance;
+    if (x<.02f) return distance*(1+x*(-.5f+x*(1.f/6-x/24)));
+    return (1-exp(-x))/sigma;
+}
+inline float fogAlbedo(float scatterRate,float sigma) {
+    return sigma>0 ? scatterRate/sigma : 0.f;
+}
+inline float fogFlight(LOCAL const Medium &fog,float distance,uint key,uint depth,
+                       LOCAL float3 &weight,LOCAL float3 &result) {
+    float3 t=fogExtinction(fog),s=fogScattering(fog);
+    result+=weight*fog.emission*vec(emissionLength(t.x,distance),emissionLength(t.y,distance),
+                                    emissionLength(t.z,distance));
+    float3 a=vec(fogAlbedo(s.x,t.x),fogAlbedo(s.y,t.y),fogAlbedo(s.z,t.z));
+    return freeFlight(Interior{t,a,fog.g},distance,dimension(key,710+depth),dimension(key,388+depth),weight);
+}
 // Explicit light connections account for survival analytically. A local
 // medium only contributes on the part of the shadow segment inside it.
 inline float3 shadowBeer(LOCAL const Medium &fog,float3 sigma,float3 p,float3 l,float distance) {
-    if (!fog.bounded || !fog.extinction) return beer(sigma+fog.extinction,distance);
+    if (!fog.bounded || (!fog.extinction && !colouredFog(fog))) return beer(sigma+fog.extinction,distance);
     float lengthInBox=fogSpan(fog,p,l,0,distance).length;
+    if (colouredFog(fog)) return beer(sigma,distance)*beer(fogExtinction(fog),lengthInBox);
     return beer(sigma,distance)*exp(-fog.extinction*lengthInBox);
 }
 // Azimuth zero looks down -Z. Positive rotation moves the central

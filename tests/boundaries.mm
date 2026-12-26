@@ -104,6 +104,44 @@ static void localFog(MetalCache &cache) {
     check(!parallel.length && edge.start==.25f && edge.length==.5f,"Parallel fog ray");
 }
 
+static void rgbFogTests(MetalCache &cache) {
+    auto s=plate();
+    auto &fog=s.settings.medium;
+    fog={0,0,0,1,vec(-2,-2,.25f),vec(2,2,.75f)};
+    fog.absorption=vec(0,1.e-5f,.8f);
+    s.lights={{vec(0,0,1),{},{},vec(piM),SunEmitter}};
+    verify(cache,"Blue double crossing",s,.75*std::exp(-.8),1.e-6,8,2);
+    // Empty space behind a half-metre source. Zero and almost zero optical
+    // depth check the removable singularity independently of the shader.
+    s.geometry.instances[0].p.x=5;
+    s.lights.clear();
+    fog.emission=vec(2,.6f,1);
+    verify(cache,"Emission only red",s,1,1.e-6,8);
+    verify(cache,"Thin emission green",s,-.6*std::expm1(-.5e-5)/1.e-5,1.e-6,8,1);
+    verify(cache,"Emission blue",s,-std::expm1(-.4)/.8,1.e-6,8,2);
+    s.settings.camera.eye.z=.5f;
+    verify(cache,"Eye in glowing box",s,-std::expm1(-.2)/.8,1.e-6,8,2);
+    s.settings.camera.eye.z=1;
+    s.settings.camera.nearClip=.375f;
+    s.settings.camera.farClip=.625f;
+    verify(cache,"Clipped emission",s,.5,1.e-6,8);
+    s.settings.camera.nearClip=s.settings.camera.farClip=0;
+    // One sun event. Direct source and shadow lengths sum to L. The
+    // differential integrand is constant along z, sigma_s * exp(-sigma_t L).
+    fog.absorption=vec(0,.2f,.6f);
+    fog.scattering=vec(0,.6f,.3f);
+    fog.emission=vec(0);
+    s.lights={{vec(0,0,-1),{},{},vec(4*piM),SunEmitter}};
+    verify(cache,"No red collisions",s,0,0,8);
+    // A sample lies in [0,3 * albedo] for an equal RGB mixture.
+    // Five worst-case standard errors at 1,048,576 paths.
+    verify(cache,"Green scattering",s,.3*std::exp(-.4),.0055,1024,1);
+    verify(cache,"Blue scattering",s,.15*std::exp(-.45),.00245,1024,2);
+    fog.extinction=.2f;
+    fog.albedo=.5f;
+    verify(cache,"Base plus RGB",s,.35*std::exp(-.5),.0052,1024,1);
+}
+
 static void nestedGlass(MetalCache &cache,bool boxes=false) {
     puts(boxes?"Closed mesh pair":"Sphere pair");
     // The axial 10 microradian footprint is the slab limit of two spheres.
@@ -143,6 +181,14 @@ static void nestedGlass(MetalCache &cache,bool boxes=false) {
     mist.settings.camera.eye.z=0;
     mist.settings.depth=2;
     verify(cache,"Fog after core exit",mist,std::exp(-.3)*1.25*1.25*slabReference(2,1,2,2,.25),.0036,256,2);
+    // The transmitted path has half a metre of exterior fog. The same
+    // two-interface forward probability and radiance ratio as above apply
+    // to the integrated fog source and to the attenuated unit emitter.
+    mist.settings.medium.extinction=0;
+    mist.settings.medium.absorption=vec(.8f,0,0);
+    mist.settings.medium.emission=vec(.2f,0,0);
+    double throughput=1.25*1.25*slabReference(2,1,2,2,.25);
+    verify(cache,"RGB after glass exit",mist,(.25+.75*std::exp(-.4))*throughput,.0036,256);
     std::swap(outer,inner);
     verify(cache,"Nested reversed",s,outside(4,0),.003,256);
     s.settings.depth=10;
@@ -394,6 +440,7 @@ int main() { @autoreleasepool { try {
     sharedEdge();
     subdivision();
     localFog(cache);
+    rgbFogTests(cache);
     nestedGlass(cache);
     nestedGlass(cache,true);
     adaptive(cache);

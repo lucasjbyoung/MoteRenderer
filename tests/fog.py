@@ -11,6 +11,9 @@ from mcp_client import Client
 ROOT = Path(__file__).resolve().parents[1]
 
 
+COLOUR = dict(absorption=[.24,.08,.02],scattering=[.02,.05,.09],emission=[.11,.032,.008])
+
+
 def sky_slab(work, command):
     # Isotropic 1-event slab against a constant sky. Integrate over optical
     # depth analytically for each exit cosine, then use midpoint quadrature.
@@ -41,6 +44,31 @@ def sky_slab(work, command):
         assert abs(measured-truth) < .005
 
 
+def rgb_furnace(work, command):
+    # Uniform white illumination is stationary when j equals absorption.
+    # Identical extinction keeps the flight mixture weights at one. The
+    # maximum albedo of 1/2 bounds the missing tail at depth 20 by 2^-20.
+    doc = json.loads((ROOT/"fixtures/studio.mote").read_bytes())
+    doc.pop("light")
+    doc["camera"].update(eye=[0,0,0])
+    doc.update(width=32,height=32,instances=[dict(mesh=0,material=0,mask=0)],
+               environment=dict(width=1,height=1,pixels=[[1,1,1]]),
+               medium=dict(center=[0,0,0],size=[4,4,4],extinction=0,albedo=0,g=0,
+                           absorption=[.8,.6,.4],scattering=[0,.2,.4],emission=[.8,.6,.4]))
+    path = work/"rgb-furnace.mote"
+    path.write_text(json.dumps(doc))
+    for backend in ("metal","cpu"):
+        target = work/("rgb-furnace-"+backend)
+        command("render",path,"--backend",backend,"--depth","20","--roulette","21",
+                "--spp","256","--seed","42","--format","raw","--output",target)
+        film = array("f",(target/"frame.rgba").read_bytes())
+        means = [sum(film[i::4])/1024 for i in range(3)]
+        print("RGB fog white furnace",backend,means)
+        # With isotropic scattering and a uniform sky each sample is in
+        # [0,2]. Five worst-case standard errors for 262144 camera samples.
+        assert all(abs(v-1)<.01 for v in means)
+
+
 def layered_slab(work, command):
     # Optional layered Metal library has its own specialisation cache. Look
     # through a metre of absorber at a unit-radiance emissive surface.
@@ -62,6 +90,20 @@ def layered_slab(work, command):
         error = max(abs(x-math.exp(-.4)) for i,x in enumerate(rgb) if i%4!=3)
         print(f"Fog over emissive OpenPBR {backend} maximum error {error:.8g}")
         assert error < 1e-6
+    # Resolve the same endpoint with RGB absorption and a constant
+    # per-length source. The transmission through a one-metre slab is exp(-t).
+    doc["medium"].update(absorption=[.2,.4,.6],emission=[.3,0,.8])
+    path.write_text(json.dumps(doc))
+    expected=[math.exp(-t)-e*math.expm1(-t)/t for t,e in zip([.6,.8,1],[.3,0,.8])]
+    for backend in ("metal","cpu"):
+        target=work/("layered-rgb-"+backend)
+        command("render",path,"--backend",backend,"--spp","8","--depth","1",
+                "--format","raw","--output",target)
+        rgb=array("f",(target/"frame.rgba").read_bytes())
+        error=max(abs(x-expected[i%4]) for i,x in enumerate(rgb) if i%4!=3)
+        print("RGB fog over OpenPBR",backend,"maximum error",error)
+        assert error<1e-6
+    del doc["medium"]["absorption"],doc["medium"]["emission"]
     surface["inputs"] = dict(transmission_weight=1,transmission_depth=.62,transmission_color=[.4,.6,.83])
     # Use a validated closed shell. An open triangle would fail earlier
     # regardless of fog and would not test the incompatible interior.
@@ -69,6 +111,10 @@ def layered_slab(work, command):
     doc["medium"]["extinction"] = 0
     path.write_text(json.dumps(doc))
     command("validate",path)
+    doc["medium"]["emission"]=[0,.1,0]
+    path.write_text(json.dumps(doc))
+    command("validate",path,fail=True)
+    del doc["medium"]["emission"]
     doc["medium"]["extinction"] = .4
     path.write_text(json.dumps(doc))
     command("validate",path,fail=True)
@@ -76,6 +122,7 @@ def layered_slab(work, command):
 
 def exercise(work, command):
     sky_slab(work,command)
+    rgb_furnace(work,command)
     if "openpbr=1" in command("info"):
         layered_slab(work,command)
     path = ROOT/"fixtures/solstice.mote"
@@ -96,7 +143,14 @@ def exercise(work, command):
                 return dict(op="replace",path=field,value=value)
             spec = c.call("describe",section="snapshot")["snapshot"]["properties"]["medium"]
             assert spec == json.loads(command("schema"))["snapshot"]["properties"]["medium"]
-            assert set(spec["properties"]) == set(fog)
+            assert set(spec["properties"]) == set(fog) | set(COLOUR)
+            resolved=call("inspect",path="/medium",view="resolved")["value"]
+            for key in COLOUR:
+                assert resolved[key]==spec["properties"][key]["default"]==[0,0,0]
+                for bad in ([-1,0,0],[1,2],[0,False,1],[0,0,1e7]):
+                    call("edit",changes=[dict(op="add",path="/medium/"+key,value=bad)],error=True)
+                call("edit",changes=[dict(op="remove",path="/medium/size"),dict(op="remove",path="/medium/center"),
+                                    dict(op="add",path="/medium/"+key,value=COLOUR[key])],error=True)
             assert "center" not in spec["required"] and "size" not in spec["required"]
             assert call("inspect",path="/medium")["value"] == fog
             for invalid in (dict(op="remove",path="/medium/center"),dict(op="remove",path="/medium/size"),
@@ -125,7 +179,7 @@ def exercise(work, command):
                 return film
 
             original,geometry = render(0,"metal","initial")
-            cpu,_ = render(0,"cpu","initial")
+            cpu,cpu_geometry = render(0,"cpu","initial")
             a,b = array("f",cpu),array("f",original)
             error = math.sqrt(sum((x-y)**2 for x,y in zip(a,b))/sum(x*x for i,x in enumerate(a) if i%4!=3))
             print(f"Solstice CPU/Metal linear RGB relative L2 {error:.8g}")
@@ -138,6 +192,26 @@ def exercise(work, command):
                 if key == "extinction":
                     off = call("edit",changes=[dict(op="remove",path="/medium")])["revision"]
                     assert render(off,"metal","removed") == [edited,geometry]
+            changes=[]
+            for key,value in COLOUR.items():
+                changes.append(dict(op="add",path="/medium/"+key,value=value))
+                rev=call("edit",changes=changes[-1:])["revision"]
+                assert call("inspect",path="/medium/"+key,revision=rev)["value"]==value
+                stats=call("validate",revision=rev)["medium_stats"]
+                assert all(abs(a-b)<1e-6 for a,b in zip(stats[key],value))
+                edited,ids=render(rev,"metal",key)
+                assert edited!=original and ids==geometry
+            rev=call("edit",changes=changes)["revision"]
+            a,ids=render(rev,"cpu","rgb")
+            b,metal_ids=render(rev,"metal","rgb")
+            # Geometry contains FP32 depth and normals as well as integer IDs.
+            assert ids==cpu_geometry and metal_ids==geometry
+            assert all(ids[i+16:i+32]==metal_ids[i+16:i+32] for i in range(0,len(ids),32))
+            assert render(rev,"metal","rgb-repeat")==[b,metal_ids]
+            x,y=array("f",a),array("f",b)
+            err=math.sqrt(sum((u-v)**2 for u,v in zip(x,y))/sum(v*v for i,v in enumerate(x) if i%4!=3))
+            print("RGB Solstice relative linear L2",err)
+            assert err<1e-4
             for eye,inside in [([0,2,-.5],True),([.27,.9241,-.1],False)]:
                 rev = call("edit",changes=[change("/camera/eye",eye)])["revision"]
                 report = call("validate",revision=rev)

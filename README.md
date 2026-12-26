@@ -12,6 +12,8 @@ Try [Particles](docs/INTERFACES.md#point-prototypes) to pick moving instances or
 
 Open [Solstice](fixtures/solstice.mote) for [local fog](docs/INTERFACES.md#local-fog). Light passes through slats around a blue glass sphere. Choose **Fog** in the scene list, change **Extinction** from 0.14 to 0 and re-render to see which shadows remain on the surfaces. [Illustrated guide](https://moterenderer.com/guide/#local-fog).
 
+To [colour the fog](https://moterenderer.com/guide/#fog-colour), adjust **Absorption**, **Scattering** and **Emission** under **Fog colour**. These RGB values add to the grey fog. Set **Extinction** to zero to see their contribution alone. Choose **Off** to remove the whole medium. The Mac app, CLI and MCP share the same [local box model](docs/DESIGN.md#rgb-fog).
+
 Open [Stillwater](fixtures/stillwater.mote) for a [nested glass study](docs/INTERFACES.md#nested-glass). Select **Lagoon** under Objects after the render. The inspector shows Crystal outside (1.520) and Lagoon inside (1.330). Match their indices to remove the bend while keeping the tint. Try [Tidepool](fixtures/tidepool.mote) for the same experiment with spheres. [Illustrated steps](https://moterenderer.com/guide/#nested-glass).
 
 Open **Tresses** to try the [hair material](docs/INTERFACES.md#hair-material). Pick **Amber** under Materials, change Melanin to 2 and render. The same controls are available through the scene format, CLI and MCP. Use **Apply Hair** on imported linear strands. **Undo Apply Hair** restores the previous material. In [Free view](docs/INTERFACES.md#explore), choose **Undo Hair** in the inspector’s **Scene** row to restore the material at the current angle. The [CPU and Metal measurements](docs/RESULTS.md#fibre-scattering) include a white furnace, backlighting and the remaining noise on dense grooms.
@@ -49,7 +51,7 @@ python3 tools/mcp_config.py json
 
 For the glass study, run `python3 tools/mcp_config.py json --scene fixtures/stillwater.mote` and register the printed configuration. Ask your agent to run `mote_validate` on `stillwater` and explain `interior_stats` for Lagoon (instance 2) and the camera before rendering.
 
-For Solstice, use `python3 tools/mcp_config.py json --scene fixtures/solstice.mote`. Ask your agent to compare the original to a revision with `/medium/extinction` set to 0. Read `medium_stats` with `mote_validate` or `mote_status` and compare the geometry IDs and linear RGB. [Fog controls and example edits](docs/INTERFACES.md#local-fog).
+For Solstice, use `python3 tools/mcp_config.py json --scene fixtures/solstice.mote`. Ask your agent to compare the original to a revision with `/medium/extinction` set to 0. Read `medium_stats` with `mote_validate` or `mote_status` and compare the geometry IDs and linear RGB. For a warm glow, ask it to use `mote_edit` to add `[0.11,0.032,0.008]` at `/medium/emission` on the original and render both versions at seed 42. [Fog controls and example edits](docs/INTERFACES.md#local-fog).
 
 To check the blue sphere alone, ask the agent to call `mote_describe` with section `render_region`, then `mote_validate` and `mote_render` with `{"scene":"solstice","width":480,"height":300,"region":[184,64,160,160],"region_scale":2,"spp":512,"seed":42}`. Poll `mote_status` and check that the result is 320 × 320 within a 960 × 600 projection. [CLI and MCP details](docs/INTERFACES.md#render-region).
 

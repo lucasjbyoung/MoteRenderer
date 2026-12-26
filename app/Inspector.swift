@@ -288,9 +288,10 @@ struct Inspector: View {
     func axis(_ name:String,_ xyz:[Double],range:ClosedRange<Double> = -1e6...1e6,change:@escaping ([Double])->Void) -> some View {
         VStack(alignment:.leading,spacing:6) {
             Text(name).foregroundStyle(Theme.subtle)
+            let labels = name.contains("R, G, B") ? ["Red","Green","Blue"] : ["X","Y","Z"]
             HStack(spacing:5) {
                 ForEach(0..<3,id:\.self) { i in
-                    ValueField(title:"\(name) \(["X","Y","Z"][i])",value:xyz[i],digits:3,range:range) {
+                    ValueField(title:"\(name) \(labels[i])",value:xyz[i],digits:3,range:range) {
                         var next = xyz; next[i] = $0; change(next)
                     }
                 }
@@ -464,7 +465,7 @@ struct Inspector: View {
                 fogNumber(fog,"extinction","Extinction · /m",0...1e6)
                 fogNumber(fog,"albedo","Albedo",0...1)
                 fogNumber(fog,"g","Anisotropy",-0.95...0.95)
-                Text("Positive anisotropy scatters more light forward. Zero albedo leaves absorption only.")
+                Text("Extinction and albedo set the grey mist. Positive anisotropy favours forward scattering.")
                     .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
             } else {
                 Text("Choose Local for a movable box of mist. Global fills the entire scene and excludes glass.")
@@ -472,6 +473,15 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
+            InspectorGroup(title:"Fog colour",icon:"paintpalette") {
+                ForEach(["absorption","scattering","emission"],id:\.self) { key in
+                    axis(key.capitalized+"  ·  R, G, B",model.fog?[key] as? [Double] ?? [0,0,0],range:0...1e6) {
+                        model.fogField(key,$0)
+                    }
+                }
+                Text("Added per metre. Absorption removes light, scattering redirects it and emission adds a glow. Set Extinction to 0 for RGB alone.")
+                    .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+            }
             InspectorGroup(title:"Fog box",icon:"cube.transparent") {
                 axis("Centre  ·  X, Y, Z",center) { model.fogField("center",$0) }
                 axis("Size  ·  metres",size,range:0.001...1e6) { model.fogField("size",$0) }

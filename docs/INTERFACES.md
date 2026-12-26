@@ -340,17 +340,28 @@ Other configurations, including rough glass, concave meshes, solid OpenPBR inter
 | --- | --- |
 | `/medium/center` | World-space X, Y, Z in metres. Supply with size. |
 | `/medium/size` | Full axis-aligned lengths in metres. Each must remain positive at the given centre in single precision. |
-| `/medium/extinction` | Nonnegative inverse metres. Zero disables the effect while retaining the box. |
-| `/medium/albedo` | Scattering fraction from 0 (absorb only) to 1 (scatter only). |
+| `/medium/extinction` | Grey extinction in inverse metres. Set to zero to leave only any added RGB effects. |
+| `/medium/albedo` | Scattering fraction of grey extinction from 0 (absorb only) to 1 (scatter only). |
 | `/medium/g` | Henyey–Greenstein anisotropy from −0.95 to 0.95. Zero is isotropic, positive is forward. |
 
-Omit both box fields for global fog, which excludes dielectric glass and attenuates all infinite light. Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Compatible [nested glass](#nested-glass) displaces the mist. Active local fog with unsupported glass, or any fog with an OpenPBR solid interior, fails validation. No volume exchange with a host or USD, overlapping boxes, coloured density or voxel grids. Geometry passes ignore fog.
+For **Local** fog, the **Fog colour** rows are optional linear RGB triples. Each component must be finite and in [0, 1,000,000]. Missing rows default to `[0,0,0]`.
+
+| Snapshot path | Meaning |
+| --- | --- |
+| `/medium/absorption` | Extra absorption per metre. Positive red removes red light. |
+| `/medium/scattering` | Extra scattering per metre. Uses the same `g` as the grey component. |
+| `/medium/emission` | Isotropic radiance emitted per metre. Works even when extinction is zero. |
+
+The box report includes these three rows and the sums `total_extinction = extinction + absorption + scattering` and `total_scattering = extinction × albedo + scattering`. **Off** clears the medium. Switching to **Global** removes the bounds and RGB rows. Undo restores the prior configuration.
+
+Omit both box fields and all RGB fields for global fog, which excludes dielectric glass and attenuates all infinite light. Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Compatible [nested glass](#nested-glass) displaces the mist. Active local fog with unsupported glass, or any fog with an OpenPBR solid interior, fails validation. No volume exchange with a host or USD, overlapping boxes or voxel grids. Geometry passes ignore fog.
 
 ```sh
 build/mote-render validate fixtures/solstice.mote
 build/mote-render render fixtures/solstice.mote --spp 256 --seed 42 --aovs geometry --format all --output build/solstice
 python3 tests/interfaces.py --fog
 python3 bench/fog.py
+python3 bench/fog.py --colour --convergence
 ```
 
 Register `--scene fixtures/solstice.mote` with the stdio server. Use `mote_describe` with `section="snapshot"` to discover the fields. Call `mote_validate` with `scene="solstice"` and inspect `medium_stats`. It reports shape, active coefficients and whether the eye is in fog at the playhead. The box also reports lower and upper corners. Lens and clipped ray origins may differ from the centre. CLI validation, `result.json` and completed single-frame `mote_status` expose the same report. Use `mote_edit` with this argument object to compare a clear revision to the original.
@@ -360,6 +371,14 @@ Register `--scene fixtures/solstice.mote` with the stdio server. Use `mote_descr
 ```
 
 Render revision 0 and the returned revision using identical size, backend, seed and sample count. Use `format="raw"` for `mote_compare`. Change `/medium/size/2` to 0.5 in another revision to make a thinner bank.
+
+For [the guide example](https://moterenderer.com/guide/#fog-colour), inspect `/medium` with `mote_inspect` in `resolved` view to see defaults. On a fresh Solstice session use `mote_edit` to add the missing fields. Use `replace` for fields already present in the authored scene.
+
+```json
+{"scene":"solstice","changes":[{"op":"add","path":"/medium/absorption","value":[0.24,0.08,0.02]},{"op":"add","path":"/medium/scattering","value":[0.02,0.05,0.09]},{"op":"add","path":"/medium/emission","value":[0.11,0.032,0.008]}]}
+```
+
+Run `mote_validate` and `mote_render` on the returned revision at 480 × 300, 256 spp and seed 42. Expect `total_extinction` near `[0.40,0.27,0.25]` and `total_scattering` near `[0.1488,0.1788,0.2188]`. To reproduce with the CLI, save the edited scene and substitute its path in the render command above.
 
 ### Tapered strands
 

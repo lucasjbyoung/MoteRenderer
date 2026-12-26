@@ -2103,3 +2103,39 @@ Repeated the full-frame controls with two warm-up pairs followed by twelve alter
 Match Final saved 6.39 s (76.8%) over the default full frame, a 4.31× speedup for this selection. Custom took 6.80× the Match Final time. At a fixed box size it requests eight times the camera samples, four times as many pixels at twice the samples per pixel. A comparable full Custom frame would be 960 × 600 at 512 spp. That time was not measured on the Air.
 
 The requested selection was roughly 160 × 160. Exact bounds, repeat timings and peak memory were not reported. The [controlled measurements](#region-timing) on the M5 Max used a fixed box and independent raw comparisons.
+
+## RGB fog
+
+2026-12-26 · Apple M5 Max, 128 GiB, macOS 27.4, Xcode 27.3, Apple Clang 21, Python 3.13.12 and OpenEXR 3.5.5. [Local medium controls](INTERFACES.md#local-fog) and [integration equations](DESIGN.md#rgb-fog). Solstice keeps its original grey box. The guide adds absorption (0.24, 0.08, 0.02), scattering (0.02, 0.05, 0.09) and emission (0.11, 0.032, 0.008) per metre. Combined extinction is (0.40, 0.27, 0.25) per metre.
+
+### Light transport checks
+
+- `MTL_DEBUG_LAYER=1 build/boundaries` passed on both backends. Through a 0.5 m slab the primary and sun shadow crossed 1 m in total. Blue returned 0.33699673, expected 0.33699672. The slab with its own light and no external emitter gave (1.00000000, 0.29999927, 0.41209990), expected (1.00000000, 0.29999925, 0.41209994). These cover zero, small and finite optical depth. An inside eye and near/far clipping shortened the visible source correctly.
+- In a one-event isotropic sun test, the distance from eye to event plus event to exit is fixed. The closed form is `s L exp(−t L)` for scattering `s` and extinction `t`. At 1,048,576 paths, CPU and Metal both gave (0, 0.20064124, 0.09542793), expected (0, 0.20109601, 0.09564422). With grey fog added, green gave 0.21166462 against 0.21228573. Bounds use five worst-case standard errors for the equal-channel mixture. The zero-scattering red control is exact.
+- From inside two solids the absorbing and glowing exterior gave 1.11977816 through spheres and 1.11977863 through convex meshes, expected 1.11977856. An initial test setup used an invalid refractive index of 1. The corrected reference uses the original 1.25 core, the two-interface Fresnel calculation and the radiance ratio. No existing limit changed.
+- `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog` includes a white furnace. A 4 m box has equal total extinction 0.8 per metre, scattering (0, 0.2, 0.4) and emission equal to absorption in a unit sky. Unit radiance is stationary. At 32 × 32, 256 spp, seed 42, depth 20 and roulette disabled, both backends averaged (1.001376, 1.000992, 1.000558). Maximum albedo 0.5 bounds omitted energy by 2⁻²⁰. The 0.01 tolerance covers five worst-case standard errors for 262,144 samples bounded by 2. The portable worker passed the same test.
+- In the layered build, absorption and emission in front of an emissive OpenPBR surface had maximum absolute error 1.57 × 10⁻⁷ on both backends. An active medium with a solid OpenPBR interior failed validation as required.
+
+### Image and interface checks
+
+Solstice at 80 × 50, 32 spp and seed 42 gave CPU/Metal relative linear RGB L2 of 7.6544 × 10⁻⁶ in colour and 7.7501 × 10⁻⁶ in grey. Discrete geometry IDs agreed across backends. The depth and normal channels are floating point. On each backend geometry bytes stayed identical before and after edits. Discovery, zero defaults, invalid edits, per-row effects, readback, status and CLI/MCP replay passed. On CPU and Metal the adaptive 2× crop of [17,9,35,27] matched the corresponding full film exactly at 32 spp maximum and noise 50 per mille.
+
+Inspected the sphere, room and RGB Solstice PNGs and read back their EXRs. At 480 × 300, 256 spp, seed 42, Metal Solstice had mean 0.152937 and peak 230.875 in half precision. All 144,000 RGB pixels matched the raw film rounded to half. The geometry EXR passed four FLOAT and four UINT channels. Bright samples and visible grain remain around the glass and highlights.
+
+`make -j6 test` and `MTL_DEBUG_LAYER=1 build/traversal` passed. A separate `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app` passed along with `python3 tests/interfaces.py --hits --stress` and `python3 tests/interfaces.py --minify --stress`. Repeated the focused fog suite after adding the furnace. With the optional SDKs, `make test-record`, `make test-viewer` and `make test-cli-usd` passed. CLI half versus usdrecord float linear RGB relative L2 was 0.00021261. Blender 5.3.1 passed `make test-blender` and `make test-blender-ui`, including viewport edits. These check existing host paths. Volume import, overlapping media, sparse fields, temperature and velocity remain open. Only one homogeneous axis-aligned local box accepts RGB. Global fog remains grey and excludes glass.
+
+### RGB fog timing
+
+`python3 bench/fog.py --colour --convergence --before /path/to/prior/build/mote-render` used the previous worker with its own `src` tree at `0a06c07`. Each Solstice pair ran in fresh CLI processes with raw colour, geometry and seed 42. Discard the first pair, alternate order and take the median of five runs per case. Times include render and readback. GPU beauty excludes setup and geometry output. The two looks trace different paths.
+
+| Worker | Pixels | spp | Grey render ms | RGB render ms | Grey GPU ms | RGB GPU ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| CPU | 128 × 80 | 64 | 1753.223 | 1766.011 | — | — |
+| Metal | 128 × 80 | 64 | 118.246 | 122.811 | 29.702 | 36.289 |
+| Metal | 480 × 300 | 256 | 994.501 | 1197.570 | 909.336 | 1081.081 |
+
+At the guide settings, adding colour and glow cost 203 ms (20.4%) in this run. Repeats matched byte for byte, including geometry. Grey fog matched the earlier build at all three settings. Studio at 160 × 120 and Stillwater at 320 × 200, both 256 spp, also matched exactly across builds. Median GPU times from six pairs after warmup were 15.895 → 16.347 ms and 347.765 → 336.848 ms respectively. Treat these small timing differences as observations from a single run.
+
+At 128 × 80 on Metal an 8192 spp RGB estimate with seed 2026 gave linear RGB mean 0.15283204. RMS relative L2 over seeds 42, 7919 and 15838 against that estimate was 0.0856175 at 64 spp, 0.0428701 at 256 and 0.0242115 at 1024. The reference retains sampling error.
+
+`make app-usd` and `python3 tests/mac_app.py` passed. The Mac app saved a coloured scene identical to one assembled independently from the original with three MCP edits. App, CLI and MCP agreed byte for byte on the resulting linear RGBA. Undo restored the original grey frame. The optional USD app and signed portable build both passed.

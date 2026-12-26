@@ -88,11 +88,18 @@ inline NSDictionary *controls() {
         light[@"oneOf"]=@[shape(@"rectangle",@"center u v emission",@""),
                           shape(@"point",@"kind center intensity",@"radius"),
                           shape(@"sun",@"kind direction irradiance",@"angle")];
+        auto fogRGB=[](NSString *description) {
+            return @{@"type":@"array",@"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1000000},
+                     @"minItems":@3,@"maxItems":@3,@"default":@[@0,@0,@0],@"description":description};
+        };
         NSDictionary *medium=record(@"extinction albedo g",@{
             @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Smooth nested glass requires bounded fog. Omit both box fields for global fog."},
             @"center":vector(@"World centre in metres. Requires size. Inside a supported solid, glass displaces fog."),
             @"size":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"exclusiveMinimum":@0},
                       @"description":@"Positive full X, Y and Z extents of an axis-aligned box in metres. Requires center."},
+            @"absorption":fogRGB(@"Local box only. Linear RGB absorption per metre added to the grey medium."),
+            @"scattering":fogRGB(@"Local box only. Linear RGB scattering per metre added to the grey medium. Uses g."),
+            @"emission":fogRGB(@"Local box only. Isotropic linear RGB radiance emitted per metre, including at zero extinction."),
             @"albedo":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"description":@"Grey scattering albedo."},
             @"g":@{@"type":@"number",@"minimum":@(-.95),@"maximum":@.95,@"description":@"HG anisotropy. Positive scatters forward."}
         });
@@ -353,7 +360,7 @@ inline NSDictionary *controls() {
             @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
-            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A bounded box adds world-space lower and upper corners in metres. Supported glass displaces the fog.",
+            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds lower and upper corners in metres, absorption, scattering, emission, total_extinction and total_scattering in RGB. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",

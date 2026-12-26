@@ -1065,6 +1065,24 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.render()
         let fogAgain = try await finished("Fog undo")
         try require(mist.rgba == fogAgain.rgba && model.fogMode == "Local","Undo fog changed the film")
+        model.select(.fog)
+        let channels:[(String,[Double])] = [
+            ("absorption",[0.24,0.08,0.02]), ("scattering",[0.02,0.05,0.09]), ("emission",[0.11,0.032,0.008])]
+        for (field,rgb) in channels {
+            model.fogField(field,rgb)
+            try await wait(field) { !model.checkingFog }
+            try require(model.fog?[field] as? [Double] == rgb,"Fog coefficient")
+        }
+        model.render()
+        let colour = try await finished("Coloured fog")
+        try require(colour.rgba != mist.rgba && colour.geometry == mist.geometry,"RGB fog passes")
+        try await mark("ColourFog")
+        try await save("colour-fog",.mote)
+        try await save("colour-fog",.rgba)
+        for _ in channels { model.undo() }
+        model.render()
+        let restoredFog = try await finished("Restore grey fog")
+        try require(restoredFog.rgba == mist.rgba,"RGB fog undo")
         model.setFogMode("Off")
         try await wait("remove fog") { !model.checkingFog }
         try require(model.fog == nil,"Fog removal")

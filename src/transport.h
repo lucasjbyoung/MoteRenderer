@@ -99,8 +99,24 @@ struct Medium {
     float extinction,albedo,g;
     uint bounded;
     float3 lower,upper;
+    // Additional per-metre coefficients for bounded fog. Emission is
+    // linear radiance per metre, independent of the interaction rate.
+    float3 absorption={},scattering={},emission={};
 };
-static_assert(sizeof(Medium)==48);
+static_assert(sizeof(Medium)==96);
+inline bool colouredFog(LOCAL const Medium &fog) {
+#ifdef __METAL_VERSION__
+    return rgbFog;
+#else
+    return simd_reduce_max(fog.absorption)>0 || simd_reduce_max(fog.scattering)>0 || simd_reduce_max(fog.emission)>0;
+#endif
+}
+inline float3 fogExtinction(LOCAL const Medium &fog) {
+    return fog.absorption+fog.scattering+fog.extinction;
+}
+inline float3 fogScattering(LOCAL const Medium &fog) {
+    return fog.scattering+fog.extinction*fog.albedo;
+}
 
 // Clip a finite ray segment to one axis-aligned medium. Parallel rays
 // use a half-open interval and never form a reciprocal of signed zero.
@@ -140,7 +156,7 @@ inline uint filmIndex(LOCAL const Settings &s,uint i) {
     if (!s.windowWidth) return i;
     return (s.originY+i/s.windowWidth)*s.width+s.originX+i%s.windowWidth;
 }
-static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==192 && sizeof(AreaLight)==80);
+static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==240 && sizeof(AreaLight)==80);
 
 // Uniform pupil, constant exposure. Focus is measured along the optical axis.
 struct CameraRay { float3 o,d; };

@@ -56,27 +56,10 @@ inline Contact covered(WORLD world,Tables data,Query q,Contact hit,LOCAL const S
     }
     return hit;
 }
-struct Interior { float3 sigma,albedo; float g; };
 inline Interior interiorOf(LOCAL const OpenPBR_PreparedBsdf &bsdf) {
     auto v=bsdf.volume;
     if (!openpbr_is_homogeneous_volume(v)) return {};
     return {fromBSDF(v.extinction_coefficient),fromBSDF(v.albedo),bound(v.anisotropy,-.999f,.999f)};
-}
-// Equal mixture over three independent exponential densities. A zero rate
-// contributes the whole survival mass and never schedules a collision.
-inline float freeFlight(Interior medium,float distance,float pick,float u,LOCAL float3 &weight) {
-    if (dot(medium.albedo,medium.albedo)==0) {
-        weight*=beer(medium.sigma,distance);
-        return distance;
-    }
-    float rate=medium.sigma[pick<1.f/3?0:pick<2.f/3?1:2];
-    float t=rate>0?-log(1-u)/rate:distance;
-    float3 tr=beer(medium.sigma,fmin(t,distance));
-    float3 mass=t<distance?tr*medium.sigma:tr;
-    float total=mass.x+mass.y+mass.z;
-    weight*=total>0?3*mass/total:vec(0);
-    if (t<distance) weight*=medium.albedo;
-    return fmin(t,distance);
 }
 #define MOTE_LAYERED
 #include "integrate.h"

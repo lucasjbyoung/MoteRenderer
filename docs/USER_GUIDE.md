@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 15 | Apple silicon
+26 December 2026 | Preview 16 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -78,6 +78,17 @@ Use a small area to check glass edges, hair or grain. **Match Final** uses the c
 3. In **Context**, click the eye to compare. Switch to **Detail** and choose **Actual Pixels** to inspect. Use **Export Region PNG** to save just the box.
 
 > **Done** returns to the original. **Shift-Command-R** renders the full frame. Higher resolution reveals finer detail. More samples reduce noise.
+
+## Colour the fog
+<!-- fog-colour | Lighting | ColourFog | Solstice with cool scattering and warm emission. The Fog colour controls use linear red, green and blue values. -->
+
+Choose **Solstice** and select **Fog** in the scene list. Keep **Local** and the original grey mist. Each row under **Fog colour** adds a separate effect per metre.
+
+1. Set **Absorption** to 0.24, 0.08, 0.02. Press Return after each value. Press **Command-R**. The mist absorbs more red light than blue.
+2. Set **Scattering** to 0.02, 0.05, 0.09. Render again to see cooler shafts. Adjust **Anisotropy** to change their brightness as the view turns towards the light.
+3. Set **Emission** to 0.11, 0.032, 0.008. Render to see a warm glow even in shadow. Save a scene copy to keep the look.
+
+> Setting **Extinction** to zero removes the grey component. The three RGB rows still work. Choose **Off** to remove all fog. Undo restores the previous values.
 
 ## Balance quality and time
 <!-- sampling | Rendering | Progress | The status bar reports progress while a new frame accumulates. -->

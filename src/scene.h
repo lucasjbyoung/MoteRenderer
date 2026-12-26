@@ -233,7 +233,12 @@ struct Snapshot {
         if (fog.bounded)
             check(finite3(fog.lower) && finite3(fog.upper) && finite3(fog.upper-fog.lower) &&
                   simd_reduce_min(fog.upper-fog.lower)>0,"Fog size must be positive and representable at its centre");
-        bool emissive=false;
+        for (auto rgb:{fog.absorption,fog.scattering,fog.emission})
+            check(finite3(rgb) && simd_reduce_min(rgb)>=0 && simd_reduce_max(rgb)<=1.e6f,
+                  "Fog RGB coefficients must be between 0 and 1000000");
+        check(fog.bounded || !colouredFog(fog),"RGB fog needs a local box");
+        bool activeFog=fog.extinction>0 || colouredFog(fog);
+        bool emissive=simd_reduce_max(fog.emission)>0;
         for (auto m:materials) {
             check(finite3(m.emission) && simd_reduce_min(m.emission)>=0 && simd_reduce_max(m.emission)<=1.e20f &&
                   (m.kind==Diffuse || simd_reduce_max(m.emission)==0),"Invalid mesh radiance");
@@ -241,9 +246,9 @@ struct Snapshot {
             if (m.kind==OpenPBR) {
                 check(m.pad<surfaces.program.size() && surfaces.program[m.pad].a<surfaces.program.size()-m.pad,
                       "Invalid surface program");
-                check(!fog.extinction || !surfaces.program[m.pad].b,"Fog with an OpenPBR solid interior is unsupported");
+                check(!activeFog || !surfaces.program[m.pad].b,"Fog with an OpenPBR solid interior is unsupported");
             }
-            check(!fog.extinction || fog.bounded || m.kind!=Dielectric,"Choose bounded fog for smooth glass");
+            check(!activeFog || fog.bounded || m.kind!=Dielectric,"Choose bounded fog for smooth glass");
             check(finite3(m.absorption) && simd_reduce_min(m.absorption)>=0 &&
                   (m.kind==Dielectric || m.kind==Hair || simd_reduce_max(m.absorption)==0),"Invalid material absorption");
             if (m.kind==Hair) {
@@ -282,7 +287,7 @@ struct Snapshot {
             }
         }
         auto glass=interiors::analyse(*this);
-        if (fog.bounded && fog.extinction && glass.fallback) throw std::runtime_error(glass.fallback);
+        if (fog.bounded && activeFog && glass.fallback) throw std::runtime_error(glass.fallback);
         if (analysis) *analysis=glass;
     }
 };
