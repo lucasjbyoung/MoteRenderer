@@ -2022,3 +2022,36 @@ Also checked signed-zero parallel rays, clear and absorbing convex and spherical
 `make -j6 test` passed with OpenEXR and OpenPBR enabled. Inspected the sphere and indexed room PNGs and read both linear EXRs. Relative L2 was 5.036e−5 for the sphere control, 1.04e−6 for the room, 3.0e−7 for the lens and 4.0e−7 for the global fog control.
 
 Run `python3 bench/fog.py --convergence` for the [small image comparison](../bench/fog.py). On Metal at 128 × 80, RMS relative L2 across seeds 42, 7919 and 15838 was 0.0893629 at 64 spp, 0.0467842 at 256 and 0.0259789 at 1,024. The independent 8,192 spp estimate at seed 2026 has mean linear RGB 0.09485074 and carries its own noise. This is a whole-image measure at reduced resolution. It does not establish accuracy of individual highlights or error at the full example size.
+
+Timing run with `python3 bench/fog.py --before /path/to/previous/build/mote-render --convergence` and the previous worker's own shader tree at `845986c`. Separate CLI processes, geometry enabled, raw film, seed 42, one warm-up and five alternating measured pairs for Solstice. Medians in milliseconds. Every repeat on a given configuration had identical colour and geometry. Dry removes the medium. Geometry stayed identical with or without the box.
+
+| Scene | Size | spp | CPU render | Metal render | Metal beauty GPU |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Dry | 128 × 80 | 64 | 1153.05 | 89.04 | 23.32 |
+| Solstice | 128 × 80 | 64 | 1234.25 | 98.73 | 28.97 |
+| Dry | 480 × 300 | 256 | — | 679.75 | 606.94 |
+| Solstice | 480 × 300 | 256 | — | 925.10 | 852.89 |
+
+At 256 spp, Studio 160 × 120 median GPU beauty changed from 15.04 to 15.52 ms. Stillwater 320 × 200 changed from 314.16 to 304.63 ms. One warm-up and six alternating measured pairs per scene. All fourteen films per scene were identical across builds. These small timing differences do not establish a general speed change.
+
+### Private preview 14
+
+2026-12-26 · Renderer source `09a6c4d`, guide site `cb1197b`. The GitHub guide PDF and both MCP launchers matched local copies. All twelve website tests passed. A first live screenshot check returned the previous Compare image during deployment. Rechecking the production URLs confirmed identical HTML, PDF and all fifteen images. Chrome passed search, keyboard, deep links and prompt checks at widths 1400, 390 and 320.
+
+- The signed arm64 app targets macOS 15. Apple accepted it in 27.60 s with no issues. Verified the stapled ticket, Gatekeeper, the extracted app and the bundled PDF. Both signed and extracted windows passed the Reeds undo, redo and immediate render checks. The test harness reactivated the isolated window for native menu validation. Solstice and the clear revision matched CLI and MCP. In the extracted app on the M5 Max, Solstice took 473.05 ms including 452.79 ms GPU, clear took 340.88 ms including 329.68 ms GPU and the restored render took 459.87 ms including 446.69 ms GPU. Peak child RSS was 574.4 MiB across the window suite. These are single in-app measurements with cached state.
+- Meridian Motion frame 41 and Silk frame 17.5 matched the earlier reference files. Isolated Reeds BLEND conversion took 1445.67 ms and the result matched CLI colour and geometry. The development `make app-usd` and `python3 tests/mac_app.py` checks passed separately. Direct USD loading, OpenEXR, layered OpenPBR and automatic updates remain outside the portable build.
+- `tools/deliver_preview.py --check` passed and a single private Taildrop transfer completed (18,569,636 bytes). Awaiting Air results. No public app release.
+
+## Render region experiment
+
+2026-12-26 · [Proposed workflow](DESIGN.md#render-region-proposal). Isolated experiment on the M5 Max with a copy of the portable Preview 14 worker and its runtime Metal sources. The shipping code and UI have no selected-area rendering yet. Existing comparison regions operate on finished images.
+
+In the 480 × 300 Solstice frame, select 160 × 160 pixels starting at (184,64) from the upper left. Keep the full scene, original camera vectors and seed 42. Dispatch only 160k × 160k pixels at linear scale k. In the experimental basic beauty and geometry kernels use the full index (floor(i/(160k))+64k) × 480k + (i mod 160k) + 184k for ray generation and sample keys, with virtual dimensions 480k × 300k. Continue to address previous, next and geometry storage with local index i. Compare every row to the same coordinates in a full render from the unmodified worker. Save all portable formats and geometry. Compare RGBA32F and the complete 32-byte geometry records before display.
+
+| Full film | Region | spp | Full render | Region render | Full GPU beauty | Region GPU beauty |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 480 × 300 | 160 × 160 | 256 | 976.97 ms | 256.72 ms | 897.91 ms | 184.18 ms |
+| 960 × 600 | 320 × 320 | 256 | 3635.74 ms | 884.52 ms | 3548.45 ms | 817.27 ms |
+| 960 × 600 | 320 × 320 | 1024 | 12958.76 ms | 3545.24 ms | 12672.22 ms | 3445.88 ms |
+
+Every checked pair matched byte for byte. The first row is a median of five alternating pairs after warm-up. Each larger row is a single timed pair. The 2× selection at 256 spp costs roughly as much as the original full frame while resolving more detail in the sphere. Four times the samples cuts grain at a further cost. A smaller film still requires scene setup and off-screen visibility. These figures do not predict Air performance. No production controls, CPU regions, adaptive sampling, motion, denoising or host integration were exercised in this experiment.
