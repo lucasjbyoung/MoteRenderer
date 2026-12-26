@@ -103,6 +103,18 @@ def layered_slab(work, command):
         error=max(abs(x-expected[i%4]) for i,x in enumerate(rgb) if i%4!=3)
         print("RGB fog over OpenPBR",backend,"maximum error",error)
         assert error<1e-6
+    # Preserve the one-metre optical length with a void and a dense half.
+    doc["medium"]["density"]=dict(profile="custom",resolution=[1,1,2],values=[2,0])
+    path.write_text(json.dumps(doc))
+    for backend in ("metal","cpu"):
+        target=work/("layered-grid-"+backend)
+        command("render",path,"--backend",backend,"--spp","8","--depth","1",
+                "--format","raw","--output",target)
+        rgb=array("f",(target/"frame.rgba").read_bytes())
+        error=max(abs(x-expected[i%4]) for i,x in enumerate(rgb) if i%4!=3)
+        print("Density over OpenPBR",backend,"maximum error",error)
+        assert error<1e-6
+    del doc["medium"]["density"]
     del doc["medium"]["absorption"],doc["medium"]["emission"]
     surface["inputs"] = dict(transmission_weight=1,transmission_depth=.62,transmission_color=[.4,.6,.83])
     # Use a validated closed shell. An open triangle would fail earlier
@@ -143,7 +155,7 @@ def exercise(work, command):
                 return dict(op="replace",path=field,value=value)
             spec = c.call("describe",section="snapshot")["snapshot"]["properties"]["medium"]
             assert spec == json.loads(command("schema"))["snapshot"]["properties"]["medium"]
-            assert set(spec["properties"]) == set(fog) | set(COLOUR)
+            assert set(spec["properties"]) == set(fog) | set(COLOUR) | {"density"}
             resolved=call("inspect",path="/medium",view="resolved")["value"]
             for key in COLOUR:
                 assert resolved[key]==spec["properties"][key]["default"]==[0,0,0]
@@ -190,6 +202,7 @@ def exercise(work, command):
                 edited,ids = render(rev,"metal",key)
                 assert edited != original and ids == geometry
                 if key == "extinction":
+                    edited_clear=edited
                     off = call("edit",changes=[dict(op="remove",path="/medium")])["revision"]
                     assert render(off,"metal","removed") == [edited,geometry]
             changes=[]
@@ -212,6 +225,57 @@ def exercise(work, command):
             err=math.sqrt(sum((u-v)**2 for u,v in zip(x,y))/sum(v*v for i,v in enumerate(x) if i%4!=3))
             print("RGB Solstice relative linear L2",err)
             assert err<1e-4
+            density_spec=spec["properties"]["density"]["properties"]
+            assert set(density_spec)=={"profile","resolution","values","scale"}
+            assert density_spec["profile"]["enum"]==["bank","billows","custom"]
+            assert call("validate")["medium_stats"]["density"]["profile"]=="uniform"
+            def density(value):
+                return dict(op="add",path="/medium/density",value=value)
+            cells=dict(profile="custom",resolution=[2,1,2],values=[0,3,0,1])
+            for bad in (None,{},dict(profile="mist"),dict(profile="bank",values=[1]),
+                        dict(profile="billows",scale=16.01),dict(profile="bank",scale=-1),
+                        dict(profile="bank",scale=True),dict(profile="custom"),
+                        dict(cells,resolution=[0,2,1]),dict(cells,resolution=[1,2.5,2]),
+                        dict(cells,resolution=[65,1,1],values=[0]*65),dict(cells,values=[1]),
+                        dict(cells,values=[1,0,0,-.1]),dict(cells,values=[1,False,0,1]),
+                        dict(cells,values=[1,0,0,17]),dict(cells,unknown=2)):
+                call("edit",changes=[density(bad)],error=True)
+            call("edit",changes=[dict(op="remove",path="/medium/center"),
+                                 dict(op="remove",path="/medium/size"),density(cells)],error=True)
+            profiles=[dict(profile="bank"),dict(profile="billows",scale=1.5),cells]
+            previous=original
+            for field in profiles:
+                name=field["profile"]
+                rev=call("edit",changes=[density(field)])["revision"]
+                raw=call("inspect",path="/medium/density",revision=rev)["value"]
+                assert raw==field
+                resolved=call("inspect",path="/medium/density",view="resolved",revision=rev)["value"]
+                assert resolved==dict(field,scale=field.get("scale",density_spec["scale"]["default"]))
+                info=call("validate",revision=rev)["medium_stats"]["density"]
+                assert info["profile"]==name and info["scale"]==resolved["scale"]
+                assert info["bytes"]==4*math.prod(info["resolution"]) and info["active_cells"]>0
+                if name=="custom":
+                    assert info["resolution"]==cells["resolution"] and info["active_cells"]==2
+                colour,ids=render(rev,"metal",name)
+                assert colour!=original and colour!=previous and ids==geometry
+                previous=colour
+                if name=="billows":
+                    ref,ids=render(rev,"cpu",name)
+                    assert ids==cpu_geometry
+                    xs,ys=array("f",ref),array("f",colour)
+                    error=math.sqrt(sum((x-y)**2 for x,y in zip(xs,ys))/sum(x*x for i,x in enumerate(xs) if i%4!=3))
+                    print("Billows CPU/Metal linear RGB relative L2",error)
+                    assert error<1e-4
+                    assert render(rev,"metal","billows-repeat")==[colour,geometry]
+            # Edit a single cell in place, then test zero scale against a clear scene.
+            cell_rev=call("edit",revision=rev,changes=[change("/medium/density/values/1",0)])["revision"]
+            assert render(cell_rev,"metal","cell-edit")[0]!=colour
+            dark=call("edit",changes=[density(dict(cells,scale=0))])["revision"]
+            assert render(dark,"metal","empty")==[edited_clear,geometry]
+            for x,rho in ((-1.,0),(1.,1)):
+                rev=call("edit",changes=[density(cells),change("/camera/eye",[x,2,-.5])])["revision"]
+                stats=call("validate",revision=rev)["medium_stats"]
+                assert stats["density"]["eye_density"]==rho and stats["eye_in_fog"]==bool(rho)
             for eye,inside in [([0,2,-.5],True),([.27,.9241,-.1],False)]:
                 rev = call("edit",changes=[change("/camera/eye",eye)])["revision"]
                 report = call("validate",revision=rev)

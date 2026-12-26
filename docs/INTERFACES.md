@@ -352,9 +352,9 @@ For **Local** fog, the **Fog colour** rows are optional linear RGB triples. Each
 | `/medium/scattering` | Extra scattering per metre. Uses the same `g` as the grey component. |
 | `/medium/emission` | Isotropic radiance emitted per metre. Works even when extinction is zero. |
 
-The box report includes these three rows and the sums `total_extinction = extinction + absorption + scattering` and `total_scattering = extinction × albedo + scattering`. **Off** clears the medium. Switching to **Global** removes the bounds and RGB rows. Undo restores the prior configuration.
+The box report includes these three rows and the sums `total_extinction = extinction + absorption + scattering` and `total_scattering = extinction × albedo + scattering`. **Off** clears the medium. Switching to **Global** removes the bounds, RGB rows and density field. Undo restores the prior configuration.
 
-Omit both box fields and all RGB fields for global fog, which excludes dielectric glass and attenuates all infinite light. Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Compatible [nested glass](#nested-glass) displaces the mist. Active local fog with unsupported glass, or any fog with an OpenPBR solid interior, fails validation. No volume exchange with a host or USD, overlapping boxes or voxel grids. Geometry passes ignore fog.
+Omit both box fields, all RGB fields and `density` for global fog, which excludes dielectric glass and attenuates all infinite light. Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Compatible [nested glass](#nested-glass) displaces the mist. Active local fog with unsupported glass, or any fog with an OpenPBR solid interior, fails validation. No volume exchange with a host or USD, overlapping boxes or sparse file formats. Geometry passes ignore fog.
 
 ```sh
 build/mote-render validate fixtures/solstice.mote
@@ -379,6 +379,28 @@ For [the guide example](https://moterenderer.com/guide/#fog-colour), inspect `/m
 ```
 
 Run `mote_validate` and `mote_render` on the returned revision at 480 × 300, 256 spp and seed 42. Expect `total_extinction` near `[0.40,0.27,0.25]` and `total_scattering` near `[0.1488,0.1788,0.2188]`. To reproduce with the CLI, save the edited scene and substitute its path in the render command above.
+
+### Fog density
+
+A local box has **Uniform** density by default. **Bank** uses 64 layers that thin towards positive Y. **Billows** uses a 64 × 48 × 24 grid of overlapping lobes. In Solstice choose **Fog → Density → Profile** and change **Density scale**. Press Return, then Command-R. Switching to Uniform removes the field. Command-Z restores it. The box centre and size position the whole grid in world space. [Illustrated example](https://moterenderer.com/guide/#density).
+
+Use `mote_describe` with section `snapshot`. On the original Solstice revision call `mote_edit` with the following arguments.
+
+```json
+{"scene":"solstice","changes":[{"op":"add","path":"/medium/density","value":{"profile":"billows","scale":1.5}}]}
+```
+
+Call `mote_validate` then `mote_render` with the returned revision. Inspect `medium_stats.density` in validation, `mote_status` or CLI `result.json`. It contains `profile`, `scale`, `resolution`, `active_cells` (positive scaled densities), `bytes` (the FP32 field alone) and `eye_density` at the camera centre after displacement by glass. Uniform has zero stored cells and unit density within the box. `total_extinction` and `total_scattering` are per unit density. Each cell multiplies those coefficients and emission by the same factor. Scale defaults to 1 and accepts 0 through 16. At zero the field stays editable and contributes no light or attenuation.
+
+For a custom grid, put this field inside `medium` or supply the inner object as the value of the edit above.
+
+```json
+{"density":{"profile":"custom","resolution":[2,1,2],"values":[0,3,0,1]}}
+```
+
+Only `custom` accepts `resolution` and `values`. Both are required. Use 1 to 64 cells per axis and exactly X × Y × Z values between 0 and 16. Start at the lower corner. X changes fastest, then Y, then Z. The example has an empty left half. Its right half has density 3 at low Z and 1 at high Z. Use `mote_inspect` on `/medium/density/values` for paged reads. Replace `/medium/density/values/1` on that revision to edit the second cell. The app loads custom data, adjusts scale and saves the result. Changing profiles replaces custom cells. Use the CLI or MCP to author cells.
+
+Run `python3 tests/interfaces.py --fog` and `python3 bench/density.py`. [Transport and limitations](DESIGN.md#density-grids) include hard cell edges, a single static box and no OpenVDB reader.
 
 ### Tapered strands
 

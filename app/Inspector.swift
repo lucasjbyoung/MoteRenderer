@@ -473,6 +473,23 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
+            InspectorGroup(title:"Density",icon:"square.grid.3x3") {
+                SettingRow(title:"Profile") {
+                    Choices(label:"Fog density profile",selected:model.fogProfile,
+                            names:["Uniform","Bank","Billows"],change:model.setFogProfile)
+                }
+                if let field = model.fogDensity {
+                    SettingRow(title:"Density scale") {
+                        ValueField(title:"Density scale",value:field["scale"] as? Double ?? 1,
+                                   digits:3,range:0...16,onEdit:model.setDensityScale).frame(width:88)
+                    }
+                    let shape = (field["resolution"] as? [Int])?.map(String.init).joined(separator:" × ")
+                    Text(shape.map { "Custom grid · \($0). Save a copy before replacing the grid." } ??
+                         (model.fogProfile == "Bank" ? "Mist gathers near the bottom of the box." :
+                          "Pockets of mist move and resize with the box."))
+                        .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+                }
+            }
             InspectorGroup(title:"Fog colour",icon:"paintpalette") {
                 ForEach(["absorption","scattering","emission"],id:\.self) { key in
                     axis(key.capitalized+"  ·  R, G, B",model.fog?[key] as? [Double] ?? [0,0,0],range:0...1e6) {

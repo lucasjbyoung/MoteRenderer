@@ -184,6 +184,7 @@ constant bool strandShapes [[function_constant(5)]];
 constant bool fibreTransport [[function_constant(6)]];
 constant bool boundedFog [[function_constant(7)]];
 constant bool rgbFog [[function_constant(8)]];
+constant bool densityGrid [[function_constant(9)]];
 inline Contact traceMixed(instance_acceleration_structure accel,Query q,device const float3 *positions) {
     intersection_params params;
     params.force_opacity(forced_opacity::non_opaque);

@@ -102,8 +102,16 @@ struct Medium {
     // Additional per-metre coefficients for bounded fog. Emission is
     // linear radiance per metre, independent of the interaction rate.
     float3 absorption={},scattering={},emission={};
+    uint nx=0,ny=0,nz=0; // Zero for uniform density. X varies fastest.
 };
-static_assert(sizeof(Medium)==96);
+static_assert(sizeof(Medium)==112);
+inline bool griddedFog(LOCAL const Medium &fog) {
+#ifdef __METAL_VERSION__
+    return densityGrid;
+#else
+    return fog.nx!=0;
+#endif
+}
 inline bool colouredFog(LOCAL const Medium &fog) {
 #ifdef __METAL_VERSION__
     return rgbFog;
@@ -156,7 +164,7 @@ inline uint filmIndex(LOCAL const Settings &s,uint i) {
     if (!s.windowWidth) return i;
     return (s.originY+i/s.windowWidth)*s.width+s.originX+i%s.windowWidth;
 }
-static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==240 && sizeof(AreaLight)==80);
+static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==256 && sizeof(AreaLight)==80);
 
 // Uniform pupil, constant exposure. Focus is measured along the optical axis.
 struct CameraRay { float3 o,d; };

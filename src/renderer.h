@@ -328,7 +328,7 @@ class CpuRenderer final:public Renderer {
         return {g.vertices.data(),g.indices.data(),g.meshes.data(),g.instances.data(),scene.materials.data(),
                 scene.lights.data(),attributes.slots.data(),attributes.corners.data(),
                 scene.surfaces.atlas.images.data(),scene.surfaces.atlas.offsets.data(),
-                scene.surfaces.atlas.pixels.data(),sky.data(),
+                scene.surfaces.atlas.pixels.data(),sky.data(),scene.density.data(),
 #ifdef MOTE_PBR
                 scene.surfaces.program.empty()?nullptr:scene.surfaces.program.data(),
 #endif

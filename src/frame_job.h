@@ -34,11 +34,23 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
         auto &camera=s.settings.camera;
         bool clear=glassAt(glass.layers,camera.eye)==0;
         bool inBox=!fog.bounded || (simd_reduce_min(camera.eye-fog.lower)>=0 && simd_reduce_min(fog.upper-camera.eye)>0);
+        float rho=inBox?1.f:0.f;
+        if (fog.nx && inBox) {
+            auto cell=[&](uint axis,uint n) {
+                float width=(fog.upper[axis]-fog.lower[axis])/n;
+                return std::min(n-1,uint((camera.eye[axis]-fog.lower[axis])/width));
+            };
+            rho=s.density[cell(0,fog.nx)+fog.nx*(cell(1,fog.ny)+fog.ny*cell(2,fog.nz))];
+        }
         NSMutableDictionary *stats=[@{@"shape":fog.bounded?@"box":@"global",
             @"extinction":@(fog.extinction),@"albedo":@(fog.albedo),@"g":@(fog.g),
-            @"eye_in_fog":@((fog.extinction>0 || colouredFog(fog)) && clear && inBox)} mutableCopy];
+            @"eye_in_fog":@((fog.extinction>0 || colouredFog(fog)) && clear && rho>0)} mutableCopy];
         if (fog.bounded) {
             auto rgb=[](float3 v) { return @[@(v.x),@(v.y),@(v.z)]; };
+            size_t active=std::count_if(s.density.begin(),s.density.end(),[](float v){return v>0;});
+            stats[@"density"]=@{@"profile":@(s.densityProfile.c_str()),@"scale":@(s.densityScale),
+                @"resolution":@[@(fog.nx),@(fog.ny),@(fog.nz)],@"active_cells":@(active),
+                @"bytes":@(s.density.size()*sizeof(float)),@"eye_density":@(clear?rho:0.f)};
             stats[@"absorption"]=rgb(fog.absorption);
             stats[@"scattering"]=rgb(fog.scattering);
             stats[@"emission"]=rgb(fog.emission);

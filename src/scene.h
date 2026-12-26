@@ -183,6 +183,9 @@ struct Snapshot {
     std::vector<Material> materials;
     std::vector<AreaLight> lights;
     Settings settings{};
+    std::vector<float> density;
+    std::string densityProfile="uniform";
+    float densityScale=1;
     bool uniformLights=false;
     bool stableHits=false;
     bool refinedGlass=false;
@@ -233,6 +236,21 @@ struct Snapshot {
         if (fog.bounded)
             check(finite3(fog.lower) && finite3(fog.upper) && finite3(fog.upper-fog.lower) &&
                   simd_reduce_min(fog.upper-fog.lower)>0,"Fog size must be positive and representable at its centre");
+        if (fog.nx || fog.ny || fog.nz || !density.empty()) {
+            check(fog.bounded && fog.nx && fog.ny && fog.nz && fog.nx<=64 && fog.ny<=64 && fog.nz<=64 &&
+                  density.size()==fog.nx*fog.ny*fog.nz,"Expected a local 1 to 64 cell grid on each axis");
+            const uint count[]={fog.nx,fog.ny,fog.nz};
+            for (uint axis=0;axis<3;axis++) {
+                float lo=fog.lower[axis],hi=fog.upper[axis],cell=(hi-lo)/count[axis],last=lo;
+                for (uint k=1;k<=count[axis];k++) {
+                    float face=k==count[axis]?hi:lo+cell*k;
+                    check(face>last && std::isnormal(cell),"Fog cell too small at this position");
+                    last=face;
+                }
+            }
+            for (float value:density)
+                check(std::isfinite(value) && value>=0 && value<=256,"Invalid scaled fog density");
+        }
         for (auto rgb:{fog.absorption,fog.scattering,fog.emission})
             check(finite3(rgb) && simd_reduce_min(rgb)>=0 && simd_reduce_max(rgb)<=1.e6f,
                   "Fog RGB coefficients must be between 0 and 1000000");

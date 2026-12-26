@@ -145,7 +145,8 @@ def window(work):
         direct(work,"solstice",solstice,**glass)
         direct(work,"clear",work/"clear.mote",**glass)
         direct(work,"colour-fog",work/"colour-fog.mote",**glass)
-        replay(work,[("solstice",solstice,glass),("clear",solstice,glass),("colour-fog",solstice,glass)])
+        direct(work,"billows",work/"billows.mote",**glass)
+        replay(work,[(name,solstice,glass) for name in ("solstice","clear","colour-fog","billows")])
         direct(work,"dyed",work/"dyed.mote",**settings)
         replay(work,[("plume",plume,settings),("thicker",plume,settings),
                      ("tresses",tresses,settings),("dyed",work/"reeds.mote",settings)])
@@ -204,6 +205,10 @@ def replay(work, cases):
             client.send("notifications/initialized", notify=True)
             for name, scene, settings in cases:
                 revision = 0
+                if name == "billows":
+                    edits = [dict(op="add",path="/medium/density",value=dict(profile="billows",scale=1.5))]
+                    revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"billows.mote").read_bytes())
                 if name == "colour-fog":
                     from fog import COLOUR
                     edits = [dict(op="add",path="/medium/"+k,value=v) for k,v in COLOUR.items()]

@@ -45,6 +45,50 @@ float3 vector3(id value) {
     NSArray *a=array(value,3);
     return vec(scalar(a[0]),scalar(a[1]),scalar(a[2]));
 }
+// Bake deterministic dimensionless multipliers once per snapshot. Transport
+// sees the same flat field for presets and artist-authored data.
+void readDensity(Snapshot &s,id value) {
+    auto &m=s.settings.medium;
+    check(m.bounded,"Density needs a local fog box");
+    auto d=object(value,@"medium.density");
+    NSString *profile=d[@"profile"];
+    check([profile isKindOfClass:NSString.class] &&
+          [@[@"bank",@"billows",@"custom"] containsObject:profile],"Unknown fog density profile");
+    double scale=scalar(d[@"scale"] ?: @1);
+    check(scale>=0 && scale<=16,"Density scale outside 0 to 16");
+    s.densityProfile=profile.UTF8String;
+    s.densityScale=float(scale);
+    if ([profile isEqual:@"custom"]) {
+        NSArray *shape=array(d[@"resolution"],3);
+        m.nx=indexValue(shape[0]); m.ny=indexValue(shape[1]); m.nz=indexValue(shape[2]);
+        check(m.nx && m.ny && m.nz && m.nx<=64 && m.ny<=64 && m.nz<=64,"Invalid density resolution");
+        for (id sample in array(d[@"values"],m.nx*m.ny*m.nz)) {
+            double rho=scalar(sample);
+            check(rho>=0 && rho<=16,"Cell density outside 0 to 16");
+            s.density.push_back(float(rho)*s.densityScale);
+        }
+        return;
+    }
+    check(!d[@"resolution"] && !d[@"values"],"Only custom density accepts explicit cells");
+    bool bank=[profile isEqual:@"bank"];
+    m.nx=bank?1:64; m.ny=bank?64:48; m.nz=bank?1:24;
+    for (uint z=0;z<m.nz;z++) for (uint y=0;y<m.ny;y++) for (uint x=0;x<m.nx;x++) {
+        float u=(x+.5f)/m.nx,v=(y+.5f)/m.ny,w=(z+.5f)/m.nz;
+        float rho=3*(1-v)*(1-v);
+        if (!bank) {
+            auto lobe=[&](float cx,float cy,float cz,float rx,float ry,float rz) {
+                float a=(u-cx)/rx,b=(v-cy)/ry,c=(w-cz)/rz;
+                float r=std::max(0.f,1-a*a-b*b-c*c);
+                return r*r;
+            };
+            rho=4*lobe(.26f,.34f,.5f,.4f,.45f,.66f)
+               +3*lobe(.44f,.54f,.32f,.24f,.41f,.5f)
+               +5*lobe(.77f,.24f,.55f,.35f,.36f,.72f)
+               +3*lobe(.9f,.5f,.7f,.26f,.41f,.47f);
+        }
+        s.density.push_back(rho*s.densityScale);
+    }
+}
 std::string attributeName(id value) {
     check([value isKindOfClass:[NSString class]] && [value length]>0,"Expected UV name");
     std::string text=[value UTF8String];
@@ -291,6 +335,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
         r.medium.absorption=coefficient(@"absorption");
         r.medium.scattering=coefficient(@"scattering");
         r.medium.emission=coefficient(@"emission");
+        if (m[@"density"]) readDensity(s,m[@"density"]);
     }
     MeshReader reader;
     readTextures(s,d[@"textures"],reader);

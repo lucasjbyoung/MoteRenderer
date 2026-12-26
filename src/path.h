@@ -267,11 +267,58 @@ inline float fogFlight(LOCAL const Medium &fog,float distance,uint key,uint dept
     float3 a=vec(fogAlbedo(s.x,t.x),fogAlbedo(s.y,t.y),fogAlbedo(s.z,t.z));
     return freeFlight(Interior{t,a,fog.g},distance,dimension(key,710+depth),dimension(key,388+depth),weight);
 }
+// A ray steps over cell faces in increasing distance. Work relative to
+// the clipped entry, with no epsilon offsets even at shared edges.
+struct DensityAxis { int cell,step,count; float next,delta; };
+inline DensityAxis densityAxis(float lo,float hi,uint count,float entry,float direction,float limit) {
+    float width=(hi-lo)/float(count);
+    int cell=int(fmin(float(count-1),fmax(0.f,floor((entry-lo)/width))));
+    int step=direction<0?-1:1;
+    DensityAxis a={cell,step,int(count),limit,0};
+    if (direction!=0 && cell+step>=0 && cell+step<int(count)) {
+        float face=lo+float(cell+(step>0?1:0))*width;
+        a.next=fmax(0.f,(face-entry)/direction);
+        a.delta=width/fabs(direction);
+    }
+    return a;
+}
+inline void advanceDensity(LOCAL DensityAxis &a,float limit) {
+    a.cell+=a.step;
+    int after=a.cell+a.step;
+    a.next=(after>=0 && after<a.count)?a.next+a.delta:limit;
+}
+// A negative target requests the entire line integral of relative density.
+// Otherwise invert that integral, returning a geometric distance or the exit.
+inline float walkDensity(LOCAL const Medium &m,READ float *grid,float3 o,float3 d,FogSpan span,float target) {
+    if (span.length<=0) return 0;
+    float3 p=o+span.start*d;
+    DensityAxis x=densityAxis(m.lower.x,m.upper.x,m.nx,p.x,d.x,span.length);
+    DensityAxis y=densityAxis(m.lower.y,m.upper.y,m.ny,p.y,d.y,span.length);
+    DensityAxis z=densityAxis(m.lower.z,m.upper.z,m.nz,p.z,d.z,span.length);
+    float t=0,sum=0;
+    // Tied crossings advance one axis at a time with zero intervening length.
+    for (uint i=0;i<m.nx+m.ny+m.nz;++i) {
+        float end=fmin(span.length,fmin(x.next,fmin(y.next,z.next)));
+        float rho=grid[uint(x.cell)+m.nx*(uint(y.cell)+m.ny*uint(z.cell))];
+        float cumulative=sum+rho*(end-t);
+        if (target>=0 && target<cumulative) return t+(target-sum)/rho;
+        sum=cumulative;
+        if (end>=span.length) break;
+        if (end==x.next) advanceDensity(x,span.length);
+        else if (end==y.next) advanceDensity(y,span.length);
+        else advanceDensity(z,span.length);
+        t=end;
+    }
+    return target<0?sum:span.length;
+}
+inline float densityLength(LOCAL const Medium &m,READ float *grid,float3 o,float3 d,FogSpan span) {
+    return griddedFog(m)?walkDensity(m,grid,o,d,span,-1):span.length;
+}
 // Explicit light connections account for survival analytically. A local
 // medium only contributes on the part of the shadow segment inside it.
-inline float3 shadowBeer(LOCAL const Medium &fog,float3 sigma,float3 p,float3 l,float distance) {
+inline float3 shadowBeer(LOCAL const Medium &fog,READ float *grid,float3 sigma,float3 p,float3 l,float distance) {
     if (!fog.bounded || (!fog.extinction && !colouredFog(fog))) return beer(sigma+fog.extinction,distance);
-    float lengthInBox=fogSpan(fog,p,l,0,distance).length;
+    float lengthInBox=densityLength(fog,grid,p,l,fogSpan(fog,p,l,0,distance));
     if (colouredFog(fog)) return beer(sigma,distance)*beer(fogExtinction(fog),lengthInBox);
     return beer(sigma,distance)*exp(-fog.extinction*lengthInBox);
 }

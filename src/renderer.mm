@@ -60,7 +60,7 @@ struct MetalCache::Impl {
     }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
-    Pipeline layeredMeasured[512]={};
+    Pipeline layeredMeasured[1024]={};
     Pipeline displacement=nil;
     void loadLayered(ShaderSetup &setup) {
         if (!layeredLibrary) {
@@ -99,7 +99,7 @@ struct MetalCache::Impl {
         return pipe;
     }
 #endif
-    Pipeline basic[64]={},measuredPipeline[256]={},compactPipeline=nil,geometryPipeline[8]={};
+    Pipeline basic[128]={},measuredPipeline[512]={},compactPipeline=nil,geometryPipeline[8]={};
     Geometry sourceGeometry;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
@@ -124,7 +124,7 @@ class MetalRenderer final:public Renderer {
     std::shared_ptr<MetalCache::Impl> context;
     std::shared_ptr<StaticGeometry> geometry;
     Buffer objects,materials,previous,next,lights;
-    Buffer program=nil;
+    Buffer program=nil,density=nil;
     uint variant=0;
     Buffer slots,corners,images,offsets,texels,skyBuffer;
     Buffer current,updated,activeCount,activePixels;
@@ -136,6 +136,7 @@ class MetalRenderer final:public Renderer {
         Buffer args[]={accel.vertices,accel.indices,geometry->meshes,objects,materials,previous,output,lights};
         [enc setBytes:&distribution length:sizeof(distribution) atIndex:10];
         for (int i=0;i<8;i++) [enc setBuffer:args[i] offset:0 atIndex:i+2];
+        if (output==next && density) [enc setBuffer:density offset:0 atIndex:23];
         if (output==next && extended()) {
             if (scene.policy.ceiling) {
                 [enc setBytes:&scene.policy length:sizeof(scene.policy) atIndex:17];
@@ -190,7 +191,7 @@ class MetalRenderer final:public Renderer {
         } else {
             check(!extended(),"Mapped Metal scenes require sample tracking");
             auto &cached=context->basic[variant>>3];
-            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&504));
+            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&1016));
             pipe=cached;
         }
         dispatch(enc,pipe,size);
@@ -236,6 +237,11 @@ public:
             variant|=64;
             puts("Mote Metal fibre scattering");
             break;
+        }
+        if (!scene.density.empty()) {
+            density=context->device.upload(scene.density);
+            variant|=512;
+            printf("Mote Metal fog density cells=%zu bytes=%zu\n",scene.density.size(),scene.density.size()*sizeof(float));
         }
         if (colouredFog(scene.settings.medium)) {
             variant|=256;

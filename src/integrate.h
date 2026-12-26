@@ -76,13 +76,13 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                     AreaLight light=data.lights[emitter];
                     float3 delta=t*d+displacement;
                     float3 toLight=light.kind==PointEmitter?light.center-o+displacement:delta;
-                    result+=weight*finiteEndpoint(light,toLight,data.distribution->probability[emitter],lastPdf)*shadowBeer(fog,sigma,o-displacement,normalize(delta),length(delta));
+                    result+=weight*finiteEndpoint(light,toLight,data.distribution->probability[emitter],lastPdf)*shadowBeer(fog,data.density,sigma,o-displacement,normalize(delta),length(delta));
                 } else {
                     if (Mapped && data.distribution->skyWidth) {
                         SkyCell sky=skyLookup(data,d);
-                        result+=weight*sky.value*shadowBeer(fog,sigma,o-displacement,d,t)*powerWeight(lastPdf,sky.pdf);
+                        result+=weight*sky.value*shadowBeer(fog,data.density,sigma,o-displacement,d,t)*powerWeight(lastPdf,sky.pdf);
                     }
-                    if (data.distribution->hasSun) result+=weight*sunlight(data,d,lastPdf)*shadowBeer(fog,sigma,o-displacement,d,t);
+                    if (data.distribution->hasSun) result+=weight*sunlight(data,d,lastPdf)*shadowBeer(fog,data.density,sigma,o-displacement,d,t);
                 }
             }
         }
@@ -99,15 +99,21 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         if (fog.bounded && colouredFog(fog)) {
             FogSpan span=fogSpan(fog,o,d,startT,boundary);
             if (span.length>0) {
-                float step=fogFlight(fog,span.length,key,depth,weight,result);
-                if (step<span.length) flight=span.start+step;
+                // All coefficients share the same multiplier. In density
+                // coordinates the source and free-flight law are homogeneous.
+                float lengthInFog=densityLength(fog,data.density,o,d,span);
+                float step=fogFlight(fog,lengthInFog,key,depth,weight,result);
+                if (step<lengthInFog)
+                    flight=span.start+(griddedFog(fog)?walkDensity(fog,data.density,o,d,span,step):step);
                 fog.albedo=1; // freeFlight already applied the RGB collision weight.
             }
         } else if (fog.extinction>0) {
             FogSpan span=fog.bounded?fogSpan(fog,o,d,startT,boundary):FogSpan{0,boundary};
-            if (fog.bounded && fog.albedo==0) weight*=exp(-fog.extinction*span.length);
+            if (fog.bounded && fog.albedo==0)
+                weight*=exp(-fog.extinction*densityLength(fog,data.density,o,d,span));
             else if (span.length>0) {
                 float step=-log(1-dimension(key,388+depth))/fog.extinction;
+                if (griddedFog(fog)) step=walkDensity(fog,data.density,o,d,span,step);
                 if (step<span.length) flight=span.start+step;
             }
         }
@@ -248,7 +254,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
 #ifdef MOTE_LAYERED
                             sigma+=solid?(dot(exterior,l)<0?materialVolume.sigma:vec(0)):inside.sigma;
 #endif
-                            float3 visibility=shadowBeer(fog,sigma,p,l,distance);
+                            float3 visibility=shadowBeer(fog,data.density,sigma,p,l,distance);
                             float mis=discrete?1.f:powerWeight(pdf,e.pdf);
                             result+=weight*sample.radiance*e.value*(mis/pdf)*visibility;
                         }
@@ -283,7 +289,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                     traceScene(world,data,shadow).t<0)
 #endif
                     result+=weight*sky.value*e.value*(powerWeight(sky.pdf,e.pdf)/sky.pdf)*
-                            shadowBeer(fog,vec(0),p,l,1.e20f);
+                            shadowBeer(fog,data.density,vec(0),p,l,1.e20f);
             }
         }
         float a=dimension(key,dim+2),b=dimension(key,dim+3);

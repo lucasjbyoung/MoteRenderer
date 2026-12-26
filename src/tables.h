@@ -18,6 +18,7 @@ struct Tables {
     READ uint *offsets;
     READ float3 *texels;
     READ SkyCell *sky;
+    READ float *density;
 #ifdef MOTE_PBR
     READ Instruction *program;
 #endif

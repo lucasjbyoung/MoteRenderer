@@ -13,6 +13,9 @@ def resolve(doc, schema):
         for key, prop in fields["medium"]["properties"].items():
             if "default" in prop:
                 doc["medium"].setdefault(key,prop["default"].copy())
+        if "density" in doc["medium"]:
+            scale=fields["medium"]["properties"]["density"]["properties"]["scale"]
+            doc["medium"]["density"].setdefault("scale",scale["default"])
     light = fields["light"]["properties"]
     for row in ([doc["light"]] if "light" in doc else doc.get("lights",[])):
         kind = row.setdefault("kind",light["kind"]["default"])
@@ -100,6 +103,9 @@ def inactive(doc, settings):
                 notes["/medium"] = "Zero extinction and emission."
         if not (fog["extinction"] and fog["albedo"]) and not any(fog.get("scattering",[])):
             notes["/medium/g"] = "No phase scattering."
+        density = fog.get("density", {})
+        if density.get("scale",1)==0 or ("values" in density and not any(density["values"])):
+            notes["/medium"] = "All cell densities are zero."
     for i,row in enumerate(doc["materials"]):
         if row["kind"]=="hair" and row.get("melanin")==0:
             notes[f"/materials/{i}/redness"]="Set melanin above zero to mix pigments."

@@ -104,6 +104,91 @@ static void localFog(MetalCache &cache) {
     check(!parallel.length && edge.start==.25f && edge.length==.5f,"Parallel fog ray");
 }
 
+// Independent reference: clip against every cell in double precision.
+// This deliberately has no stepping state or inverse-density lookup.
+static double cellIntegral(const Snapshot &s,float3 o,float3 d,double start,double end) {
+    const auto &m=s.settings.medium;
+    double sum=0;
+    for (uint k=0;k<s.density.size();k++) {
+        double a=start,b=end;
+        uint index=k;
+        for (uint axis=0;axis<3;axis++) {
+            uint n=axis==0?m.nx:axis==1?m.ny:m.nz;
+            double w=(double(m.upper[axis])-m.lower[axis])/n;
+            double lo=m.lower[axis]+(index%n)*w,hi=lo+w;
+            index/=n;
+            if (d[axis]==0) {
+                if (o[axis]<lo || o[axis]>=hi) b=a;
+            } else {
+                double u=(lo-o[axis])/d[axis],v=(hi-o[axis])/d[axis];
+                a=std::max(a,std::min(u,v));
+                b=std::min(b,std::max(u,v));
+            }
+        }
+        sum+=std::max(0.,b-a)*s.density[k];
+    }
+    return sum;
+}
+static void densityTests(MetalCache &cache) {
+    auto s=plate();
+    auto &m=s.settings.medium;
+    m={.8f,0,0,1,vec(-2,-2,.25f),vec(2,2,.75f)};
+    m.nx=1; m.ny=1; m.nz=4;
+    s.lights={{vec(0,0,1),{},{},vec(piM),SunEmitter}};
+    s.density={0,0,0,0};
+    verify(cache,"Empty field",s,.75,1.e-6,8);
+    s.density={1,1,1,1};
+    verify(cache,"Uniform field",s,.75*std::exp(-.8),1.e-6,8);
+    s.density={0,1,0,4}; // Optical length 5/8 on each leg.
+    verify(cache,"Grid double crossing",s,.75*std::exp(-1.),1.e-6,8);
+    s.settings.camera.nearClip=.5f; // Keep just 1/8 on the camera leg.
+    verify(cache,"Grid clipped crossing",s,.75*std::exp(-.6),1.e-6,8);
+    s.settings.camera.nearClip=0;
+    s.geometry.instances[0].mask=0; // Clear the receiver from the sun path.
+    m.albedo=.75f;
+    s.lights={{vec(0,0,-1),{},{},vec(4*piM),SunEmitter}};
+    verify(cache,"Grid one scatter",s,.75*.5*std::exp(-.5),.0037,256);
+    m.scattering=vec(.16f,0,0);
+    // Total extinction .96, scattering .76. As in the RGB slab test,
+    // five worst-case standard errors for 1,048,576 paths.
+    verify(cache,"Grid RGB scatter",s,.475*std::exp(-.6),.0058,1024);
+    s.lights.clear();
+    m={0,0,0,1,vec(-1),vec(1)};
+    m.emission=vec(1);
+    m.nx=4; m.ny=3; m.nz=5;
+    s.density.clear();
+    for (uint i=0;i<60;i++) s.density.push_back(float((i*13+i/4)%7)/4);
+    auto &c=s.settings.camera;
+    // Keep the finite beam off the X/Z edge at (-.5,.2). Test ties below.
+    c.eye=vec(-1.67f,-.72f,1.8f);
+    c.forward=normalize(vec(.75f,.51f,-1));
+    c.right=normalize(cross(c.forward,vec(0,1,0)))*1.e-5f;
+    c.up=cross(c.right,c.forward);
+    verify(cache,"Grid oblique emission",s,cellIntegral(s,c.eye,c.forward,0,10),2.e-5,8);
+    // Include signed zero, internal faces, corner ties and a clipped interval.
+    double maxError=0;
+    for (uint i=0;i<1024;i++) {
+        float3 o=vec(4*dimension(i,0)-2,4*dimension(i,1)-2,4*dimension(i,2)-2);
+        float3 d=normalize(-o+vec(dimension(i,3),dimension(i,4),dimension(i,5))-.5f);
+        if (i==0) { o=vec(0,0,2); d=vec(-0.f,0,-1); }
+        if (i==1) { o=vec(-2); d=normalize(vec(1)); }
+        if (i==2) { o=vec(2); d=normalize(vec(-1)); }
+        float start=.75f*dimension(i,6),end=start+4*dimension(i,7);
+        auto span=fogSpan(m,o,d,start,end);
+        double expected=cellIntegral(s,o,d,start,end);
+        float lengthInFog=walkDensity(m,s.density.data(),o,d,span,-1);
+        maxError=std::max(maxError,std::abs(lengthInFog-expected));
+        if (expected>0) {
+            float target=.53f*lengthInFog;
+            float t=walkDensity(m,s.density.data(),o,d,span,target);
+            check(t>=0 && t<=span.length,"Grid flight outside segment");
+            maxError=std::max(maxError,std::abs(cellIntegral(s,o,d,start,span.start+t)-target));
+        }
+    }
+    printf("Grid line integrals and inverse flights 1024 rays max error %.9g\n",maxError);
+    check(maxError<5.e-6,"Grid compared to independent cell intersections");
+}
+
 static void rgbFogTests(MetalCache &cache) {
     auto s=plate();
     auto &fog=s.settings.medium;
@@ -441,6 +526,7 @@ int main() { @autoreleasepool { try {
     subdivision();
     localFog(cache);
     rgbFogTests(cache);
+    densityTests(cache);
     nestedGlass(cache);
     nestedGlass(cache,true);
     adaptive(cache);

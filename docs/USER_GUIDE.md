@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 16 | Apple silicon
+26 December 2026 | Preview 17 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -89,6 +89,17 @@ Choose **Solstice** and select **Fog** in the scene list. Keep **Local** and the
 3. Set **Emission** to 0.11, 0.032, 0.008. Render to see a warm glow even in shadow. Save a scene copy to keep the look.
 
 > Setting **Extinction** to zero removes the grey component. The three RGB rows still work. Choose **Off** to remove all fog. Undo restores the previous values.
+
+## Shape fog density
+<!-- density | Lighting | Density | Billows at a density scale of 1.5 gathers mist into pockets around the glass in Solstice. -->
+
+Select **Fog** in **Solstice**. Keep the region **Local**. The **Density** profile controls where the mist gathers. Leave the colour rows at zero for this comparison.
+
+1. Choose **Bank** and press **Command-R**. Look near the floor. The mist gets thinner as it rises.
+2. Switch to **Billows**. Set **Density scale** to 1.5, press Return and render. Use **Command-5** to check a small region at **Match Final**.
+3. Choose **Uniform** to clear the profile. Undo to restore it. Save a scene copy to keep the shape and scale.
+
+> Scale multiplies absorption, scattering and emission together. A **Custom** grid comes from a scene file. You can adjust its scale. Changing the profile replaces its cells.
 
 ## Balance quality and time
 <!-- sampling | Rendering | Progress | The status bar reports progress while a new frame accumulates. -->

@@ -90,6 +90,10 @@ def exercise(work,command):
     window.write_text(json.dumps(tinted))
     for backend in ("metal","cpu"):
         check("rgb",window,backend,80,50,box,2,"all",32,"--noise-permille","50")
+    tinted["medium"]["density"]=dict(profile="billows",scale=1.5)
+    window.write_text(json.dumps(tinted))
+    for backend in ("metal","cpu"):
+        check("density",window,backend,80,50,box,2,"all",32,"--noise-permille","50")
     for args in [["--region","1","2","3"],["--region-scale","2"],["--region","0","0","0","1"],
                  ["--region","0","0","1","1","--region-scale","3"],["--region","-1","0","1","1"],
                  ["--region","1","0","4294967295","1"],["--region","159","119","1","2"],

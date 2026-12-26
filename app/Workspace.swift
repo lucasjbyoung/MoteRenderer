@@ -766,9 +766,25 @@ final class Workspace: ObservableObject {
         } else {
             next.removeValue(forKey:"center")
             next.removeValue(forKey:"size")
-            for key in ["absorption","scattering","emission"] { next.removeValue(forKey:key) }
+            for key in ["absorption","scattering","emission","density"] { next.removeValue(forKey:key) }
         }
         setFog(mode == "Off" ? nil : next)
+    }
+    var fogDensity:Record? { fog?["density"] as? Record }
+    var fogProfile:String { (fogDensity?["profile"] as? String)?.capitalized ?? "Uniform" }
+    func setFogProfile(_ name:String) {
+        guard var next = fog, fogMode == "Local", name != fogProfile else { return }
+        if name == "Uniform" {
+            next.removeValue(forKey:"density")
+        } else {
+            next["density"] = ["profile":name.lowercased(), "scale":fogDensity?["scale"] as? Double ?? 1] as Record
+        }
+        setFog(next)
+    }
+    func setDensityScale(_ scale:Double) {
+        guard var density = fogDensity else { return }
+        density["scale"] = scale
+        fogField("density",density)
     }
     func fogField(_ key:String,_ value:Any) {
         guard var next = fog else { return }

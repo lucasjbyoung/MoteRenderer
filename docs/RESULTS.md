@@ -2155,3 +2155,55 @@ For a direct regression check, reran the original grey Solstice at 480 × 300 an
 2026-12-26 · Preview 16, 8 GiB M2 Air. The tester reported 8.91 s for the original Solstice frame and 8.52 s then 8.44 s with the guide’s colour settings (mean 8.48 s). Requested full settings were 480 × 300 and 256 spp. One original and two colour runs cannot establish a speed advantage.
 
 The tester confirmed that setting grey extinction to zero retained the colour, Off cleared it and Undo worked. The 129 × 161 Match Final region took 1.52 s, with a comfortable inspector fit. That rectangle contains 20,769 pixels, 14.42% of the requested full film. The workflow changed extinction before the crop. The final full-frame settings and exact region origin were not reported, so no paired speedup is claimed.
+
+## Density grids
+
+2026-12-26 · Apple M5 Max, 128 GiB, macOS 27.4, Xcode 27.3, Apple Clang 21, Python 3.13.12 and OpenEXR 3.5.5. [Authored fields](INTERFACES.md#fog-density), [integration](DESIGN.md#density-grids) and [illustrated guide](https://moterenderer.com/guide/#density). The native scene, Mac app, CLI and MCP now support one local box containing a static scalar field. Bank uses 64 vertical layers. Billows uses 64 × 48 × 24 samples (53,671 active at scale 1.5, 294,912 bytes in the field). Switching to Uniform removes the field.
+
+### Optical depth and image checks
+
+`MTL_DEBUG_LAYER=1 build/boundaries` and `MTL_DEBUG_LAYER=1 build/traversal` passed. The independent reference clips every cell separately in double precision. Across 1,024 rays through a 4 × 3 × 5 field, maximum absolute error for integrated density length and reintegration to a sampled event was 1.6021 × 10⁻⁶ m. This includes clipped intervals, signed zero, corners, internal faces and empty cells. Both the CPU and Metal checks below use actual traced images.
+
+| Control | Expected | CPU | Metal |
+| --- | ---: | ---: | ---: |
+| Empty field over diffuse plate | 0.75000000 | 0.74999994 | 0.74999994 |
+| Unit field | 0.33699672 | 0.33699673 | 0.33699673 |
+| Nonuniform, camera and sun shadow | 0.27590958 | 0.27590957 | 0.27590957 |
+| Near clip on camera leg only | 0.41160873 | 0.41160870 | 0.41160870 |
+| Grey, one scattering event | 0.22744900 | 0.22653366 | 0.22653366 |
+| RGB, one scattering event, red | 0.26068553 | 0.25980046 | 0.25980046 |
+| Oblique emission through 60 cells in the box | 3.12035016 | 3.12035006 | 3.12035005 |
+
+The half-metre slab has four equal Z layers with multipliers [0,1,0,4]. Its density integral is 5/8 m. The one-event reference uses the same constant total optical path as the [uniform sun test](#light-transport-checks), with five worst-case standard errors at 262,144 grey and 1,048,576 RGB samples. Initially the plate blocked the sun in the scatter-only fixture. Disabled it for those checks. Moved the oblique beam centre away from a cell edge so the finite footprint and axial reference follow the same cell sequence. Explicit tied crossings remain in the independent test. No tolerance was relaxed.
+
+- `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog` verified schema discovery, scale default, all profiles, invalid edits, camera readout including empty space, a cell edit, zero density, geometry and exact CLI/MCP replay. Billows at 1.5, 80 × 50, 32 spp and seed 42 gave CPU/Metal relative linear RGB L2 of 7.7477 × 10⁻⁶. The layered OpenPBR test used one empty half and double density in the other. Maximum absolute error was 1.57 × 10⁻⁷ on both backends.
+- `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --region` verified the adaptive 2× crop with both Billows and RGB coefficients. Raw channels matched each full render exactly. The Mac app saved the same Billows scene as a separate MCP edit, reproduced CLI and MCP RGBA and restored the original pixels with Undo.
+- Inspected the sphere and room PNG and EXR controls and Solstice renders. At 480 × 300 and 256 spp, seed 42, the Metal Billows EXR mean was 0.104427 in grey and 0.169757 with the guide RGB rows. Both matched raw RGB rounded to half throughout. The initial 24 × 16 × 12 preset showed visible steps in the glowing mist. Raising the resolution reduced those edges. Cell boundaries can still show.
+- `make -j6 test`, `make test-app`, `make test-record`, `make test-cli-usd`, `make test-viewer`, `make test-blender` and `make test-blender-ui` passed. OpenUSD 26.05 recorded Metal output with CLI half versus usdrecord float relative L2 of 0.00021261. Blender 5.3.1 passed background and live viewport checks. These are existing integration regressions. The grid has no host importer yet.
+- In a clean portable tree `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app` passed, followed by `python3 tests/interfaces.py --hits --stress` and `python3 tests/interfaces.py --minify --stress`. These ran on macOS 27.4.
+
+### Density capacity
+
+`python3 bench/density_capacity.py` renders 128 × 80 at 32 spp, seed 42. A 64³ custom grid fills 4, 16 or 64 Z layers at density 16, 4 or 1. All three give the same unit density length at normal incidence. The maximum absolute linear error against exp(−0.8) was 1.74 × 10⁻⁷. The harness rotates the order, discards one round, takes the median of five and checks raw RGBA and geometry replay. It also checked the first and last MCP pages, edited cell 262143 and reproduced the original snapshot and image after the edit.
+
+| Active fraction | Stored FP32 field | GPU beauty ms |
+| ---: | ---: | ---: |
+| 6.25% | 1 MiB | 0.596 |
+| 25% | 1 MiB | 0.586 |
+| 100% | 1 MiB | 0.469 |
+
+The field uses the same space regardless of occupancy. These short runs included other app testing. The times do not establish a difference between occupancies. Use these cases to evaluate sparse storage and empty-space skipping. Field bytes exclude JSON, staging copies and other renderer allocations. No sparse files, overlapping boxes, motion grids, temperature or independent emission fields yet.
+
+### Density profile timing
+
+`python3 bench/density.py --before /path/to/previous/build/mote-render` compared Solstice with its original uniform fog and Bank and Billows each scaled by 1.5. Fixed seed 42, grey extinction 0.14, albedo 0.92, g 0.15, raw colour and geometry. Each case used a fresh CLI process, one warm-up and five measured runs with alternating order. Times are medians. CPU and Metal used different workloads. The profile timings include changes in the light paths as well as grid traversal.
+
+| Backend and settings | Uniform ms | Bank ms | Billows ms |
+| --- | ---: | ---: | ---: |
+| CPU render 80 × 50, 32 spp | 255.801 | 280.838 | 306.999 |
+| Metal render 480 × 300, 256 spp | 1008.672 | 1247.003 | 1424.679 |
+| GPU beauty 480 × 300, 256 spp | 934.007 | 1178.414 | 1347.898 |
+
+All repeated raw films matched within each profile. Geometry matched across profiles. Uniform colour and geometry matched the Preview 16 worker with its matching sources at `12f4f09`. At full size Bank added 23.6% and Billows added 41.2% in this run.
+
+An additional six alternating pairs used Billows at 1.5, unchanged settings and box [198,64,129,161]. This copies the [Air selection size](#macbook-air-colour-fog-check) with a chosen origin on the M5 Max. Every crop matched the full film exactly in RGBA and geometry. After one warm-up pair, median full / region render time was 1428.641 / 289.895 ms (4.93×), GPU beauty 1355.718 / 214.213 ms and peak CLI RSS 40.33 / 29.03 MiB. These are separate from the earlier Air workflow timings.
