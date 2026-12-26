@@ -1319,6 +1319,44 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         }
         print("USD export strict preflight, edited frame and reopen PASS")
     }
+    func checkFlag() async throws {
+        guard let session = model.importer, session.nativeABC else { throw AppError("Expected Flag import") }
+        try await wait("Flag preview") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
+        try require(session.dimensions == [1,2,0],"Flag initial size")
+        session.sample(0.0625)
+        try await wait("Flag fractional pose") { !session.busy }
+        try require(session.dimensions == [1,2.25,0],"Flag height")
+        try await settle()
+        try await mark("Flag")
+        session.reset()
+        try await wait("Flag reset") { !session.busy }
+        try require(session.dimensions == [1,2,0],"Flag reset size")
+        model.accept(session)
+        _ = try await finished("Flag")
+        print("Flag height 2 → 2.25 → 2 m PASS")
+    }
+    func checkPolygon() async throws {
+        guard let session = model.importer, session.nativePolygon else { throw AppError("Expected native mesh") }
+        try await wait("Native mesh") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
+        let kind = session.url.pathExtension.uppercased()
+        try require(session.converted?.report["reader"] as? String == kind,"Wrong reader")
+        try require(session.dimensions?[1] == 0.12,"Wrong model height")
+        session.set("units","cm")
+        try await wait("Rescale") { !session.busy }
+        try require(session.dimensions?[1] != 0.12 && session.error == nil,"Wrong scale")
+        session.reset()
+        try await wait("Reset scale") { !session.busy }
+        session.set("normals","smooth")
+        try await wait("Smooth preview") { !session.busy }
+        try require(session.dimensions?[1] == 0.12,"Wrong restored height")
+        try await settle()
+        try await mark("Mesh"+kind)
+        model.accept(session)
+        _ = try await finished(kind)
+        try await save("mesh",.mote)
+        try await save("mesh",.rgba)
+        print("Native mesh dimensions, scale, smooth and render PASS")
+    }
     func checkCache() async throws {
         guard let session = model.importer, session.nativeABC else { throw AppError("Expected native Alembic") }
         try await wait("Sail initial preview") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
@@ -1339,8 +1377,11 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
-            if CommandLine.arguments.contains("--alembic") {
-                try await checkCache()
+            if CommandLine.arguments.contains("--alembic") || CommandLine.arguments.contains("--polygon")
+                || CommandLine.arguments.contains("--flag") {
+                if CommandLine.arguments.contains("--polygon") { try await checkPolygon() }
+                else if CommandLine.arguments.contains("--flag") { try await checkFlag() }
+                else { try await checkCache() }
                 print("Mote app PASS")
                 fflush(stdout)
                 NSApp.terminate(nil)

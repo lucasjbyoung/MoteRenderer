@@ -104,6 +104,9 @@ guide-captures:
 	MOTE_CAPTURE=USDExport python3 tests/mac_app.py --usd-export
 	BLENDER="$(BLENDER)" python3 tests/alembic_import.py --fixtures build/guide-cache
 	BLENDER=/unavailable MOTE_CAPTURE=Alembic python3 tests/mac_app.py --alembic build/guide-cache/Sail.abc
+	BLENDER=/unavailable MOTE_CAPTURE=Flag python3 tests/mac_app.py --flag build/guide-cache/Flag.abc
+	python3 fixtures/spiral.py build/guide-cache
+	BLENDER=/unavailable MOTE_CAPTURE=MeshPLY python3 tests/mac_app.py --polygon build/guide-cache/Spiral.ply
 
 guide:
 	python3 tools/guide.py

@@ -42,6 +42,8 @@ inline bool decimal(const char *text,double &value) {
 inline NSString *nameFor(NSString *file) {
     NSString *ext=file.pathExtension.lowercaseString;
     if ([ext isEqual:@"3ds"]) return @"import_3ds";
+    if ([ext isEqual:@"ply"]) return @"import_ply";
+    if ([ext isEqual:@"stl"]) return @"import_stl";
     if ([ext isEqual:@"abc"]) return @"import_abc";
     if ([ext isEqual:@"obj"]) return @"import_obj";
     if ([ext isEqual:@"gltf"] || [ext isEqual:@"glb"]) return @"import_gltf";
@@ -175,6 +177,8 @@ struct Model {
         if (images.count) doc[@"textures"]=images;
         auto snapshot=decodeSnapshot(doc);
         configureRender(snapshot,resolvedOptions(@"render",@{}));
+        double3 size=bounds.hi-bounds.lo;
+        extra[@"dimensions_m"]=@{@"width":@(size.x),@"height":@(size.y),@"depth":@(size.z)};
         [extra addEntriesFromDictionary:@{@"settings":options,@"metres_per_unit":@(scale),
             @"bounds":@[components3(bounds.lo),components3(bounds.hi)],@"meshes":@(sourceMeshes),
             @"triangles":@(triangles),@"instances":@(instances.count),@"instanced_triangles":@(instanced?:triangles),

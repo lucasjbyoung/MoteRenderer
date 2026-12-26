@@ -16,6 +16,14 @@ A document event and **File → Open Scene** converge on `Workspace.open` for .m
 
 The Air package retains the native exported UTI and matching editor declaration, with owner rank only for .mote. It omits third-party types. The isolated updater rehearsal still removes document declarations. Never edit the user's default handler. Test the assembled bundle because inspecting the source plist alone cannot detect packaging mistakes. See [Finder checks](MAC.md#finder-document-check).
 
+## Physical size and native polygon import
+
+The [PLY and STL readers](INTERFACES.md#native-ply-and-stl) share model input limits, the polygon triangulator, area-weighted smoothing and the existing fitted two-light rig. Both operate on bounded input bytes with explicit byte order and parse decimal tokens independently of host locale. Keep PLY property order driven by the header, including elements preceding vertices. Read and bound unknown properties before advancing the cursor. Preserve PLY point indices and primary vertex UVs. STL has no index buffer, so merge exactly equal coordinates before optional smoothing. Preserve winding even if the facet normal disagrees.
+
+For a single normal per point, reuse the first normal index on subsequent corners. Where the smoothed sum cancels, fall back to the individual geometric normal. OBJ retains independent corner references. No new Metal or C++ shader layout is needed. Check both the raw geometry and linear beauty buffers when changing compaction.
+
+The camera is fitted after the transform. An incorrectly scaled object can look identical on screen. Show width X, height Y and depth Z in metres beneath the preview, computed from the transformed bounds. Hide dimensions while recalculating or after an error. The model report includes `dimensions_m` on PLY, STL, ABC, OBJ and glTF. The [Spiral test](RESULTS.md#native-ply-and-stl) checks that two encodings with different unit and axis conventions give identical snapshots.
+
 ## Alembic cache evaluation
 
 The [independent SDK probe](RESULTS.md#alembic-sdk-check) checks transform and shape samples. The [production path](INTERFACES.md#native-alembic) keeps the two static libraries in a separate arm64 executable. A CLI or app import copies a bounded input into a private temporary directory, launches the sibling `mote-abc` with a minimal environment and decodes plain mesh arrays into the existing model builder. MCP freezes its source once per session. The app rereads the cache on parameter changes and accepts the last successful preview. A failed conversion cannot replace the document.

@@ -1,5 +1,5 @@
 #pragma once
-#include "wavefront.h"
+#include "polygon_import.h"
 #include "alembic_import.h"
 #include "gltf_scene.h"
 
@@ -9,6 +9,8 @@ inline NSDictionary *convert(NSString *file,NSDictionary *settings,NSDictionary 
     check(section!=nil,"Unknown model type");
     if ([section isEqual:@"import_3ds"]) return studio::convert(file,settings,links);
     Model model(file,settings,links);
+    if ([section isEqual:@"import_ply"]) return polygon::readPLY(model,cancelled);
+    if ([section isEqual:@"import_stl"]) return polygon::readSTL(model,cancelled);
     if ([section isEqual:@"import_abc"]) return abc::read(model,cancelled);
     if ([section isEqual:@"import_obj"]) return obj::Reader(model).read();
     return gltf::Reader(model).read();

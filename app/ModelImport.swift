@@ -11,11 +11,18 @@ struct ModelConversion {
 // No edits to the current document until the user accepts the exact preview.
 final class ModelImport: ObservableObject, Identifiable {
     let url: URL
-    static let formats = ["3ds":"3D Studio","obj":"Wavefront OBJ","gltf":"glTF","glb":"Binary glTF"]
-    static let bridgeFormats = ["blend":"Blender","fbx":"FBX","abc":"Alembic","ply":"Stanford PLY",
-                                "stl":"STL","usd":"USD","usda":"USD ASCII","usdc":"USD Crate","usdz":"USDZ"]
+    static let formats = ["3ds":"3D Studio","obj":"Wavefront OBJ","gltf":"glTF","glb":"Binary glTF",
+                          "ply":"Stanford PLY","stl":"STL"]
+    static let bridgeFormats = ["blend":"Blender","fbx":"FBX","abc":"Alembic","usd":"USD","usda":"USD ASCII","usdc":"USD Crate","usdz":"USDZ"]
     static let extensions = (Array(formats.keys) + bridgeFormats.keys).sorted()
     let external: Bool
+    var nativePolygon: Bool { !external && ["ply","stl"].contains(url.pathExtension.lowercased()) }
+    var dimensions: [Double]? {
+        guard let converted, error == nil, !busy,
+              let bounds = converted.report["bounds"] as? [[Double]], bounds.count == 2,
+              bounds.allSatisfy({ $0.count == 3 }) else { return nil }
+        return zip(bounds[1],bounds[0]).map { $0 - $1 }
+    }
     var nativeABC: Bool { !external && url.pathExtension.lowercased() == "abc" }
     @Published private(set) var seconds: Double?
     func sample(_ time: Double) {
@@ -211,16 +218,12 @@ struct ImportSheet: View {
                             Spacer()
                             Text(materials == 1 ? "1 material" : "\(materials) materials")
                         }.font(Theme.label).foregroundStyle(Theme.subtle)
-                        if let bounds = report["bounds"] as? [[Double]], bounds.count == 2 {
-                            HStack {
-                                Text("Size  ·  X, Y, Z")
-                                Text(zip(bounds[1],bounds[0]).map { String(format:"%.4g",$0-$1) }
-                                    .joined(separator:" × ")+" m").foregroundStyle(Theme.subtle)
-                                Spacer()
-                                if let scale = report["master_scale"] as? Double {
-                                    Text(String(format:"File scale  %.4g",scale))
-                                }
-                            }.lineLimit(1).minimumScaleFactor(0.75).font(Theme.label.monospacedDigit()).foregroundStyle(Theme.muted)
+                        if let size = session.dimensions {
+                            HStack(spacing:8) {
+                                dimension("Width",axis:"X",metres:size[0])
+                                dimension("Height",axis:"Y",metres:size[1])
+                                dimension("Depth",axis:"Z",metres:size[2])
+                            }
                         }
                         Rule()
                         ScrollView {
@@ -228,6 +231,9 @@ struct ImportSheet: View {
                                 if let error = session.error {
                                     Text(error).foregroundStyle(Theme.gold)
                                 } else {
+                                    if let scale = report["master_scale"] as? Double {
+                                        Text(String(format:"File scale  %.4g",scale)).foregroundStyle(Theme.subtle)
+                                    }
                                     ForEach(report["warnings"] as? [String] ?? [],id:\.self) { warning in
                                         Text(warning).foregroundStyle(Theme.subtle)
                                     }
@@ -246,7 +252,9 @@ struct ImportSheet: View {
                 }.padding(19)
                 VerticalRule()
                 VStack(alignment:.leading,spacing:14) {
-                    if session.nativeABC {
+                    if session.nativePolygon {
+                        polygonOptions
+                    } else if session.nativeABC {
                         alembicOptions
                     } else if session.external {
                         externalOptions
@@ -319,6 +327,37 @@ struct ImportSheet: View {
                 }
             }.padding(.horizontal,20).frame(height:54).background(Theme.bar)
         }.font(Theme.body).foregroundStyle(Theme.text).background(Theme.base).tint(Theme.accent)
+    }
+    func dimension(_ title:String, axis:String, metres:Double) -> some View {
+        let value = String(format:"%.5g m",metres)
+        return VStack(alignment:.leading,spacing:3) {
+            HStack(spacing:5) {
+                Text(title).foregroundStyle(Theme.subtle)
+                Text(axis).foregroundStyle(Theme.accent)
+            }.font(Theme.label)
+            Text(value).font(Theme.body.monospacedDigit().weight(.medium))
+                .lineLimit(1).minimumScaleFactor(0.75)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+            .padding(.horizontal,11).padding(.vertical,6)
+            .background(Theme.field,in:RoundedRectangle(cornerRadius:7))
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel(title+", "+axis+" axis").accessibilityValue(value)
+            .help(title+" along Mote’s "+axis+" axis, in metres after conversion.")
+    }
+    @ViewBuilder var polygonOptions: some View {
+        let stl = session.url.pathExtension.lowercased() == "stl"
+        Label(stl ? "Native STL" : "Native PLY",systemImage:"cube").font(.headline)
+        choice("units","Units",stl ? ["Millimetres","Metres","Centimetres","Inches","Feet"]
+                                  : ["Metres","Centimetres","Millimetres","Inches","Feet"])
+        choice("up_axis","Up axis",stl ? ["Z up","Y up"] : ["Y up","Z up"])
+        choice("normals","Normals",stl ? ["Flat","Smooth"] : ["As authored","Smooth","Flat"])
+        choice("view","Camera",["Perspective","Front","Top"])
+        Rule()
+        Text("Check Height below the preview. Change Units if the size is wrong, or Up axis if the model is on its side.")
+            .font(Theme.body).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
+        Spacer(minLength:0)
+        Button("Use Blender instead…") { model.importer = ModelImport(url:session.url,external:true) }
+            .disabled(session.busy)
     }
     @ViewBuilder var alembicOptions: some View {
         Label("Native Alembic",systemImage:"waveform.path").font(.headline)

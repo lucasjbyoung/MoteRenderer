@@ -489,6 +489,16 @@ inline NSDictionary *controls() {
                       @"textures":option(@[@"relative",@"ignore"],@"Resolve embedded or contained local colour maps, or use solid colours."),
                       @"view":result[@"import_3ds"][@"view"]} mutableCopy];
         };
+        auto ply=commonImport();
+        [ply removeObjectForKey:@"textures"];
+        ply[@"normals"]=option(@[@"authored",@"smooth",@"flat"],@"Use PLY vertex normals if present, smooth shared vertices or keep flat faces.");
+        result[@"import_ply"]=ply;
+        result[@"import_stl"]=@{
+            @"units":option(@[@"mm",@"m",@"cm",@"in",@"ft"],@"STL has no standard unit. Default to millimetres."),
+            @"up_axis":result[@"import_3ds"][@"up_axis"],
+            @"view":result[@"import_3ds"][@"view"],
+            @"normals":option(@[@"flat",@"smooth"],@"Use triangle winding or smooth across exactly coincident vertices.")
+        };
         auto abc=commonImport();
         [abc removeObjectForKey:@"textures"];
         abc[@"seconds"]=@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000,

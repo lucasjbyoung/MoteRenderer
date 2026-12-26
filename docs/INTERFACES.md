@@ -203,6 +203,31 @@ Direct `validate` and `render` use default import settings. Keep the default `--
 
 The native reader accepts up to 2 GiB of FBX, 262,144 placements, 4,096 materials and 32 million triangles with sharing. The snapshot still has to fit the 256 MiB JSON and 512 MiB packed array expansion budgets. Use embedded or contained relative opaque RGB8 PNG/JPEG colour maps, up to 32 MiB each, 64 MiB input and 4,194,304 texels total. No absolute file lookup, parent traversal, symlinks or remote textures. Unavailable maps retain constant colours. Large source files can still use several GiB during import. Save a .mote copy for lower-cost reopening.
 
+### Native PLY and STL
+
+Preview 23 and `make app` open trusted static polygon files directly. No external reader is required. Width X, Height Y and Depth Z below the preview refer to the transformed model in metres. Change **Units** and **Up axis** before accepting. The camera automatically reframes, so use these measurements to check physical scale. With either reader, choose **Perspective**, **Front** or **Top**. Expect a neutral diffuse material and two studio lights. The [guide](https://moterenderer.com/guide/#polygon-import) shows both workflows.
+
+| Option | PLY | STL |
+|---|---|---|
+| Units | `m` by default | `mm` by default |
+| Up axis | `y` by default | `z` by default |
+| Normals | `authored` vertex normals where present, otherwise flat. Also `smooth` or `flat` | `flat` by default, or `smooth` across exactly equal positions |
+| Encoding | PLY 1.0 ASCII and binary, little or big endian | ASCII or little-endian binary |
+| Geometry | Indexed polygons with 3–1,024 corners. Primary vertex UVs from u/v, s/t or texture_u/texture_v | Triangle faces with winding from the vertices. Multiple solids become one mesh |
+
+Both readers accept `m`, `cm`, `mm`, `in` and `ft`, plus `y` or `z` up. The defaults are assumptions because the model may use another convention. Smoothing averages adjacent triangle normals by area. It can soften sharp edges. PLY colour and additional properties, face-varying UVs, texture references, point clouds and nonstandard STL colours are unsupported. Look for skipped properties, ignored facet attributes or conflicting normals in the report. Files must be at most 32 MiB with up to 300,000 points and 250,000 triangles. Invalid indices, degenerate triangles and truncated records are errors. For an explicit alternative, click **Use Blender instead** and then **Load Preview**, or use `import-scene` or `--blender-scene` with Blender installed.
+
+```sh
+make build/mote-render
+python3 fixtures/spiral.py build/mesh-examples
+build/mote-render import-ply build/mesh-examples/Spiral.ply --normals smooth --report
+build/mote-render import-stl build/mesh-examples/Spiral.stl --normals smooth > build/vase.mote
+build/mote-render render build/vase.mote --backend metal --spp 32 --output build/spiral-render
+python3 tools/mcp_config.py json --scene build/mesh-examples/Spiral.stl
+```
+
+`validate` and `render` on the mesh file use defaults. `--report` returns a snapshot and report with `dimensions_m` (width, height, depth), bounds, encoding, settings, counts and warnings. A plain import writes just the .mote snapshot. For MCP, use a unique file stem per registered scene. The Scene launcher and `--scene` select the native reader. The origin is `ply_snapshot` or `stl_snapshot`. Call `mote_import_stl` with `{"scene":"Spiral","dry_run":true}` to check `dimensions_m.height`. Then send `{"scene":"Spiral","normals":"smooth"}` and pass the returned revision to `mote_render`. Use `mote_import_ply` for the PLY file. Each conversion starts from the session's frozen original. See [controls and timings](RESULTS.md#native-ply-and-stl).
+
 ### Native Alembic
 
 With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 22 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
@@ -223,13 +248,14 @@ python3 tools/mote_mcp.py --scene Sail.abc
 
 ### Blender scene import
 
-**Open or drop** a trusted `.blend`, `.ply`, `.stl` or `.usdz` file. Choose **Load Preview**, inspect the evaluated geometry, then **Import Scene**. A fresh background Blender process evaluates the file once. The existing session stays untouched. The preview and final image use Mote. Cancel to retain the current scene.
+**Open or drop** a trusted `.blend` or `.usdz` file. Choose **Load Preview**, inspect the evaluated geometry, then **Import Scene**. A fresh background Blender process evaluates the file once. The existing session stays untouched. The preview and final image use Mote. Cancel to retain the current scene.
 
 | Source | Mac app route |
 |---|---|
 | FBX | [Native](#native-fbx) in both builds |
 | ABC | [Native Alembic](#native-alembic) with the helper, optional Blender preview |
-| BLEND, PLY, STL, USDZ | Optional Blender evaluation |
+| PLY, STL | [Native polygon import](#native-ply-and-stl), optional Blender preview |
+| BLEND, USDZ | Separate Blender installation |
 | USD, USDA, USDC | Preview 19 onward and [USD builds](USD.md#portable-stage-reader) offer **Open with OpenUSD** and **Preview via Blender** up to 128 MiB per root layer. Larger roots are refused. The basic build still uses Blender |
 | OBJ | Native OBJ/MTL up to 32 MiB of source data. Larger files go to Blender. The CLI can explicitly use either route |
 | 3DS, glTF, GLB | Existing native readers and their [documented budgets](#obj-and-gltf-import) |
@@ -795,7 +821,7 @@ The portable helper in the checkout also works without the full development USD 
 
 ## MCP
 
-See the [agent guide](https://moterenderer.com/guide/#agent-setup) and [local client recipes](USER_GUIDE.md#connect-an-ai-agent). Use `python3 tools/mcp_config.py --help` for JSON, TOML and command generators. The two [MCP bundles](../mcp/launch.py) are Python launchers for a trusted local checkout. The examples bundle registers Studio and Tidepool. The other bundle accepts a .mote, trusted .fbx with supported local colour maps or trusted .abc with the [native Alembic helper](#native-alembic). The 8 MiB snapshot budget applies to both bundles. Use the manual launch for larger snapshots. Neither bundle grants a preset store, unrestricted paths or host access.
+See the [agent guide](https://moterenderer.com/guide/#agent-setup) and [local client recipes](USER_GUIDE.md#connect-an-ai-agent). Use `python3 tools/mcp_config.py --help` for JSON, TOML and command generators. The two [MCP bundles](../mcp/launch.py) are Python launchers for a trusted local checkout. The examples bundle registers Studio and Tidepool. The other bundle accepts a trusted .mote, .ply, .stl, .fbx with supported local colour maps or .abc with the [native Alembic helper](#native-alembic). The 8 MiB snapshot budget applies to both bundles. Use the manual launch for larger snapshots. Neither bundle grants a preset store, unrestricted paths or host access.
 
 The [prompts capability](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts) supplies `first-light`, `compare-samples`, `glass-study` and `preset-review`. Use `prompts/list` then `prompts/get` with a name and exactly one string argument, `scene`. The server rejects unknown scenes. Retrieving a prompt produces a user message without editing a scene or starting work. Clients without prompt support can use the [same requests in chat](USER_GUIDE.md#ask-for-a-useful-render).
 
@@ -812,18 +838,19 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.16.0 exposes sixteen baseline tools and adds `mote_import_abc`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.17.0 exposes sixteen baseline tools and adds `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|
 | mote_info | Build capabilities, scene names and origins, frozen texture and environment names, preset catalogue, session limits, revision list and schema version |
-| mote_describe | Optional section all, render, render_region, sequence, preset, snapshot, comparison, performance, import_abc, import_3ds, import_obj, import_gltf, import_scene, navigate, strand, or finish and openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
+| mote_describe | Optional section all, render, render_region, sequence, preset, snapshot, comparison, performance, import_abc, import_ply, import_stl, import_3ds, import_obj, import_gltf, import_scene, navigate, strand, or finish and openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
 | mote_inspect | scene, optional revision, path, view, offset and limit. Default view authored preserves omitted fields. resolved fills optional camera, material and instance defaults. [snapshot](#saving-a-revision) returns exact .mote bytes. Omit path for root. Follow next for arrays, default 64 and maximum 1,024 items per page. Large items return a hint to select a narrower path |
 | mote_edit | scene, optional revision and dry_run, and 1–256 ordered changes. Check the whole edited copy. On success return a new revision, or null for a dry run |
 | mote_strand | scene, optional revision, instance and primitive from the geometry pass. Returns [strand identity and root UV](#groom-import-and-picking) |
 | mote_navigate | scene, optional revision, dry_run, frame, target, yaw, pitch, pan_x, pan_y, dolly. Returns effective settings and camera, publishing a revision unless previewing |
 | mote_finish | Optional. job, view, exposure, denoise and mix. Start a separate [processing job](#finish-a-render) |
 | mote_import_scene | Optional. scene, camera, view, lighting, shading, normals and dry_run. Returns [frozen Blender conversion](#blender-scene-import) metadata and optional revision |
+| mote_import_ply, mote_import_stl | Optional. scene, units, up_axis, normals, view and dry_run. Returns a [mesh report](#native-ply-and-stl) with dimensions in metres and optional revision |
 | mote_import_abc | Optional. scene, seconds, units, up_axis, normals, view and dry_run. Returns a [polygon pose report](#native-alembic) and optional revision |
 | mote_import_3ds | Optional. scene, units, scale_mode, up_axis, coordinates, view, textures, relink and dry_run. Returns a [conversion report](#3d-studio-import) and optional revision |
 | mote_import_obj | Optional. scene, units, up_axis, view, textures, normals, colour_space, relink and dry_run. Returns an [OBJ report](#obj-and-gltf-import) and optional revision |

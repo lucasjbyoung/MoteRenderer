@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 22 | Apple silicon
+26 December 2026 | Preview 23 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -20,7 +20,7 @@ Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. 
 
 1. Mote opens **FBX** directly, along with static 3DS, OBJ up to 32 MiB, glTF and GLB. Keep relative textures beside the model. Check the camera and map warnings.
 2. For a dark FBX exterior, try **Lighting → Daylight**. If a volume became a solid box, set **Camera box → Hide**. Keep it for real walls. Click **Import Scene**.
-3. For ABC, try **Native Alembic**. For USD, USDA or USDC, choose **Open with OpenUSD**. BLEND, PLY, STL, USDZ and larger OBJ files still need Blender for **Load Preview**.
+3. Open PLY, STL and supported ABC files directly. For USD, USDA or USDC, choose **Open with OpenUSD**. BLEND, USDZ and larger OBJ files still need Blender for **Load Preview**.
 
 > **Unknown field far_clip** after a double-click can mean Finder opened an older copy. Check **About Mote** in the Mote menu. Open the latest app and use **Command-O**. Keep the camera settings intact.
 
@@ -212,15 +212,26 @@ A .motepreset file works in the app, the command-line renderer and the MCP serve
 > MCP runs its own authorised scene catalogue. Changes in the app are available to automation after you export the updated files and register them with the server.
 
 ## Open an Alembic cache
-<!-- alembic | Pipeline | Alembic | The Sail cache at half a second. The preview shows 3,744 triangles, one clay material and a time range of 0 to 1 second. -->
+<!-- alembic | Pipeline | Flag | Flag.abc at 0.0625 seconds. The middle field beneath the preview shows Height Y at 2.25 metres. -->
 
-Preview 22 reads trusted **Ogawa .abc** polygon caches without Blender. Import a single pose to check a cloth fold or a moving shape.
+Preview 23 reads trusted **Ogawa .abc** polygon caches without Blender. Import a single pose to check a cloth fold or a moving shape.
 
-1. Drop **Sail.abc** on the image. Under **Native Alembic**, try **Start**, **Middle** and **End**. Enter **0.25** in **Seconds** and press Return. The clock uses seconds, even for subframes.
-2. Check **Units** and **Up axis**. Try **Flat** normals to inspect faces. Choose **Import Scene**, then save a .mote copy. It keeps this pose and the fitted camera. Animation and original materials stay in the source file.
+1. Drop **Flag.abc** onto Mote. Enter **0.0625** in **Seconds** and press Return. Below the preview, **Height Y** should read **2.25 m**. Click **Reset** to return to 2 m.
+2. With **Sail.abc**, try **Start**, **Middle** and **End**. Choose **Import Scene** and save a .mote copy. It keeps the pose and fitted camera. Animation and original materials stay in the cache.
 3. For an agent, build with **make alembic** and **make build/mote-render**. Register **--scene Sail.abc** on the MCP server. Ask it to call **mote_import_abc** with **seconds** set to 0.25 and render the returned revision.
 
 > Use fixed triangle or convex quad meshes up to 32 MiB. If a file needs another reader, choose **Use Blender instead** and review the separate preview before importing.
+
+## Open PLY and STL models
+<!-- polygon-import | Pipeline | MeshPLY | Spiral.ply with Smooth normals. Width, Height and Depth appear beneath the image, in metres. -->
+
+Open a trusted polygon mesh without Blender. Mote fits the camera to the model, so check its dimensions before you import it.
+
+1. Drop **Spiral.ply** onto the image. PLY starts in metres with Y up. Below the preview, look for **Height Y** between **Width X** and **Depth Z**. This vase is **0.12 m** tall.
+2. Try **Spiral.stl**. STL starts in millimetres with Z up. The height should still be 0.12 m. Change **Units** to match your file. If the object lies on its side, change **Up axis**.
+3. Compare **Flat** and **Smooth** normals, then choose **Import Scene**. In an agent session, register each file under a different name and use **mote_import_ply** or **mote_import_stl**. Read **dimensions_m** in the report.
+
+> Native import uses neutral shading and studio lights. Point clouds, textures and colour data are outside this workflow. For another conversion, choose **Use Blender instead** and then **Load Preview**.
 
 ## Connect an AI agent
 <!-- agent-setup | AI agents | reference -->
@@ -259,7 +270,7 @@ A desktop extension (.mcpb) can fill in the launch command for you. Use one of t
 
 ### Share one scene
 
-[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) to share one **.mote** or trusted **.fbx** with its local colour maps. The snapshot must fit 8 MiB. Reconnect after changing files. Use a manual launch for larger scenes.
+[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.ply**, **.stl** or **.abc** file. Run **make alembic** first for ABC. Reconnect after changes. Launch manually for snapshots over 8 MiB.
 
 ### Install in Claude Desktop
 
@@ -353,7 +364,7 @@ Start Claude Code in that project. Check **/mcp** and approve the trusted local 
 
 ### Share a different file
 
-The following prints a configuration for one scene. Choose a saved .mote or a trusted .fbx file. Repeat **--scene** for additional files with distinct stems.
+The following prints a configuration for one scene. Choose a trusted .mote, .fbx, .ply, .stl or .abc file. Repeat **--scene** for additional files with distinct stems.
 
 ```sh
 python3 tools/mcp_config.py json --scene fixtures/tidepool.mote
@@ -536,7 +547,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc or .usd file in Preview 22. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc or .usd file in Preview 23. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

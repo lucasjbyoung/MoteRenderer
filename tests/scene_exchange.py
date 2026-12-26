@@ -80,6 +80,20 @@ def exercise(work, command):
         assert len(set(originals[ext][0::16])) > 2
         print("Exchange %s %.2f ms, %s PASS" % (ext,elapsed,log.splitlines()[-1].split("output=")[0]))
     assert originals["usdc"] == originals["usdz"] == originals["usd"]
+    # Independent Blender writers export these two geometry files in metres
+    # with Z up. Compare the native readers at the same physical scale.
+    native_frames=[]
+    for ext in ("ply","stl"):
+        doc=json.loads(command("import-"+ext,work/("studio."+ext),"--units","m","--up-axis","z",
+                               "--normals","flat","--report"))
+        assert doc["report"]["triangles"]==8
+        size=doc["report"]["dimensions_m"]
+        assert size["width"]==8 and size["depth"]==7 and abs(size["height"]-2.41)<1e-6
+        scene=work/("native-"+ext+".mote")
+        scene.write_text(json.dumps(doc["snapshot"]))
+        native_frames.append(draw("native-"+ext,scene,"metal")[0])
+    assert native_frames[0]==native_frames[1]
+    print("Independent Blender PLY and STL writers, native dimensions and Metal RGBA PASS")
     textile = work/"textile.blend"
     linked = json.loads(command("import-scene",textile,"--report"))
     assert linked["report"]["full_resolution_maps"]==1

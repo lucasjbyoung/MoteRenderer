@@ -77,8 +77,9 @@ def window(work):
     start = time.monotonic()
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
-    if "--alembic" in sys.argv:
-        args.extend(["--alembic",Path(sys.argv[sys.argv.index("--alembic")+1]).resolve(strict=True)])
+    mesh_check = next((flag for flag in ("--alembic","--polygon","--flag") if flag in sys.argv),None)
+    if mesh_check:
+        args.extend([mesh_check,Path(sys.argv[sys.argv.index(mesh_check)+1]).resolve(strict=True)])
     elif "--usd-export" in sys.argv:
         print_scene(work)
         args.extend(["--usd-export",studio])
@@ -124,7 +125,17 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
-    if "--alembic" in sys.argv:
+    if mesh_check=="--flag":
+        assert "Flag height 2 → 2.25 → 2 m PASS" in text
+        print("Flag height 2 → 2.25 → 2 m PASS")
+        return
+    if mesh_check=="--polygon":
+        assert "Native mesh dimensions, scale, smooth and render PASS" in text
+        expected=json.loads(subprocess.check_output([cli,"import-"+args[-1].suffix[1:].lower(),args[-1],"--normals","smooth"]))
+        assert json.loads((work/"mesh.mote").read_bytes())["meshes"]==expected["meshes"]
+        direct(work,"mesh",work/"mesh.mote",backend="metal",spp=32,seed=42,aovs="geometry")
+        return
+    if mesh_check=="--alembic":
         assert "Alembic sampled preview and render PASS" in text
         expected = json.loads(subprocess.check_output([cli,"import-abc",args[-1],"--seconds",".5"]))
         assert json.loads((work/"sail.mote").read_bytes())["meshes"] == expected["meshes"]
@@ -316,7 +327,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if "--region" in sys.argv or "--usd-export" in sys.argv or "--alembic" in sys.argv:
+        if any(opt in sys.argv for opt in ("--region","--usd-export","--alembic","--polygon","--flag")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

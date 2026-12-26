@@ -1338,6 +1338,11 @@ def mcp():
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
+    if "--polygons" in sys.argv or len(sys.argv)==1:
+        import polygon_import
+        polygon_import.exercise(work/"polygons",command)
+        if "--polygons" in sys.argv:
+            sys.exit(0)
     if "--alembic" in sys.argv:
         import alembic_import
         alembic_import.exercise(work,command)

@@ -2415,3 +2415,48 @@ Passed `make -j5 test`, `make test-exchange`, `make test-cli-usd`, `make test-bl
 Taildrop completed for the 36,072,110-byte private ZIP, SHA-256 `bb785fd5db98eeb101e1ecca2acd0e7339990c3b29c2b445432b891d09eb7275`. Air performance and the new controls on that screen still need confirmation. Finder Quick Actions, Shortcuts and Siri remain [planned work](../ROADMAP.md#macos-integration-and-automation).
 
 Source `82013c2` and guide site `a3eb61c`. Compared the published source launchers with both repository archives. All 20 website tests passed. The live guide initially served the previous PDF during deployment. Rechecked the canonical URL and matched all 20 screenshots, HTML and the 36-page PDF to the generated assets. The [live Alembic chapter](https://moterenderer.com/guide/#alembic) loaded its full screenshot and three steps at 1,400, 390 and 320 pixels wide. Tested search for `Sail.abc` and `mote_import_abc`, keyboard navigation and deep links at each width.
+
+### Preview 22 Air feedback
+
+On the 8 GiB M2 Air the tester reported 145.73 ms import and a 0.32 s render for Sail. The time controls and save/reopen workflow passed. The tester could not find the Flag height in the **Size · X, Y, Z** row. The fourth check remains unconfirmed on the Air. Preview 23 labels the three values directly.
+
+## Native PLY and STL
+
+26 December 2026 · Preview 23 · arm64 Apple M5 Max, 128 GiB, macOS 27.4 (26D5036g), Xcode 27.3 (27C47), Python 3.13.12. See [input limits and settings](INTERFACES.md#native-ply-and-stl), [format references](DEPENDENCIES.md#ply-and-stl) and [window checks](MAC.md#native-mesh-checks).
+
+```sh
+make build/mote-render
+BLENDER=/unavailable python3 tests/interfaces.py --polygons
+python3 bench/polygons.py
+make test-exchange
+make WITH_ALEMBIC=1 app-usd
+python3 fixtures/spiral.py build/mesh-examples
+BLENDER=/unavailable python3 tests/mac_app.py --polygon build/mesh-examples/Spiral.ply
+BLENDER=/unavailable python3 tests/mac_app.py --polygon build/mesh-examples/Spiral.stl
+```
+
+The [Spiral fixture](../fixtures/spiral.py) is a closed fluted vase, 7,682 points and 15,360 triangles. Its PLY contains double positions in metres with Y up (384,261 bytes). Its STL uses float positions in millimetres with Z up (768,084 bytes). The transformed dimensions are 0.08621089 × 0.12 × 0.08621089 m. The two default unit and axis choices produced byte-identical snapshots for each explicit normal setting. At 320 × 200, 32 spp, seed 42, each pair of Metal films and geometry passes matched exactly. Flat and smooth images differed as expected.
+
+| Input | Normals | Snapshot bytes | First import ms | Median next five ms | Metal render ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| PLY | Flat | 717,508 | 47.81 | 48.59 | 212.58 |
+| STL | Flat | 717,508 | 53.10 | 52.67 | 158.38 |
+| PLY | Smooth | 1,424,482 | 69.55 | 71.28 | 158.90 |
+| STL | Smooth | 1,424,482 | 76.09 | 72.76 | 197.46 |
+
+Each import includes a fresh CLI process and capture of snapshot JSON on stdout. Render times are separate single runs from result.json while other regression work was running. The app's **Import time** measures conversion in process. Avoid drawing speed conclusions between encodings from this run.
+
+The first implementation repeated smooth normals at each corner. Referencing shared values by point reduced each smooth snapshot from 3,875,821 to 1,424,482 bytes (63.2%). Replayed both versions. Linear RGBA and geometry were unchanged. OBJ retains split normals at independent corners.
+
+- The 96 × 60 triangle control at 8 spp, seed 42 matched an independent OBJ on CPU and Metal. PLY ASCII and both binary byte orders produced the same arrays. ASCII STL matched a binary STL whose header began with solid, whose facet normal opposed its winding and whose attribute word was nonzero. The two diagnostics were present. Within each backend raw geometry and RGBA were identical across the controls. CPU versus Metal linear RGB relative L2 was `9.23e-8`.
+- An independent factory Blender 5.3.1 export produced two 8-triangle Studio meshes in metres with Z up. At those explicit settings each native reader reported 8 × 2.41000009 × 7 m and identical Metal RGBA. The explicit Blender conversion route stayed available.
+- Covered reordered and ignored PLY properties, unknown lists, concave polygons, vertex normals and UVs, out-of-range indices, bad counts, truncation, invalid numbers and trailing bytes. The extracted MCP 0.17.0 Scene launcher discovered both tools, validated choices, returned dimensions, rejected invalid edits and reproduced raw films and geometry for original and changed revisions after source removal.
+- In the native import sheet **Width X**, **Height Y** and **Depth Z** appear under the image and counts. The Flag window test evaluated the first sample, 0.0625 s and Reset, checking 2, 2.25 and 2 m before accepting and rendering. The initial test left the modal sheet open during termination. The final test accepts the pose before exit. Spiral checked scale changes, reset, smooth normals, saved mesh equality and bit-exact 960 × 600, 32 spp app versus CLI replay for both files.
+
+Limits include trusted static files up to 32 MiB, neutral shading, no point clouds or colour reconstruction, no inferred units and no attempt to repair topology. Coincident STL points can smooth across separate solids. No Air performance claims for this build yet.
+
+### Preview 23 regression checks
+
+Passed `make -j5 test`, `make test-alembic`, `make test-exchange`, `make test-cli-usd`, both isolated Blender targets, `python3 tests/licensing.py` and the USD-enabled app suite. The room, thin lens and fog linear relative L2 values were 0.00000104, 0.00000030 and 0.00000040. Inspected sphere, room and Spiral previews and read back finite RGB EXR data with OpenEXR 3.5.5. The corresponding peaks were 3.484375, 10 and 1.7275391.
+
+The separate arm64 macOS 15 deployment build used `HAVE_EXR=no WITH_ALEMBIC=1 app-portable-usd`. Its CLI passed the polygon suite without Blender and produced byte-identical smooth Spiral snapshots to the development build. `make check-guide` and the portable tree's `check-release-guide` passed. Inspected the new Flag and Spiral screenshots, the 37-page PDF and the contents links. Verified the same PDF in the private package. Apple accepted the signed build in 33.96 s with zero issues. Verified the stapled ticket.

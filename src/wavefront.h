@@ -209,8 +209,13 @@ struct Reader {
                   "Inconsistent OBJ face corners");
             face.push_back(c);
         }
+        appendFace(face);
+    }
+    // Native polygon readers share winding, UVs and area-weighted smoothing
+    // without writing intermediate OBJ text or loading a material library.
+    void appendFace(const std::vector<Corner> &face) {
         auto ears=triangulate(face,positions,budget);
-        check((triangles+=ears.size())<=250000,"Too many OBJ triangles");
+        check((triangles+=ears.size())<=250000,"Too many mesh triangles");
         ++faces;
         objects.insert(object);
         unsigned mat=paint(material);
@@ -219,13 +224,15 @@ struct Reader {
         for (auto ix:ears) {
             auto a=face[ix[0]],b=face[ix[1]],c=face[ix[2]];
             double3 n=cross(positions[b.p]-positions[a.p],positions[c.p]-positions[a.p]);
-            check(std::isfinite(length_squared(n)) && length_squared(n)>1e-24,"Invalid OBJ triangle");
+            check(std::isfinite(length_squared(n)) && length_squared(n)>1e-24,"Invalid or degenerate mesh triangle");
             unsigned sg=flat?0:smooth?1:smoothing;
             if (sg) for (auto i:{a,b,c}) sums[{i.p,sg}]+=n;
             group.push_back({{a,b,c},sg,n});
         }
     }
-    void emit() {
+    // A reader with one normal per point may reuse the first normal index.
+    // OBJ keeps independent corner normals and smoothing groups.
+    void emit(bool pointNormals=false) {
         std::map<unsigned,unsigned> untextured;
         for (const auto &[key,faces]:parts) {
             auto [label,mat,hasUV]=key;
@@ -243,6 +250,8 @@ struct Reader {
             auto v=[NSMutableArray array],ix=[NSMutableArray array],t=[NSMutableArray array],ti=[NSMutableArray array];
             auto n=[NSMutableArray array],ni=[NSMutableArray array];
             std::map<int,unsigned> vertices,coords;
+            std::vector<int> normalSlot;
+            if (pointNormals) normalSlot.assign(positions.size(),-1);
             for (auto &tri:faces) for (auto c:tri.v) {
                 if (!vertices.count(c.p)) {
                     vertices[c.p]=unsigned(v.count);
@@ -258,9 +267,14 @@ struct Reader {
                     [ti addObject:@(coords[c.uv])];
                 }
                 if (!flat) {
+                    if (pointNormals && normalSlot[c.p]>=0) {
+                        [ni addObject:@(normalSlot[c.p])];
+                        continue;
+                    }
                     auto value=tri.group?sums.at({c.p,tri.group}):tri.normal;
                     if (!smooth && c.n>=0) value=normals[c.n];
                     if (length_squared(value)<1e-24) value=tri.normal;
+                    else if (pointNormals) normalSlot[c.p]=int(n.count);
                     [ni addObject:@(n.count)]; [n addObject:components3(normalize(value))];
                 }
             }

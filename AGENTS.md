@@ -20,6 +20,7 @@ Preserve the [source licence split](README.md#licensing). The core uses Apache-2
 - Continue at the host gates in ROADMAP.md. Check licensing and local installations again before DCC work. Stock comparison tools are isolated as described in docs/DEPENDENCIES.md.
 
 - See docs/INTERFACES.md. The root test includes CLI and MCP tests. For Blender use `make test-blender` then `make test-blender-ui` with a desktop. Use the isolated factory test launcher only, never run the scene setup script against an artist session. Test optional USD CLI changes with `make test-cli-usd`. Use `python3 bench/atelier.py` for the three-light error and time comparison.
+- For native polygon imports, use `python3 tests/interfaces.py --polygons`, `python3 bench/polygons.py` and [Spiral and Flag window checks](docs/MAC.md#native-mesh-checks). Keep the independent PLY and STL writers in `make test-exchange`. Compare raw output before changing normal storage.
 - For native Alembic, run `make alembic` then `make test-alembic` and the [isolated Sail replay](docs/MAC.md#native-alembic-check). Retain `WITH_ALEMBIC=1` on app builds that need the helper and its licences. Keep cache time in seconds and animation time in frames.
 - For mesh precision and glass, retain the analytic controls in tests/boundaries.mm. Run `python3 bench/lights.py` for the 64-light comparison and `python3 bench/geometry.py` for optional pass overhead. The Blender background test reads multilayer EXR channels when the local OpenEXR build is available. Geometry IDs are local to a snapshot.
 
