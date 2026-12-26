@@ -260,7 +260,10 @@ static void report(NSError **error,const std::exception &e) {
 - (MRImage *)render:(NSDictionary *)scene settings:(NSDictionary *)settings job:(MRJob *)job
            progress:(MRProgress)progress error:(NSError **)error {
     try {
-        auto options=resolvedOptions(@"render",settings);
+        NSMutableDictionary *base=[settings mutableCopy];
+        [base removeObjectsForKeys:@[@"region",@"region_scale"]];
+        auto options=resolvedOptions(@"render",base);
+        for (NSString *key in @[@"region",@"region_scale"]) if (settings[key]) options[key]=settings[key];
         check(!job.cancelled,"Cancelled");
         std::unique_ptr<shot::Clip> clip;
         if (scene[@"animation"]) clip=std::make_unique<shot::Clip>(scene);
@@ -268,7 +271,8 @@ static void report(NSError **error,const std::exception &e) {
         GlassAnalysis glass{};
         configureRender(snapshot,options,&glass);
         NSDictionary *interiors=interiorStats(snapshot,glass),*medium=mediumStats(snapshot,glass);
-        uint w=snapshot.settings.width,h=snapshot.settings.height,spp=[options[@"spp"] unsignedIntValue];
+        uint batch=renderBatch(snapshot.settings.width,snapshot.settings.height);
+        uint w=filmWidth(snapshot.settings),h=filmHeight(snapshot.settings),spp=[options[@"spp"] unsignedIntValue];
         bool measured=snapshot.policy.ceiling!=0;
         bool all=[options[@"aovs"] isEqual:@"all"];
         auto motion=motionMap(snapshot,clip.get(),clip?clip->time:0,options);
@@ -278,7 +282,6 @@ static void report(NSError **error,const std::exception &e) {
             clip?clip->time:0,cacheForFrame,[&]{ return job.cancelled; });
         [job attach:renderer];
         auto last=Clock::now(),reported=last;
-        uint batch=renderBatch(w,h);
         for (uint n=0;n<spp;) { @autoreleasepool {
             uint step=std::min(batch,spp-n);
             check(renderer->pass(step) && !job.cancelled,"Cancelled");

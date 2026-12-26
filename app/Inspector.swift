@@ -99,7 +99,9 @@ struct SceneHistory: View {
                 Label("Redo",systemImage:"arrow.uturn.forward")
             }.help(model.redoTitle+" (⇧⌘Z)").disabled(!model.canRedo)
             Spacer(minLength:0)
-            if !model.exploring {
+            if model.region.active {
+                Button("Done") { model.toggleRegion() }
+            } else if !model.exploring {
                 Button { model.restore() } label: {
                     Label("Reset",systemImage:"arrow.counterclockwise")
                 }.help("Reset scene").disabled(!model.canUndo)
@@ -134,7 +136,7 @@ struct Inspector: View {
                     case .camera: cameraPanel
                     case .selection: properties
                     }
-                }.id(model.panel)
+                }.id(model.panel.rawValue + String(model.region.active))
             }
             Rule()
             SceneHistory(model:model)
@@ -175,6 +177,7 @@ struct Inspector: View {
     }
     @ViewBuilder var renderPanel: some View {
         PresetBar(model:model)
+        if model.region.active { RegionInspector(model:model) }
         InspectorGroup(title:"Engine",icon:"cpu") {
             HStack(spacing:3) {
                 ForEach(["metal","cpu"],id:\.self) { backend in

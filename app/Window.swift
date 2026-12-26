@@ -19,6 +19,14 @@ private struct Header: View {
             Tool("sidebar.right","Toggle inspector (⌘2)") { model.showRight.toggle() }
             VerticalRule().frame(height:20)
             Menu {
+                if model.region.active {
+                    ForEach([Output.png,.exr,.rgba],id:\.self) { type in
+                        Button("Region · "+type.label+"…") { model.export(type,regionOnly:true) }
+                            .disabled(model.region.result == nil || (type == .exr && !MREngine.hasEXR()))
+                    }
+                    Divider()
+                    Text("Full frame")
+                }
                 Button("Finish with Blender…") { model.finishRender() }.disabled(!model.canFinish)
                 Button("Render Set…") { model.exportSet() }.disabled(model.completed == nil)
                 Divider()
@@ -40,12 +48,12 @@ private struct Header: View {
             } label: {
                 HStack(spacing:7) {
                     Image(systemName:model.rendering ? "stop.fill" : "play.fill").font(.system(size:11))
-                    Text(model.rendering ? "Cancel" : model.exploring ? "Set & Render" : "Render").font(.system(size:13,weight:.semibold))
+                    Text(model.rendering ? "Cancel" : model.exploring ? "Set & Render" : model.region.active ? "Render Region" : "Render").font(.system(size:13,weight:.semibold))
                 }.foregroundStyle(scheme == .dark ? Color.black.opacity(0.85) : .white)
-                .frame(width:model.exploring ? 126 : 104,height:32)
+                .frame(width:model.region.active ? 144 : model.exploring ? 126 : 104,height:32)
                 .background(Theme.accent.gradient,in:RoundedRectangle(cornerRadius:8))
                 .brightness(hover ? 0.055 : 0)
-            }.buttonStyle(.plain).disabled(model.loading || model.source == nil || model.phase == "Cancelling" || model.exploring && model.viewPose == nil)
+            }.buttonStyle(.plain).disabled(model.loading || model.source == nil || model.phase == "Cancelling" || (!model.rendering && model.region.active && (model.region.box == nil || model.regionProblem != nil)) || model.exploring && model.viewPose == nil)
                 .onHover { hover = $0 }.help(model.rendering ? "Cancel render (Esc)" : "Render (⌘R)")
         }
         .padding(.leading,88).padding(.trailing,16).frame(height:56).background(Theme.bar)
@@ -84,6 +92,9 @@ private struct ViewControls: View {
     @State private var adjust = false
     var body: some View {
         HStack(spacing:7) {
+            if model.region.active {
+                RegionControls(model:model).buttonStyle(.plain).font(Theme.label)
+            } else {
             Menu {
                 ForEach(Pass.allCases) { pass in
                     Button { model.pass = pass; model.comparing = false } label: {
@@ -101,6 +112,9 @@ private struct ViewControls: View {
             Tool("rectangle.split.2x1","Compare with the previous render",on:model.comparing) {
                 model.comparing.toggle(); model.split = 0.5
             }.disabled(!model.canCompare)
+            Tool("viewfinder","Render Region (⌘5)") { model.toggleRegion() }
+                .disabled(!model.canStartRegion)
+            }
             VerticalRule().frame(height:17)
             Button { adjust.toggle() } label: {
                 HStack(spacing:6) {
@@ -120,6 +134,7 @@ private struct ViewControls: View {
                     }.padding(16).frame(width:247)
                 }
             Spacer(minLength:0)
+            if !model.region.active {
             Button { model.explore() } label: {
                 HStack(spacing:6) {
                     Image(systemName:"rotate.3d").font(.system(size:13,weight:.medium))
@@ -127,6 +142,7 @@ private struct ViewControls: View {
                 }.padding(.horizontal,9).frame(height:27).foregroundStyle(Theme.accent).well()
             }.buttonStyle(.plain).help(model.rendering ? "Stop this render to explore the scene (⌘4)" : "Orbit, pan and dolly in a free view (⌘4)")
                 .disabled(model.loading || model.source == nil || model.surfaceDraft != nil)
+            }
             VerticalRule().frame(height:17)
             HStack(spacing:0) {
                 Tool("minus","Zoom out",size:11) { model.zoom = max(1,model.zoom/1.25) }.disabled(model.zoom <= 1)
@@ -213,7 +229,8 @@ private struct Status: View {
     }
     var body: some View {
         let busy = model.loading || model.saving || model.rendering
-        let shot = model.rendering ? model.shot : model.completed?.shot ?? model.shot
+        let result = model.region.active ? model.region.result : model.completed
+        let shot = model.rendering ? model.regionRequest() : result?.shot ?? model.shot
         HStack(spacing:13) {
             HStack(spacing:8) {
                 Circle().fill(busy ? Theme.accent : model.phase == "Render complete" ? Theme.green : Theme.gold)
@@ -229,7 +246,7 @@ private struct Status: View {
                     Text(time(elapsed) + (elapsed > 1 && ratio > 0.04 && ratio < 1 && !shot.adaptive ?
                          "   ·   ~\(time(elapsed*(1/ratio-1))) left" : ""))
                 }
-            } else if let result = model.completed {
+            } else if let result {
                 VerticalRule().frame(height:14)
                 Text("\(shot.spp) \(shot.adaptive ? "max spp" : "spp")")
                 Button { timings.toggle() } label: {
@@ -247,7 +264,9 @@ private struct Status: View {
             }
             Spacer(minLength:0)
             if model.source != nil {
-                Text("\(shot.width) × \(shot.height)").fixedSize()
+                if let b = model.region.box {
+                    Text("\(b.width*model.quality.factor) × \(b.height*model.quality.factor)").fixedSize()
+                } else { Text("\(shot.width) × \(shot.height)").fixedSize() }
                 VerticalRule().frame(height:14)
                 if model.segmentCount > 0 {
                     Text(model.segmentCount == 1 ? "1 segment" : "\(model.segmentCount.formatted()) segments")

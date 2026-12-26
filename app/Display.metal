@@ -2,7 +2,7 @@
 using namespace metal;
 struct Vertex { float4 position [[position]]; float2 uv; };
 struct Geometry { float4 zNormal; uint4 ids; };
-struct View { float ev, split, zoom, offsetX, offsetY; uint pass; };
+struct View { float ev, split, zoom, offsetX, offsetY; uint pass; float left, top, width, height; };
 
 vertex Vertex canvasVertex(uint i [[vertex_id]]) {
     float2 uv = float2((i << 1) & 2, i & 2);
@@ -16,6 +16,11 @@ fragment float4 canvasPixel(Vertex in [[stage_in]], texture2d<float> beauty [[te
     float2 uv = (in.uv - 0.5 - float2(view.offsetX,view.offsetY)) / view.zoom + 0.5;
     if (view.pass == 0) {
         float3 rgb = in.uv.x < view.split ? before.sample(image,uv).xyz : beauty.sample(image,uv).xyz;
+        // A separate texture keeps the surrounding full film immutable.
+        if (view.width > 0) {
+            float2 local = (uv - float2(view.left,view.top)) / float2(view.width,view.height);
+            if (all(local >= 0.f) && all(local < 1.f)) rgb = before.sample(image,local).xyz;
+        }
         float3 c = max(rgb,0.f) * exp2(view.ev);
         return float4(c / (1.f+c),1);
     }

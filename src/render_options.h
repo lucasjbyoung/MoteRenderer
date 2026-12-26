@@ -19,6 +19,29 @@ inline void configureRender(Snapshot &s,NSDictionary *options,GlassAnalysis *gla
     check(w<=[registry[@"width"][@"maximum"] unsignedIntValue] &&
           h<=[registry[@"height"][@"maximum"] unsignedIntValue] &&
           size_t(w)*h<=[controls()[@"max_pixels"] unsignedIntValue],"Film exceeds CLI limits");
+    NSArray *box=options[@"region"];
+    NSNumber *scale=options[@"region_scale"];
+    check(box || !scale,"Region scale requires a region");
+    if (box) {
+        NSDictionary *spec=controls()[@"render_region"];
+        check([box isKindOfClass:NSArray.class] && box.count==4,"Expected X Y width height");
+        auto number=[](id v) {
+            check([v isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)v)!=CFBooleanGetTypeID() &&
+                  [v doubleValue]>=0 && [v doubleValue]<=16384 && [v doubleValue]==[v unsignedIntValue],
+                  "Invalid region coordinate or scale");
+            return [v unsignedIntValue];
+        };
+        uint x=number(box[0]),y=number(box[1]),a=number(box[2]),b=number(box[3]);
+        uint k=number(scale ?: spec[@"region_scale"][@"default"]);
+        check([spec[@"region_scale"][@"enum"] containsObject:@(k)],"Region scale must be 1, 2 or 4");
+        check(a && b && x+a<=w && y+b<=h,"Region outside the full film");
+        check(w*k<=[registry[@"width"][@"maximum"] unsignedIntValue] &&
+              h*k<=[registry[@"height"][@"maximum"] unsignedIntValue] &&
+              size_t(a)*b*k*k<=[controls()[@"max_pixels"] unsignedLongLongValue],"Scaled region exceeds film limits");
+        r.width=w*k; r.height=h*k;
+        r.originX=x*k; r.originY=y*k;
+        r.windowWidth=a*k; r.windowHeight=b*k;
+    }
     r.depth=[options[@"depth"] unsignedIntValue];
     r.roulette=[options[@"roulette"] unsignedIntValue];
     r.independent=[options[@"sampler"] isEqual:@"independent"];

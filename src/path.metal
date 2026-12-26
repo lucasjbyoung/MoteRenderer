@@ -21,7 +21,8 @@ kernel void integrate(instance_acceleration_structure accel [[buffer(0)]],
     Tables data={positions,indices,meshes,objects,materials,lights,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,
                  &distribution};
     float3 sum=s.first?previous[i]:vec(0);
-    for (uint j=0;j<s.count;++j) sum+=basicSample(accel,data,s,i,s.first+j);
+    uint pixel=filmIndex(s,i);
+    for (uint j=0;j<s.count;++j) sum+=basicSample(accel,data,s,pixel,s.first+j);
     next[i]=sum;
 }
 
@@ -75,11 +76,11 @@ kernel void integrateMeasured(instance_acceleration_structure accel [[buffer(0)]
                       device Moment *updated [[buffer(19)]],
                       device const uint *queue [[buffer(20)]],
                       device const uint *pixels [[buffer(21)]], uint i [[thread_position_in_grid]]) {
-    if (compactPolicy(policy,config.width,config.height) && config.first>=policy.minimum) {
+    Settings s=config;
+    if (compactPolicy(policy,filmWidth(s),filmHeight(s)) && config.first>=policy.minimum) {
         if (i>=queue[0]) return;
         i=pixels[i];
     }
-    Settings s=config;
     Tables data={positions,indices,meshes,objects,materials,lights,slots,corners,images,offsets,texels,sky,
 #ifdef MOTE_PBR
                  program,
@@ -87,7 +88,7 @@ kernel void integrateMeasured(instance_acceleration_structure accel [[buffer(0)]
                  &distribution};
     float3 sum=s.first?previous[i]:vec(0);
     Moment record=s.first?current[i]:Moment{};
-    measuredPath(accel,data,s,policy,i,record,sum);
+    measuredPath(accel,data,s,policy,filmIndex(s,i),record,sum);
     updated[i]=record;
     next[i]=sum;
 }
@@ -108,5 +109,5 @@ kernel void geometryAovs(instance_acceleration_structure accel [[buffer(0)]],
                  nullptr,
 #endif
                  &distribution};
-    out[i]=geometrySample(accel,data,s.camera,s.width,s.height,i);
+    out[i]=geometrySample(accel,data,s.camera,s.width,s.height,filmIndex(s,i));
 }

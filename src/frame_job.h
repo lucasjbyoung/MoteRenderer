@@ -152,8 +152,20 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
             @"prototypes":@(clip->points.prototypes.size()),@"first_instance":@(clip->baseCount+1),
             @"point_bytes":@(clip->points.size()*sizeof(Particle))};
     }
+    // Keep authored resolution for retimed shutter poses. Output metadata
+    // describes the stored film, which can be a smaller window.
+    uint fullWidth=s.settings.width,fullHeight=s.settings.height;
+    if (options[@"region"]) {
+        uint k=options[@"region_scale"]?[options[@"region_scale"] unsignedIntValue]:1;
+        options[@"region_scale"]=@(k);
+        options[@"width"]=@(fullWidth/k); options[@"height"]=@(fullHeight/k);
+        diagnostic(@"region_stats",@{@"base_width":options[@"width"],@"base_height":options[@"height"],
+            @"film_width":@(fullWidth),@"film_height":@(fullHeight),@"origin_x":@(s.settings.originX),
+            @"origin_y":@(s.settings.originY),@"width":@(filmWidth(s.settings)),@"height":@(filmHeight(s.settings))});
+    }
     auto motion=motionMap(s,clip,[options[@"time"] doubleValue],options);
-    w=s.settings.width; h=s.settings.height;
+    NSDictionary *projection=options[@"region"]?[options copy]:options;
+    w=filmWidth(s.settings); h=filmHeight(s.settings);
     options[@"width"]=@(w); options[@"height"]=@(h);
     printf("scene %ux%u meshes=%zu instances=%zu lights=%zu load=%.3f ms\n",w,h,s.geometry.meshes.size(),
            s.geometry.instances.size(),s.lights.size(),1000*elapsed(start));
@@ -183,10 +195,10 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
     Staging staging(target);
     std::unique_ptr<MetalCache> local;
     if (!cache && backend=="metal") local=std::make_unique<MetalCache>(shaders.c_str());
-    auto renderer=makeFrame(std::move(s),options,clip,[options[@"time"] doubleValue],
+    auto renderer=makeFrame(std::move(s),projection,clip,[options[@"time"] doubleValue],
                             backend=="metal"?(cache?cache:local.get()):nullptr,cancelled);
     double readyMs=1000*elapsed(start);
-    uint batch=renderBatch(w,h);
+    uint batch=renderBatch(fullWidth,fullHeight);
     for (uint n=0;n<spp;) {
         check(!cancelled(),"Interrupted");
         uint step=std::min(batch,spp-n);

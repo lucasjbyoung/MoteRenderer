@@ -245,7 +245,7 @@ protected:
     bool cancelled() const { return stopped.load(); }
 public:
     const size_t size;
-    explicit Renderer(Snapshot s):scene(renderVisibility(std::move(s))),frame(scene.settings),size(size_t(scene.settings.width)*scene.settings.height) {
+    explicit Renderer(Snapshot s):scene(renderVisibility(std::move(s))),frame(scene.settings),size(size_t(filmWidth(frame))*filmHeight(frame)) {
         GlassAnalysis analysis{};
         scene.validate(&analysis);
         distribution=lightDistribution(scene);
@@ -337,18 +337,19 @@ class CpuRenderer final:public Renderer {
     void geometryPass(GeometryFilm &out) override {
         auto data=tables();
         const auto &s=frame;
-        for (uint i=0;i<size && !cancelled();++i) out[i]=geometrySample(world,data,s.camera,s.width,s.height,i);
+        for (uint i=0;i<size && !cancelled();++i) out[i]=geometrySample(world,data,s.camera,s.width,s.height,filmIndex(s,i));
     }
     bool run(Settings s) override {
         auto data=tables();
         for (uint i=0;i<size;++i) {
             if (cancelled()) return false;
+            uint pixel=filmIndex(s,i);
             auto sum=s.first?previous[i]:vec(0);
             if (scene.policy.ceiling) {
                 auto record=s.first?current[i]:Moment{};
-                measuredPath(world,data,s,scene.policy,i,record,sum);
+                measuredPath(world,data,s,scene.policy,pixel,record,sum);
                 updated[i]=record;
-            } else for (uint j=0;j<s.count;++j) sum+=path<true>(world,data,s,i,s.first+j);
+            } else for (uint j=0;j<s.count;++j) sum+=path<true>(world,data,s,pixel,s.first+j);
             next[i]=sum;
         }
         return true;

@@ -27,6 +27,22 @@ Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mo
 - **Export** writes the last completed beauty, even while a replacement is in progress. PNG uses the standard Reinhard and sRGB preview. EXR uses RGB half and the raw file is little-endian RGBA32F with opaque alpha. Display EV, wipes and auxiliary visualisations stay out of the exports. Click the saved filename to reveal it. A `.mote` copy stores the current [v1 snapshot](#snapshot-v1), including camera and resolution. It omits job settings, history and view state. The purple dot marks unsaved scene edits.
 - **Automation** uses that snapshot and the same render settings with the [CLI](#cli) or [MCP](#mcp). Register a saved scene explicitly with `--scene`. The app adds no renderer parameters or network service. MCP works with its own authorised scene catalogue and jobs. It cannot drive a running app window.
 
+### Render Region
+
+With a render visible, choose **Render → Render Region** (⌘5) or the viewfinder. Drag in either direction. Move the box from its centre or resize an edge or corner. Changes and **Clear** have their own Undo and Redo history during the session. Press ⌘R, or enable **Live updates** to rerender after an edit. Escape cancels a render or draft. Use **Done** to leave, or ⇧⌘R to start a full render. Opening a scene, entering Explore, changing frame or changing the base resolution ends the session.
+
+**Match Final** inherits the current shot, sampling and resolution. **Custom** remembers the scale, sample ceiling and noise threshold separately from presets. Choose 1×, 2× or 4× per axis. Noise is in thousandths, with zero for fixed samples. Adaptive rendering inherits pilot and minimum settings, capping the minimum at the region sample limit. Use fixed samples with the shutter. **Context** shows an inlay. After an edit, surrounding pixels may belong to an earlier frame. Use the eye to see the original and **Detail → Actual Pixels** to inspect the new film. Choose a **Region** entry in Export for PNG, linear RGBA or OpenEXR where available. Full-frame export uses the last complete frame.
+
+```sh
+build/mote-render render fixtures/solstice.mote --width 480 --height 300 \
+  --region 184 64 160 160 --region-scale 2 --spp 512 --seed 42 \
+  --aovs geometry --format all --output build/solstice-detail
+```
+
+The CLI accepts `--region X Y WIDTH HEIGHT` on `render` and `validate`. Use `mote_describe` section `render_region` and send `region: [184,64,160,160]` and `region_scale: 2` to `mote_validate` or `mote_render`. Choose the usual `spp`, `noise_permille`, `min_spp` and `pilot_spp` controls for this job. The rectangle uses unscaled top-left base pixels and excludes the right and bottom edges. Scale defaults to 1. Scale alone, empty boxes and out-of-bounds requests fail. Each virtual side must fit 16,384 pixels. Base area and scaled selection must each fit 33,554,432 pixels. The MCP session pixel budget applies to the scaled selection.
+
+`region_stats` in validation and job reports gives base dimensions, virtual full dimensions, scaled origin and stored dimensions. In this example `width` and `height` report the 320 × 320 output at (368,128) within 960 × 600. Motion vectors retain virtual full-frame pixel units. Saving an MCP job as a preset keeps the base resolution and omits the box and scale. Single native frames support time and shutter controls. Ranges and host render borders remain separate work. Compare jobs only with corresponding framing. `mote_compare` measures a rectangle within finished images. [Measurements](RESULTS.md#render-region).
+
 ### Render presets
 
 The app, CLI and [MCP server](#mcp) share [the same presets](../src/controls.h) and [native validation](../src/preset.h). **Draft** takes 8 samples per pixel, **Balanced** 128 and **Final** 1,024. **Adaptive** has a ceiling of 512 spp, a 16-sample pilot, a 4-sample minimum and a noise target of 35 per mille. All four use Metal, stratification, seed 42, depth 10, roulette from 3, power-weighted light sampling, geometry passes, all available formats and the current scene size. These starting points carry no convergence guarantee.
@@ -697,7 +713,7 @@ Server 0.14.0 exposes sixteen baseline tools and adds `mote_import_3ds`, `mote_i
 | Tool | Arguments and result |
 |---|---|
 | mote_info | Build capabilities, scene names and origins, frozen texture and environment names, preset catalogue, session limits, revision list and schema version |
-| mote_describe | Optional section all, render, sequence, preset, snapshot, comparison, performance, import_3ds, import_obj, import_gltf, import_scene, navigate, strand, or finish and openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
+| mote_describe | Optional section all, render, render_region, sequence, preset, snapshot, comparison, performance, import_3ds, import_obj, import_gltf, import_scene, navigate, strand, or finish and openpbr when available. Returns machine-readable fields, types, choices, bounds, defaults and descriptions including units |
 | mote_inspect | scene, optional revision, path, view, offset and limit. Default view authored preserves omitted fields. resolved fills optional camera, material and instance defaults. [snapshot](#saving-a-revision) returns exact .mote bytes. Omit path for root. Follow next for arrays, default 64 and maximum 1,024 items per page. Large items return a hint to select a narrower path |
 | mote_edit | scene, optional revision and dry_run, and 1–256 ordered changes. Check the whole edited copy. On success return a new revision, or null for a dry run |
 | mote_strand | scene, optional revision, instance and primitive from the geometry pass. Returns [strand identity and root UV](#groom-import-and-picking) |
@@ -709,7 +725,7 @@ Server 0.14.0 exposes sixteen baseline tools and adds `mote_import_3ds`, `mote_i
 | mote_import_gltf | Optional. scene, units, up_axis, view, textures, shading, uv_transform, relink, relink_packed and dry_run. Returns a [glTF or GLB report](#obj-and-gltf-import) and optional revision |
 | mote_materialx | Optional. scene and action library, looks, inspect, apply or export. Select one terminal or a [look](MATERIALS.md#looks-and-collections) with geometry mappings. Discover categories and definitions, bind labelled textures, validate XML and edit a private revision. [Examples and limits](MATERIALS.md#materialx-workflow-over-mcp) |
 | mote_preset | action list, inspect, save or remove. [Use a document, settings, base or completed job](#render-presets). Supports dry_run and explicit replacement |
-| mote_validate | scene, optional revision, preset, scene_size and render settings. Returns validity, native report, resolved render settings and common inactive controls with reasons |
+| mote_validate | scene, optional revision, preset, scene_size, render settings and [region with optional scale](#render-region). Returns validity, native report, resolved render settings and common inactive controls with reasons |
 | mote_render | Same arguments as validate. Starts a job tied to that immutable revision and returns its number and settings |
 | mote_sequence | scene, optional revision, render settings and [sequence options](#animated-shots). Set plan to preview the inclusive range |
 | mote_pause | job. Pause a sequence at a frame boundary |

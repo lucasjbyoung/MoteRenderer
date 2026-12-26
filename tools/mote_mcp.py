@@ -75,7 +75,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "sequence", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand")}, []),
+                          {"section": choice("all", "render", "render_region", "sequence", "preset", "snapshot", "performance", "comparison", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -89,7 +89,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         "mote_validate": ("Check a scene and optional render settings. Returns settings, inactive controls, playhead glass interior_stats (enclosing objects and IOR or fallback reason), medium_stats for fog bounds and camera placement, texture footprint_stats and CPU refinement_stats for detailed meshes. Set width and height to test screen-space refinement.",
                           {**source, **controls}, ["scene"]),
         "mote_render": ("Start a revision-pinned render. Poll mote_status with the job number. "
-                        "Specify width and height together.", {**source, **controls}, ["scene"]),
+                        "Set width and height together. Optional region uses base pixels. Returned width and height describe the stored area. See region_stats for the projection.", {**source, **controls}, ["scene"]),
         "mote_status": ("Read completed samples, state, available outputs, performance (wall stages, Metal shader setup, GPU command times and memory), playhead glass interior_stats (enclosing objects and IOR or fallback reason), medium_stats for fog bounds and camera placement, texture footprint_stats and final refinement_stats including capped_edges, probe_points and timings.", {"job": job}, ["job"]),
         "mote_compare": ("Compare completed jobs with matching film dimensions and raw or all output. "
                          + comparison["metrics"], {"reference":job, "candidate":job, "region":comparison["region"]},
@@ -114,6 +114,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         {**source, **controls, **{k:v for k,v in temporal.items() if k!="time"}, "plan":dry}, ["scene"])
     for key in ("mote_validate","mote_render"):
         specs[key][1]["shutter"] = temporal["shutter"]
+        specs[key][1].update(schema["render_region"])
     specs["mote_pause"] = ("Pause a sequence at a frame boundary. Poll mote_status until paused.",
                            {"job":job}, ["job"])
     specs["mote_resume"] = ("Verify and continue a paused, cancelled or failed sequence with pinned settings.",
@@ -496,6 +497,8 @@ class Server:
                 if ("width" in changes) != ("height" in changes):
                     raise ValueError("Specify width and height together")
                 settings = {k: job.data[k] for k in self.controls}
+                if region := job.data.get("region_stats"):
+                    settings.update(width=region["base_width"], height=region["base_height"])
                 if args.get("scene_size"):
                     del settings["width"], settings["height"]
                 args = dict(args, settings={**settings, **changes})
@@ -508,7 +511,7 @@ class Server:
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","sequence","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
+            for key in ("render","render_region","sequence","preset","snapshot","performance","comparison","openpbr","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             if "mote_finish" in self.tools and section in ("all","finish"):
@@ -660,7 +663,16 @@ class Server:
             if "time" in args:
                 flags.extend(["--time",str(args["time"])])
                 settings["time"] = args["time"]
-            if settings["width"] * settings["height"] > self.limits["max_pixels"]:
+            pixels = settings["width"] * settings["height"]
+            if "region" in args:
+                scale = args.get("region_scale", self.schema["render_region"]["region_scale"]["default"])
+                box = args["region"]
+                flags.extend(["--region", *map(str,box), "--region-scale", str(scale)])
+                pixels = box[2]*box[3]*scale*scale
+                settings.update(region=box, region_scale=scale)
+            elif "region_scale" in args:
+                raise ValueError("Region scale requires a region")
+            if pixels > self.limits["max_pixels"]:
                 raise ValueError("Film exceeds the session pixel limit")
             settings.update(scene=label, revision=rev)
             if "preset" in args:
@@ -677,12 +689,16 @@ class Server:
                 settings.update(sequence=plan,outputs=[])
                 return self.start_job("sequence",scene,settings,flags,args.get("limit"))
             report = cli("validate", scene, *flags)
+            if "region" in settings:
+                region = next(json.loads(s.split(" ",1)[1]) for s in report.splitlines()
+                              if s.startswith("region_stats "))
+                settings.update(width=region["width"],height=region["height"],region_stats=region)
             if name == "mote_validate":
                 validation=dict(valid=True,report=report,settings=settings,inactive=scene_edits.inactive(doc,settings))
                 lines=[]
                 for line in report.splitlines():
                     key,_,values=line.partition(" ")
-                    if key in ("refinement_stats","footprint_stats","interior_stats","medium_stats"):
+                    if key in ("refinement_stats","footprint_stats","interior_stats","medium_stats","region_stats"):
                         validation[key]=json.loads(values)
                     else:
                         lines.append(line)

@@ -1053,6 +1053,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try require(model.fogMode == "Local" && model.mediumStats?["eye_in_fog"] as? Bool == false,"Fog region")
         try await mark("Solstice")
         try await save("solstice",.rgba)
+        try await checkRegion(mist)
         model.fogField("extinction",0.0)
         model.render()
         try await wait("fog preflight") { !model.checkingFog }
@@ -1181,6 +1182,15 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
+            if CommandLine.arguments.contains("--region") {
+                model.open(Workspace.example("Solstice"))
+                let full = try await finished("Solstice")
+                try await checkRegion(full)
+                print("Mote app PASS")
+                fflush(stdout)
+                NSApp.terminate(nil)
+                return
+            }
             if CommandLine.arguments.contains("--field") || CommandLine.arguments.contains("--exchange") {
                 if CommandLine.arguments.contains("--field") { try await field() }
                 else { try await external() }

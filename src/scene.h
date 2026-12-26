@@ -259,6 +259,9 @@ struct Snapshot {
         auto s=settings;
         check(s.width && s.height && size_t(s.width)*s.height<=UINT_MAX && s.depth>0 && s.depth<=64 &&
               s.roulette>0,"Invalid film or depth");
+        check((!s.windowWidth && !s.windowHeight && !s.originX && !s.originY) ||
+              (s.windowWidth && s.windowHeight && s.originX<s.width && s.originY<s.height &&
+               s.windowWidth<=s.width-s.originX && s.windowHeight<=s.height-s.originY),"Invalid film window");
         validateCamera(s.camera);
         check(policy.ceiling<=65536 && policy.noise<=1000 &&
               (!policy.noise || (policy.minimum>0 && policy.minimum<=policy.ceiling &&

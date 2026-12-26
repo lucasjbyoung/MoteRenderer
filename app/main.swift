@@ -145,6 +145,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         view.addItem(withTitle:"Switch Light / Dark Appearance",action:#selector(appearance),keyEquivalent:"L")
         let render = menu("Render")
         render.addItem(withTitle:"Render",action:#selector(start),keyEquivalent:"r")
+        render.addItem(withTitle:"Render Region",action:#selector(toggleRegion),keyEquivalent:"5").target = self
+        render.addItem(withTitle:"Render Full Frame",action:#selector(fullFrame),keyEquivalent:"R").target = self
         let stop = render.addItem(withTitle:"Cancel Render",action:#selector(cancel),keyEquivalent:"\u{1b}")
         stop.keyEquivalentModifierMask = []
         render.addItem(.separator())
@@ -181,6 +183,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.title = redo ? model.redoTitle : model.undoTitle
             return NSApp.keyWindow === window && window.attachedSheet == nil && (redo ? model.canRedo : model.canUndo)
         }
+        if item.action == #selector(toggleRegion) {
+            item.state = model.region.active ? .on : .off
+            return model.region.active || model.canStartRegion
+        }
+        if item.action == #selector(fullFrame) { return !model.rendering && model.source != nil && !model.loading }
         if item.action == #selector(finish) { return model.canFinish && window.attachedSheet == nil }
         if item.action == #selector(frameView) {
             return model.exploring && !(window.firstResponder is NSTextView) && window.attachedSheet == nil
@@ -222,6 +229,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func appearance() {
         NSApp.appearance = NSAppearance(named:NSApp.appearance?.name == .darkAqua ? .aqua : .darkAqua)
     }
+    @objc func toggleRegion() { model.toggleRegion() }
+    @objc func fullFrame() { model.renderFull() }
     @objc func start() { model.render() }
     @objc func cancel() { model.cancel() }
 }

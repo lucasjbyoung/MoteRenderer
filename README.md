@@ -8,6 +8,8 @@ Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two sta
 
 Try [Particles](docs/INTERFACES.md#point-prototypes) to pick moving instances or **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery. Enable **Shutter** for whole-scene temporal sampling and choose **Motion** under Passes for projected vectors. See [limits and controls](docs/INTERFACES.md#shutter-and-reconstruction). Generate the four-second native film with `python3 bench/meridian.py --native-movie` using local Blender and FFmpeg.
 
+**[Render Region](https://moterenderer.com/guide/#render-region)** lets you check a highlight, glass edge or strand before rendering the entire image. Press **⌘5**, drag a box on a render and press **⌘R**. **Match Final** uses the full frame’s settings. **Custom** adds 1×, 2× or 4× resolution and separate sample and noise controls. Inspect the result at actual pixels in **Detail**. The original stays available for comparison and export.
+
 Open [Solstice](fixtures/solstice.mote) for [local fog](docs/INTERFACES.md#local-fog). Light passes through slats around a blue glass sphere. Choose **Fog** in the scene list, change **Extinction** from 0.14 to 0 and re-render to see which shadows remain on the surfaces. [Illustrated guide](https://moterenderer.com/guide/#local-fog).
 
 Open [Stillwater](fixtures/stillwater.mote) for a [nested glass study](docs/INTERFACES.md#nested-glass). Select **Lagoon** under Objects after the render. The inspector shows Crystal outside (1.520) and Lagoon inside (1.330). Match their indices to remove the bend while keeping the tint. Try [Tidepool](fixtures/tidepool.mote) for the same experiment with spheres. [Illustrated steps](https://moterenderer.com/guide/#nested-glass).
@@ -48,6 +50,8 @@ python3 tools/mcp_config.py json
 For the glass study, run `python3 tools/mcp_config.py json --scene fixtures/stillwater.mote` and register the printed configuration. Ask your agent to run `mote_validate` on `stillwater` and explain `interior_stats` for Lagoon (instance 2) and the camera before rendering.
 
 For Solstice, use `python3 tools/mcp_config.py json --scene fixtures/solstice.mote`. Ask your agent to compare the original to a revision with `/medium/extinction` set to 0. Read `medium_stats` with `mote_validate` or `mote_status` and compare the geometry IDs and linear RGB. [Fog controls and example edits](docs/INTERFACES.md#local-fog).
+
+To check the blue sphere alone, ask the agent to call `mote_describe` with section `render_region`, then `mote_validate` and `mote_render` with `{"scene":"solstice","width":480,"height":300,"region":[184,64,160,160],"region_scale":2,"spp":512,"seed":42}`. Poll `mote_status` and check that the result is 320 × 320 within a 960 × 600 projection. [CLI and MCP details](docs/INTERFACES.md#render-region).
 
 Explore [four prompts](https://moterenderer.com/guide/#agent-prompts) or start the child process directly with `python3 tools/mote_mcp.py --scene fixtures/studio.mote --scene fixtures/tidepool.mote`. The server runs locally over stdio. Your AI provider may receive tool results and images. Register trusted files only. A session operates on snapshots separately from the open app. Run `python3 tests/agent_setup.py` to test the two bundles and the generated command.
 

@@ -158,6 +158,8 @@ final class Workspace: ObservableObject {
         finishing = session
         session.update()
     }
+    @Published var region = RegionSession()
+    @Published var quality = CommandLine.arguments.contains("--app-test") ? RegionQuality() : RegionQuality.load()
     @Published private(set) var completed: ResultFrame?
     @Published private(set) var previous: ResultFrame?
     @Published private(set) var preview: MRImage?
@@ -280,7 +282,10 @@ final class Workspace: ObservableObject {
     var mediumStats: Record? { matchingFilm?.mediumStats }
     var fog: Record? { shot.scene["medium"] as? Record }
     var fogMode: String { fog == nil ? "Off" : (fog?["size"] == nil ? "Global" : "Local") }
-    var frame: MRImage? { viewImage ?? preview ?? completed?.image }
+    var frame: MRImage? {
+        if region.active { return region.detail ? regionImage ?? region.context : region.context }
+        return viewImage ?? preview ?? completed?.image
+    }
     @Published private(set) var exploring = false
     @Published private(set) var viewImage: MRImage?
     @Published private(set) var viewPose: MRPose?
@@ -320,14 +325,14 @@ final class Workspace: ObservableObject {
     var viewRedoTitle: String { viewIndex < viewSteps.count ? "Redo " + viewSteps[viewIndex].name : "Redo" }
     var undoAction: SceneEdit? { surfaceDraft != nil ? .change : undoStack.last?.action }
     var redoAction: SceneEdit? { surfaceDraft == nil ? redoStack.last?.action : nil }
-    var canUndo: Bool { hasViewHistory ? canUndoView : !loading && undoAction != nil }
-    var canRedo: Bool { hasViewHistory ? canRedoView : !loading && redoAction != nil }
-    var undoTitle: String { hasViewHistory ? viewUndoTitle : undoAction.map { "Undo " + $0.name } ?? "Undo" }
-    var redoTitle: String { hasViewHistory ? viewRedoTitle : redoAction.map { "Redo " + $0.name } ?? "Redo" }
+    var canUndo: Bool { !region.history.isEmpty || (hasViewHistory ? canUndoView : !loading && undoAction != nil) }
+    var canRedo: Bool { !region.future.isEmpty || (hasViewHistory ? canRedoView : !loading && redoAction != nil) }
+    var undoTitle: String { !region.history.isEmpty ? "Undo Region" : hasViewHistory ? viewUndoTitle : undoAction.map { "Undo " + $0.name } ?? "Undo" }
+    var redoTitle: String { !region.future.isEmpty ? "Redo Region" : hasViewHistory ? viewRedoTitle : redoAction.map { "Redo " + $0.name } ?? "Redo" }
     var basis = CGSize(width:1,height:1)
     var canCompare: Bool {
         guard let a = completed?.image, let b = previous?.image else { return false }
-        return !exploring && !rendering && a.width == b.width && a.height == b.height && pass == .beauty
+        return !region.active && !exploring && !rendering && a.width == b.width && a.height == b.height && pass == .beauty
     }
     var useGeometry: Bool { ["geometry","motion","all"].contains(shot.options["aovs"] as? String ?? "") }
     var isAtelier: Bool { ["Atelier","Jade","Inlay"].contains(exampleName ?? "") }
@@ -435,6 +440,7 @@ final class Workspace: ObservableObject {
         }
         invalidate()
         let token = generation
+        region = RegionSession()
         loading = true; phase = "Opening scene"; error = nil
         queue.async {
             do {
@@ -520,6 +526,7 @@ final class Workspace: ObservableObject {
     // A free view lives outside the render film, scene history and saved document.
     // There is at most one submitted Metal preview and one pending pose.
     func explore() {
+        if region.active { toggleRegion() }
         guard !exploring, !loading, source != nil, surfaceDraft == nil, interruption == nil else { return }
         guard rendering else { enterView(); return }
         guard let documentWindow, documentWindow.attachedSheet == nil else { return }
@@ -803,6 +810,12 @@ final class Workspace: ObservableObject {
     }
     func cancel() {
         if exploring { leaveView(); return }
+        if region.active && !rendering {
+            if region.draft != nil { region.draft = nil }
+            else if region.detail { showDetail(false) }
+            else { toggleRegion() }
+            return
+        }
         guard rendering, phase != "Cancelling" else { return }
         phase = "Cancelling"; job?.cancel()
     }
@@ -811,6 +824,7 @@ final class Workspace: ObservableObject {
               let first = clip["start"] as? Int, let last = clip["end"] as? Int,
               time >= Double(first), time <= Double(last), time != shot.time else { return }
         invalidate()
+        region = RegionSession()
         clip["frame"] = time
         shot.scene["animation"] = clip
         // Scrubbing changes the view, not the edit history. Never export the old film at a new time.
@@ -858,14 +872,24 @@ final class Workspace: ObservableObject {
             leaveView(apply:true)
         }
         invalidate()
-        let token = generation, request = shot, ticket = MRJob()
+        if region.active && region.box == nil { phase = "Draw a region"; return }
+        if let problem = regionProblem { error = problem; return }
+        let token = generation, request = regionRequest(), ticket = MRJob()
+        var options = request.settings
+        let area = region.box
+        if let area {
+            options["region"] = area.coordinates
+            options["region_scale"] = quality.factor
+            region.original = false
+        }
+        let settings = options
         job = ticket; rendering = true; samples = 0; firstPreview = nil; start = Date()
         phase = "Preparing"; comparing = false; pass = .beauty
         let begin = start
         let displaySlot = DispatchSemaphore(value:1)
         queue.async { [self] in
             do {
-                let result = try engine.render(request.scene,settings:request.settings,job:ticket) { n,frame in
+                let result = try engine.render(request.scene,settings:settings,job:ticket) { n,frame in
                     // A busy UI can skip previews without delaying the next batch.
                     if frame != nil && displaySlot.wait(timeout:.now()) != .success { return }
                     DispatchQueue.main.async { [self] in
@@ -883,9 +907,15 @@ final class Workspace: ObservableObject {
                     guard generation == token else { return }
                     if phase == "Cancelling" { finishCancel(); return }
                     let elapsed = Date().timeIntervalSince(begin)
-                    previous = completed
-                    completed = ResultFrame(image:result,shot:request,elapsed:elapsed,firstPreview:firstPreview)
-                    rendering = false; job = nil; preview = nil; phase = "Render complete"
+                    let film = ResultFrame(image:result,shot:request,elapsed:elapsed,firstPreview:firstPreview)
+                    if area != nil {
+                        region.result = film
+                    } else {
+                        previous = completed
+                        completed = film
+                    }
+                    rendering = false; job = nil; preview = nil
+                    phase = area == nil ? "Render complete" : "Region complete"
                 }
             } catch {
                 DispatchQueue.main.async { [self] in
@@ -918,7 +948,8 @@ final class Workspace: ObservableObject {
     }
     func undo(_ redo: Bool = false) {
         endViewGesture()
-        if hasViewHistory { undoView(redo) }
+        if redo ? !region.future.isEmpty : !region.history.isEmpty { regionUndo(redo) }
+        else if hasViewHistory { undoView(redo) }
         else { undoScene(redo) }
     }
     func undoScene(_ redo: Bool = false) {
@@ -977,9 +1008,31 @@ final class Workspace: ObservableObject {
             loadViewport()
             return
         }
+        if region.active {
+            if Int(region.context?.width ?? 0) != shot.width || Int(region.context?.height ?? 0) != shot.height {
+                region = RegionSession()
+                fit()
+            } else {
+                region.history.removeAll(); region.future.removeAll()
+                region.stale = true
+                regionChanged()
+                return
+            }
+        }
         invalidate()
         phase = "Settings changed"
         scheduleLiveRender()
+    }
+    func markContext() {
+        phase = region.active ? "Draw a region" : (completed == nil ? "Ready" : "Full frame")
+    }
+    func regionChanged() {
+        invalidate()
+        if region.detail { showDetail(false) }
+        region.original = false
+        region.result = nil
+        phase = region.box == nil ? "Draw a region" : "Region ready"
+        if region.box != nil && regionProblem == nil { scheduleLiveRender() }
     }
     private func scheduleLiveRender() {
         if live {
@@ -1032,15 +1085,15 @@ final class Workspace: ObservableObject {
             }
         }
     }
-    func export(_ type: Output) {
+    func export(_ type: Output,regionOnly: Bool = false) {
         guard !saving else { return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = title + "." + type.rawValue
+        panel.nameFieldStringValue = title + (regionOnly ? " – Region" : "") + "." + type.rawValue
         if let t = UTType(filenameExtension:type.rawValue) { panel.allowedContentTypes = [t] }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        save(type,to:url)
+        save(type,to:url,regionOnly:regionOnly)
     }
-    func save(_ type: Output,to url: URL) {
+    func save(_ type: Output,to url: URL,regionOnly: Bool = false) {
         if type == .mote && checkingFog { error = "Wait for fog validation before saving."; return }
         if type == .mote && surfaceDraft != nil { error = "Wait for material validation before saving the scene."; return }
         guard !saving else { return }
@@ -1048,7 +1101,7 @@ final class Workspace: ObservableObject {
             error = "Choose a folder outside the Mote application."
             return
         }
-        let image = completed?.image, doc = shot.scene, saved = shot.revision, file = source
+        let image = regionOnly ? region.result?.image : completed?.image, doc = shot.scene, saved = shot.revision, file = source
         saving = true
         DispatchQueue.global(qos:.userInitiated).async {
             do {

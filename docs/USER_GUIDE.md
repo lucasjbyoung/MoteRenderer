@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 14 | Apple silicon
+26 December 2026 | Preview 15 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -67,6 +67,17 @@ Local fog fills a box. Light scatters in the mist and casts visible shafts. The 
 3. In another scene, choose **Fog** then **Local**. Move the **Centre** and set the full **Size** in metres. Save a scene copy to keep these settings.
 
 > Use one box with supported nested glass. Global fog fills all space and excludes glass and sky lighting. Use more samples to reduce grain in the shafts.
+
+## Inspect a render region
+<!-- render-region | Rendering | Region | A 320 × 320 detail sits over the original Solstice frame. The two sample counts are independent. -->
+
+Use a small area to check glass edges, hair or grain. **Match Final** uses the current frame settings. **Custom** lets you spend more time on just that area.
+
+1. Render **Solstice**, press **Command-5** and drag around the blue sphere. Press **Command-R**. Drag inside to move the box or pull a corner to resize. Undo reverses a drag.
+2. Choose **Custom**, **2×** and **512** samples. Leave **Noise** at zero for a fixed count. Render again or enable **Live updates**. A 160 × 160 box now produces 320 × 320 pixels.
+3. In **Context**, click the eye to compare. Switch to **Detail** and choose **Actual Pixels** to inspect. Use **Export Region PNG** to save just the box.
+
+> **Done** returns to the original. **Shift-Command-R** renders the full frame. Higher resolution reveals finer detail. More samples reduce noise.
 
 ## Balance quality and time
 <!-- sampling | Rendering | Progress | The status bar reports progress while a new frame accumulates. -->

@@ -93,16 +93,17 @@ struct MotionProjection {
 struct MotionMap {
     MotionProjection earlier,later;
     Camera camera;
-    uint width,height;
-    explicit MotionMap(const Settings &s):camera(s.camera),width(s.width),height(s.height) {}
+    uint width,height,x0,y0,columns,rows;
+    explicit MotionMap(const Settings &s):camera(s.camera),width(s.width),height(s.height),
+        x0(s.originX),y0(s.originY),columns(filmWidth(s)),rows(filmHeight(s)) {}
     MotionFilm resolve(const GeometrySample *geometry,size_t count) const {
-        check(count==size_t(width)*height,"Motion input dimensions");
+        check(count==size_t(columns)*rows,"Motion input dimensions");
         MotionFilm result(count);
         auto d=MotionProjection::d;
         for (size_t i=0;i<count;i++) {
             const auto &g=geometry[i];
             if (!g.object || g.z<=0) continue;
-            double x=i%width+.5,y=i/width+.5;
+            double x=x0+i%columns+.5,y=y0+i/columns+.5;
             auto direction=d(camera.forward)+(2*x/width-1+camera.shiftX)*d(camera.right)
                                             +(1-2*y/height+camera.shiftY)*d(camera.up);
             auto hit=d(camera.eye)+direction*(double(g.z)/simd_dot(direction,d(camera.forward)));

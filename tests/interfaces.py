@@ -775,7 +775,8 @@ def controls_test(c, tools):
         exposed = tools[op]["inputSchema"]["properties"]
         assert exposed["time"]==schema["sequence"]["time"]
         assert exposed["shutter"]==fields["animation"]["properties"]["shutter"]
-        assert {k:v for k,v in exposed.items() if k not in ("scene","revision","preset","scene_size","time","shutter")} == schema["render"]
+        assert {k:v for k,v in exposed.items() if k not in ("scene","revision","preset","scene_size","time","shutter")} == {
+            **schema["render"], **schema["render_region"]}
     original = json.loads(STUDIO.read_text())
     assert "snapshot" in tools["mote_inspect"]["inputSchema"]["properties"]["view"]["enum"]
     assert c.snapshot("studio")==STUDIO.read_bytes()
@@ -1339,6 +1340,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         strands.test(work,command)
         sys.exit(0)
     if "--usd" not in sys.argv:
+        if "--region" in sys.argv or len(sys.argv) == 1:
+            from regions import exercise
+            exercise(work,command)
+            if "--region" in sys.argv:
+                sys.exit(0)
         if "--fog" in sys.argv or len(sys.argv) == 1:
             from fog import exercise
             exercise(work,command)

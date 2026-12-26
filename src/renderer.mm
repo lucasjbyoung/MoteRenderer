@@ -167,7 +167,7 @@ class MetalRenderer final:public Renderer {
         auto cmd=[context->device.queue commandBuffer];
         // One submitting thread waits for completion before reusing the queue.
         // The separate encoders use Metal's tracked buffer dependencies.
-        if (compactPolicy(scene.policy,s.width,s.height) && s.first>=scene.policy.minimum) {
+        if (compactPolicy(scene.policy,filmWidth(s),filmHeight(s)) && s.first>=scene.policy.minimum) {
             if (!context->compactPipeline) context->compactPipeline=context->pipeline(gpuProfile.shaders,@"compactSamples");
             *static_cast<uint*>(activeCount.contents)=0;
             auto compact=[cmd computeCommandEncoder];
@@ -260,7 +260,7 @@ public:
         if (scene.policy.ceiling) {
             current=context->device.allocate(size*sizeof(Moment));
             updated=context->device.allocate(size*sizeof(Moment));
-            bool pack=compactPolicy(scene.policy,scene.settings.width,scene.settings.height);
+            bool pack=compactPolicy(scene.policy,filmWidth(scene.settings),filmHeight(scene.settings));
             activeCount=pack?context->device.allocate(sizeof(uint)):objects;
             activePixels=pack?context->device.allocate(size*sizeof(uint)):objects;
             if (pack) printf("Metal adaptive work queue %zu pixels\n",size);

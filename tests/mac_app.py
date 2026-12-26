@@ -53,11 +53,13 @@ def window(work):
     elif "--field" in sys.argv:
         subprocess.run([sys.executable,root/"fixtures/interchange.py",work,"--field"],check=True)
         args.extend(["--field",work/"Field.glb"])
+    elif "--region" in sys.argv:
+        args.append("--region")
     elif "--launch-model" in sys.argv:
         args.append(work / "Galleria.glb")
     with subprocess.Popen(args, env=env, cwd=work,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
-        timer = threading.Timer(210 if capture == "1" else 90, proc.kill)
+        timer = threading.Timer(210 if capture == "1" else 150, proc.kill)
         timer.start()
         try:
             for line in proc.stdout:
@@ -88,6 +90,15 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
+    if "--exchange" not in sys.argv and "--field" not in sys.argv:
+        assert "Region drag, resize, undo, raw replay, detail, live and cancellation PASS" in text
+        scene = bundle/"Contents/Resources/Examples/Solstice.mote"
+        region = dict(backend="metal",spp=512,seed=42,aovs="geometry",region=[184,64,160,160],region_scale=2)
+        direct(work,"region",scene,**region)
+        replay(work,[("region",scene,region)])
+        if "--region" in sys.argv:
+            assert "Mote app PASS" in text
+            return
     if "--exchange" not in sys.argv and "--field" not in sys.argv:
         assert "Save Render Preset shortcut and disk replay PASS" in text
         if (bundle / "Contents/Resources/Mote-User-Guide.pdf").exists():
@@ -157,7 +168,8 @@ def window(work):
 
 def direct(work, name, scene, **settings):
     dest = work / (name + "-cli")
-    opts = [part for key, val in settings.items() for part in ("--"+key.replace("_", "-"), str(val))]
+    opts = [part for key, val in settings.items()
+            for part in ("--"+key.replace("_", "-"), *map(str,val if isinstance(val,list) else [val]))]
     program = root / "build/mote-render-usd" if scene.suffix == ".usda" else cli
     subprocess.run([program, "render", scene, "--format", "all", "--output", dest, *opts],
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
@@ -239,6 +251,8 @@ def run():
     with tempfile.TemporaryDirectory(prefix="mote-app-", dir=root/"build") as tmp:
         work = Path(tmp)
         window(work)
+        if "--region" in sys.argv:
+            return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",
                    hit_order="stable")

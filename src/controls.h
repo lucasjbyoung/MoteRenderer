@@ -345,6 +345,13 @@ inline NSDictionary *controls() {
                          @"minItems":@4,@"maxItems":@4,
                          @"description":@"Optional top-left X, Y, width, height. Defaults to the full film. Extents must be positive."},
             @"metrics":@"Linear RGB RMSE, per-channel RMSE and signed candidate minus reference bias, different pixel count, maximum absolute error with location and relative L2. For a black reference, relative L2 is zero for a match or null otherwise."};
+        // Frame-specific controls stay out of portable presets and sequences.
+        result[@"render_region"]=@{
+            @"region":@{@"type":@"array",@"items":integer(0,16384,nil,@"Final film coordinate or extent"),
+                        @"minItems":@4,@"maxItems":@4,
+                        @"description":@"Top-left X, Y, width and height in final pixels. Omit to render the whole frame."},
+            @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
+                              @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
             @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A bounded box adds world-space lower and upper corners in metres. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",

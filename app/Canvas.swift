@@ -4,6 +4,7 @@ import SwiftUI
 private struct DisplayParameters {
     var ev, split, zoom, offsetX, offsetY: Float
     var pass: UInt32
+    var left: Float = 0, top: Float = 0, width: Float = 0, height: Float = 0
 }
 
 // Upload only on publication. Panning, zooming, exposure and A/B comparison
@@ -22,6 +23,7 @@ final class FilmView: MTKView {
     weak var workspace: Workspace?
     private var origin: CGPoint?
     private var startPose: MRPose?
+    private var regionDrag: RegionDrag?
     private var initialPan = CGSize.zero
     private var dragged = false
     override var mouseDownCanMoveWindow: Bool { false }
@@ -34,6 +36,13 @@ final class FilmView: MTKView {
         guard let model = workspace else { return }
         origin = location(event); initialPan = model.pan
         startPose = model.viewPose; dragged = false
+        regionDrag = nil
+        if model.region.active && !model.region.detail, let image = source, let origin {
+            let radius = 8/max(1,model.zoom)
+            regionDrag = RegionDrag(coordinates(origin,bounds.size,model), image:image,box:model.region.box,
+                                    tolerance:CGSize(width:radius/bounds.width,height:radius/bounds.height))
+            return
+        }
         if event.clickCount == 2 {
             origin = nil
             if model.exploring { model.frameView() }
@@ -46,7 +55,9 @@ final class FilmView: MTKView {
         let delta = CGSize(width:p.x-origin.x,height:p.y-origin.y)
         guard (dragged && model.exploring) || hypot(delta.width,delta.height)>=2 else { return }
         dragged = true
-        if model.exploring {
+        if let regionDrag {
+            if model.region.active { model.region.draft = regionDrag.box(at:coordinates(p,bounds.size,model)) }
+        } else if model.exploring {
             model.moveView(model.gesture.options(delta,bounds.size),from:startPose,dragging:true)
         } else if model.comparing && model.canCompare {
             model.split = min(1,max(0,p.x/bounds.width))
@@ -58,10 +69,16 @@ final class FilmView: MTKView {
         }
     }
     override func mouseUp(with event:NSEvent) {
-        defer { origin = nil; startPose = nil }
+        defer { origin = nil; startPose = nil; regionDrag = nil }
+        if let model = workspace, let regionDrag {
+            if model.region.draft != nil {
+                model.setRegion(regionDrag.box(at:coordinates(location(event),bounds.size,model)))
+            }
+            return
+        }
         if dragged, startPose != nil { workspace?.endViewGesture() }
         guard let model = workspace, let p = origin, !dragged, let image = source,
-              let bytes = image.geometry, !model.comparing, !model.rendering else { return }
+              let bytes = image.geometry, !model.comparing, !model.rendering, !model.region.active else { return }
         let uv = coordinates(p,bounds.size,model)
         let x = min(Int(image.width)-1,max(0,Int(uv.x*Double(image.width))))
         let y = min(Int(image.height)-1,max(0,Int(uv.y*Double(image.height))))
@@ -181,11 +198,14 @@ private struct MetalImage: NSViewRepresentable {
     }
     func updateNSView(_ view: FilmView,context: Context) {
         let compare = model.canCompare && model.comparing
-        view.present(image,prior:compare ? model.previous?.image : nil,
+        let detail = model.region.detail || model.region.original ? nil : model.regionImage
+        let bounds = detail != nil ? model.region.box?.normalised(image) ?? .zero : .zero
+        view.present(image,prior:compare ? model.previous?.image : detail,
                      params:DisplayParameters(ev:Float(model.exposure),split:compare ? Float(model.split) : 0,
                          zoom:Float(max(1,model.zoom)),offsetX:Float(model.pan.width/max(1,size.width)),
                          offsetY:Float(model.pan.height/max(1,size.height)),
-                         pass:image.geometry != nil ? UInt32(model.pass.rawValue) : 0))
+                         pass:image.geometry != nil ? UInt32(model.pass.rawValue) : 0,
+                         left:Float(bounds.minX),top:Float(bounds.minY),width:Float(bounds.width),height:Float(bounds.height)))
     }
 }
 
@@ -218,6 +238,10 @@ struct CanvasView: View {
                                 pixel = String(format:"%d, %d     R %.3f   G %.3f   B %.3f",x,y,v.x,v.y,v.z)
                             } else { pixel = "" }
                         }
+                    if model.region.active && !model.region.detail {
+                        RegionOverlay(model:model,image:image,size:size)
+                            .frame(width:size.width,height:size.height).clipped().allowsHitTesting(false)
+                    }
                     if model.comparing && model.canCompare {
                         Rectangle().fill(.white).frame(width:1.5,height:size.height)
                             .overlay(Image(systemName:"arrow.left.and.right").font(.system(size:11,weight:.semibold))
@@ -227,6 +251,14 @@ struct CanvasView: View {
                 }
                 .frame(width:size.width,height:size.height)
                 .overlay(alignment:.topLeading) {
+                    if model.region.active {
+                        let name = model.region.detail ? "Region detail" : model.region.original ? "Original" :
+                            model.region.stale ? "Region  ·  Earlier frame outside" :
+                            model.region.box == nil ? "Drag to select a region" : "Render region"
+                        Label(name,systemImage:"viewfinder").font(Theme.section)
+                            .foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,6)
+                            .background(.black.opacity(0.68),in:Capsule()).padding(11).allowsHitTesting(false)
+                    }
                     if model.exploring {
                         Label("Free view",systemImage:"rotate.3d").font(Theme.section)
                             .foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,6)
@@ -263,7 +295,7 @@ struct CanvasView: View {
                 .onChange(of:model.zoom) { _,_ in clampPan(size) }
                 .frame(width:available.width,height:available.height)
                 .overlay(alignment:.bottomLeading) {
-                    if !pixel.isEmpty && model.pass == .beauty && !model.comparing {
+                    if !pixel.isEmpty && model.pass == .beauty && !model.comparing && (!model.region.active || model.region.detail) {
                         Text(pixel).font(.system(size:10,design:.monospaced)).foregroundColor(Theme.muted)
                             .padding(.horizontal,8).frame(height:19).background(Theme.canvas.opacity(0.9))
                             .padding(.leading,17).allowsHitTesting(false)

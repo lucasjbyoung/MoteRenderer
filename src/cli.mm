@@ -64,6 +64,7 @@ mote-render texture IMAGE.png [--space srgb|linear|raw]
 mote-render texture IMAGE.exr --space hdr
 mote-render validate SCENE [render options except --output]
 mote-render render SCENE --output NEW_DIRECTORY [--preset BUILTIN_OR_FILE] [--scene-size] [--backend metal|cpu]
+    [--region X Y WIDTH HEIGHT [--region-scale 1|2|4]] (render and validate only)
     [--spp 1..65536] [--seed UINT32] [--format images|raw|all]
     [--width PIXELS --height PIXELS] [--hit-order fast|stable] [--light-sampling power|uniform] [--aovs none|geometry|sampling|all|motion]
     [--noise-permille 0..1000] [--min-spp 1..65536] [--pilot-spp 4..256]
@@ -320,6 +321,8 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         return 0;
     }
 #endif
+    NSArray *region=nil;
+    NSNumber *regionScale=nil;
     bool composing=action=="preset",sceneSize=false;
     check(((validate || composing || sequence) && argc>=3) || (action=="render" && argc>=5),usage);
     NSDictionary *base=nil;
@@ -335,6 +338,13 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         if (key=="--scene-size") { sceneSize=true; continue; }
         check(++i<argc,usage);
         std::string v=argv[i];
+        if (!sequence && !composing && key=="--region") {
+            check(i+3<argc,"Expected --region X Y WIDTH HEIGHT");
+            region=@[@(number(v)),@(number(argv[i+1])),@(number(argv[i+2])),@(number(argv[i+3]))];
+            i+=3;
+            continue;
+        }
+        if (!sequence && !composing && key=="--region-scale") { regionScale=@(number(v)); continue; }
         if (!composing && key=="--shutter") {
             NSData *bytes=[NSData dataWithBytes:v.data() length:v.size()];
             window=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
@@ -373,6 +383,8 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         options=settings;
     }
     options=renderSettings(options);
+    if (region) options[@"region"]=region;
+    if (regionScale) options[@"region_scale"]=regionScale;
     if (composing) {
         auto name=[NSString stringWithUTF8String:argv[2]];
         check(name,"Invalid preset name");
