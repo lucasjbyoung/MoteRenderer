@@ -4,6 +4,8 @@ Engineering inventory for the public source tree. [Original source licences](../
 
 ## Active build
 
+The optional illustrated guide uses ReportLab 4.4.10 (BSD), Pillow for raster decoding and the libwebp cwebp utility for screen captures. These are authoring tools only. The PDF uses standard PDF fonts and Mote’s own isolated app captures. No font files, tools or external test scenes ship inside it. Poppler and PyMuPDF are local inspection tools. Building and running the renderer does not require a documentation toolchain.
+
 Sequence integrity uses the macOS system CommonCrypto SHA-256 routine to checksum local inputs and frame files. No extra library is installed or redistributed. These checks detect accidental changes and provide no authenticity guarantee.
 
 The [fibre model](DESIGN.md#fibre-scattering) is original C++ and Metal code based on the published mathematics in [d’Eon et al., 2011](https://eugenedeon.com/pdfs/egsrhair.pdf) and [Chiang et al., 2016](https://benedikt-bitterli.me/pchfm/pchfm.pdf). The RGB pigment coefficients are from the former and the roughness fits and high-order approximation from the latter. No external implementation, lookup table, measured groom or shader source is bundled. [Tresses](../fixtures/tresses.py) generates its geometry and lighting locally with the Python standard library.

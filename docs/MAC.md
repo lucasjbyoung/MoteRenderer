@@ -86,3 +86,13 @@ The offline tests in `make test` use simulated peers and require no Tailscale in
 4. Public distribution requires a release decision, a persistent update signing key under the maintainer’s control, a signed HTTPS feed, release notices and a reviewed build number. Keep GitHub binaries separate from source pushes. Test the exact downloadable archive before adding its entry to the feed. Preserve the last known working asset and publish a higher build for any fix.
 
 The disposable clients use random identifiers and temporary keys. Never ship them or reuse the private fixture version numbers as evidence of an actual public release.
+
+## Guide maintenance
+
+[User Guide](USER_GUIDE.md) is the single authoring source for the [searchable guide](https://moterenderer.com/guide/) and PDF. Update affected steps, captions and edition date with every user-facing change. The comment below each heading holds a permanent fragment, category, capture name and alt text. Maintain the original fixture allowlist in [the builder](../tools/guide.py). Use three numbered steps and a tip per topic. Check long headings and page breaks when extending the current layout.
+
+1. On a visible Mac with the optional documentation tools in [dependencies](DEPENDENCIES.md), run `make guide-captures`. This runs the isolated app test with window captures. Keep private scenes and user settings out of the images. Review the selected screenshots in `build/app-captures`.
+2. Run `make guide` then `make check-guide`. Inspect every page with Poppler, check links and exercise the app. The bundle picks up `output/pdf/Mote-User-Guide.pdf` before signing. Stage this file at the same relative location in clean distribution checkouts. Clean source builds without an offline copy use the PDF URL. No guide toolchain or download is required to compile. Confirm the PDF in the extracted signed bundle.
+3. Refresh the separate website checkout with `python3 tools/guide.py` there, pointing at the renderer’s `build/guide` when necessary. Check the hashes, desktop and mobile search, deep links, PDF and the deployed revision. Do not commit generated PDF or captures to the renderer repository.
+
+`make test` checks the chapter structure and, when generated locally, verifies the published data and PDF against the current source. Visual accuracy still requires reviewing new captures. The website and desktop app ship independently.

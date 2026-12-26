@@ -24,6 +24,10 @@ Render on the Mac in the [standalone app](#standalone-macos-app) or [from the CL
 
 ## Standalone macOS app
 
+[Search the illustrated User Guide](https://moterenderer.com/guide/) · [Download PDF](https://moterenderer.com/guide/Mote-User-Guide.pdf) · [Read the source](docs/USER_GUIDE.md)
+
+Choose **Help → Mote User Guide** for the PDF. **Render → Save Render Preset** (⇧⌘P) saves current render settings with optional resolution. Use **Manage Render Presets** to apply, import, export or replace them. Save camera, light and material edits with the scene. See [guide maintenance](docs/MAC.md#guide-maintenance) to build an offline copy.
+
 From the repository root on an Apple Silicon Mac with Xcode, Python 3 and Metal ray tracing, run
 
 ```sh

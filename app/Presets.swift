@@ -127,13 +127,18 @@ extension ResultFrame {
     }
 }
 
+extension Workspace {
+    var canShowPresets: Bool { source != nil && !loading && !exploring && !presetSheet }
+    func showPresets(save:Bool) {
+        guard canShowPresets else { return }
+        presetLibrary = PresetLibrary(folder:presetLibrary.folder)
+        savingPreset = save
+        presetSheet = true
+    }
+}
+
 struct PresetBar: View {
     @ObservedObject var model: Workspace
-    func show(_ save:Bool) {
-        model.presetLibrary = PresetLibrary(folder:model.presetLibrary.folder)
-        model.savingPreset = save
-        model.presetSheet = true
-    }
     var body: some View {
         let library = model.presetLibrary
         let current = library.items.first { $0.matches(model.shot) }
@@ -147,8 +152,8 @@ struct PresetBar: View {
                     ForEach(library.saved) { item in Button(item.name) { model.applyPreset(item) } }
                 }
                 Divider()
-                Button("Save Current Settings…") { show(true) }
-                Button("Manage Presets…") { show(false) }
+                Button("Save Current Settings…") { model.showPresets(save:true) }
+                Button("Manage Presets…") { model.showPresets(save:false) }
                 Button("Reset Render Settings") { model.applyPreset(nil) }
             } label: {
                 HStack(spacing:8) {
@@ -158,8 +163,8 @@ struct PresetBar: View {
                     Image(systemName:"chevron.down").font(.system(size:10)).foregroundStyle(Theme.subtle)
                 }.padding(.horizontal,10).frame(width:176,height:30).well()
             }.flatMenu().accessibilityLabel("Render preset")
-            Tool("plus","Save current settings as a preset",size:13) { show(true) }
-            Tool("books.vertical","Manage render presets") { show(false) }
+            Tool("plus","Save Render Preset… (⇧⌘P)",size:13) { model.showPresets(save:true) }
+            Tool("books.vertical","Manage render presets") { model.showPresets(save:false) }
         }.padding(.vertical,11).disabled(model.loading)
         Rule()
     }
@@ -242,11 +247,15 @@ struct PresetSheet: View {
     func summary(_ values: Record) -> some View {
         let noise = values["noise_permille"] as! Int
         let budget = values["spp"] as! Int
-        return VStack(spacing:11) {
+        return VStack(spacing:8) {
             let stable = values["hit_order"] as? String == "stable"
             row("Engine",values["backend"] as? String == "metal" ? (stable ? "Metal GPU  ·  Stable" : "Metal GPU  ·  Fast") : "CPU")
             row(noise > 0 ? "Sample budget" : "Samples","\(budget) spp")
-            row("Sampler",(values["sampler"] as! String).capitalized+"  ·  Seed \(values["seed"]!)")
+            row("Sampler",(values["sampler"] as! String).capitalized)
+            row("Seed","\(values["seed"]!)  ·  "+(values["seed_mode"] as? String == "per_frame" ? "Per frame" : "Locked"))
+            let radius = values["filter_radius"] as? Int ?? 0
+            let support = radius == 0 ? "Auto" : String(format:"%.3g px",Double(radius)/1000)
+            row("Pixel filter",(values["filter"] as? String ?? "box").capitalized+"  ·  "+support)
             row("Adaptive",noise == 0 ? "Off" : "\(noise)‰  ·  Min \(values["min_spp"]!)  ·  Pilot \(values["pilot_spp"]!)")
             Rule()
             row("Light paths","Depth \(values["depth"]!)  ·  Roulette \(values["roulette"]!)")
@@ -307,13 +316,13 @@ struct PresetSheet: View {
                     }
                     if let notice { Text(notice).foregroundStyle(Theme.gold).font(Theme.label).lineLimit(2) }
                     else {
-                        Text(adding ? "Save these settings for other scenes on this Mac." :
+                        Text(adding ? "Saves render settings on this Mac. Save the scene separately for its camera, lights and materials." :
                             "Applying a preset is one undoable edit. The camera and materials stay unchanged.")
                             .foregroundStyle(Theme.muted).font(.system(size:12)).fixedSize(horizontal:false,vertical:true)
                     }
                     Spacer(minLength:0)
                 }.padding(20).frame(width:395)
-            }.frame(height:386)
+            }.frame(height:420)
             Rule()
             HStack {
                 if !adding {

@@ -4,12 +4,13 @@ Use the project root on an Apple Silicon Mac. The core works without Blender, US
 
 ## macOS app
 
-Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mote.app" fixtures/studio.mote` to open an existing document through macOS. The app has one workspace. The document menu lists recent files and eight bundled examples. Drag a supported file from Finder onto the image. A border and filename identify the first file Mote will open. Move out of the window to cancel. Finish any export or open sheet before dropping another scene. The same import and unsaved-edit prompts apply as with ⌘O. A malformed snapshot leaves the previous scene and completed image available.
+Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mote.app" fixtures/studio.mote` to open an existing document through macOS. The app has one workspace. The document menu lists recent files and the bundled examples. Drag a supported file from Finder onto the image. A border and filename identify the first file Mote will open. Move out of the window to cancel. Finish any export or open sheet before dropping another scene. The same import and unsaved-edit prompts apply as with ⌘O. A malformed snapshot leaves the previous scene and completed image available.
 
 | Action | Shortcut |
 | --- | --- |
 | Open a scene | ⌘O |
 | Render or restart, cancel | ⌘R, Escape |
+| Save Render Preset | ⇧⌘P |
 | Toggle outline, inspector, examples | ⌘1, ⌘2, ⌘3 |
 | Fit, actual display pixels | ⌘0, ⌘9 |
 | Enter or leave Explore, frame object or scene | ⌘4, F |
@@ -30,7 +31,7 @@ Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mo
 
 The app, CLI and [MCP server](#mcp) share [the same presets](../src/controls.h) and [native validation](../src/preset.h). **Draft** takes 8 samples per pixel, **Balanced** 128 and **Final** 1,024. **Adaptive** has a ceiling of 512 spp, a 16-sample pilot, a 4-sample minimum and a noise target of 35 per mille. All four use Metal, stratification, seed 42, depth 10, roulette from 3, power-weighted light sampling, geometry passes, all available formats and the current scene size. These starting points carry no convergence guarantee.
 
-- In **Render**, pick a preset or use **+** to save the current settings. Include resolution for a fixed image size. Otherwise the preset keeps the current dimensions. A size change preserves the camera frustum and marks the scene edited. Undo reverses the whole application. **Reset Render Settings** restores the initial options and dimensions while keeping camera, lights and materials.
+- Outside Explore, use **Render → Save Render Preset** (⇧⌘P) or **+** to save current settings. Review the filter, radius, seed mode, sampler, lighting, adaptive controls, outputs and backend. **Render → Manage Render Presets** opens the library. See [the illustrated steps](https://moterenderer.com/guide/#presets). Include resolution for a fixed image size. Otherwise the preset keeps the current dimensions. A size change preserves the camera frustum and marks the scene edited. Undo reverses the whole application. **Reset Render Settings** restores the initial options and dimensions while keeping camera, lights and materials.
 - **Manage Presets** opens the library. Review settings before applying, import a copy, export a file, replace a saved entry with the current options or delete it. The app keeps up to 64 custom files in `~/Library/Application Support/Mote/Presets/`. Reopening the manager reloads the library and reports skipped files. A saved scene retains its dimensions. Save the job settings separately to reuse them.
 - In **Passes**, choose auxiliary data and output formats. **Export → Render Set** creates a new folder with `render.motepreset` and the chosen `frame.*` files from the last completed render. Geometry enables picking. With `format=all`, `aovs=all` and OpenEXR, expect PNG, RGBA, RGB EXR, raw and EXR geometry, and raw and EXR sampling statistics. Without OpenEXR, auxiliary output requires `raw` or `all`. Individual exports remain available. Check **Include the scene and its embedded assets for replay** to add `scene.mote` from that same completed job. The default omits the source. Check rights to any included assets before sharing.
 

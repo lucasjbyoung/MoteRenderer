@@ -526,13 +526,23 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.panel = .render
     }
     func checkPresets() async throws {
+        guard let menu = NSApp.mainMenu, let render = menu.item(withTitle:"Render")?.submenu,
+              let help = menu.item(withTitle:"Help")?.submenu else { throw AppError("Missing menus") }
+        try require(help.item(withTitle:"Mote User Guide") != nil && help.item(withTitle:"Search Guide Online…") != nil,
+                    "Missing guide actions")
+        if AppDelegate.guideURL.isFileURL {
+            let pdf = try Data(contentsOf:AppDelegate.guideURL,options:.mappedIfSafe)
+            try require(pdf.starts(with:Data("%PDF-".utf8)),"Invalid bundled guide")
+            print("Bundled guide PASS")
+        }
         let starter = model.shot
         let current = model.completed!.image
         var shot = starter
         shot.scene["width"] = 192; shot.scene["height"] = 144
         shot.options.merge(["spp":24,"seed":151,"sampler":"independent","depth":8,"min_spp":3,
                             "noise_permille":50,"pilot_spp":8,"hit_order":"stable","light_sampling":"uniform","roulette":4,
-                            "format":"all","aovs":"all"]) { _,new in new }
+                            "format":"all","aovs":"all","filter":"tent","filter_radius":900,
+                            "seed_mode":"per_frame"]) { _,new in new }
         let start = Date()
         let preset = try RenderPreset("Evening review",shot:shot,fixedSize:true)
         try model.presetLibrary.save(preset)
@@ -546,11 +556,38 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.applyPreset(reloaded)
         try require(reloaded.matches(model.shot) && model.modified,"Failed preset edit")
         print(String(format:"Preset write, read and apply %.2f ms",-start.timeIntervalSinceNow*1000))
-        model.savingPreset = false
-        model.presetSheet = true
+        render.update()
+        guard let save = render.item(withTitle:"Save Render Preset…"),save.isEnabled,
+              let manage = render.item(withTitle:"Manage Render Presets…") else { throw AppError("Missing presets") }
+        let key = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[.command,.shift],
+            timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:app.window.windowNumber,context:nil,
+            characters:"P",charactersIgnoringModifiers:"P",isARepeat:false,keyCode:35)!
+        try require(menu.performKeyEquivalent(with:key),"Save Render Preset shortcut")
+        try await wait("save preset sheet") { model.savingPreset && app.window.attachedSheet?.firstResponder is NSTextView }
+        guard let sheet = app.window.attachedSheet, let editor = sheet.firstResponder as? NSTextView else {
+            throw AppError("Missing preset name field")
+        }
+        editor.insertText("Studio proofs",replacementRange:NSRange(location:0,length:0))
+        try await settle()
+        try await mark("SavePreset \(sheet.windowNumber)")
+        let submit = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],
+            timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:sheet.windowNumber,context:nil,
+            characters:"\r",charactersIgnoringModifiers:"\r",isARepeat:false,keyCode:36)!
+        NSApp.postEvent(submit,atStart:false)
+        try await wait("save current preset") { !model.savingPreset }
+        let reopened = PresetLibrary(folder:model.presetLibrary.folder)
+        guard let savedCopy = reopened.saved.first(where:{$0.name == "Studio proofs"}) else { throw AppError("Missing preset") }
+        try require(savedCopy.matches(model.shot) && savedCopy.settings["width"] == nil,"Saved settings changed")
+        try model.presetLibrary.remove(savedCopy)
+        print("Save Render Preset shortcut and disk replay PASS")
+        model.presetSheet = false
+        try await wait("dismiss save sheet") { app.window.attachedSheet == nil }
+        try require(model.canShowPresets,"Stale preset sheet")
+        render.update()
+        render.performActionForItem(at:render.index(of:manage))
         try await wait("preset sheet") { app.window.attachedSheet?.isVisible == true }
         try await settle()
-        try await mark("Presets")
+        try await mark("Presets \(app.window.attachedSheet!.windowNumber)")
         model.presetSheet = false
         try await wait("dismiss preset sheet") { app.window.attachedSheet == nil }
         model.undo()

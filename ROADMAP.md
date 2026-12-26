@@ -1,6 +1,6 @@
 # Mote roadmap
 
-Updated 2026-12-25. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
+Updated 2026-12-26. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
 
 - [x] M0 · Standalone arm64 CPU and Metal compute fixture. Fixed seed, diffuse and rough metal, area shadows, PNG and optional EXR. [Evidence](docs/RESULTS.md).
 - [x] M1 · Independent analytic CPU tests, linear EXR round-trip, triangle and instance Metal intersector probes, measured build and render memory. Compare hit IDs and distances including misses and nonuniform scale.
@@ -129,7 +129,7 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 - [ ] Measure [Plume](docs/INTERFACES.md#tapered-strands) at 640 × 400 and 32 spp on the 8 GiB Air. Check the width edit and undo. Preview 8 was confirmed working. Separate timings and ID observations were not supplied.
 - [x] [Preview 9 Air report](docs/RESULTS.md#air-reeds-retest). Tresses took 10.99 s and 9.60 s, then 8.74 s after the Amber edit. Reproduced missing Undo in Free view and discontinuities at Reeds bends. Added scene history routing, labelled controls and [joint shading checks](docs/RESULTS.md#reeds-joint-shading).
 - [x] [Explore history](docs/RESULTS.md#explore-history). Preview 10 on the Air exposed a disabled Undo after orbiting an unedited scene. Keep view changes separate from scene history and restore exact poses. Keep the view controls accessible with the inspector hidden.
-- [ ] Confirm preview 11 on the Air. Start with unchanged Reeds, orbit once and check Undo Orbit and Redo Orbit. Then apply Hair and verify the separate scene buttons and the three Reeds joints.
+- [x] The Air tester confirmed [preview 11](docs/RESULTS.md#private-preview-11) worked. No separate input timings or joint measurements were supplied.
 - [x] [Batch Metal mesh builds and reuse unchanged meshes](docs/RESULTS.md#metal-mesh-builds) when moving objects or changing visibility. Verify fresh versus cached colour and picking.
 - [x] Compare [all four presets on Atelier](docs/RESULTS.md#atelier-render-presets) at 960 × 600. Measure pilot cost, total render time, raw replay and error against an independent seed.
 - [ ] Measure error near glass and on the surrounding floor at equal render time. Compare adaptive allocation to fixed budgets across multiple seeds before changing defaults.
@@ -146,6 +146,16 @@ Target a dependable static still-image workflow. Judge it on three tasks.
 1. **Open a furnished interior.** Preserve the authored camera, smooth normals, texture placement, glazing and supported source lighting. Identify missing assets and unsupported nodes by name. Compare with an independently authored reference under matched lighting. Record any manual repair.
 2. **Make and replay an edit.** Change a material, move the camera and render again. Measure first useful pixel, edit latency, peak memory and error at equal time. Save the scene and preset, reopen them and reproduce the linear image through CLI and MCP.
 3. **Deliver the app.** Exercise the [release and update checks](#mac-releases-and-updates) on a clean Mac. Verify the [current build matrix](docs/MAC.md) and publish the supported import, output and hardware matrix with known omissions. Keep the broader [production targets](docs/PARITY.md#what-remains) tracked separately.
+
+## Usability and documentation by milestone
+
+- [x] **Standalone stills.** Save, apply, replace, import and export portable render presets. Expose saving in the Render menu and by shortcut. Show filter radius and seed mode. Retain optional resolution, validation and one-step undo.
+- [x] **Standalone help.** Provide a searchable online guide and an illustrated PDF with direct topic links. Keep Help available in a clean source build. Include the offline file in packaged previews.
+- [ ] **Every user-facing milestone.** Update [the guide](docs/USER_GUIDE.md), recapture affected workflows, check PDF links, refresh website search and compare the shipped file with the source. Verify desktop, laptop and phone layouts and keyboard-only use.
+- [ ] **Interiors and volumes.** Explain the medium around the camera, ambiguous boundaries and incompatible fog in preflight. Add a selected-object interior readout and an example with nested glass.
+- [ ] **Look development.** Add opt-in workspace profiles for layout, display and live updates, plus preset comparison, duplication and explicit per-project defaults. Keep portable render recipes independent of machine paths. Add missing-texture relink and recovery of unsaved work.
+- [ ] **Animation and output.** Add queue estimates, reveal output, frame retry and a review contact sheet. Add low-memory guidance on the 8 GiB Air, copyable diagnostics and accessible shortcuts.
+- [ ] **Release.** Check the offline PDF on a disconnected Mac, version the guide with app builds, verify broken links and include a short guide to changes with updates.
 
 ## Next handover
 

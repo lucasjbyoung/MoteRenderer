@@ -30,6 +30,7 @@ app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.met
 	cp build/app/Mote.icns LICENSE $(APP_DIR)/Resources/
 	cp app/Display.metal $(APP_SHADERS) $(APP_DIR)/Resources/Shaders/
 	cp build/app/examples/*.mote build/app/examples/*.png $(APP_DIR)/Resources/Examples/
+	@if test -f output/pdf/Mote-User-Guide.pdf; then cp output/pdf/Mote-User-Guide.pdf $(APP_DIR)/Resources/; else rm -f $(APP_DIR)/Resources/Mote-User-Guide.pdf; fi
 	rm -f $(APP_DIR)/MacOS/mote-render-usd
 	codesign --force -s - build/Mote.app
 
@@ -49,3 +50,16 @@ build/app/Mote.icns: app/art/Icon.swift
 
 test-app: app
 	python3 tests/mac_app.py
+
+.PHONY: guide guide-captures check-guide
+guide-captures:
+	MOTE_CAPTURE=1 $(MAKE) test-app
+
+guide:
+	python3 tools/guide.py
+	$(MAKE) app
+
+check-guide:
+	python3 tools/guide.py --check
+
+test: check-guide

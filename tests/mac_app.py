@@ -57,7 +57,7 @@ def window(work):
         args.append(work / "Galleria.glb")
     with subprocess.Popen(args, env=env, cwd=work,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
-        timer = threading.Timer(90, proc.kill)
+        timer = threading.Timer(210 if capture == "1" else 90, proc.kill)
         timer.start()
         try:
             for line in proc.stdout:
@@ -69,7 +69,7 @@ def window(work):
                     out = root / "build/app-captures"
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
-                    target = int(line.split()[2]) if line.startswith("CHECK Timings ") else number
+                    target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets") else number
                     subprocess.run(["screencapture", "-x", "-o", "-l", str(target), path], check=True)
                 if line.startswith(("Mac scene drop", "External ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
@@ -80,6 +80,9 @@ def window(work):
                 proc.kill()
     text = "".join(log)
     if "--exchange" not in sys.argv and "--field" not in sys.argv:
+        assert "Save Render Preset shortcut and disk replay PASS" in text
+        if (bundle / "Contents/Resources/Mote-User-Guide.pdf").exists():
+            assert "Bundled guide PASS" in text
         out = work/"shutter-direct"
         subprocess.run([cli,"render",root/"fixtures/motion.mote","--time","25","--spp","128",
                         "--shutter",'{"open":-0.25,"close":0.25,"slices":4,"pattern":"midpoint"}',
@@ -124,7 +127,7 @@ def window(work):
         if "--launch-model" in sys.argv:
             assert "Cancelled initial model preview" in text
         checks = ("Mote Metal samples=[0,13)", "Mote Metal geometry pixels=307200", "CHECK Light", "CHECK Compare",
-                  "CHECK Timings", "RENDER Motion 25", "Reeds unedited orbit, native undo, redo and exact view history PASS",
+                  "CHECK Timings", "CHECK SavePreset", "CHECK Presets", "RENDER Motion 25", "Reeds unedited orbit, native undo, redo and exact view history PASS",
                   "Reeds Free view undo, redo, orbit, reset and exact replay PASS", "Mac sequence pause, resume, scrub and geometry PASS",
                   "RENDER Visibility", "Metal reused mesh acceleration structures and rebuilt instances")
     for token in ("Metal RT device=", "Mote app PASS", *checks):
@@ -240,6 +243,7 @@ def run():
         preset = render_set/"render.motepreset"
         opts = json.loads(preset.read_bytes())["settings"]
         assert opts["spp"] == 24 and opts["aovs"] == "all" and opts["width"] == 192
+        assert (opts["seed_mode"],opts["filter"],opts["filter_radius"]) == ("per_frame","tent",900)
         original = render_set/"scene.mote"
         assert json.loads(original.read_bytes()) == dict(json.loads(studio.read_bytes()), width=192, height=144)
         subprocess.run([cli,"render",original,"--preset",preset,"--output",work/"preset-replay"],

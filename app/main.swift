@@ -147,17 +147,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         render.addItem(withTitle:"Render",action:#selector(start),keyEquivalent:"r")
         let stop = render.addItem(withTitle:"Cancel Render",action:#selector(cancel),keyEquivalent:"\u{1b}")
         stop.keyEquivalentModifierMask = []
+        render.addItem(.separator())
+        render.addItem(withTitle:"Save Render Preset…",action:#selector(savePreset),keyEquivalent:"P").target = self
+        render.addItem(withTitle:"Manage Render Presets…",action:#selector(managePresets),keyEquivalent:"").target = self
         let windows = menu("Window")
         windows.addItem(withTitle:"Minimize",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
         windows.addItem(withTitle:"Zoom",action:#selector(NSWindow.performZoom(_:)),keyEquivalent:"")
         NSApp.windowsMenu = windows
+        let help = menu("Help")
+        help.addItem(withTitle:"Mote User Guide",action:#selector(userGuide),keyEquivalent:"?").target = self
+        help.addItem(withTitle:"Search Guide Online…",action:#selector(searchGuide),keyEquivalent:"").target = self
         NSApp.mainMenu = bar
+        NSApp.helpMenu = help
     }
     #if MOTE_SPARKLE
     @MainActor @objc func checkUpdates() { updates.check() }
     @MainActor @objc func updateSettings() { updates.showSettings() }
     #endif
     func validateMenuItem(_ item:NSMenuItem) -> Bool {
+        if item.action == #selector(savePreset) || item.action == #selector(managePresets) {
+            return model.canShowPresets && window.attachedSheet == nil
+        }
         #if MOTE_SPARKLE
         if item.action == #selector(checkUpdates) { return updates.canCheck }
         #endif
@@ -178,6 +188,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
     @objc func openScene() { model.choose() }
+    @objc func savePreset() { model.showPresets(save:true) }
+    @objc func managePresets() { model.showPresets(save:false) }
+    static let guideSite = URL(string:"https://moterenderer.com/guide/")!
+    static var guideURL: URL {
+        Bundle.main.url(forResource:"Mote-User-Guide",withExtension:"pdf")
+            ?? guideSite.appendingPathComponent("Mote-User-Guide.pdf")
+    }
+    @objc func userGuide() { NSWorkspace.shared.open(Self.guideURL) }
+    @objc func searchGuide() { NSWorkspace.shared.open(Self.guideSite) }
     @objc func saveScene() { if model.source != nil { model.export(.mote) } }
     @objc func finish() { model.finishRender() }
     @objc func png() { if model.completed != nil { model.export(.png) } }
