@@ -10,6 +10,10 @@ Attach conversion wall time to the accepted document in memory and copy it into 
 
 Check [raw frame fidelity](RESULTS.md#static-usd-scene-export) separately from structural checks. Shared placements can acquire new mesh or material IDs during translation. Compare depth and normals before comparing local identifiers. Keep direct validation with a second reader because matching two Mote paths alone can hide common errors.
 
+## Alembic cache evaluation
+
+The [development probe](RESULTS.md#alembic-sdk-check) checks independent transform and shape samples from a known trusted file. It is deliberately separate from the production reader. The next step is an isolated Ogawa helper with limits on input bytes, nodes, hierarchy depth, faces, indices, points, output and elapsed time. Restrict the first reader to a documented polygon subset. Test inherited transforms, the source winding convention, normals and UV indices with explicit units and axes. Evaluate each property on its own clock. Interpolate positions only between matching topologies. Keep velocities and motion samples out of the first static pose until their units and time interval are tested. Validate a frozen snapshot before replacing the active scene. Compare raw CPU and Metal buffers to an independent analytic pose and run replay with the source removed.
+
 ## Provisional choice
 
 Adopt an original CPU and Metal core for the first feasibility tests. The aim is a small reproducible reference and direct control of Apple memory, startup and host isolation. This commits us to years of work on materials, sampling, geometry, color, production diagnostics and stability. Keep the scene interface replaceable. [License and upstream snapshots](DEPENDENCIES.md) apply to all candidates.

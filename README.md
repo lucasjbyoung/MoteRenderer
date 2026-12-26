@@ -113,6 +113,8 @@ build/mote-render-usd export-scene fixtures/studio.mote --format usdc --output b
 
 With the USD helper in your checkout, ask your agent to run `mote_export_scene` on a named scene or revision, review the plan, repeat with `dry_run: false` and retrieve every file with `mote_export_file`. See [CLI and MCP examples](docs/INTERFACES.md#usd-scene-export) and [remaining formats](ROADMAP.md#scene-export-and-interchange).
 
+The [Alembic SDK test](docs/RESULTS.md#alembic-sdk-check) is for developers. Opening .abc files in Mote still requires Blender.
+
 For the remaining [Blender import routes](docs/INTERFACES.md#blender-scene-import), Mote can preview **BLEND, OBJ, Alembic, PLY, STL, USD, USDA, USDC and USDZ** using a separately installed Blender. Choose **Load Preview** only for trusted sources. Select the camera, materials and lighting, then click **Import Scene**. **Normals → Source** retains split and smooth corner normals. Use **Flat** to inspect the underlying facets. **Preview** supplies a soft light. Choose **Source** to render supported area, sun and point lights and the World. **Mapped** keeps supported linked and packed colour images at source size. In layered builds, **OpenPBR** also maps supported Principled surfaces and roughness. Check the counts and warnings. On the [interior test](docs/RESULTS.md#source-images-and-principled-materials), Mapped was faster and closer to the reference. [Window glass and packed emission](docs/RESULTS.md#source-daylight-and-glazing) can now bring daylight and a photographed backdrop into an interior. This path evaluates a static mesh snapshot. It approximates complex shaders and lighting. Its output is a normal Mote scene, ready to render without Blender.
 
 ```sh

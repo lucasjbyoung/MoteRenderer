@@ -2325,3 +2325,30 @@ All 17 guide site tests passed. The live HTML, PDF and 18 images matched the loc
 - `make -j5 test`, `make test-app`, `make test-exchange`, `make -j4 test-viewer` and `make -j5 test-record` including headless USD passed. Checked the sphere and room PNGs, 160 × 120 half-float RGB room EXR, real Metal viewport commands and edits. The ten CLI half vs usdrecord float comparisons gave relative linear RGB L2 from 0.00019837 to 0.00021261.
 - Built a separate arm64 tree with `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test app`, `make app-portable-usd` and `make HAVE_EXR=no check-release-guide`. Portable app excludes EXR, layered OpenPBR and updates. Tested on macOS 27.4. macOS 15 runtime and the Air picker check remain open.
 - Updated [the illustrated guide](../output/pdf/Mote-User-Guide.pdf) to 35 pages with 33 topics and 19 screenshots. Page 20 covers [USD export](https://moterenderer.com/guide/#usd-export). Checked PDF links, outline, text bounds and rendered pages.
+
+### Private preview 20
+
+Renderer `12ef640` and guide site `fd8c979`. The original candidate failed the added Clay camera assertion and was withheld. The corrected Developer ID build passed the camera checks before submission, was accepted in 40.44 s with zero issues and passed ticket and Gatekeeper checks after extraction. The extracted window suite, separate scene export sheet, Blender and native FBX import, fixed Meridian and Silk frames, relocation, portable MCP and six USD round trips passed. Studio USD import took 349.92 ms and the 160 × 120, 32 spp render took 111.71 ms on the development Mac.
+
+Used the extracted helper to write the enclosed examples, moved each folder and rendered both snapshots with the portable Metal CLI at 32 spp, seed 42. Geometry matched byte for byte for all three. Export times include process launch and structural reimport.
+
+| Source | Copy | Files | Bytes | Export ms | Relative linear RGB L2 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Clay.usda | USDA | 1 | 3,330 | 349.87 | 0 |
+| Cobalt.usd, edited colour | USDC | 1 | 3,134 | 277.92 | 0 |
+| Print.mote, 8-bit conversion approved | USDA and PNGs | 4 | 6,010 | 259.62 | 0.000495764 |
+
+Print changed the PNG as expected. Reeds stayed blocked even with consent. The website passed 18 tests. Production HTML, PDF and all 19 screenshots matched local files. Search, keyboard navigation and deep links passed at 1400, 390 and 320 px. The PDF in the extracted app matches production and the public repository. Taildrop reported success for the corrected private 34,166,338-byte archive. Air results pending. No public app release or update feed.
+
+## Alembic SDK check
+
+26 December 2026 · Same M5 Max and toolchain as Preview 20. Development experiment only. See [dependency inventory](DEPENDENCIES.md#native-alembic-evaluation). This does not change the private app, CLI or agent tools.
+
+```sh
+bash tools/build_alembic.sh
+python3 tests/alembic_sdk.py
+```
+
+The first six-job build with cached verified archives took 18.35 s. CMake warned about a newline in the upstream processor setting and the linker ignored a duplicate math library. The arm64 probe linked the local static archives and only loaded system C++ and System libraries. The archive sizes were 4,234,432 bytes for Alembic and 308,800 bytes for Imath. The 1,039,448-byte test executable is an initial size measurement. A full reader and packaged size remain unmeasured.
+
+The isolated Blender 5.3.1 factory process authored a 3,196-byte Ogawa fixture at 24 fps and exited. A fresh native process read it six times with identical output. First launch took 171.07 ms, median of five repeats 3.81 ms including process startup. For frames 1, 2 and 3, X translations were 0, 0.5 and 1, local vertex heights were 2, 2.5 and 3. Verified triangle winding and time bounds around frame 1.5. No interpolation, native Mote snapshot, motion blur or rendered cache comparison yet. The current `.abc` artist workflow still requires Blender.

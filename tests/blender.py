@@ -275,6 +275,25 @@ elif MODE == "groom-exchange":
     assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"Reeds.blend"))
     bpy.data.objects.remove(bpy.data.objects["Floor"],do_unlink=True)
     assert 'FINISHED' in bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"Single.blend"))
+elif MODE == "alembic-cache":
+    # Author object motion and deformation separately for the standalone SDK check.
+    for obj in list(scene.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    scene.render.fps, scene.render.fps_base = 24, 1
+    mesh = bpy.data.meshes.new("FlagMesh")
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (0, 0, 2)], [], [(0, 1, 2)])
+    flag = add("Flag", mesh, (0, 0, 0))
+    flag.shape_key_add(name="Basis")
+    bend = flag.shape_key_add(name="Bend")
+    bend.data[2].co.z = 3
+    for frame, amount in [(1, 0.), (2, .5), (3, 1.)]:
+        flag.location.x = amount
+        flag.keyframe_insert("location", frame=frame)
+        bend.value = amount
+        bend.keyframe_insert("value", frame=frame)
+    scene.frame_set(1)
+    assert 'FINISHED' in bpy.ops.wm.alembic_export(
+        filepath=str(OUT/"Flag.abc"), start=1, end=3, as_background_job=False)
 elif MODE == "exchange":
     mote_engine.register()
     make_scene()

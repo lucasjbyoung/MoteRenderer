@@ -56,6 +56,19 @@ The delivery machine can use its separately installed Tailscale CLI for Taildrop
 
 [Sparkle 2](https://sparkle-project.org/documentation/) is the selected updater for [direct Mac distribution](DESIGN.md#mac-update-delivery). The optional packaging path pins [2.11.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1). Verified the upstream tar.xz against the GitHub release asset SHA-256 `d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98`. The framework passed local strict recursive signature verification with no team identifier. This verifies integrity, without establishing vendor identity. Reviewed the archive LICENSE covering Sparkle (MIT), bspatch/bsdiff, sais-lite, Ed25519 and SUSignatureVerifier. Include the complete unmodified notice in the app. Retain framework helpers and symlinks, omit development tools from the app. Follow the [Sparkle component signing order](https://sparkle-project.org/documentation/sandboxing/) and [Apple notarisation workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). [Private upgrade tests](RESULTS.md#private-mac-upgrades) sign and notarise only test builds. Repeat for any distribution candidate. No production signing keys or live feed are configured. Keep development builds independent of the framework. See [update preferences](https://sparkle-project.org/documentation/customization/) and [publishing](https://sparkle-project.org/documentation/publishing/).
 
+## Native Alembic evaluation
+
+Separate from Preview 20. Evaluate [Alembic 1.8.13](https://github.com/alembic/alembic/releases/tag/1.8.13) at `2bcc4e59d5ca66c41badad7713786c79dc030d4e` and [Imath 3.2.3](https://github.com/AcademySoftwareFoundation/Imath/tree/5f27ba266d3ea1565e912570c30b5eafc89959f1) at `5f27ba266d3ea1565e912570c30b5eafc89959f1`. Both have three-clause BSD terms. Before shipping, include the complete [Alembic licence](https://github.com/alembic/alembic/blob/2bcc4e59d5ca66c41badad7713786c79dc030d4e/LICENSE.txt) and [Imath licence](https://github.com/AcademySoftwareFoundation/Imath/blob/5f27ba266d3ea1565e912570c30b5eafc89959f1/LICENSE.md), preserve applicable source notices, inspect the linked objects for additional notices and avoid implied endorsement.
+
+Use a local arm64 build under `build/` with the Ogawa backend, no HDF5, Python, DCC libraries or system install. Keep the reader process separate from Mote, OpenUSD and Blender. No change to artist-facing support until a cache passes real rendering and resource checks. Keep the Blender conversion route available.
+
+[Build script](../tools/build_alembic.sh) verifies codeload archives with SHA-256 before extraction. Cached source remains local in `build/sdk/alembic`. The [SDK check](RESULTS.md#alembic-sdk-check) uses only the isolated static archives. Upstream utilities stay in that build folder.
+
+| Archive | SHA-256 |
+| --- | --- |
+| Alembic 1.8.13 | `ed11fee7d5af88cc05de3ce3b09b268abdeabfec19ad8447ad44a50c352d7eaf` |
+| Imath 3.2.3 | `b3a8de8b9dfcf4e5387e1ab3ca67c858e7fd05d1faa2e55decc3ee715e034cb8` |
+
 ## Candidates
 
 | Official source snapshot | License at revision | Rule | Intended use and caveat |

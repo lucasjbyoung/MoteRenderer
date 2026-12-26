@@ -196,7 +196,8 @@ Target a dependable static still-image workflow. Judge it on three tasks.
 
 - [x] **[Portable OpenUSD and import time](docs/RESULTS.md#portable-openusd-and-import-time).** Preview 19 adds a relocatable reader, layered USD fixtures and a persistent session timing report. The 8 GiB Air passed all four Preview 19 checks.
 - [x] **[Static USD scene export](docs/RESULTS.md#static-usd-scene-export).** Preview 20 adds USDA and USDC in the app, CLI and MCP for a [defined subset](docs/USD.md#static-scene-export).
-- [ ] **Native Alembic.** Review dependency provenance, licensing and package size first. Start with a bounded geometry cache, time selection and a Blender-independent replay test. Keep the [GLB export plan](#scene-export-and-interchange) and motion tests above.
+- [x] **[Alembic SDK qualification](docs/RESULTS.md#alembic-sdk-check).** Pinned a local static build and verified a three-sample Ogawa fixture independently of Blender at read time.
+- [ ] **Native Alembic import.** Add bounded cache translation, time selection and a Blender-independent render replay test. Check actual bundled size and notices before delivery. Keep the [GLB export plan](#scene-export-and-interchange) and motion tests above.
 
 **Next standalone milestone** · Check the USD export round trip on the Air and continue the [standalone import order](#standalone-import-order) with native Alembic. Keep USDZ separate. Native FBX follow-ups include alpha and cutout foliage, transparent glass, map relinking, animated deformation and lower peak memory on large inputs.
 
