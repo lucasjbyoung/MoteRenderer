@@ -7,7 +7,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 FOLDER=ROOT/"mcp"
-VERSION="0.19.0"
+VERSION="0.20.0"
 
 
 def manifest(scene):
@@ -17,12 +17,12 @@ def manifest(scene):
     args=["-I","-B","${__dirname}/server/launch.py","${user_config.checkout}"]
     if scene:
         fields["scene"]=dict(type="file",title="Mote scene or 3D model",required=True,
-                             description="Select one trusted .mote, .fbx, .obj, .ply, .stl, Ogawa .abc or USD stage including .usdz. Build the matching reader first. The snapshot limit is 8 MiB.")
+                             description="Select one trusted .mote, .fbx, .glb, .gltf, .obj, .ply, .stl, Ogawa .abc or USD stage including .usdz. Build the matching reader first. The snapshot limit is 8 MiB.")
         args.append("${user_config.scene}")
     return dict(manifest_version="0.3",name="mote-"+mode.lower(),display_name="Mote "+mode,
                 version=VERSION,author=dict(name="Mote Renderer"),license="Apache-2.0",
                 description="Run a trusted local Mote build on Apple silicon with "+
-                            ("one selected .mote, .fbx, .abc, .obj, .ply, .stl, .usd, .usda, .usdc or .usdz file." if scene else "the Studio and Tidepool examples."),
+                            ("one selected .mote, .fbx, .abc, .glb, .gltf, .obj, .ply, .stl, .usd, .usda, .usdc or .usdz file." if scene else "the Studio and Tidepool examples."),
                 homepage="https://moterenderer.com/",documentation="https://moterenderer.com/guide/#mcp-bundles",
                 compatibility=dict(platforms=["darwin"],runtimes=dict(python=">=3.9")),
                 server=dict(type="python",entry_point="server/launch.py",

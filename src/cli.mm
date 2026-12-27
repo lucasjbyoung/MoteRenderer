@@ -2,6 +2,7 @@
 #include "output.h"
 #include "geometry_output.h"
 #include "import_model.h"
+#include "gltf_export.h"
 #include "finish.h"
 #include "preset.h"
 #include "comparison.h"
@@ -22,7 +23,7 @@ namespace mote {
 Snapshot loadSnapshot(const char *);
 #ifdef MOTE_USD
 Snapshot loadStage(const char *);
-int exportStage(int,const char *const *);
+int exportStage(delivery::Request &,const char *);
 void writeSnapshot(const Snapshot &);
 #endif
 }
@@ -80,7 +81,9 @@ mote-render render SCENE --output NEW_DIRECTORY [--preset BUILTIN_OR_FILE] [--sc
     [--filter box|tent|gaussian] [--filter-radius 0..4000] [--seed-mode locked|per_frame]
     [--depth 1..64] [--roulette 1..65] [--sampler stratified|independent]
 Defaults: metal, 32 spp, seed 42, images. Resolution overrides preserve the authored frustum.
-Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc] [--time FRAME]
+mote-render export-scene SHOT.mote [--format glb|gltf] [--time FRAME]
+    [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
+Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc|glb|gltf] [--time FRAME]
     [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
 Optional USD build: mote-render-usd snapshot STAGE.usd (write snapshot v1 JSON to stdout))";
 
@@ -269,6 +272,18 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     }
     if ((argc==2 && action=="schema") || (argc==3 && action=="preset-check")) {
         NSDictionary *doc=action=="schema"?controls():readPreset([NSString stringWithUTF8String:argv[2]]);
+#ifdef MOTE_USD
+        if (action=="schema") {
+            NSMutableDictionary *full=[doc mutableCopy],*section=[doc[@"export_scene"] mutableCopy];
+            NSMutableDictionary *format=[section[@"format"] mutableCopy];
+            NSArray *usd=doc[@"usd_export_formats"];
+            format[@"enum"]=[usd arrayByAddingObjectsFromArray:format[@"enum"]];
+            format[@"default"]=usd.firstObject;
+            section[@"format"]=format;
+            full[@"export_scene"]=section;
+            doc=full;
+        }
+#endif
         NSData *json=[NSJSONSerialization dataWithJSONObject:doc options:NSJSONWritingSortedKeys error:nullptr];
         check(json!=nil,"Control schema encoding failed");
         fwrite(json.bytes,1,json.length,stdout);
@@ -324,8 +339,19 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         copy[@"animation"]=animation;
         return (NSDictionary *)copy;
     };
+    if (action=="export-scene") {
 #ifdef MOTE_USD
-    if (action=="export-scene") return exportStage(argc,argv);
+        delivery::Request request(argc,argv,"usda");
+        if (request.format=="usda" || request.format=="usdc") return exportStage(request,argv[2]);
+#else
+        delivery::Request request(argc,argv,"glb");
+#endif
+        auto report=delivery::exportGLTF(request,request.read(argv[2]));
+        auto data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingSortedKeys error:nullptr];
+        check(data && fwrite(data.bytes,1,data.length,stdout)==data.length,"Cannot write export report");
+        return 0;
+    }
+#ifdef MOTE_USD
     auto usdStage=[&] {
         auto ext=[NSString stringWithUTF8String:argv[2]].pathExtension.lowercaseString;
         return [@[@"usd",@"usda",@"usdc",@"usdz"] containsObject:ext];

@@ -90,7 +90,9 @@ def agent(folder,source):
             tools = {tool["name"] for tool in c.send("tools/list")["tools"]}
             assert {"mote_export_scene","mote_export_file"} <= tools
             schema = c.call("describe",section="export_scene")["export_scene"]
-            assert schema == invoke("schema",program=CLI)["export_scene"]
+            expected = invoke("schema",program=CLI)["export_scene"]
+            expected["format"].update(default="usda", enum=["usda","usdc","glb","gltf"])
+            assert schema == expected
             plan = c.call("export_scene",scene=source.stem)
             assert plan["dry_run"] and plan["ready"] and not plan["allow_lossy"]
             assert plan["format"]=="usda" and "export" not in plan

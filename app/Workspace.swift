@@ -152,13 +152,18 @@ final class Workspace: ObservableObject {
     @Published private(set) var triangleCount = 0
     @Published private(set) var segmentCount = 0
     @Published var stageExport: SceneExport?
-    var canExportUSD: Bool {
-        Self.hasUSD && source != nil && !saving && !loading && !checkingFog && surfaceDraft == nil &&
+    var canExportUSD: Bool { Self.hasUSD && canExportScene }
+    var canExportScene: Bool {
+        source != nil && !saving && !loading && !checkingFog && surfaceDraft == nil &&
         !exploring && stageExport == nil && importer == nil && finishing == nil
     }
     func exportUSD() {
         guard canExportUSD else { return }
-        let session = SceneExport(shot,title:title)
+        exportScene(gltf:false)
+    }
+    func exportScene(gltf:Bool = true) {
+        guard canExportScene && (gltf || Self.hasUSD) else { return }
+        let session = SceneExport(shot,title:title,gltf:gltf)
         stageExport = session
         session.run(in:self)
     }

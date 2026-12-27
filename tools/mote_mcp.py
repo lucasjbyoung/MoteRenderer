@@ -21,7 +21,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.19.0"
+SERVER_VERSION = "0.20.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -105,14 +105,13 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                          "offset": integer(0, 2**31-1)}, ["job", "format"]),
     }
     dry = {"type":"boolean", "default":False}
-    if USD_CLI.is_file() or PORTABLE_USD.is_file():
-        specs["mote_export_scene"] = ("Preflight one evaluated USD frame from a frozen revision. "
-            "Defaults to strict dry_run. Set dry_run false to stage files for mote_export_file. "
-            "Only accept listed losses after user approval. No client filesystem paths.",
-            {**source, **schema["export_scene"]}, ["scene"])
-        specs["mote_export_file"] = ("Read an immutable export file by zero-based manifest index. "
-            "Decode base64, follow next until null and keep all files together.",
-            {"export":integer(1,32), "file":integer(0,2**31-1), "offset":integer(0,2**31-1)}, ["export","file"])
+    specs["mote_export_scene"] = ("Preflight one evaluated GLB, glTF or optional USD frame from a frozen revision. "
+        "Defaults to strict dry_run. Set dry_run false to stage files for mote_export_file. "
+        "Only accept listed losses after user approval. No client filesystem paths.",
+        {**source, **schema["export_scene"]}, ["scene"])
+    specs["mote_export_file"] = ("Read an immutable export file by zero-based manifest index. "
+        "Decode base64, follow next until null and keep all files together.",
+        {"export":integer(1,32), "file":integer(0,2**31-1), "offset":integer(0,2**31-1)}, ["export","file"])
     preset_name = schema["preset"]["document"]["properties"]["name"]
     temporal = schema["sequence"]
     for key in ("mote_validate", "mote_render", "mote_inspect"):
@@ -382,6 +381,11 @@ class Server:
                  blender_scenes=(), max_scene_mib=8, finishing=False):
         self.folder = folder
         self.schema = json.loads(cli("schema"))
+        self.usd_exporter = USD_CLI if USD_CLI.is_file() else PORTABLE_USD
+        if self.usd_exporter.is_file():
+            usd = self.schema["usd_export_formats"]
+            formats = self.schema["export_scene"]["format"]
+            formats.update(default=usd[0], enum=usd + formats["enum"])
         maximum = self.schema["max_scene_bytes"]//(1024*1024)
         if not 1 <= max_scene_mib <= maximum:
             raise ValueError(f"Expected a scene limit of 1 to {maximum} MiB")
@@ -517,8 +521,9 @@ class Server:
             cli("validate", path)
 
     def export_scene(self, scene, args):
-        reader = USD_CLI if USD_CLI.is_file() else PORTABLE_USD
-        command = [reader, "export-scene", scene, "--format", args.get("format","usda")]
+        kind = args.get("format", self.schema["export_scene"]["format"]["default"])
+        reader = self.usd_exporter if kind in self.schema["usd_export_formats"] else CLI
+        command = [reader, "export-scene", scene, "--format", kind]
         dry = args.get("dry_run", True)
         if "time" in args:
             command.extend(["--time", str(args["time"])])
@@ -529,13 +534,13 @@ class Server:
             if len(self.exports) >= 32:
                 raise ValueError("32 exports per session")
             command.extend(["--output", folder])
-        env = None if reader == USD_CLI else {"PATH":"/usr/bin:/bin", "HOME":str(self.folder), "TMPDIR":str(self.folder)}
+        env = None if reader != PORTABLE_USD else {"PATH":"/usr/bin:/bin", "HOME":str(self.folder), "TMPDIR":str(self.folder)}
         keep = False
         try:
             result = subprocess.run(command, capture_output=True, text=True, env=env,
                                     stdin=subprocess.DEVNULL, timeout=90)
             if result.returncode:
-                raise ValueError(result.stderr.strip()[-512:] or "USD export failed")
+                raise ValueError(result.stderr.strip()[-512:] or "Scene export failed")
             report = json.loads(result.stdout)
             report.update(scene=args["scene"], revision=args.get("revision",0))
             if not dry:

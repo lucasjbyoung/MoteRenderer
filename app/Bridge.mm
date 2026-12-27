@@ -2,6 +2,7 @@
 #include "renderer.h"
 #include "output.h"
 #include "import_model.h"
+#include "gltf_export.h"
 #include "finish.h"
 #include "preset.h"
 #include "geometry_output.h"
@@ -217,6 +218,15 @@ static void report(NSError **error,const std::exception &e) {
                        links:(NSDictionary *)links job:(MRJob *)job error:(NSError **)error {
     try { return exchange::convert(path,settings,links,^bool(){return job.cancelled;}); }
     catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSDictionary *)exportGLTF:(NSDictionary *)scene format:(NSString *)format allowLossy:(BOOL)allow
+                       folder:(NSString *)folder error:(NSError **)error {
+    try {
+        delivery::Request request(format.UTF8String);
+        request.allow=allow;
+        if (folder) request.folder=folder.fileSystemRepresentation;
+        return delivery::exportGLTF(request,scene);
+    } catch (const std::exception &e) { report(error,e); return nil; }
 }
 - (MetalCache *)deviceCache {
     if (!cache) {

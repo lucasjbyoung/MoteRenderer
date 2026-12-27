@@ -69,14 +69,21 @@ with tempfile.TemporaryDirectory(dir=ROOT/"build",prefix="Agents ") as tmp:
             assert sorted(bundle.namelist())==["LICENSE","manifest.json","server/launch.py"]
             bundle.extractall(dst)
         manifest=json.loads((dst/"manifest.json").read_bytes())
-        config=manifest["server"]["mcp_config"]
+        launch=manifest["server"]["mcp_config"]
         args=[s.replace("${__dirname}",str(dst)).replace("${user_config.checkout}",str(ROOT))
-              .replace("${user_config.scene}",str(chosen)) for s in config["args"]]
-        command=[config["command"],*args]
+              .replace("${user_config.scene}",str(chosen)) for s in launch["args"]]
+        command=[launch["command"],*args]
         session(command,folder,["my-test"] if mode=="Scene" else ["studio","tidepool"],manifest["version"])
         if mode=="Scene":
             command[-1]=str(source)
             session(command,folder,["gallery"],manifest["version"])
+            for kind in ("glb","gltf"):
+                dest=folder/kind
+                subprocess.run([ROOT/"build/mote-render","export-scene",ROOT/"fixtures/studio.mote",
+                                "--format",kind,"--allow-lossy","--output",dest],check=True,capture_output=True)
+                command[-1]=str(dest/("Scene."+kind))
+                assert json.loads(config("json","--scene",command[-1]))["mcpServers"]["mote"]["args"][-1]==command[-1]
+                session(command,folder,["Scene"],manifest["version"])
         command[-1]=str(dst/"manifest.json")
         bad=subprocess.run(command,input=b"",capture_output=True,cwd=folder,timeout=10)
         assert bad.returncode and not bad.stdout

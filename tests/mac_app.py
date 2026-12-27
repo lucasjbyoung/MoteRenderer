@@ -95,6 +95,8 @@ def window(work):
         if mesh_check=="--package":
             model = Path(shutil.copyfile(model,work/"Mosaic.usdz"))
         args.extend([mesh_check,model])
+    elif "--gltf-export" in sys.argv:
+        args.extend(["--gltf-export",print_scene(work)])
     elif "--usd-export" in sys.argv:
         print_scene(work)
         args.extend(["--usd-export",studio])
@@ -178,6 +180,18 @@ def window(work):
         expected = json.loads(subprocess.check_output([cli,"import-abc",args[-1],"--seconds",".5"]))
         assert json.loads((work/"sail.mote").read_bytes())["meshes"] == expected["meshes"]
         direct(work,"sail",work/"sail.mote",backend="metal",spp=32,seed=42,aovs="geometry")
+        return
+    if "--gltf-export" in sys.argv:
+        assert "Print glTF, GLB, consent reset and unchanged original PASS" in text
+        for ext in ("glb","gltf"):
+            target = work / ("CLI " + ext)
+            plan = json.loads(subprocess.check_output([cli,"export-scene",work/"Print.mote","--format",ext,
+                                                       "--allow-lossy","--output",target]))
+            moved = (work/("Copy "+ext)).rename(work/("Moved "+ext))
+            assert sorted(p.name for p in moved.iterdir()) == sorted(plan["files"])
+            for name in plan["files"]:
+                assert (moved/name).read_bytes() == (target/name).read_bytes(), name
+        print("App files match CLI for both encodings PASS")
         return
     if "--usd-export" in sys.argv:
         assert "Print open, File menu, explicit export consent and moved PNGs PASS" in text
@@ -365,7 +379,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--region","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--inspect")):
+        if any(opt in sys.argv for opt in ("--region","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--inspect")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

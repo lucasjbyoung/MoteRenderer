@@ -59,6 +59,9 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 + (nullable NSDictionary<NSString *,id> *)validatedPreset:(NSDictionary<NSString *,id> *)document error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)surfaceSockets;
 + (BOOL)hasEXR;
++ (nullable NSDictionary<NSString *,id> *)exportGLTF:(NSDictionary<NSString *,id> *)scene
+                                               format:(NSString *)format allowLossy:(BOOL)allow
+                                               folder:(nullable NSString *)folder error:(NSError **)error;
 + (BOOL)validate:(NSDictionary<NSString *,id> *)scene error:(NSError **)error;
 - (nullable MRImage *)render:(NSDictionary<NSString *,id> *)scene
                    settings:(NSDictionary<NSString *,id> *)settings

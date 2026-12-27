@@ -1288,6 +1288,42 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try require(maps.count == 3 && (copy["textures"] as? [Record])?.count == 3,"Moved Print maps")
         print("Print open, File menu, explicit export consent and moved PNGs PASS")
     }
+    func gltfRoundTrip() async throws {
+        let original = try await finished("Print")
+        guard let menu = NSApp.mainMenu?.item(withTitle:"File")?.submenu,
+              let item = menu.item(withTitle:"Export glTF Scene…") else { throw AppError("Missing glTF menu") }
+        for ext in ["glb","gltf"] {
+            menu.update()
+            try require(item.isEnabled && app.validateMenuItem(item),"glTF menu disabled")
+            menu.performActionForItem(at:menu.index(of:item))
+            guard let session = model.stageExport else { throw AppError("Missing glTF sheet") }
+            try await wait("GLB preflight") { !session.busy && app.window.attachedSheet?.isVisible == true }
+            try require(session.format == "glb" && !session.ready && !session.allowLossy &&
+                        session.report?["maps"] as? Int == 3 && session.blocked.isEmpty &&
+                        session.losses.contains { $0.contains("Lights") } && !app.validateMenuItem(item),
+                        session.issue ?? "Missing GLB report")
+            if ext == "glb" {
+                try await settle()
+                try await mark("GLTFExport")
+            } else {
+                session.allowLossy = true
+                session.select(ext,in:model)
+                try await wait("glTF format") { !session.busy }
+                try require(!session.allowLossy && session.report?["format"] as? String == ext,
+                            "Changing format must refresh the plan and clear consent")
+            }
+            let dir = folder.appendingPathComponent("Copy " + ext)
+            session.run(in:model,to:dir)
+            try require(!session.busy && !FileManager.default.fileExists(atPath:dir.path),"Wrote without consent")
+            session.allowLossy = true
+            try require(session.ready,"Missing glTF approval")
+            session.run(in:model,to:dir)
+            try await wait("glTF export") { !session.busy && app.window.attachedSheet == nil }
+            try require(model.lastExport == dir && model.completed?.image === original && !model.modified,
+                        session.issue ?? "Changed the source document or render")
+        }
+        print("Print glTF, GLB, consent reset and unchanged original PASS")
+    }
     func stageRoundTrip() async throws {
         _ = try await finished("Studio")
         model.live = false
@@ -1304,7 +1340,9 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             guard let session = model.stageExport else { throw AppError("Missing USD export sheet") }
             try await wait("USD preflight") { !session.busy && app.window.attachedSheet?.isVisible == true }
             try require(session.ready && !session.allowLossy && session.format == "usda",session.issue ?? "USD strict preflight")
-            session.format = ext
+            session.select(ext,in:model)
+            try await wait("USD format") { !session.busy }
+            try require(session.ready && session.report?["format"] as? String == ext,"USD encoding changed")
             let dir = folder.appendingPathComponent("USD copy " + ext)
             session.run(in:model,to:dir)
             try await wait("USD export") { !session.busy }
@@ -1411,9 +1449,10 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
             if CommandLine.arguments.contains("--alembic") || CommandLine.arguments.contains("--polygon")
                 || CommandLine.arguments.contains("--package") || CommandLine.arguments.contains("--inspect")
-                || CommandLine.arguments.contains("--finder-handoff")
+                || CommandLine.arguments.contains("--finder-handoff") || CommandLine.arguments.contains("--gltf-export")
                 || CommandLine.arguments.contains("--wavefront") || CommandLine.arguments.contains("--flag") {
                 if CommandLine.arguments.contains("--polygon") { try await checkPolygon() }
+                else if CommandLine.arguments.contains("--gltf-export") { try await gltfRoundTrip() }
                 else if CommandLine.arguments.contains("--finder-handoff") { try await checkHandoff() }
                 else if CommandLine.arguments.contains("--inspect") { try await checkInspection() }
                 else if CommandLine.arguments.contains("--package") { try await checkPackage() }

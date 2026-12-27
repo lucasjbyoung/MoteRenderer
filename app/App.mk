@@ -121,6 +121,7 @@ guide-captures:
 	build/mote-render-usd snapshot build/guide-cache/Mosaic.usdz >build/guide-cache/Mosaic.mote
 	BLENDER=/unavailable MOTE_CAPTURE=Inspect python3 tests/mac_app.py --inspect build/guide-cache/Mosaic.mote
 	MOTE_CAPTURE=USDExport python3 tests/mac_app.py --usd-export
+	MOTE_CAPTURE=GLTFExport python3 tests/mac_app.py --gltf-export
 	BLENDER="$(BLENDER)" python3 tests/alembic_import.py --fixtures build/guide-cache
 	BLENDER=/unavailable MOTE_CAPTURE=Alembic python3 tests/mac_app.py --alembic build/guide-cache/Sail.abc
 	BLENDER=/unavailable MOTE_CAPTURE=Flag python3 tests/mac_app.py --flag build/guide-cache/Flag.abc

@@ -43,7 +43,7 @@ make build/mote-render
 python3 tools/mcp_config.py json
 ```
 
-- **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares one trusted .mote, .fbx, .obj, .ply, .stl, Ogawa .abc, .usd, .usda, .usdc or .usdz file. Build `make alembic` for ABC or the [OpenUSD reader](docs/USD.md#portable-stage-reader) for USD and USDZ. These unsigned [source launchers](mcp/launch.py) run your local checkout.
+- **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares one trusted .mote, .fbx, .glb, .gltf, .obj, .ply, .stl, Ogawa .abc, .usd, .usda, .usdc or .usdz file. Build `make alembic` for ABC or the [OpenUSD reader](docs/USD.md#portable-stage-reader) for USD and USDZ. These unsigned [source launchers](mcp/launch.py) run your local checkout.
 - **Codex or Claude Code** users can run `python3 tools/mcp_config.py codex` or `python3 tools/mcp_config.py claude-code` and then run the printed command. Restart the client. For Codex TOML use `python3 tools/mcp_config.py toml`.
 - **Other stdio clients** can merge the JSON entry under `mcpServers`. See [Copilot and VS Code](https://moterenderer.com/guide/#copilot), [Cursor, Windsurf and Zed](https://moterenderer.com/guide/#editors), [Gemini CLI and Antigravity](https://moterenderer.com/guide/#gemini) or [other clients](https://moterenderer.com/guide/#other-clients). For one project use `python3 tools/mcp_config.py json --scene /path/to/shot.mote`.
 
@@ -69,7 +69,7 @@ See [Blender setup](https://moterenderer.com/guide/#blender), [Maya exchange](ht
 
 Choose **Help → Mote User Guide** for the PDF. **Render → Save Render Preset** (⇧⌘P) saves current render settings with optional resolution. Use **Manage Render Presets** to apply, import, export or replace them. Save camera, light and material edits with the scene. See [guide maintenance](docs/MAC.md#guide-maintenance) to build an offline copy.
 
-[Inspect a scene](https://moterenderer.com/guide/#finder) before you replace your current work. **File → Inspect Scene** accepts one supported model or scene. For .mote, PLY and STL files up to 8 MiB choose **Render Preview** for a small Metal render. **Done** keeps the current scene. **Open in Mote** runs the usual open or import flow. The optional [Finder action](docs/MAC.md#finder-quick-action) uses the same inspector. Build it with `make WITH_FINDER=1 app`. Launch Preview 28 once. Use **Quick Actions → Inspect in Mote 28**. Enable the numbered entry in **Customise** if needed. Check the **Preview 28** badge above the filename, especially if Finder still offers an older unnumbered action. With **Spiral.ply**, choose **Open in Mote** to review the mesh import. Cancel to keep your current scene.
+[Inspect a scene](https://moterenderer.com/guide/#finder) before you replace your current work. **File → Inspect Scene** accepts one supported model or scene. For .mote, PLY and STL files up to 8 MiB choose **Render Preview** for a small Metal render. **Done** keeps the current scene. **Open in Mote** runs the usual open or import flow. The optional [Finder action](docs/MAC.md#finder-quick-action) uses the same inspector. Build it with `make WITH_FINDER=1 app`. Launch Preview 29 once. Use **Quick Actions → Inspect in Mote 29**. Enable the numbered entry in **Customise** if needed. Check the **Preview 29** badge above the filename, especially if Finder still offers an older unnumbered action. With **Spiral.ply**, choose **Open in Mote** to review the mesh import. Cancel to keep your current scene.
 
 The first app or CLI build retrieves two [pinned ufbx sources](docs/DEPENDENCIES.md#fbx-reader) from GitHub and verifies SHA-256. For an offline build, prepare `build/ufbx` with `python3 tools/fetch_ufbx.py` while online or copy both matching files there. The installed app needs no download for FBX.
 
@@ -116,7 +116,18 @@ python3 tools/mcp_config.py json --scene build/tiles/Mosaic.usdz
 
 Ask the agent to check `mote_info` for the `usdz_snapshot` origin, then `mote_render` scene `Mosaic`. The [package limits](docs/USD.md#usdz-import-work) include 128 MiB, self-contained dependencies and opaque RGB maps. Use trusted files only. Blender remains optional for other conversions and required to load .blend.
 
-Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 28** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
+Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 29** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
+
+**[Export GLB or glTF](https://moterenderer.com/guide/#gltf-export)** in Preview 29 with **File → Export glTF Scene**. Share a single GLB or a glTF folder with a binary buffer and separate PNG maps. Both preserve one evaluated frame. Review the omissions first. Mote leaves out lights and sky, and the receiving app supplies its own lighting. Save your editable .mote master separately. No Blender or USD SDK is required.
+
+```sh
+make build/mote-render
+build/mote-render export-scene fixtures/studio.mote --format glb
+# After reviewing the report, choose a fresh folder.
+build/mote-render export-scene fixtures/studio.mote --format glb --allow-lossy --output build/Studio-GLB
+```
+
+For MCP, ask for `mote_export_scene` with `{"scene":"studio","format":"glb"}`. After accepting the listed changes, repeat with `allow_lossy` true and `dry_run` false. Fetch the resulting files via `mote_export_file`. See the [format limits and retrieval steps](docs/INTERFACES.md#gltf-scene-export).
 
 **[Export a USD scene](https://moterenderer.com/guide/#usd-export)** in Preview 20 or later with **File → Export USD Scene**. Choose USDA text or USDC binary for a separate copy of the current frame. Supported scenes include triangle meshes, a perspective camera, simple materials, relative PNG maps and rectangle lights. Keep the .mote master for animation. Opening Print.mote preserves the embedded textures. Only USD export asks for approval to round the maps to 8-bit PNG. Hair and fog block this first version.
 

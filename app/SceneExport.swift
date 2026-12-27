@@ -4,19 +4,31 @@ import SwiftUI
 final class SceneExport: ObservableObject, Identifiable {
     let title: String
     let scene: Record
-    @Published var format = "usda"
+    let gltf: Bool
+    var family: String { gltf ? "glTF" : "USD" }
+    @Published private(set) var format: String
     @Published var allowLossy = false
     @Published private(set) var report: Record?
     @Published private(set) var issue: String?
     @Published private(set) var busy = false
 
-    init(_ shot: Shot, title: String) {
+    init(_ shot: Shot, title: String, gltf: Bool) {
+        self.gltf = gltf
+        format = gltf ? "glb" : "usda"
         self.title = title
         scene = shot.scene
     }
     var losses: [String] { report?["losses"] as? [String] ?? [] }
     var blocked: [String] { report?["blocked"] as? [String] ?? [] }
     var ready: Bool { report != nil && blocked.isEmpty && (losses.isEmpty || allowLossy) && !busy }
+
+    func select(_ value:String, in model:Workspace) {
+        guard !busy, value != format, (gltf ? ["glb","gltf"] : ["usda","usdc"]).contains(value) else { return }
+        report = nil
+        allowLossy = false
+        format = value
+        run(in:model)
+    }
 
     func run(in model: Workspace, to url: URL? = nil) {
         guard !busy, url == nil || ready else { return }
@@ -47,6 +59,9 @@ final class SceneExport: ObservableObject, Identifiable {
         }
     }
     private static func convert(_ doc:Record,format:String,accept:Bool,to url:URL?) throws -> Record {
+        if format == "glb" || format == "gltf" {
+            return try MREngine.exportGLTF(doc,format:format,allowLossy:accept,folder:url?.path)
+        }
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at:temp,withIntermediateDirectories:false)
@@ -87,10 +102,10 @@ struct SceneExportSheet: View {
     @ObservedObject var session: SceneExport
     private func chooseFolder() {
         let panel = NSSavePanel()
-        panel.title = "Export USD scene"
+        panel.title = "Export \(session.family) scene"
         panel.prompt = "Export"
         panel.message = "Choose a name for a new folder. Existing folders are never replaced."
-        panel.nameFieldStringValue = session.title + " – USD"
+        panel.nameFieldStringValue = session.title + " – " + session.family
         if panel.runModal() == .OK, let url = panel.url { session.run(in:model,to:url) }
     }
     var body: some View {
@@ -99,7 +114,7 @@ struct SceneExportSheet: View {
                 Image(systemName:"cube.transparent").font(.system(size:22)).foregroundStyle(Theme.accent)
                     .frame(width:38,height:38).background(Theme.selected,in:RoundedRectangle(cornerRadius:10))
                 VStack(alignment:.leading,spacing:3) {
-                    Text("Export USD scene").font(.system(size:16,weight:.semibold))
+                    Text("Export \(session.family) scene").font(.system(size:16,weight:.semibold))
                     Text(session.title).font(Theme.label).foregroundStyle(Theme.subtle).lineLimit(1)
                 }
                 Spacer()
@@ -107,22 +122,29 @@ struct SceneExportSheet: View {
             }.padding(20).background(Theme.bar)
             Rule()
             VStack(alignment:.leading,spacing:16) {
-                Picker("Format",selection:$session.format) {
-                    Text("USDA · Text").tag("usda")
-                    Text("USDC · Binary").tag("usdc")
+                Picker("Format",selection:Binding(get:{ session.format },set:{ session.select($0,in:model) })) {
+                    if session.gltf {
+                        Text("GLB · Single file").tag("glb")
+                        Text("glTF · Separate files").tag("gltf")
+                    } else {
+                        Text("USDA · Text").tag("usda")
+                        Text("USDC · Binary").tag("usdc")
+                    }
                 }.pickerStyle(.segmented).labelsHidden().disabled(session.busy)
                 if let report = session.report {
                     HStack(spacing:0) {
-                        ForEach(["meshes","instances","materials","lights"],id:\.self) { key in
+                        ForEach(["meshes","instances","materials",session.gltf ? "maps" : "lights"],id:\.self) { key in
                             VStack(spacing:4) {
                                 Text(String(report[key] as? Int ?? 0)).font(.system(size:18,weight:.medium)).monospacedDigit()
                                 Text(key.capitalized).font(Theme.label).foregroundStyle(Theme.subtle)
                             }.frame(maxWidth:.infinity)
                         }
                     }.padding(.vertical,13).background(Theme.field,in:RoundedRectangle(cornerRadius:9))
-                    let maps = (report["files"] as? [String] ?? []).count - 1
+                    let maps = report["maps"] as? Int ?? ((report["files"] as? [String] ?? []).count - 1)
+                    let detail = session.format == "glb" ? (maps > 0 ? "Maps embedded" : "Self-contained") :
+                        (session.format == "gltf" ? "Scene.bin" + (maps > 0 ? " + PNG maps" : "") : "\(maps) PNG maps")
                     let frame = (report["time"] as? NSNumber).map { " · Frame " + $0.stringValue } ?? ""
-                    Label("Scene.\(session.format) · \(maps) PNG maps" + frame,systemImage:"folder")
+                    Label("Scene.\(session.format) · \(detail)" + frame,systemImage:"folder")
                         .font(Theme.label).foregroundStyle(Theme.accent)
                     ScrollView {
                         VStack(alignment:.leading,spacing:9) {
@@ -133,10 +155,10 @@ struct SceneExportSheet: View {
                                 Label(note,systemImage:"info.circle").foregroundStyle(Theme.subtle)
                             }
                         }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
-                    }.frame(height:124)
+                    }.frame(height:session.gltf ? 172 : 124)
                     if !session.losses.isEmpty && session.blocked.isEmpty {
                         VStack(alignment:.leading,spacing:6) {
-                            Toggle("Accept the listed changes for this USD copy",isOn:$session.allowLossy)
+                            Toggle("Accept the listed changes for this \(session.family) copy",isOn:$session.allowLossy)
                                 .toggleStyle(.checkbox).disabled(session.busy)
                             if maps > 0 {
                                 Text("Export writes 8-bit PNG maps. Opening or saving the .mote scene keeps the original textures.")

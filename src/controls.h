@@ -357,9 +357,10 @@ inline NSDictionary *controls() {
             @{@"properties":@{@"materials":@{@"contains":@{@"required":@[@"emission"]}}}}];
         schema[@"not"]=@{@"required":@[@"light",@"lights"]};
         NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432,@"max_scene_bytes":@(snapshotBytes)} mutableCopy];
+        result[@"usd_export_formats"]=@[@"usda",@"usdc"];
         result[@"export_scene"]=@{
-            @"format":@{@"type":@"string",@"enum":@[@"usda",@"usdc"],@"default":@"usda",
-                        @"description":@"Readable USD text or binary crate in a new scene folder."},
+            @"format":@{@"type":@"string",@"enum":@[@"glb",@"gltf"],@"default":@"glb",
+                        @"description":@"GLB or glTF with a binary buffer. USDA and USDC require a USD helper."},
             @"dry_run":@{@"type":@"boolean",@"default":@YES,@"description":@"Inspect the export plan without publishing files."},
             @"allow_lossy":@{@"type":@"boolean",@"default":@NO,@"description":@"Accept listed approximations. Blocked features still prevent export."},
             @"time":time};

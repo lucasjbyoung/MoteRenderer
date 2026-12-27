@@ -2664,3 +2664,31 @@ The extracted build also passed the main window suite, Print document event, exc
 ### Preview 28 Air feedback
 
 27 December 2026 · 8 GiB M2 MacBook Air. The tester confirmed that the numbered Finder action and **Open in Mote** now work for the requested Spiral.ply and Spiral.stl checks with Mote running and closed. No new timings were reported.
+
+## Static glTF export
+
+27 December 2026 · Preview 29 · Apple M5 Max, 128 GiB, macOS 27.4 (26D5036g), Xcode 27.3, Apple Clang 21 C++17 with `-O2 -ffp-contract=off`, Swift 6.4.4 in Swift 5 mode, Python 3.13.12. See the [writer](DESIGN.md#static-gltf-delivery), [format limits](INTERFACES.md#gltf-scene-export) and [Mac check](MAC.md#gltf-export-check). No new library. The separate portable build targets arm64 macOS 15.0 with OpenEXR and layered materials disabled. Tests ran on the development Mac.
+
+### Export measurements
+
+`python3 bench/gltf_export.py --mapped /path/to/Print.mote` and again with `--cli /path/to/portable-build/mote-render`. Each entry is the median of five fresh processes in milliseconds, including loading, conversion, the staged native read and publication into a new folder. The independent Assimp 6.0.6 read ran separately. Other checks were running during these measurements. They are indicative timings for these fixtures only.
+
+| Scene | Format | Files | Total bytes | Development ms | Portable ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Studio | GLB | 1 | 1,900 | 15.37 | 9.68 |
+| Studio | glTF | 2 | 1,889 | 15.22 | 10.76 |
+| Grid | GLB | 1 | 594,464 | 40.02 | 33.14 |
+| Grid | glTF | 2 | 594,454 | 41.54 | 33.50 |
+| Print | GLB | 1 | 3,140 | 19.82 | 11.38 |
+| Print | glTF | 5 | 2,924 | 20.29 | 10.66 |
+
+Studio and Print have eight triangles in two meshes. Grid shares a 128 × 128 quad grid triangulated into 32,768 faces across eight placements, four mirrored. All five writes of each case matched byte for byte. Assimp read the expected faces, meshes, camera and embedded image counts with no lights. An isolated factory, offline Blender 5.3.1 (6dba84d904e6) background session opened both Print copies. Checked the camera position and clip range, two meshes of two and six faces, one floor UV chart, three 2 × 2 images, sRGB colour, two non-colour maps, normal node and linked Principled inputs. World vertices, UVs, decoded images and camera angle agreed between encodings. External shading remains unverified.
+
+### Regression and delivery checks
+
+- `python3 tests/interfaces.py --gltf-export` exercised default and explicit formats, strict refusal, invalid options, existing and dangling destinations, shear rejection, fractional playhead, shared mirrored placements, seam splitting, GLB boundaries and PNG rows. The [independent decoder](../tests/gltf_export.py) checked blue-to-green roughness packing, flipped normal green, normal strength, colour tint and texture filtering. The 480-placement MCP case required multiple pages. Verified edited revision readback and exact MCP bytes for both mapped exports. Repeated without a USD executable in the checkout. The first isolated renderer test lacked the Metal headers. Restoring the source shader directory allowed the full check to pass.
+- Studio at 160 × 120, Metal 8 spp, seed 42. Selected the saved camera and native shading on import. Restored the omitted rectangle light and film size. Both encodings matched the original linear RGBA32F and complete geometry buffers exactly. With the portable CLI, reimported Print at 480 × 360, 32 spp, seed 42 and matched linear RGBA between formats. Mote supplied studio lighting and skipped normals from maps and packed roughness on that build. Do not infer equality to the original textured material.
+- `make -j5 test` passed after correcting a test variable that shadowed the configuration helper. Reviewed the sphere and indexed room PNGs. Independent half EXR readback gave mean 0.147267274 and peak 3.484375 for the sphere and mean 0.333040409 and peak 10 for the room. Room, thin lens and fog relative linear L2 were 1.04e−6, 3.0e−7 and 4.0e−7. `make test-cli-usd`, `make -j4 test-record` and `make test-viewer` passed with upstream OpenUSD 26.05. Retained the original USD export controls and checked emitted Metal commands.
+- `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide`, `python3 tests/mac_app.py`, `--usd-export`, `--gltf-export`, Finder activation, handoff and inspection passed. The Print menu check cleared consent on format changes, preserved the open document and finished render, moved both copies and compared every byte with CLI output. Repeated the new check on the signed and extracted app. The native save panel and Air UI need a manual check. Reeds and Meridian Motion report unsupported non-triangle geometry.
+- `make guide` produced a 41-page PDF. Checked the rendered pages, new Print chapter, outlines, page links, text bounds and matching bundled copy. MCP 0.20.0 and the two rebuilt source launchers passed `python3 tests/agent_setup.py`, including actual GLB and glTF registration and Metal output. All 25 local site tests passed. Verified search for Scene.bin, keyboard navigation, all 25 screenshots and deep links at 1,400, 390 and 320 px.
+- Apple accepted the private Developer ID build in 42.87 s with zero issues. Stapling and extraction passed. Mote-Air-29.zip contains 47,833,195 bytes with SHA-256 `19536fa9b38b87037440ebff9054e65ebd9c62848c248145201124f6776c1c38`.

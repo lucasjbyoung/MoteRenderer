@@ -1,6 +1,6 @@
 # Mote User Guide
 
-27 December 2026 | Preview 28 | Apple silicon
+27 December 2026 | Preview 29 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -195,10 +195,21 @@ When comparing performance, keep the scene, device, resolution and render settin
 Choose **File → Export USD Scene** in a USD build. The copy includes current edits before rendering. In Explore, choose **Use View** first.
 
 1. Choose **USDA** for text or **USDC** for binary. Both export one frame. Check the counts and warnings. Fog and hair block export.
-2. Opening **Print.mote** keeps its textures intact. Only USD export asks to round them to 8-bit PNG. Tick **Accept the listed changes for this USD copy** to enable **Export Folder**.
+2. Opening **Print.mote** keeps its textures intact. USD export asks to round them to 8-bit PNG. Tick **Accept the listed changes for this USD copy** to enable **Export Folder**.
 3. Name a new folder. Keep **Scene.usda** or **Scene.usdc** beside its PNGs. Move the folder and reopen the layer with **Open with OpenUSD**.
 
 > Save a .mote master for animation and further edits. With a USD helper, ask your agent to preflight with **mote_export_scene** and retrieve each file with **mote_export_file**.
+
+## Export GLB or glTF
+<!-- gltf-export | Output | GLTFExport | Print has two meshes and three maps. Review the lighting and UV changes before exporting. -->
+
+Choose **File → Export glTF Scene** to share the current frame. Save a .mote master first if you want to keep editing.
+
+1. Choose **GLB** for one file with embedded maps. Choose **glTF** for editable JSON, a binary buffer and separate PNG maps. Both use metres.
+2. Review the warnings. Lights and sky stay in Mote. Only one UV set travels with each mesh. Tick **Accept the listed changes** and choose **Export Folder**. Give it a new name.
+3. Share **Scene.glb** alone or keep **Scene.gltf**, **Scene.bin** and all maps together. Reopen the copy with the camera view. Expect different lighting. Mote skips normal maps on import.
+
+> Ask an agent to preflight **mote_export_scene** with **format** set to **glb** or **gltf**. After approval, retrieve every file with **mote_export_file**.
 
 ## Reuse a preset in automation
 <!-- automation | Pipeline | Plume | Plume is an original Mote scene that can be rendered in the app or from a saved snapshot. -->
@@ -258,9 +269,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 28 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 29 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 28**. If missing, enable it in **Customise**. Check for **Preview 28** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 29**. If missing, enable it in **Customise**. Check for **Preview 29** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -303,7 +314,7 @@ A desktop extension (.mcpb) can fill in the launch command for you. Use one of t
 
 ### Share one scene
 
-[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.obj**, **.ply**, **.stl**, **.abc**, **.usd**, **.usda**, **.usdc** or **.usdz** file. Build **make alembic** for ABC or **make build/mote-render-usd** for USD with the SDK. Reconnect after changes. Launch manually for snapshots over 8 MiB.
+[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.glb**, **.gltf**, **.obj**, **.ply**, **.stl**, **.abc**, **.usd**, **.usda**, **.usdc** or **.usdz** file. Build **make alembic** for ABC or **make build/mote-render-usd** for USD with the SDK. Reconnect after changes. Launch manually for snapshots over 8 MiB.
 
 ### Install in Claude Desktop
 
@@ -580,7 +591,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 28. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 29. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

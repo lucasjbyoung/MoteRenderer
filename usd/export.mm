@@ -1,16 +1,12 @@
 // One evaluated frame. This target alone depends on the upstream USD SDK.
 #import <Foundation/Foundation.h>
 #include <pxr/usd/sdf/layer.h>
-#include <arpa/inet.h>
+#include "../src/scene_export.h"
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <set>
 #include <sstream>
-#include <zlib.h>
-#include "../src/scene.h"
-#include "../src/animation.h"
-#include "../src/render_options.h"
 
 namespace mote {
 Snapshot loadStage(const char *);
@@ -108,41 +104,10 @@ struct Writer {
     void texture(uint id,const fs::path &dir) {
         auto &atlas=s.surfaces.atlas;
         auto &im=atlas.images.at(id);
-        auto start=atlas.offsets.at(im.start);
-        std::vector<uint8_t> raw;
-        bool rounded=false;
-        for (uint row=im.height;row>0;--row) {
-            raw.push_back(0);
-            for (uint x=0;x<im.width;++x) {
-                auto p=atlas.pixels.at(start+(row-1)*im.width+x);
-                for (int c=0;c<3;++c) {
-                    float v=p[c];
-                    if (im.role==SRGB) v=v<=.0031308f?12.92f*v:1.055f*std::pow(v,1/2.4f)-.055f;
-                    auto b=uint8_t(std::lround(255*std::clamp(v,0.f,1.f)));
-                    raw.push_back(b);
-                    float decoded=im.role==SRGB?decodeSrgb(b/255.f):b/255.f;
-                    rounded|=std::abs(decoded-p[c])>1.e-6f;
-                }
-            }
-        }
-        if (rounded) losses.insert("Texture samples are rounded to 8-bit PNG.");
+        auto bytes=delivery::png(atlas,im,im.role==SRGB,!dir.empty(),losses,[](float3 p){return p;});
         if (dir.empty()) return;
         std::ofstream out(dir/imageName(id),std::ios::binary);
-        out.write("\x89PNG\r\n\x1a\n",8);
-        auto word=[&](uint n){ uint be=htonl(n);out.write((const char *)&be,4); };
-        auto chunk=[&](const char *type,const uint8_t *data,size_t size) {
-            word(uint(size));out.write(type,4);
-            auto crc=crc32(0,(const Bytef *)type,4);
-            if (size) {out.write((const char *)data,size);crc=crc32(crc,data,uInt(size));}
-            word(uint(crc));
-        };
-        uint header[]={htonl(im.width),htonl(im.height),htonl(0x08020000),0};
-        chunk("IHDR",(const uint8_t *)header,13);
-        uLongf size=compressBound(raw.size());
-        std::vector<uint8_t> compressed(size);
-        check(compress(compressed.data(),&size,raw.data(),raw.size())==Z_OK,"Cannot compress texture");
-        chunk("IDAT",compressed.data(),size);
-        chunk("IEND",nullptr,0);
+        out.write(bytes.data(),bytes.size());
         out.close();
         check(bool(out),"Cannot write USD texture");
     }
@@ -278,74 +243,24 @@ struct Writer {
         // Author both encodings through the same pinned USD layer library.
         auto layer=pxr::SdfLayer::CreateAnonymous("scene.usda");
         check(layer && layer->ImportFromString(text.str()),"OpenUSD rejected the generated layer");
-        auto dest=fs::absolute(folder);
-        check(!dest.filename().empty() && dest.filename()!="." && dest.filename()!=".." &&
-              fs::is_directory(dest.parent_path()) && !fs::exists(fs::symlink_status(dest)),
-              "Choose a new export folder in an existing directory");
-        string temp=(dest.parent_path()/".mote-usd-XXXXXX").string();
-        check(mkdtemp(temp.data())!=nullptr,"Cannot stage the export in this directory");
-        struct Cleanup {
-            fs::path dir;
-            ~Cleanup() { if (!dir.empty()) {std::error_code ec; fs::remove_all(dir,ec);} }
-        } cleanup{temp};
-        auto root=fs::path(temp)/file;
-        for (auto id:images) texture(id,temp);
-        check(layer->Export(root.string()) && fs::file_size(root)<=layerLimit,"USD layer failed or exceeds 128 MiB");
-        auto replay=loadStage(root.c_str());
-        check(replay.geometry.instances.size()==visible && replay.lights.size()==s.lights.size() &&
-              replay.settings.width==s.settings.width && replay.settings.height==s.settings.height,
-              "Export verification failed for placements, lighting or resolution");
-        check(renamex_np(temp.c_str(),dest.c_str(),RENAME_EXCL)==0,"Cannot publish export. Choose a new folder.");
-        cleanup.dir.clear();
+        delivery::stage(folder,[&](const fs::path &temp) {
+            auto root=fs::path(temp)/file;
+            for (auto id:images) texture(id,temp);
+            check(layer->Export(root.string()) && fs::file_size(root)<=layerLimit,"USD layer failed or exceeds 128 MiB");
+            auto replay=loadStage(root.c_str());
+            check(replay.geometry.instances.size()==visible && replay.lights.size()==s.lights.size() &&
+                  replay.settings.width==s.settings.width && replay.settings.height==s.settings.height,
+                  "Export verification failed for placements, lighting or resolution");
+        });
     }
 };
-NSArray *strings(const std::set<string> &items) {
-    auto result=[NSMutableArray array];
-    for (auto &s:items) [result addObject:[NSString stringWithUTF8String:s.c_str()]];
-    return result;
-}
 }
 
-int exportStage(int argc,const char *const *argv) {
-    check(argc>=3,"Expected export-scene SHOT.mote");
-    string format="usda";
-    fs::path folder;
-    NSNumber *frame=nil;
-    bool allow=false;
-    std::set<string> seen;
-    for (int i=3;i<argc;++i) {
-        string key=argv[i];
-        check(seen.insert(key).second,"Duplicate export option");
-        if (key=="--allow-lossy") {allow=true;continue;}
-        check(++i<argc && *argv[i],"Missing export option value");
-        if (key=="--format") format=argv[i];
-        else if (key=="--output") folder=argv[i];
-        else if (key=="--time") {
-            char *end=nullptr;
-            double value=std::strtod(argv[i],&end);
-            check(end!=argv[i] && !*end && std::isfinite(value),"Invalid frame");
-            frame=@(value);
-        } else throw std::runtime_error("Unknown export option");
-    }
+int exportStage(delivery::Request &request,const char *path) {
+    auto &[format,folder,frame,allow]=request;
     check(format=="usda" || format=="usdc","Choose usda or usdc");
-    auto file=fs::path(argv[2]);
-    check(file.extension()==".mote" && fs::is_regular_file(file) && fs::file_size(file)<=snapshotBytes,
-          "Expected a .mote file up to 256 MiB");
-    NSData *bytes=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[2]]];
-    check(bytes && bytes.length<=snapshotBytes,"Cannot read input scene");
-    NSDictionary *doc=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
-    check([doc isKindOfClass:NSDictionary.class],"Invalid .mote document");
-    Snapshot scene;
-    if (doc[@"animation"]) {
-        shot::Clip clip(doc);
-        if (!frame) frame=@(clip.time);
-        scene=clip.pose(frame.doubleValue);
-    } else {
-        check(!frame,"--time requires an animated scene");
-        scene=decodeSnapshot(doc);
-    }
-    NSDictionary *defaults=controls()[@"render"];
-    configureRender(scene,@{@"depth":defaults[@"depth"][@"default"],@"roulette":defaults[@"roulette"][@"default"]});
+    auto scene=request.evaluate(request.read(path));
+    using delivery::strings;
     Writer writer(scene);
     if (frame) writer.notes.insert("Only the selected pose is exported. Animation and shutter samples are excluded.");
     bool ok=writer.blocked.empty() && (allow || writer.losses.empty());

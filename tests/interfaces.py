@@ -1264,11 +1264,14 @@ def mcp():
             assert c.send("ping") == {}
             tools = {t["name"]:t for t in c.send("tools/list")["tools"]}
             available = (ROOT/"build/mote-render-usd").is_file() or (ROOT/"build/portable/Mote.app/Contents/MacOS/mote-render-usd").is_file()
-            assert len(tools) == 16+int("mote_materialx" in tools)+2*available
-            for tool in ("mote_export_scene","mote_export_file"):
-                assert (tool in tools) == available
+            assert len(tools) == 18+int("mote_materialx" in tools)
+            assert {"mote_export_scene","mote_export_file"} <= tools.keys()
+            export = c.call("describe",section="export_scene")["export_scene"]
+            expected = json.loads(command("schema"))["export_scene"]
+            assert expected["format"]["enum"] == ["glb","gltf"] and expected["format"]["default"] == "glb"
             if available:
-                assert c.call("describe",section="export_scene")["export_scene"] == json.loads(command("schema"))["export_scene"]
+                expected["format"].update(default="usda", enum=["usda","usdc","glb","gltf"])
+            assert export == expected
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
             assert "mote_finish" not in tools
@@ -1347,6 +1350,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         import wavefront
         wavefront.exercise(work/"wavefront",command)
         if "--large-obj" in sys.argv:
+            sys.exit(0)
+    if "--gltf-export" in sys.argv or len(sys.argv)==1:
+        import gltf_export
+        gltf_export.exercise(work/"gltf-export",command)
+        if "--gltf-export" in sys.argv:
             sys.exit(0)
     if "--polygons" in sys.argv or len(sys.argv)==1:
         import polygon_import

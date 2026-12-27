@@ -1,5 +1,13 @@
 # Technical decisions · 2026-12-27
 
+## Static glTF delivery
+
+Use one [native writer](../src/gltf_export.h) for the Swift bridge and CLI. The agent calls the CLI with a frozen revision. Share the [argument validation, pose evaluation, PNG encoding and exclusive publication](../src/scene_export.h) with the USD helper. Keep SDK code in that process. The sheet freezes edits and resets consent on format changes. No write occurs during preflight.
+
+Follow [glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html). Allocate mesh and material indices in first-use order. Share geometry for each mesh and material pair. A vertex key combines position, normal and selected UV indices so seams survive. Emit little-endian scalar streams with four-byte aligned views and explicit position bounds. Keep signed scales on nodes, reject shear and transform the UV origin once. For GLB, embed images and pad JSON with spaces and binary with zeroes. Separate glTF uses generated relative names.
+
+Material colour remains a linear multiplier. Convert atlas colour to sRGB, preserve raw data for normals and roughness, invert negative green when needed and copy the selected roughness channel to green. A blue channel of one leaves the metallic factor unchanged. Reopen the staged file with the native camera and material reader. Check placement, mesh, triangle, camera, material and colour map delivery before publishing. The [pixel comparison](RESULTS.md#static-gltf-export) restores the known light and film dimensions. It cannot establish shading parity in another renderer.
+
 ## Portable interchange boundary
 
 Keep OpenUSD outside the app address space. The portable target uses the same UsdImaging translation and v1 snapshot writer as the standalone CLI. The two entry points are `snapshot` and `export-scene`. Resolve the explicitly indexed schema data relative to the executable. Bind each non-system load command to a sibling in Frameworks and remove build-machine runpaths. The app supplies a temporary working directory and a clean environment. No host SDK paths cross this boundary. Treat stages as trusted because composition follows assets and a root-size check does not bound the composed scene.
