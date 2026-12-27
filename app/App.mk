@@ -23,9 +23,10 @@ build/app/Mote: $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 	mv build/app/link/Mote $@
 
 # Enable explicitly for Finder checks. Sparkle rehearsals use their own ID.
-build/app/Inspect: app/action/Controller.swift app/SceneInspection.swift $(APP_OBJ) app/Bridge.h app/App.mk
+INSPECT_SWIFT = app/SceneInspection.swift app/action/Controller.swift app/action/Handoff.swift
+build/app/Inspect: $(INSPECT_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 	mkdir -p build/app/link
-	swiftc $(APP_TARGET) -swift-version 5 -O -application-extension -parse-as-library -whole-module-optimization -import-objc-header app/Bridge.h app/SceneInspection.swift app/action/Controller.swift $(APP_OBJ) -Xlinker -e -Xlinker _NSExtensionMain -lc++ $(LIBS) -o build/app/link/Inspect
+	swiftc $(APP_TARGET) -swift-version 5 -O -application-extension -parse-as-library -whole-module-optimization -import-objc-header app/Bridge.h $(INSPECT_SWIFT) $(APP_OBJ) -Xlinker -e -Xlinker _NSExtensionMain -lc++ $(LIBS) -o build/app/link/Inspect
 	mv build/app/link/Inspect $@
 
 ifeq ($(WITH_FINDER),1)

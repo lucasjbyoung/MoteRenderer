@@ -53,20 +53,13 @@ final class MoteSceneActionController: NSViewController {
 
     private func open(_ url: URL) {
         guard !opening, !state.closed else { return }
-        let parent = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        guard parent.pathExtension == "app", let identifier = Bundle(url:parent)?.bundleIdentifier,
-              Bundle.main.bundleIdentifier == identifier+".Inspect" else {
-            state.message = "Open the containing Mote app and choose File → Open Scene."
-            return
-        }
         opening = true
-        NSWorkspace.shared.open([url],withApplicationAt:parent,configuration:.init()) { [weak self] _,error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.opening = false
-                if let error { self.state.message = error.localizedDescription }
-                else { self.finish() }
-            }
+        InspectionHandoff.open(url,action:Bundle.main.bundleURL,
+                               identifier:Bundle.main.bundleIdentifier ?? "") { [weak self] error in
+            guard let self, !self.state.closed else { return }
+            self.opening = false
+            if let error { self.state.message = error }
+            else { self.finish() }
         }
     }
 

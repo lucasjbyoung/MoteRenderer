@@ -12,9 +12,6 @@ ENTITLEMENTS = ROOT/"app/action/Inspect.entitlements"
 def activation():
     source = plistlib.loads((ROOT/"app/Info.plist").read_bytes())
     identifiers = {item for doc in source["CFBundleDocumentTypes"] for item in doc["LSItemContentTypes"]}
-    # Alternate identifiers observed for these extensions. Check the actual file
-    # again on receipt. Do not add these to the host app's document declarations.
-    identifiers.update(("com.bambulab.fbx","com.bambulab.gltf","com.bambulab.glb"))
     tests = " OR ".join("ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO '"+item+"'"
                         for item in sorted(identifiers))
     return ("extensionItems.@count == 1 AND SUBQUERY(extensionItems, $item, "

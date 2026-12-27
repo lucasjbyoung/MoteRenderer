@@ -1411,8 +1411,10 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
             if CommandLine.arguments.contains("--alembic") || CommandLine.arguments.contains("--polygon")
                 || CommandLine.arguments.contains("--package") || CommandLine.arguments.contains("--inspect")
+                || CommandLine.arguments.contains("--finder-handoff")
                 || CommandLine.arguments.contains("--wavefront") || CommandLine.arguments.contains("--flag") {
                 if CommandLine.arguments.contains("--polygon") { try await checkPolygon() }
+                else if CommandLine.arguments.contains("--finder-handoff") { try await checkHandoff() }
                 else if CommandLine.arguments.contains("--inspect") { try await checkInspection() }
                 else if CommandLine.arguments.contains("--package") { try await checkPackage() }
                 else if CommandLine.arguments.contains("--wavefront") { try await checkWavefront() }

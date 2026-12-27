@@ -27,13 +27,13 @@
             <key>CFBundleTypeName</key><string>Binary glTF</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
-            <key>LSItemContentTypes</key><array><string>org.khronos.glb</string></array>
+            <key>LSItemContentTypes</key><array><string>org.khronos.glb</string><string>com.bambulab.glb</string></array>
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>glTF</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
-            <key>LSItemContentTypes</key><array><string>org.khronos.gltf</string></array>
+            <key>LSItemContentTypes</key><array><string>org.khronos.gltf</string><string>com.bambulab.gltf</string></array>
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>Wavefront OBJ</string>
@@ -51,7 +51,7 @@
             <key>CFBundleTypeName</key><string>FBX</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
-            <key>LSItemContentTypes</key><array><string>com.autodesk.mac.fbx</string></array>
+            <key>LSItemContentTypes</key><array><string>com.autodesk.mac.fbx</string><string>com.bambulab.fbx</string></array>
         </dict>
         <dict>
             <key>CFBundleTypeName</key><string>Alembic</string>

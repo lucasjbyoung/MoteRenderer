@@ -16,7 +16,11 @@ for key in ["CFBundleVersion","CFBundleShortVersionString"] {
 }
 if host.hasSuffix(".PrivateAir") {
     let types = parent["CFBundleDocumentTypes"] as! [[String:Any]]
-    precondition(types.count == 1 && types[0]["LSItemContentTypes"] as! [String] == ["com.moterenderer.scene"])
+    precondition(types.count == 14 && types[0]["LSItemContentTypes"] as! [String] == ["com.moterenderer.scene"])
+    precondition(types[0]["LSHandlerRank"] as? String == "Owner")
+    precondition(types.dropFirst().allSatisfy {
+        $0["LSHandlerRank"] as? String == "None" && $0["CFBundleTypeRole"] as? String == "Viewer"
+    })
 }
 let spec = child["NSExtension"] as! [String:Any]
 precondition(spec["NSExtensionPointIdentifier"] as! String == "com.apple.ui-services")
@@ -46,8 +50,10 @@ func matches(_ items:[[String]]) -> Bool {
 let scene = "com.moterenderer.scene"
 let catalogue = try dictionary(URL(fileURLWithPath:"app/Info.plist"))["CFBundleDocumentTypes"] as! [[String:Any]]
 let supported = catalogue.flatMap { $0["LSItemContentTypes"] as! [String] }
-precondition(supported.count == 14)
-for identifier in supported + ["com.bambulab.fbx","com.bambulab.gltf","com.bambulab.glb"] {
+let receiving = parent["CFBundleDocumentTypes"] as! [[String:Any]]
+precondition(catalogue.count == 14 && Set(supported).count == 17)
+precondition(Set(supported) == Set(receiving.flatMap { $0["LSItemContentTypes"] as! [String] }))
+for identifier in supported {
     precondition(matches([[identifier]]),identifier)
 }
 for unrelated in ["public.file-url","public.folder","public.png","public.json","public.plain-text","public.data"] {

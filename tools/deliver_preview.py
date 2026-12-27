@@ -62,12 +62,19 @@ def scene_registration(info):
     return docs[0], types[0]
 
 
+def private_viewers():
+    # A sandboxed sender can only open types the receiver accepts. Rank None
+    # allows an explicit handoff without competing for the default handler.
+    source = plistlib.loads((ROOT/"app/Info.plist").read_bytes())
+    return [dict(item, LSHandlerRank="None") for item in source["CFBundleDocumentTypes"]
+            if item["CFBundleTypeRole"] == "Viewer"]
+
+
 def prepare_scene_registration(info):
-    """Use on the unsigned private Air copy only, before signing."""
+    """Use on the original unsigned private Air copy, before signing."""
     doc, scene = scene_registration(info)
-    info["CFBundleDocumentTypes"] = [dict(doc, LSHandlerRank="Owner")]
+    info["CFBundleDocumentTypes"] = [dict(doc, LSHandlerRank="Owner"), *private_viewers()]
     info["UTExportedTypeDeclarations"] = [scene]
-    info.pop("UTImportedTypeDeclarations", None)
 
 
 def verify(archive, folder):
@@ -82,6 +89,8 @@ def verify(archive, folder):
     doc, _ = scene_registration(info)
     if doc.get("LSHandlerRank") != "Owner":
         raise ValueError("Private preview must declare its native .mote document rank")
+    if info["CFBundleDocumentTypes"] != [doc, *private_viewers()]:
+        raise ValueError("Private preview must accept the Finder viewer types at rank None")
     run("codesign", "--verify", "--deep", "--strict", app)
     run("xcrun", "stapler", "validate", app)
     if "Notarized Developer ID" not in run("spctl", "--assess", "--type", "execute", "-vv", app):

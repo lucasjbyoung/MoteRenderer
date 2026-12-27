@@ -39,12 +39,16 @@ class TaildropTests(unittest.TestCase):
     def test_native_registration(self):
         source = Path(__file__).resolve().parents[1] / "app/Info.plist"
         settings = plistlib.loads(source.read_bytes())
+        imports = settings["UTImportedTypeDeclarations"].copy()
+        viewers = [dict(item, LSHandlerRank="None") for item in settings["CFBundleDocumentTypes"]
+                   if item["CFBundleTypeRole"] == "Viewer"]
         delivery.prepare_scene_registration(settings)
         doc, scene = delivery.scene_registration(settings)
         self.assertEqual(doc["LSHandlerRank"], "Owner")
-        self.assertEqual(settings["CFBundleDocumentTypes"], [doc])
+        self.assertEqual(len(viewers), 13)
+        self.assertEqual(settings["CFBundleDocumentTypes"], [doc, *viewers])
         self.assertEqual(settings["UTExportedTypeDeclarations"], [scene])
-        self.assertNotIn("UTImportedTypeDeclarations", settings)
+        self.assertEqual(settings["UTImportedTypeDeclarations"], imports)
         for key in ("CFBundleDocumentTypes", "UTExportedTypeDeclarations"):
             for values in ([], settings[key] * 2):
                 with self.assertRaisesRegex(ValueError, "Finder"):
@@ -71,6 +75,12 @@ class TaildropTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "rank"):
                 delivery.verify("mock.zip", extracted)
             delivery.prepare_scene_registration(settings)
+            for wrong in [settings["CFBundleDocumentTypes"][:1],
+                          [settings["CFBundleDocumentTypes"][0],dict(settings["CFBundleDocumentTypes"][1],
+                                                                     LSHandlerRank="Owner")]]:
+                info.write_bytes(plistlib.dumps(dict(settings, CFBundleDocumentTypes=wrong)))
+                with self.assertRaisesRegex(ValueError, "Finder viewer"):
+                    delivery.verify("mock.zip", extracted)
             info.write_bytes(plistlib.dumps(settings))
             run.return_value = "accepted"
             with self.assertRaisesRegex(ValueError, "Gatekeeper"):

@@ -98,11 +98,12 @@ Use the [separate SDK and relocation tests](USD.md#portable-stage-reader). On a 
 
 ## Finder Quick Action
 
-Preview 26 includes a sandboxed [Action extension](https://developer.apple.com/documentation/appkit/app-extensions) with one [Finder Quick Action](https://support.apple.com/guide/mac-help/perform-quick-actions-in-the-finder-on-mac-mchl97ff9142/mac). The File menu route is compiled into the app regardless of the build flag. Enable the extension explicitly when building a local candidate. Keep separate product identifiers for development, private testing and the updater rehearsal.
+Preview 27 includes a sandboxed [Action extension](https://developer.apple.com/documentation/appkit/app-extensions) with one [Finder Quick Action](https://support.apple.com/guide/mac-help/perform-quick-actions-in-the-finder-on-mac-mchl97ff9142/mac). The File menu route is compiled into the app regardless of the build flag. Enable the extension explicitly when building a local candidate. Keep separate product identifiers for development, private testing and the updater rehearsal.
 
 ```sh
 make -j4 WITH_FINDER=1 app
 swift tests/finder_action.swift build/Mote.app
+BLENDER=/unavailable python3 tests/finder_handoff.py build/Mote.app
 python3 tests/mac_app.py --inspect "/path/to/Mosaic Study.mote"
 ```
 
@@ -110,11 +111,13 @@ The app test uses the 800 × 600 Mosaic snapshot from [the package fixture](USD.
 
 [Assemble](../tools/finder_action.py) the viewer under Contents/PlugIns. When changing the private parent identifier or version call `tools.finder_action.configure(app)` **after** writing the parent metadata. This regenerates the child identifier with the .Inspect suffix and synchronises both versions. Sign the action with [its entitlements](../app/action/Inspect.entitlements), hardened runtime and the same identity as the parent before signing the enclosing bundle. Retain the [native document registration](#finder-document-check) separately. The action does not need a Finder Sync entitlement, a writable folder or an App Group.
 
+**Document handoff.** Repeat [the handoff test](../tests/finder_handoff.py) with the extracted app path. Run on a desktop with other Mote copies closed. The test signs an isolated [sender](../tests/finder_sender.swift) locally with the action’s read-only entitlements, starts the specified Mote with Studio and passes Spiral PLY and STL files through the production [handoff code](../app/action/Handoff.swift). Check actual file arrival, native import sheet, reader, dimensions, cancellation and preserved Studio frame. A Launch Services callback alone cannot establish successful import. The test supplies the action URL and identifier from the package and uses two files inside the sender. Only the desktop test exercises the actual Finder provider and its security scope.
+
 **Desktop test.** Launch the signed app, check About Mote, then Control-click one Mosaic Study.mote file in Finder. Check **Quick Actions → Inspect in Mote**. If missing, inspect the customisation list without changing the user’s choices. Check the preview, stop, repeat, Done and an Open in Mote request for Spiral.ply. Test with the app both running and closed. Confirm a dirty scene is protected. Check aliases, several selected files and mixed types. Verify that the action did not write adjacent files or change the source. The File menu uses the same sheet and engine but cannot verify the Finder host, sandbox access or extension discovery.
 
 ## Finder document check
 
-When preparing the private Air copy, call `tools.deliver_preview.prepare_scene_registration(info)` on the original plist before writing the private identifier and signing. This keeps the `com.moterenderer.scene` editor and exported `mote` extension. The [handler rank](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html) describes the app as the creator of its own format. Do not reuse the plist stripping step from the isolated Sparkle rehearsal.
+When preparing the private Air copy, call `tools.deliver_preview.prepare_scene_registration(info)` on the original plist before writing the private identifier and signing. This keeps the `com.moterenderer.scene` editor and exported `mote` extension. The [handler rank](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html) describes the app as the creator of its own format. Preview 27 also keeps imported type descriptions and 13 Viewer declarations at [rank None](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundledocumenttypes/lshandlerrank). Verify that every identifier in the action catalogue has a receiver. The action looks up [all copies of the app](https://developer.apple.com/documentation/appkit/nsworkspace/urlsforapplications%28withbundleidentifier%3A%29), matches its enclosing path and disables [running app substitution](https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration/allowsrunningapplicationsubstitution). Do not reuse the plist stripping step from the isolated Sparkle rehearsal.
 
 ```sh
 python3 tests/deliver_preview.py

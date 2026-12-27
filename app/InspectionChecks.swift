@@ -1,6 +1,25 @@
 import AppKit
 
 extension AppChecks {
+    // Wait for actual Launch Services document events from a sandboxed sender.
+    func checkHandoff() async throws {
+        let first = try await finished("Studio")
+        for ext in ["ply","stl"] {
+            let path = folder.appendingPathComponent("Sender.app/Contents/Resources/Spiral #1."+ext)
+            try Data().write(to:folder.appendingPathComponent("ready-"+ext))
+            try await wait("Receiving "+ext) { self.model.importer != nil }
+            guard let session = model.importer, session.nativePolygon else { throw AppError("Expected mesh sheet") }
+            try require(session.url.standardizedFileURL.path == path.standardizedFileURL.path,"Wrong file")
+            try await wait("Mesh sheet") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
+            try require(session.error == nil && session.dimensions?[1] == 0.12 &&
+                        session.converted?.report["reader"] as? String == ext.uppercased(),"Wrong mesh preview")
+            model.importer = nil
+            try await wait("Cancel mesh") { self.app.window.attachedSheet == nil }
+            try require(model.completed?.image === first && !model.modified,"Cancel changed Studio")
+            print("Sandbox handoff",ext,"import and cancel PASS")
+        }
+    }
+
     func checkInspection() async throws {
         let first = try await finished("Studio")
         try require(Set(InspectionFile.formats.keys) == Set(Workspace.sceneExtensions),"Inspection format drift")
