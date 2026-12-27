@@ -10,11 +10,16 @@ let plugin = app.appendingPathComponent("Contents/PlugIns/Inspect.appex/Contents
 let parent = try dictionary(app.appendingPathComponent("Contents/Info.plist"))
 let child = try dictionary(plugin.appendingPathComponent("Info.plist"))
 let host = parent["CFBundleIdentifier"] as! String
-precondition(child["CFBundleIdentifier"] as! String == host+".Inspect")
+let air = host == "com.moterenderer.Mote.PrivateAir"
+let build = parent["CFBundleVersion"] as! String
+let label = air ? "Inspect in Mote "+build : "Inspect in Mote"
+precondition(child["CFBundleIdentifier"] as! String == host+(air ? ".SceneInspector" : ".Inspect"))
+precondition(child["CFBundleDisplayName"] as? String == label && child["CFBundleName"] as? String == label)
 for key in ["CFBundleVersion","CFBundleShortVersionString"] {
     precondition(child[key] as! String == parent[key] as! String)
 }
-if host.hasSuffix(".PrivateAir") {
+if air {
+    precondition(parent["CFBundleShortVersionString"] as? String == "0.1."+build)
     let types = parent["CFBundleDocumentTypes"] as! [[String:Any]]
     precondition(types.count == 14 && types[0]["LSItemContentTypes"] as! [String] == ["com.moterenderer.scene"])
     precondition(types[0]["LSHandlerRank"] as? String == "Owner")
@@ -26,6 +31,8 @@ let spec = child["NSExtension"] as! [String:Any]
 precondition(spec["NSExtensionPointIdentifier"] as! String == "com.apple.ui-services")
 precondition(spec["NSExtensionPrincipalClass"] as! String == "MoteSceneActionController")
 let settings = spec["NSExtensionAttributes"] as! [String:Any]
+precondition(settings["NSExtensionServiceFinderPreviewLabel"] as? String == label)
+print("Verified Finder label",label)
 precondition(settings["NSExtensionServiceAllowsFinderPreviewItem"] as! Bool)
 precondition(settings["NSExtensionServiceRoleType"] as! String == "NSExtensionServiceRoleTypeViewer")
 let rule = NSPredicate(format:settings["NSExtensionActivationRule"] as! String)

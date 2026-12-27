@@ -10,6 +10,10 @@ import AppKit
         let file = Bundle.main.resourceURL!.appendingPathComponent("Spiral #1."+args[3])
         let parent = action.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let other = parent.deletingLastPathComponent().appendingPathComponent("Older.app")
+        let legacy = InspectionIdentity.privateApp + ".Inspect"
+        precondition(InspectionHandoff.parent(of:action,identifier:legacy,registered:[parent]) == nil)
+        precondition(InspectionIdentity.parentID(for:InspectionIdentity.privateAction) == InspectionIdentity.privateApp)
+        precondition(InspectionIdentity.parentID(for:"com.moterenderer.Mote.Inspect") == "com.moterenderer.Mote")
         precondition(InspectionHandoff.parent(of:action,identifier:identifier,registered:[other]) == nil)
         precondition(InspectionHandoff.parent(of:action,identifier:identifier,registered:[other,parent]) == parent)
         precondition(InspectionHandoff.parent(of:action,identifier:"wrong",registered:[parent]) == nil)

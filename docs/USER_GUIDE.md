@@ -1,6 +1,6 @@
 # Mote User Guide
 
-27 December 2026 | Preview 27 | Apple silicon
+27 December 2026 | Preview 28 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -258,13 +258,13 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Preview a model without replacing your work. Quit older copies and launch Preview 27 once before using the Finder action.
+Launch Preview 28 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. In Finder, Control-click one trusted file and choose **Quick Actions → Inspect in Mote**. If it’s missing, check **Quick Actions → Customise** or use **File → Inspect Scene** in Mote.
-2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. Check the scene size and materials. **Render Again** repeats the preview. **Stop** cancels a render.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 28**. If missing, enable it in **Customise**. Check for **Preview 28** above the filename.
+2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
-> Inline previews support .mote, PLY and STL up to 8 MiB. Other formats and larger files show details and an open button. Use one original file at a time. The preview never saves an image or changes the source.
+> No badge? Use **File → Inspect Scene** in the current app. Preview .mote, PLY and STL up to 8 MiB. Other files show details and an open button.
 
 ## Connect an AI agent
 <!-- agent-setup | AI agents | reference -->
@@ -580,7 +580,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 27. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 28. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

@@ -1,7 +1,7 @@
 {
-  "docs/USER_GUIDE.md": "f7a38dd611e96faf86b54f8843d5fb2934c9cb2fd4fec88ba024d9328e668a92",
+  "docs/USER_GUIDE.md": "3de6a6e47b9a83cc03c536c309015b4f80f1aa850094cee8c57430954f4c748f",
   "tools/guide.py": "45f934fea91217031f870e4869bbe565e1cb884823a21153c3c20717f3646235",
-  "output/pdf/Mote-User-Guide.pdf": "6512d38f007819cb583f86a5427a2c343bcb053833b7abc5f322fcaeb981b996",
+  "output/pdf/Mote-User-Guide.pdf": "af879afc6fb3cd36ecc7aa927486d9bdf908519990f99e58435cdc46d3b92524",
   "tools/mcp_config.py": "e7479e1be5da940f603aba96fb9896d2d44d29a362923c4fe1a072a4aa11b1f2",
   "tools/mote_mcp.py": "05b44fd979a93a13e4edf8a9f1c45781124efef9422d1bf0d4475486215ba0f0",
   "mcp/Mote-Examples.mcpb": "4631d1d8524a43147f54bb15953b414cffc433161dff43d2f428fb7719d19b60",

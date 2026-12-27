@@ -27,7 +27,8 @@ def check(app, work):
     for ext in ("ply","stl"):
         shutil.copyfile(work/("Spiral."+ext),files/("Spiral #1."+ext))
     subprocess.run(["swiftc","-swift-version","5","-parse-as-library","-application-extension",
-                    ROOT/"app/action/Handoff.swift",ROOT/"tests/finder_sender.swift","-o",binary],check=True)
+                    ROOT/"app/InspectionIdentity.swift",ROOT/"app/action/Handoff.swift",
+                    ROOT/"tests/finder_sender.swift","-o",binary],check=True)
     subprocess.run(["codesign","-fs","-","--entitlements",ROOT/"app/action/Inspect.entitlements",sender],check=True)
     out, err = work/"stdout",work/"stderr"
     args = ["/usr/bin/open","-n","-W","-a",app,"--stdout",out,"--stderr",err,

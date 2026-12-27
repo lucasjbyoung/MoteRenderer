@@ -207,7 +207,14 @@ struct InspectionView: View {
                 Image(systemName:"viewfinder.circle.fill")
                     .font(.system(size:28)).foregroundStyle(lilac)
                 VStack(alignment:.leading,spacing:3) {
-                    Text("MOTE   /   INSPECT").font(.system(size:10,weight:.semibold)).tracking(1.2).foregroundStyle(lilac)
+                    HStack(spacing:9) {
+                        Text("MOTE   /   INSPECT").tracking(1.2).foregroundStyle(lilac)
+                        if let edition = InspectionIdentity.edition(of:.main) {
+                            Text(edition).foregroundStyle(.secondary)
+                                .padding(.horizontal,7).padding(.vertical,2)
+                                .background(.white.opacity(0.07),in:Capsule())
+                        }
+                    }.font(.system(size:10,weight:.semibold)).lineLimit(1).fixedSize()
                     Text(state.file?.url.lastPathComponent ?? "Scene inspection")
                         .font(.system(size:17,weight:.semibold)).lineLimit(1).truncationMode(.middle)
                 }
@@ -230,7 +237,8 @@ struct InspectionView: View {
                         VStack(spacing:12) {
                             Image(systemName:state.message == nil ? "cube.transparent" : "exclamationmark.triangle")
                                 .font(.system(size:42,weight:.light)).foregroundStyle(lilac)
-                            Text(state.file?.previewable == true ? "Ready to preview" : state.file?.format ?? "Mote")
+                            Text(state.message != nil ? "Check the file details" :
+                                 state.file?.previewable == true ? "Ready to preview" : state.file?.format ?? "Mote")
                                 .font(.headline)
                         }
                     }

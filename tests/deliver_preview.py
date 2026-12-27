@@ -57,6 +57,43 @@ class TaildropTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Finder"):
             delivery.scene_registration(settings)
 
+    def test_numbered_finder_action(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder)/"Air.app"
+            plist = app/"Contents/Info.plist"
+            (plist.parent/"PlugIns/Inspect.appex/Contents").mkdir(parents=True)
+            settings = plistlib.loads((delivery.ROOT/"app/Info.plist").read_bytes())
+            plist.write_bytes(plistlib.dumps(settings))
+            plugin = delivery.finder_action.configure(app)
+            child = plugin/"Contents/Info.plist"
+            dev = plistlib.loads(child.read_bytes())
+            self.assertEqual(dev["CFBundleDisplayName"], "Inspect in Mote")
+            for invalid in [27, "28", True]:
+                with self.assertRaises(ValueError):
+                    delivery.prepare_private_preview(settings,invalid)
+            for n in (28,29):
+                delivery.prepare_private_preview(settings,n)
+                plist.write_bytes(plistlib.dumps(settings))
+                with self.assertRaisesRegex(ValueError,"Finder action"):
+                    delivery.verify_action(app,settings)
+                delivery.finder_action.configure(app)
+                delivery.verify_action(app,settings)
+                action = plistlib.loads(child.read_bytes())
+                self.assertEqual(action["CFBundleIdentifier"],"com.moterenderer.Mote.PrivateAir.SceneInspector")
+                self.assertEqual(action["CFBundleShortVersionString"],f"0.1.{n}")
+                self.assertEqual(action["CFBundleDisplayName"],f"Inspect in Mote {n}")
+                for key,value in [("CFBundleIdentifier","com.moterenderer.Mote.PrivateAir.Inspect"),
+                                  ("CFBundleDisplayName","Inspect in Mote"),("CFBundleVersion","26"),
+                                  ("CFBundleShortVersionString","0.1.0")]:
+                    child.write_bytes(plistlib.dumps(dict(action, **{key:value})))
+                    with self.assertRaisesRegex(ValueError,"Finder action"):
+                        delivery.verify_action(app,settings)
+                action["NSExtension"]["NSExtensionAttributes"]["NSExtensionServiceFinderPreviewLabel"] = "Old"
+                child.write_bytes(plistlib.dumps(action))
+                with self.assertRaisesRegex(ValueError,"Finder action"):
+                    delivery.verify_action(app,settings)
+                delivery.finder_action.configure(app)
+
     def test_verify_private_app_only(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(delivery, "run") as run:
             extracted = Path(folder)/"extracted"
@@ -74,7 +111,7 @@ class TaildropTests(unittest.TestCase):
             info.write_bytes(plistlib.dumps(settings))
             with self.assertRaisesRegex(ValueError, "rank"):
                 delivery.verify("mock.zip", extracted)
-            delivery.prepare_scene_registration(settings)
+            delivery.prepare_private_preview(settings,28)
             for wrong in [settings["CFBundleDocumentTypes"][:1],
                           [settings["CFBundleDocumentTypes"][0],dict(settings["CFBundleDocumentTypes"][1],
                                                                      LSHandlerRank="Owner")]]:
@@ -82,6 +119,10 @@ class TaildropTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Finder viewer"):
                     delivery.verify("mock.zip", extracted)
             info.write_bytes(plistlib.dumps(settings))
+            with self.assertRaisesRegex(ValueError, "Missing numbered"):
+                delivery.verify("mock.zip", extracted)
+            (app/"Contents/PlugIns/Inspect.appex/Contents").mkdir(parents=True)
+            delivery.finder_action.configure(app)
             run.return_value = "accepted"
             with self.assertRaisesRegex(ValueError, "Gatekeeper"):
                 delivery.verify("mock.zip", extracted)

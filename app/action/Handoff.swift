@@ -5,7 +5,7 @@ import AppKit
 enum InspectionHandoff {
     static func parent(of action: URL, identifier: String, registered: [URL]) -> URL? {
         guard action.isFileURL, action.lastPathComponent == "Inspect.appex",
-              identifier.hasSuffix(".Inspect"), identifier.count > ".Inspect".count else { return nil }
+              InspectionIdentity.parentID(for:identifier) != nil else { return nil }
         let plugins = action.deletingLastPathComponent()
         let contents = plugins.deletingLastPathComponent()
         let app = contents.deletingLastPathComponent()
@@ -17,8 +17,7 @@ enum InspectionHandoff {
     @MainActor static func open(_ file: URL, action: URL, identifier: String,
                                 completion: @escaping @MainActor (String?) -> Void) {
         let workspace = NSWorkspace.shared
-        let id = String(identifier.dropLast(".Inspect".count))
-        guard file.isFileURL, !id.isEmpty, identifier.hasSuffix(".Inspect"),
+        guard file.isFileURL, let id = InspectionIdentity.parentID(for:identifier),
               let target = parent(of:action,identifier:identifier,
                                   registered:workspace.urlsForApplications(withBundleIdentifier:id)) else {
             completion("Couldn’t find this copy of Mote. Launch it once, then try again.")

@@ -8,6 +8,11 @@ import shutil
 import subprocess
 import tempfile
 
+if __package__:
+    from . import finder_action
+else:
+    import finder_action
+
 ROOT = Path(__file__).resolve().parents[1]
 SETTING = "mote.taildropNode"
 
@@ -77,6 +82,29 @@ def prepare_scene_registration(info):
     info["UTExportedTypeDeclarations"] = [scene]
 
 
+def prepare_private_preview(info, build):
+    """Set the app identity before generating the matching Finder action."""
+    if type(build) is not int or build < 28:
+        raise ValueError("Expected a numbered preview from build 28 onwards")
+    prepare_scene_registration(info)
+    info.update(CFBundleIdentifier=finder_action.PRIVATE_APP, CFBundleVersion=str(build),
+                CFBundleShortVersionString=f"0.1.{build}")
+
+
+def verify_action(app, info):
+    identifier, label = finder_action.identity(info)
+    path = app/"Contents/PlugIns/Inspect.appex/Contents/Info.plist"
+    if not path.is_file():
+        raise ValueError("Missing numbered Finder action")
+    child = plistlib.loads(path.read_bytes())
+    attributes = child.get("NSExtension", {}).get("NSExtensionAttributes", {})
+    if (child.get("CFBundleIdentifier") != identifier or
+            any(child.get(key) != info[key] for key in ("CFBundleVersion","CFBundleShortVersionString")) or
+            any(child.get(key) != label for key in ("CFBundleName","CFBundleDisplayName")) or
+            attributes.get("NSExtensionServiceFinderPreviewLabel") != label):
+        raise ValueError("Finder action identity, version or label does not match the private preview")
+
+
 def verify(archive, folder):
     run("ditto", "-xk", archive, folder)
     apps = [a for a in folder.rglob("Mote.app") if a.is_dir()]
@@ -84,13 +112,14 @@ def verify(archive, folder):
         raise ValueError("Expected one Mote.app in the preview ZIP")
     app = apps[0]
     info = plistlib.loads((app/"Contents/Info.plist").read_bytes())
-    if info.get("CFBundleIdentifier") != "com.moterenderer.Mote.PrivateAir":
+    if info.get("CFBundleIdentifier") != finder_action.PRIVATE_APP:
         raise ValueError("Expected the private preview bundle identifier")
     doc, _ = scene_registration(info)
     if doc.get("LSHandlerRank") != "Owner":
         raise ValueError("Private preview must declare its native .mote document rank")
     if info["CFBundleDocumentTypes"] != [doc, *private_viewers()]:
         raise ValueError("Private preview must accept the Finder viewer types at rank None")
+    verify_action(app, info)
     run("codesign", "--verify", "--deep", "--strict", app)
     run("xcrun", "stapler", "validate", app)
     if "Notarized Developer ID" not in run("spctl", "--assess", "--type", "execute", "-vv", app):

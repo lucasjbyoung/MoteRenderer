@@ -108,9 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let app = menu("Mote")
         var about = "About Mote"
-        if Bundle.main.bundleIdentifier == "com.moterenderer.Mote.PrivateAir",
-           let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String {
-            about += " · Preview " + build
+        if let edition = InspectionIdentity.edition(of:.main) {
+            about += " · " + edition
         }
         app.addItem(withTitle:about,action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"")
         #if MOTE_SPARKLE

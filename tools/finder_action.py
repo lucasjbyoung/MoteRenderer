@@ -7,6 +7,17 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTITLEMENTS = ROOT/"app/action/Inspect.entitlements"
+PRIVATE_APP = "com.moterenderer.Mote.PrivateAir"
+
+
+def identity(parent):
+    host = parent["CFBundleIdentifier"]
+    if host == PRIVATE_APP:
+        build = parent["CFBundleVersion"]
+        if not build.isascii() or not build.isdecimal() or parent["CFBundleShortVersionString"] != "0.1."+build:
+            raise ValueError("Private Finder version must match the preview build")
+        return host+".SceneInspector", "Inspect in Mote "+build
+    return host+".Inspect", "Inspect in Mote"
 
 
 def activation():
@@ -21,15 +32,16 @@ def activation():
 
 def configure(app):
     parent = plistlib.loads((app/"Contents/Info.plist").read_bytes())
+    identifier, label = identity(parent)
     plugin = app/"Contents/PlugIns/Inspect.appex"
     attributes = dict(NSExtensionServiceAllowsFinderPreviewItem=True,
-                      NSExtensionServiceFinderPreviewLabel="Inspect in Mote",
+                      NSExtensionServiceFinderPreviewLabel=label,
                       NSExtensionServiceFinderPreviewIconName="NSActionTemplate",
                       NSExtensionServiceRoleType="NSExtensionServiceRoleTypeViewer",
                       NSExtensionActivationRule=activation())
-    info = dict(CFBundleExecutable="Inspect", CFBundleName="Inspect in Mote",
-                CFBundleDisplayName="Inspect in Mote", CFBundlePackageType="XPC!",
-                CFBundleIdentifier=parent["CFBundleIdentifier"]+".Inspect",
+    info = dict(CFBundleExecutable="Inspect", CFBundleName=label,
+                CFBundleDisplayName=label, CFBundlePackageType="XPC!",
+                CFBundleIdentifier=identifier,
                 CFBundleVersion=parent["CFBundleVersion"], CFBundleIconFile="Mote",
                 CFBundleShortVersionString=parent["CFBundleShortVersionString"],
                 LSMinimumSystemVersion=parent.get("LSMinimumSystemVersion","15.0"),
