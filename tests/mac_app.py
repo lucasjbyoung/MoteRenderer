@@ -78,7 +78,19 @@ def window(work):
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
     mesh_check = next((flag for flag in ("--alembic","--polygon","--wavefront","--package","--flag") if flag in sys.argv),None)
-    if mesh_check:
+    if "--inspect" in sys.argv:
+        source = Path(sys.argv[sys.argv.index("--inspect")+1]).resolve(strict=True)
+        shutil.copyfile(source, work/"Mosaic Study.mote")
+        runpy.run_path(str(root/"fixtures/spiral.py"))["generate"](work)
+        (work/"alias.mote").symlink_to(studio)
+        (work/"directory.mote").mkdir()
+        (work/"wrong.txt").write_text("other")
+        (work/"broken.mote").write_text("broken")
+        (work/"Mosaic.usdz").touch()
+        with (work/"large.mote").open("wb") as stream:
+            stream.truncate(8*1024*1024+1)
+        args.extend(["--inspect",studio])
+    elif mesh_check:
         model = Path(sys.argv[sys.argv.index(mesh_check)+1]).resolve(strict=True)
         if mesh_check=="--package":
             model = Path(shutil.copyfile(model,work/"Mosaic.usdz"))
@@ -109,7 +121,7 @@ def window(work):
                     out = root / "build/app-captures"
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
-                    target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets") else number
+                    target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets","Inspect") else number
                     # AppKit can assign a sheet its window number before WindowServer
                     # exposes an image. Stay inside mark()'s 950 ms hold.
                     for attempt in range(4):
@@ -128,6 +140,17 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
+    if "--inspect" in sys.argv:
+        assert "Inspection stopped, replayed, closed and opened PASS" in text
+        assert (work/"Mosaic Study.mote").read_bytes() == source.read_bytes()
+        for ext, origin in [("mote",work/"Mosaic Study.mote"),("ply",work/"Spiral.ply"),("stl",work/"Spiral.stl")]:
+            name = "inspect-"+ext
+            original = work/("agent-"+ext+"."+ext)
+            shutil.copyfile(origin,original)
+            options = dict(width=400 if ext=="mote" else 480,height=300,backend="metal",spp=8,seed=42,aovs="none")
+            direct(work,name,original,**options)
+            replay(work,[(name,original,options)])
+        return
     if mesh_check=="--package":
         assert "Native USDZ import and render PASS" in text
         expected = json.loads(subprocess.check_output([bundle/"Contents/MacOS/mote-render-usd","snapshot",args[-1]]))
@@ -342,7 +365,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--region","--usd-export","--alembic","--polygon","--wavefront","--package","--flag")):
+        if any(opt in sys.argv for opt in ("--region","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--inspect")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

@@ -18,6 +18,14 @@ Open each Sdf layer individually before composing the stage. Check composition d
 
 Use trusted files. The bounds cover the supported input subset. They cannot cap all SDK allocations or protect against malicious parser inputs. The standalone helper owns this policy. Host delegates, the diagnostic and optional Blender evaluation have separate resolution rules. [Mosaic](RESULTS.md#native-usdz-import) checks that the saved scene outlives its source and that conversion leaves raw rendering unchanged.
 
+## Scene inspection and Finder
+
+A single [viewer action](../app/action/Controller.swift) handles one supported file. Generate its activation predicate from the development document declarations and the [observed aliases](RESULTS.md#finder-type-inventory). Treat type matching as a discovery aid. Check the extension and regular file again when the system hands over the URL, including the in-place condition on a file representation. Reject remote URLs, folders, aliases and symbolic links. Use the app containing the extension for the explicit open request. Keep third-party document registration out of private builds.
+
+The extension and the [File menu sheet](../app/InspectionPanel.swift) share [state, rendering and layout](../app/SceneInspection.swift). Show metadata before reading content. Permit optional inline rendering only for small snapshots and the two native single-file polygon readers. Defer formats with sidecars, external processes or user decisions to the full app. Keep the extension sandbox read-only for selected files. Send no output items back to Finder. Do not grant a shared container or network access.
+
+An inspection uses a separate serial queue, engine, job and linear film. Cancelling invalidates the job identity before delivery. Closing drops the security scope. Preview never commits to the active workspace. File size and modification date checks catch ordinary edits, without claiming a lock on the source. The 8 MiB file limit and 480 × 300 maximum film constrain work on the Air. Scene complexity, mesh refinement, animation and Metal allocations can still dominate memory. Inspect trusted files only.
+
 ## Finder and private previews
 
 A document event and **File → Open Scene** converge on `Workspace.open` for .mote scenes. Validate against the same camera schema in both cases. An older binary can reject a valid newer field before rendering. Preserve the scene and its clip planes. Show the private build number in the application menu so the tester can identify the active copy.

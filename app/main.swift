@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     #endif
     var window: NSWindow!
     var pending: URL?
+    var inspection: SceneInspection?
 
     func applicationDidFinishLaunching(_ notification:Notification) {
         NSApp.appearance = NSAppearance(named:.darkAqua)
@@ -122,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         app.addItem(withTitle:"Quit Mote",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let file = menu("File")
         file.addItem(withTitle:"Open Scene…",action:#selector(openScene),keyEquivalent:"o")
+        file.addItem(withTitle:"Inspect Scene…",action:#selector(chooseInspection),keyEquivalent:"").target = self
         file.addItem(withTitle:"Save Scene As…",action:#selector(saveScene),keyEquivalent:"S")
         file.addItem(.separator())
         file.addItem(withTitle:"Finish with Blender…",action:#selector(finish),keyEquivalent:"")
@@ -173,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @MainActor @objc func updateSettings() { updates.showSettings() }
     #endif
     func validateMenuItem(_ item:NSMenuItem) -> Bool {
+        if item.action == #selector(chooseInspection) { return window.attachedSheet == nil && inspection == nil }
         if item.action == #selector(savePreset) || item.action == #selector(managePresets) {
             return model.canShowPresets && window.attachedSheet == nil
         }

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-27 December 2026 | Preview 25 | Apple silicon
+27 December 2026 | Preview 26 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -247,13 +247,24 @@ Mote reads static OBJ meshes directly, including files over 32 MiB. Try the flut
 ## Open a USDZ package
 <!-- usdz | Pipeline | Mosaic | Mosaic.usdz in Mote. The patterned floor uses three maps stored inside the package. -->
 
-A USDZ file can carry a scene and its textures together. Preview 25 opens supported packages with Blender closed.
+A USDZ file can carry a scene and its textures together. Mote opens supported packages with Blender closed.
 
 1. Open **Mosaic.usdz** and choose **Open with OpenUSD**. Look for teal, orange and gold arches. Check the diamond pattern on the floor.
 2. Click the timer after rendering to see **Import time**. Save a **.mote** copy in a different folder and reopen it. The snapshot keeps the textures even if you move the package.
 3. In **Mote Scene**, select the package and a checkout with the USD reader. Ask your agent to check **mote_info** for **usdz_snapshot** and call **mote_render** for a preview.
 
 > Use trusted, self-contained packages up to 128 MiB with opaque RGB PNG or JPEG maps. If a layer or texture is missing, ask for a new package with all its dependencies inside.
+
+## Inspect a scene from Finder
+<!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
+
+Check a file before you switch scenes. Preview 26 includes an optional Finder Quick Action and a matching command in Mote.
+
+1. Launch Mote once. In Finder, select one trusted scene, Control-click and choose **Quick Actions → Inspect in Mote**. If it’s missing, check **Quick Actions → Customise** or use **File → Inspect Scene** in Mote.
+2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. Check the scene size and materials. **Render Again** repeats the preview. **Stop** cancels a render.
+3. Choose **Done** to keep your current scene. **Open in Mote** starts the usual open or import process. For a USDZ package, choose **Open with OpenUSD** in the app.
+
+> Inline previews support .mote, PLY and STL up to 8 MiB. Other formats and larger files show details and an open button. Use one original file at a time. The preview never saves an image or changes the source.
 
 ## Connect an AI agent
 <!-- agent-setup | AI agents | reference -->
@@ -569,7 +580,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 25. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 26. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

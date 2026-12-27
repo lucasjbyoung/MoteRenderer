@@ -96,6 +96,22 @@ The disposable clients use random identifiers and temporary keys. Never ship the
 
 Use the [separate SDK and relocation tests](USD.md#portable-stage-reader). On a visible desktop, run `python3 tests/mac_app.py --bundle /path/to/Mote.app` on the private candidate and the extracted app. The original `fixtures/studio.usda` and its binary crate must render identically. The `Cobalt.usd` test layer in [the regression](../tests/portable_usd.py) changes only the pyramid material. Use **Open with OpenUSD** for all three files and compare the orange and blue pyramid. Preserve the layer and crate together. Reopen a saved .mote with the layers absent. Verify **Import time** under the elapsed timer, including on repeat renders. No external Blender, development libraries or host USD plug-ins should be loaded.
 
+## Finder Quick Action
+
+Preview 26 includes a sandboxed [Action extension](https://developer.apple.com/documentation/appkit/app-extensions) with one [Finder Quick Action](https://support.apple.com/guide/mac-help/perform-quick-actions-in-the-finder-on-mac-mchl97ff9142/mac). The File menu route is compiled into the app regardless of the build flag. Enable the extension explicitly when building a local candidate. Keep separate product identifiers for development, private testing and the updater rehearsal.
+
+```sh
+make -j4 WITH_FINDER=1 app
+swift tests/finder_action.swift build/Mote.app
+python3 tests/mac_app.py --inspect "/path/to/Mosaic Study.mote"
+```
+
+The app test uses the 800 × 600 Mosaic snapshot from [the package fixture](USD.md#usdz-import-work). Run `build/mote-render-usd snapshot build/tiles/Mosaic.usdz > "build/tiles/Mosaic Study.mote"` after generating the fixture. The file is self-contained. For a portable candidate use `WITH_FINDER=1 WITH_ALEMBIC=1 app-portable-usd`. Repeat the Swift test on the signed and extracted apps and run the app test with `--bundle` pointing at the extracted copy. Verify activation with actual file providers as well as synthetic one, many and mixed selections. Never force-enable the extension or change the default app.
+
+[Assemble](../tools/finder_action.py) the viewer under Contents/PlugIns. When changing the private parent identifier or version call `tools.finder_action.configure(app)` **after** writing the parent metadata. This regenerates the child identifier with the .Inspect suffix and synchronises both versions. Sign the action with [its entitlements](../app/action/Inspect.entitlements), hardened runtime and the same identity as the parent before signing the enclosing bundle. Retain the [native document registration](#finder-document-check) separately. The action does not need a Finder Sync entitlement, a writable folder or an App Group.
+
+**Desktop test.** Launch the signed app, check About Mote, then Control-click one Mosaic Study.mote file in Finder. Check **Quick Actions → Inspect in Mote**. If missing, inspect the customisation list without changing the user’s choices. Check the preview, stop, repeat, Done and an Open in Mote request for Spiral.ply. Test with the app both running and closed. Confirm a dirty scene is protected. Check aliases, several selected files and mixed types. Verify that the action did not write adjacent files or change the source. The File menu uses the same sheet and engine but cannot verify the Finder host, sandbox access or extension discovery.
+
 ## Finder document check
 
 When preparing the private Air copy, call `tools.deliver_preview.prepare_scene_registration(info)` on the original plist before writing the private identifier and signing. This keeps the `com.moterenderer.scene` editor and exported `mote` extension. The [handler rank](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html) describes the app as the creator of its own format. Do not reuse the plist stripping step from the isolated Sparkle rehearsal.
@@ -107,7 +123,7 @@ python3 tests/mac_app.py --bundle build/portable/Mote.app --finder-print
 
 Repeat with the extracted app and add `--print-file "/path/to/Print.mote"` to use an exact copy of the enclosed example. Default fixture generation uses the bundled helper to freeze the original Print stage and removes the source assets before launch. The harness uses `open -n -W -a` with the selected bundle and a real document event. It checks the 1,000,000 m far plane, three embedded textures, render completion, menu action, blocked write before approval, successful export after approval and a reopened moved folder. It also compares the original file bytes.
 
-A targeted launch cannot establish the user's default. On the test Mac, launch the new app once, check **About Mote · Preview 25** in the Mote menu, quit it, double-click the file and check the menu again. If another version wins, use [Finder → Open With](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac) to select the current copy for this file. Keep a separate record of which version handled the double-click.
+A targeted launch cannot establish the user's default. On the test Mac, launch the new app once, check **About Mote · Preview 26** in the Mote menu, quit it, double-click the file and check the menu again. If another version wins, use [Finder → Open With](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac) to select the current copy for this file. Keep a separate record of which version handled the double-click.
 
 ## USD export check
 

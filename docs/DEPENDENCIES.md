@@ -4,6 +4,8 @@ Engineering inventory for the public source tree. [Original source licences](../
 
 ## Active build
 
+The optional Finder viewer is original Swift code using system AppKit, SwiftUI, Foundation and Uniform Type Identifiers. It links the existing renderer and native model objects. Keep the same core and ufbx notices in the containing app. [Apple’s action extension metadata](https://developer.apple.com/documentation/bundleresources/information-property-list/nsextension/nsextensionattributes/nsextensionserviceallowsfinderpreviewitem) and the local Xcode SDK determine the Finder activation keys. No third-party service, binary or new library is bundled for this feature.
+
 ### FBX reader
 
 Use upstream [ufbx v0.25.0](https://github.com/ufbx/ufbx/tree/29903ab594e6c569e41ec1bf683aff23a5356116) at commit `29903ab594e6c569e41ec1bf683aff23a5356116`, choosing alternative A (MIT) of its [licence](https://github.com/ufbx/ufbx/blob/29903ab594e6c569e41ec1bf683aff23a5356116/LICENSE). Keep the upstream notice in `LICENSES/ufbx.txt` and in app distributions. The CLI and app link the C reader directly. No Autodesk SDK or Blender runtime is involved in this reader. The build verifies SHA-256 before compilation. Keep downloaded sources in ignored `build/ufbx`.

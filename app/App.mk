@@ -22,6 +22,16 @@ build/app/Mote: $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 	swiftc $(APP_TARGET) -swift-version 5 -O -whole-module-optimization -import-objc-header app/Bridge.h $(UPDATE_FLAGS) $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) -o build/app/link/Mote
 	mv build/app/link/Mote $@
 
+# Enable explicitly for Finder checks. Sparkle rehearsals use their own ID.
+build/app/Inspect: app/action/Controller.swift app/SceneInspection.swift $(APP_OBJ) app/Bridge.h app/App.mk
+	mkdir -p build/app/link
+	swiftc $(APP_TARGET) -swift-version 5 -O -application-extension -parse-as-library -whole-module-optimization -import-objc-header app/Bridge.h app/SceneInspection.swift app/action/Controller.swift $(APP_OBJ) -Xlinker -e -Xlinker _NSExtensionMain -lc++ $(LIBS) -o build/app/link/Inspect
+	mv build/app/link/Inspect $@
+
+ifeq ($(WITH_FINDER),1)
+app: build/app/Inspect
+endif
+
 .PHONY: app app-usd test-app
 ifeq ($(WITH_ALEMBIC),1)
 app: build/mote-abc
@@ -34,6 +44,10 @@ app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.met
 	cp app/Display.metal $(APP_SHADERS) $(APP_DIR)/Resources/Shaders/
 	cp build/app/examples/*.mote build/app/examples/*.png $(APP_DIR)/Resources/Examples/
 	cp output/pdf/Mote-User-Guide.pdf $(APP_DIR)/Resources/
+	rm -rf $(APP_DIR)/PlugIns/Inspect.appex
+ifeq ($(WITH_FINDER),1)
+	python3 tools/finder_action.py
+endif
 	rm -f $(APP_DIR)/MacOS/mote-render-usd $(APP_DIR)/MacOS/mote-abc
 	rm -f $(APP_DIR)/Resources/Alembic.txt $(APP_DIR)/Resources/Imath.md $(APP_DIR)/Resources/Alembic-notices.txt
 ifeq ($(WITH_ALEMBIC),1)
@@ -103,6 +117,8 @@ guide-captures:
 	$(MAKE) WITH_ALEMBIC=1 app-usd
 	python3 fixtures/mosaic.py build/guide-cache
 	BLENDER=/unavailable MOTE_CAPTURE=Mosaic python3 tests/mac_app.py --package build/guide-cache/Mosaic.usdz
+	build/mote-render-usd snapshot build/guide-cache/Mosaic.usdz >build/guide-cache/Mosaic.mote
+	BLENDER=/unavailable MOTE_CAPTURE=Inspect python3 tests/mac_app.py --inspect build/guide-cache/Mosaic.mote
 	MOTE_CAPTURE=USDExport python3 tests/mac_app.py --usd-export
 	BLENDER="$(BLENDER)" python3 tests/alembic_import.py --fixtures build/guide-cache
 	BLENDER=/unavailable MOTE_CAPTURE=Alembic python3 tests/mac_app.py --alembic build/guide-cache/Sail.abc

@@ -2559,7 +2559,7 @@ The benchmark renders each frozen input through the same development CLI at 160 
 - `make test-record` including `test-usd` and separate `make test-viewer` passed. The 597 × 540 usdview edit changed (221, 110, 54) to (64, 194, 120), with Metal command logs. PyOpenGL logged an unavailable optional NumPy handler. These are existing delegate controls. Package preflight is specific to the standalone readers.
 - `make test-alembic`, `make test-exchange`, `make test-blender`, `python3 tests/licensing.py`, `make check-guide` and portable `make check-release-guide` passed. The guide has 37 topics, 23 screenshots and 39 PDF pages. Checked page bounds, outlines, contents destinations and online links. The guide site passed all 23 local tests.
 
-The supported static subset still requires a suitable stage. There is no automatic camera or light synthesis for AR assets, general-purpose archive support, packaged HDR lighting, animated package import or USDZ writing. The app's automated check accepts the named test package directly. The interactive confirmation and 8 GiB timings need the Air check.
+The supported static subset still requires a suitable stage. There is no automatic camera or light synthesis for AR assets, general-purpose archive support, packaged HDR lighting, animated package import or USDZ writing. The app's automated check accepts the named test package directly. See the [Air check](#preview-25-air-feedback) for the interactive confirmation and 8 GiB timings.
 
 ### Preview 25 regression checks
 
@@ -2574,3 +2574,35 @@ Source `8dcd6a9`, guide site `ef3a3b5`. Taildrop completed for the private 45,13
 ### Finder type inventory
 
 27 December 2026 · Read-only Swift probe on the same development Mac. Compared `UTType(filenameExtension:)` and `UTType.types(tag:tagClass:conformingTo:)` using the filename extension tag class with the document identifiers in [app/Info.plist](../app/Info.plist). The preferred type matched a development declaration for all 14 extensions accepted by the app. FBX, GLB and glTF each had a second provider type. PNG, TXT and companion MTL files had no match. Installed software can change these results. The private app deliberately registers only .mote. This inventory establishes neither Finder action visibility nor default app selection. For the first action test alternate type identifiers as well as unrelated files and recheck the actual extension and supported reader on invocation. No handlers were changed.
+
+### Preview 25 Air feedback
+
+27 December 2026 · 8 GiB M2 MacBook Air. The tester confirmed Mosaic.usdz opened in the native reader, the patterned floor and arches displayed correctly and the saved copy reopened with the same appearance. Metal, 800 × 600, 32 spp. **Import 1,208.10 ms**, separate from total elapsed **1,564.81 ms**, first preview 435.30 ms. Shader libraries reused, two new pipelines in 6.86 ms, acceleration build 12.65 ms and GPU shading 1,485.03 ms. The repeat render took **1.49 s**. Stages can overlap.
+
+## Scene inspection and Finder
+
+27 December 2026 · Preview 26 · Apple M5 Max, 128 GiB, macOS 27.4 (26D5036g), Xcode 27.3, Apple clang 21.0.0, Swift 6.4.4 in Swift 5 language mode, Python 3.13.12. Built with `make -j6 WITH_FINDER=1 WITH_ALEMBIC=1 app-usd`. The isolated portable checkout targets macOS 15.0 with `HAVE_EXR=no WITH_FINDER=1 WITH_ALEMBIC=1 app-portable-usd`.
+
+Used the [Mosaic snapshot](#native-usdz-import) and original [Spiral](../fixtures/spiral.py) inputs with `BLENDER=/unavailable MOTE_CAPTURE=Inspect python3 tests/mac_app.py --inspect "/path/to/Mosaic Study.mote"`. A separate Studio render remained in the current document. Tested Metal at 8 spp, seed 42, AOVs off. Times are single measurements in milliseconds including reading, any native mesh conversion, rendering and conversion for display. The GPU column is the renderer’s device time.
+
+| File | Preview | Development elapsed | GPU |
+| --- | --- | ---: | ---: |
+| Mosaic Study.mote | 400 × 300 | 25.54 | 15.43 |
+| Spiral.ply | 480 × 300 | 22.36 | 4.52 |
+| Spiral.stl | 480 × 300 | 27.21 | 4.66 |
+
+All three linear RGBA buffers matched the direct CLI and MCP jobs byte for byte. Verified repeat, immediate stop and restart, close retaining the previous frame and document state, explicit open, declaration coverage, malformed and changed inputs, links, directories, remote URLs and the inline size limit. No additional sampling controls or renderer defaults were introduced. An early development build was discarded after the Swift compiler detected that an input had changed. Rebuilt before testing.
+
+`swift tests/finder_action.swift build/Mote.app` reads the packaged predicate and checks one provider for each of 14 types and three alternate identifiers. It rejects unrelated, empty, multi-item and multi-attachment inputs. The same test checks the sandbox, read-only entitlement, embedded shader copies, roles and parent versions. File providers on this machine matched and preserved six URLs containing spaces, #, ampersand and an accented filename. These tests cover the component and its declared rules. Finder menu visibility and live handoff require a separate host test.
+
+**Controller check.** A separate local test executable linked [the action controller](../app/action/Controller.swift) with the same Swift inspector, bridge objects and shader resources. Passed a real `NSItemProvider(contentsOf:)` for Mosaic Study.mote as one attachment on one NSExtensionItem. The initially unrendered view accepted the URL. After requesting the preview, the 400 × 300 RGBA film matched `build/mote-render render "Mosaic Study.mote" --width 400 --height 300 --spp 8 --seed 42 --backend metal --aovs none --format raw --output DEST`. Disappearance closed the session. Empty and duplicate items returned an error without selecting a file. This check used an in-process host outside the extension sandbox.
+
+**Build and signature.** The development app passed the full `python3 tests/mac_app.py` run, including CLI and MCP comparisons. `make check-guide` and the separate portable `make check-release-guide` passed. Checked all 40 PDF pages for links, bookmarks, bounds and destinations, and reviewed the inspection page and contents visually. All 24 website tests passed. Local browser tests covered search, keyboard navigation, deep links and clipboard fallback at 1,400, 390 and 320 px.
+
+Apple accepted the private Developer ID build in 39.29 s with zero issues. Verified signing, stapling and the extracted copy. The action executable targets arm64 macOS 15.0. The signed parent retains the .mote declaration only. The nested action contains the controller and Metal shader sources. The signed app passed the portable reader and USD export checks. The extracted Print document opened through Launch Services. A read-only `pluginkit -m -v -A -D -i com.moterenderer.Mote.PrivateAir.Inspect` query returned the viewer in the extracted copy. No default handler or extension preferences were set.
+
+**Finder on the development Mac.** With one Mosaic Study.mote or Spiral.ply selected, Quick Actions offered Customise. The Finder settings sheet showed two Inspect in Mote entries with both switches off on this machine, which has development and private builds. Left both off. This confirms discovery in settings. Running inside Finder’s sandbox and the handoff from that host still need a check on a Mac where the owner has enabled the action. The app’s File → Inspect Scene route works separately. A development build with `WITH_FINDER=0` removed the staged action, and rebuilding with `WITH_FINDER=1` restored it.
+
+**Regression.** `make -j5 test` passed including CLI and MCP. Relative linear RGB L2 was 0.00000104 for the room, 0.00000030 for thin lens and 0.00000040 for fog. Reviewed both PNG previews and read back both half-float EXRs independently. The 320 × 200 sphere control had mean 0.147267274 and peak 3.484375. The 160 × 120 room had mean 0.333040409 and peak 10.
+
+**Extracted build.** The same inspector test on the signed, extracted app passed, with exact CLI and MCP agreement on all three films. On the M5 Max the elapsed and GPU times were 22.79 and 13.40 ms for Mosaic, 15.84 and 1.15 ms for PLY and 17.52 and 1.33 ms for STL. These are File menu checks. The extracted app also passed the window suite, scene exchange, FBX, portable USD, both USD export encodings with Blender 5.3.1 as an independent reader, Sail, Flag, both Spiral meshes, Ripple and Mosaic.usdz. The parent and embedded action passed the Swift check after extraction.

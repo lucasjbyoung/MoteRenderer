@@ -2,6 +2,18 @@
 
 Use the project root on an Apple Silicon Mac. The core works without Blender, USD or an MCP client. No installer, network listener or automatic DCC registration. The Mac app declares its document type to macOS and uses the standard recent files list. These are development interfaces with no distribution package or compatibility guarantee.
 
+## Scene inspection
+
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote** in a [Finder-enabled build](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+
+This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
+
+```sh
+build/mote-render render "Mosaic Study.mote" --width 400 --height 300 --spp 8 --backend metal --seed 42 --aovs none --format raw --output build/inspection
+```
+
+With the file registered at startup under a valid scene name, ask for `mote_inspect` to read the snapshot and `mote_render` at those settings. For a model use `mote_import_ply` or `mote_import_stl` with `dry_run` for an import report. Clients can read the linear film. They cannot drive Finder or choose new filesystem paths. The [regression](RESULTS.md#scene-inspection-and-finder) compares each manual preview with both paths.
+
 ## macOS app
 
 Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mote.app" fixtures/studio.mote` to open an existing document through macOS. The app has one workspace. The document menu lists recent files and the bundled examples. Drag a supported file from Finder onto the image. A border and filename identify the first file Mote will open. Move out of the window to cancel. Finish any export or open sheet before dropping another scene. The same import and unsaved-edit prompts apply as with ⌘O. A malformed snapshot leaves the previous scene and completed image available.
