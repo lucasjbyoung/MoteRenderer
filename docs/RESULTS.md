@@ -2759,3 +2759,20 @@ Exports repeated byte for byte. The first PLY writer split flat corners unnecess
 - `make -j4 test-record` and `make test-viewer` passed with standalone OpenUSD 26.05, Metal commands, frame comparisons and viewport changes. The new export controls apply only to PLY and STL. No DCC plug-in or SDK was added.
 - Regenerated the 44-page guide from the shared source and captures with `python3 tools/guide.py` and `make check-guide`. Fixed contents dividers crossing titles at 14 rows. Reviewed pages, links, text bounds and the new mesh and timing screenshots. The bundled PDF matches the tracked copy. All 27 local site tests passed. Search, deep links, keyboard controls and all 28 screenshots passed at 1,400, 390 and 320 px.
 - Private Developer ID signature verified. Apple accepted the submission in 46.07 s with zero issues. Stapling and extraction passed. Mote-Air-31.zip contains 48,799,236 bytes with SHA-256 `afaa9204f41188ebfe39c815d29eeda3f586129d06202f0f20e8c58332691390`.
+
+**Preview 31 verification.** The extracted app passed the full window suite, native exports, Print document handling, both USD encodings, Blender, FBX, Alembic, PLY, STL, Ripple, USDZ, Finder handoff and inspection. Meridian frame 41 and Silk frame 17.5 matched previous controls. Taildrop reported the paired Air offline before transfer. Keep the verified private ZIP for retry. No public app binary was released. The next Air check covers Ripple timing after the sheet closes, Copy Export Time, both Spiral formats, approval reset and cancellation.
+
+Verified [source e1fb6dc](https://github.com/lucasjbyoung/MoteRenderer/commit/e1fb6dc), both raw MCPB downloads and site revision `b709c08`. The live HTML, PDF and all 28 screenshots matched the published files byte for byte. The PDF also matched GitHub and the extracted app. The [mesh](https://moterenderer.com/guide/#mesh-export) and [export timing](https://moterenderer.com/guide/#export-time) chapters, search, keyboard navigation and deep links passed at 1,400, 390 and 320 px. Four image requests reset in the first browser run. The full check passed over HTTP/1.1, then all 28 images loaded and decoded at each width with default Chrome settings.
+
+## USD transform interpolation
+
+27 December 2026 · Same M5 Max and CLI as Preview 31. OpenUSD 26.05 Python viewer build. Ran the [transform probe](USD.md#animated-transform-probe) twice with identical measurements. This tests a design for animated export. The app still writes one USD pose.
+
+Reopened USDA and USDC stages with samples at 1, 25 and 49 at 24 fps. Compared the spire in [motion.mote](../fixtures/motion.mote) with `mote-render evaluate` at 1, 6.25, 12.5, 13, 25, 25.75, 37, 48.5 and 49. Repeated with reflected Z and Y scale multipliers of 1, 2 and 0.5 at the three keys. Both encodings and both fixtures matched at the keys.
+
+| Representation | Largest absolute matrix coefficient error | Frame 13 determinant relative to Mote |
+| --- | ---: | ---: |
+| One sampled matrix | 0.209031 | 0.5 |
+| Translation, quaternion orientation, signed scale | 9.44e−16 | 1.0 |
+
+At the midpoint of a 90° Y rotation, averaging matrices shortens the X and Z axes by a factor of 1/√2 each. The volume therefore halves. The new 1e−12 comparison allows double-precision rounding when normalising and converting unit-scale poses. No image threshold changed. This check covers transforms alone. A full stage writer, motion sampling through the reader and rendered subframe comparisons remain open.

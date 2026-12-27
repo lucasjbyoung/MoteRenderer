@@ -61,6 +61,19 @@ python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export
 
 The [regression](../tests/usd_export.py) also requires the headless SDK's `usdchecker`, development CLI and Metal. Only the optional `--blender` check requires Blender. [Results](RESULTS.md#static-usd-scene-export) distinguish strict pixel tests from independent geometry inspection. See [commands and MCP](INTERFACES.md#usd-scene-export).
 
+## Animated transform probe
+
+Preview 31 exports one pose. For moving placements, the [interpolation experiment](RESULTS.md#usd-transform-interpolation) found that storing only the matrices at the keys shrinks a turning mesh. Use separate double-precision translation, quaternion orientation and signed scale operations, in that order. Match `shot::Pose` by assigning a reflection to the Z scale. Keep static transforms as matrices, including any shear.
+
+Run the [probe](../bench/usd_motion.py) with the isolated Python viewer SDK and an existing `build/mote-render`. It writes temporary stages, reopens them and checks against the native evaluator. It does not export a complete scene.
+
+```sh
+DYLD_LIBRARY_PATH="$PWD/build/sdk/view/lib" PYTHONPATH="$PWD/build/sdk/view/lib/python" \
+  PYTHONDONTWRITEBYTECODE=1 build/sdk/viewenv/bin/python bench/usd_motion.py
+```
+
+Test held keys and rotations crossing 180° before generalising this result. Cameras, deformation, light tracks, visibility and particle instances need separate checks. Preserve unsupported tracks in the original document and report any omissions before export.
+
 ## Reproduce locally
 
 Tested 2026-12-23 on the [results machine](RESULTS.md). No host SDK, host preferences or global plugin registration. From the repository root use existing CMake, Ninja and oneTBB in /opt/homebrew/opt/tbb. The optional scripts fetch pinned upstream OpenSubdiv and OpenUSD archives and verify SHA-256 before extraction. Both SDK builds and Python environments stay in ignored build/. Expect multiple GiB and several minutes of compilation. See [third-party terms](DEPENDENCIES.md). Neither SDK may be injected into Solaris or Maya.
