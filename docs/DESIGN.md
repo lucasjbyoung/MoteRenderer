@@ -99,6 +99,12 @@ Hydra has its own [single-time path](USD.md#point-instancers). A topology pass v
 
 For the [motion pass](../src/motion.h), match visible instance and local primitive IDs at the pinhole centre. Transform the world-space hit back into source object space. Compute barycentric weights on the original triangle, apply them to the target triangle and project through the target instance and camera. Moving instances of the same surface share the pair of vertex tables. Static objects keep the cheaper affine mapping. Neighbour frame positions are held on the CPU, and motion does not check for disocclusion.
 
+### Sequence output proposal
+
+For a render started in a host, honour its frame range, step, frame rate, resolution, output paths, numbering, formats and colour management. Accept the host's evaluated time and return the requested linear passes. Keep sampling, light transport and shutter sampling in Mote. Where the renderer must write a product directly, use the host's resolved destination and ensure only one process writes it. Test with a short stepped sequence and inspect the saved frames.
+
+For a standalone job, share the output plan across the app, CLI and MCP. When a host supplies settings, show inherited values and explicit overrides. Keep the [resumable frame folders](INTERFACES.md#animated-shots) intact. Export named images from verified frames and preview the resolved names before writing. Retain MCP's private storage boundary. A failed movie encode should be retryable at the chosen frame rate without tracing the scene again.
+
 ### Time ownership
 
 The [Meridian check](MERIDIAN.md) evaluates Blender's dependency graph independently for each frame. It exercises rotations, mesh sharing, host delivery and repeatable single-time snapshots. Optional [v1 animation tracks](INTERFACES.md#animated-shots) compile once per sequence. The evaluator checks identities, key order, target types and affine bases, samples rotations along the shortest quaternion arc and copies only changed JSON tables and rows. Use named targets if instance order can change. Each pose is decoded into the existing value snapshot. The Metal cache retains matching prototype acceleration structures between frames. CPU scene decoding and instance structures still cost work per pose.
