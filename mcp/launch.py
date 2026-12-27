@@ -6,7 +6,7 @@ import sys
 
 def main():
     if len(sys.argv) not in (2,3):
-        raise SystemExit("Select a built Mote project folder and optionally one .mote, .fbx, .abc, .obj, .ply or .stl file.")
+        raise SystemExit("Select a built Mote project folder and optionally one .mote, .fbx, .abc, .obj, .ply, .stl, .usd, .usda, .usdc or .usdz file.")
     root = Path(sys.argv[1]).resolve(strict=True)
     script = root/"tools/mote_mcp.py"
     if not (script.is_file() and os.access(root/"build/mote-render",os.X_OK)):
@@ -14,10 +14,14 @@ def main():
     scenes = [root/"fixtures/studio.mote",root/"fixtures/tidepool.mote"]
     if len(sys.argv)==3:
         scene = Path(sys.argv[2]).resolve(strict=True)
-        if not scene.is_file() or scene.suffix.lower() not in (".mote",".fbx",".abc",".obj",".ply",".stl"):
-            raise SystemExit("Choose one trusted .mote, .fbx, .abc, .obj, .ply or .stl file.")
+        if not scene.is_file() or scene.suffix.lower() not in (".mote",".fbx",".abc",".obj",".ply",".stl",".usd",".usda",".usdc",".usdz"):
+            raise SystemExit("Choose one trusted .mote, .fbx, .abc, .obj, .ply, .stl, .usd, .usda, .usdc or .usdz file.")
         if scene.suffix.lower()==".abc" and not os.access(root/"build/mote-abc",os.X_OK):
             raise SystemExit("Run make alembic in the selected checkout to read Ogawa .abc files.")
+        if scene.suffix.lower() in (".usd",".usda",".usdc",".usdz") and not any(
+                os.access(root/path,os.X_OK) for path in
+                ("build/mote-render-usd","build/portable/Mote.app/Contents/MacOS/mote-render-usd")):
+            raise SystemExit("Run make build/mote-render-usd or make app-portable-usd for USD or USDZ.")
         scenes = [scene]
     args = [item for scene in scenes for item in ("--scene",str(scene))]
     os.execv(sys.executable,[sys.executable,"-E","-s","-B",str(script),*args])

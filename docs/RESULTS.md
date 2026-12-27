@@ -2520,10 +2520,49 @@ Source `c75abf9`, guide site `e1e3260`. The separate `python3 tests/mac_app.py -
 
 Apple accepted the private Developer ID build in 33.62 s with zero issues. Verified signing, stapled ticket, extraction, Finder Print open and export, app and Blender exchange, native FBX, Meridian drop and motion replay, portable OpenUSD, independent export checks and MCP revision retrieval. With Blender disabled the extracted app passed Sail, Flag, both Spiral files and Ripple. The Ripple import took **420.80 ms** and its 960 × 600, 32 spp, seed 42 Metal render took **143.87 ms**, including 40.46 ms on the GPU. Saved meshes and linear RGBA matched the CLI. These figures are from the development M5 Max.
 
-Taildrop completed for the 44,501,148-byte private ZIP, SHA-256 `534e0586ce81946abb57d199e7d3df6f7c974ec8712bc2b76c137ae5b40a839b`. Pending on the 8 GiB M2 Air are Ripple import, first and repeat render timings, material persistence and cancellation. No public app or update feed was published.
+Taildrop completed for the 44,501,148-byte private ZIP, SHA-256 `534e0586ce81946abb57d199e7d3df6f7c974ec8712bc2b76c137ae5b40a839b`. The [8 GiB Air results](#preview-24-air-feedback) followed. No public app or update feed was published.
+
+### Preview 24 Air feedback
+
+26 December 2026 · 8 GiB M2 MacBook Air. The tester confirmed Native OBJ, 655,360 triangles, two materials and a height of 1.2 m. Ripple took **2,812.65 ms to import**, **0.74 s to render** and **0.65 s to repeat**. The saved .mote retained its shape and colours, cancellation preserved the previous render and the controls fitted the screen.
 
 ### USDZ feasibility check
 
-26 December 2026 · Same machine, local OpenUSD 26.05. Used the SDK’s `usdzip` with the [Studio stage](../fixtures/studio.usda) and, separately, the [Print generator](../fixtures/print_tile.py). Packaged `print.usda` first, followed by `primvars.usda` and the colour, normal and roughness PNGs. Listed the entries and moved both archives away from the loose inputs. Ran the headless diagnostic `build/mote-usd --metal FILE` from scratch with its shader source available.
+26 December 2026 · Development M5 Max, local OpenUSD 26.05. Used the SDK’s `usdzip` with the [Studio stage](../fixtures/studio.usda) and, separately, the [Print generator](../fixtures/print_tile.py). Packaged `print.usda` first, followed by `primvars.usda` and the colour, normal and roughness PNGs. Listed the entries and moved both archives away from the loose inputs. Ran the headless diagnostic `build/mote-usd --metal FILE` from scratch with its shader source available.
 
-At 160 × 120 and 32 spp the loose and packaged Studio images matched byte for byte in PNG and half EXR. Metal time including setup was 86.18 and 113.33 ms respectively in one run. Loose Print rendered in 89.40 ms, but packaged Print stopped at `Missing local texture`. The development and private portable `snapshot` commands both rejected the USDZ extension. The [package work](USD.md#usdz-import-work) remains open.
+At 160 × 120 and 32 spp the loose and packaged Studio images matched byte for byte in PNG and half EXR. Metal time including setup was 86.18 and 113.33 ms respectively in one run. Loose Print rendered in 89.40 ms, but packaged Print stopped at `Missing local texture`. The development and private portable `snapshot` commands both rejected the USDZ extension. This was the state before Preview 25. The original Print archive also lacked a nested sublayer. See the [follow-up](#native-usdz-import).
+
+## Native USDZ import
+
+27 December 2026 · Preview 25 · arm64 Apple M5 Max, 128 GiB, macOS 27.4 (26D5036g), Xcode 27.3 (27C47), Apple clang 21.0.0, Python 3.13.12. OpenUSD 26.05 development and isolated arm64 portable SDKs. The latter uses a macOS 15.0 deployment target, `HAVE_EXR=no WITH_ALEMBIC=1`. See the [package contract](USD.md#usdz-import-work).
+
+**Print follow-up.** The first archive described above omitted `studio.usda`, which is loaded by `primvars.usda`. The new reader rejects that archive before stage composition, even with loose files beside it. Rebuilding Print with the three layers and all three PNGs gave a byte-identical snapshot to loose Print. The previous missing-texture message alone could not establish that the archive was complete.
+
+**Mosaic.** [Original generator](../fixtures/mosaic.py), three arches, patterned floor and backdrop. The SDK wrote a USDA root, another text layer, USDC geometry and three PNGs under maps/. The selected camera and render settings give 800 × 600. `BLENDER=/unavailable MOTE_CAPTURE=Mosaic python3 tests/mac_app.py --package build/tiles/Mosaic.usdz` in the development USD app recorded 640.74 ms import and 196.12 ms render (102.96 ms GPU) at 32 spp, seed 42. Checked the window capture, the saved camera, meshes and textures and exact app versus CLI RGBA after removing the temporary input.
+
+**Conversion benchmark.** Run `python3 bench/usdz.py`, then repeat with `--reader build/portable/Mote.app/Contents/MacOS/mote-render-usd` pointing at the isolated build. Each trial uses a fresh reader process. The first pair starts with the package and the order alternates. The times include launch and writing the snapshot to a pipe. Other tests ran concurrently, so these are measurements under load. The 16,696-byte package and loose layers yielded identical 132,518-byte snapshots in all twelve trials per reader.
+
+| Reader and source | First ms | Median of next five ms | Highest child RSS MiB |
+| --- | ---: | ---: | ---: |
+| Development USDZ | 386.59 | 383.64 | 63.4 |
+| Development USDA | 386.94 | 388.95 | 63.6 |
+| Portable USDZ | 804.24 | 417.78 | 55.6 |
+| Portable USDA | 405.42 | 403.86 | 56.1 |
+
+The benchmark renders each frozen input through the same development CLI at 160 × 120, 8 spp, seed 42, geometry enabled. CPU and Metal relative linear RGB L2 was 4.42518933e-6 in both runs. Zero pixels differed in object, material, primitive or light ID. Metal float RGBA and all geometry bytes repeated exactly. CPU, Metal and Metal replay took 490.72, 116.67 and 108.90 ms for the development snapshot, and 588.06, 131.26 and 116.77 ms for the portable snapshot. These timings do not isolate a renderer speed difference between the readers.
+
+### Package regression checks
+
+- `BLENDER=/unavailable python3 tests/interfaces.py --usdz`, `make test-cli-usd`, isolated `make test-portable-usd` and `python3 tests/portable_usd.py /path/to/Mote.app` passed. The [independent packer](../tests/usdz.py) covers sublayers, references, payloads, a crate root, nested image paths, JPEG, non-opaque alpha, missing layers and maps beside loose substitutes, unsupported paths, file conflicts, directory mismatches, CRC, truncation, alignment, compression, member and layer counts and archive size. Both readers rejected the invalid cases.
+- The Mote Scene launcher registered `usdz_snapshot` in MCP 0.19.0. After package deletion the original revision matched saved Metal RGBA and geometry byte for byte. A colour edit changed the beauty and preserved geometry. The portable test runs without the development reader in its relocated checkout.
+- `python3 tests/usdz.py --blender` and the same check with `--reader` set to the extracted helper passed. Blender 5.3.1 (6dba84d904e6) in a separate factory session wrote USDA and USDZ, then exited. Studio used one perspective camera and triangulated meshes without exported normals. A normalised area light failed explicitly in both formats. An unnormalised rectangle with exported intensity 12 gave identical snapshots and Metal colour and geometry at 160 × 120, 8 spp, seed 42.
+- `make test-record` including `test-usd` and separate `make test-viewer` passed. The 597 × 540 usdview edit changed (221, 110, 54) to (64, 194, 120), with Metal command logs. PyOpenGL logged an unavailable optional NumPy handler. These are existing delegate controls. Package preflight is specific to the standalone readers.
+- `make test-alembic`, `make test-exchange`, `make test-blender`, `python3 tests/licensing.py`, `make check-guide` and portable `make check-release-guide` passed. The guide has 37 topics, 23 screenshots and 39 PDF pages. Checked page bounds, outlines, contents destinations and online links. The guide site passed all 23 local tests.
+
+The supported static subset still requires a suitable stage. There is no automatic camera or light synthesis for AR assets, general-purpose archive support, packaged HDR lighting, animated package import or USDZ writing. The app's automated check accepts the named test package directly. The interactive confirmation and 8 GiB timings need the Air check.
+
+### Preview 25 regression checks
+
+`make -j5 test` passed. Inspected sphere, room and Mosaic previews. The independent OpenEXR readback of 320 × 200, 160 × 120 and 800 × 600 reported means 0.147267274, 0.333040409 and 0.0685470847. Room, thin lens and fog linear L2 were 1.04e-6, 3.0e-7 and 4.0e-7. `make test-blender-ui` passed with four Metal viewport frames at 640 × 480 in the isolated factory session. Development and extracted desktop suites passed, including Explore undo, render regions, hair and material edits. The extracted app also passed targeted Finder Print, export and reimport, Reeds, Arcade, Sail, Flag, Spiral PLY and STL, and Ripple checks.
+
+Apple accepted the private Developer ID build in 38.76 s with zero issues. Verified the stapled ticket, signatures, resources, ZIP and extracted files. In the extracted app, Mosaic imported in **470.51 ms**, rendered in **247.73 ms** (150.35 ms GPU) at 800 × 600 and 32 spp, seed 42, and matched the CLI's linear RGBA exactly. In an additional benchmark alongside the desktop checks, package versus loose median times were 596.57 versus 560.59 ms for development and 559.53 versus 533.04 ms for the extracted reader. Snapshot identity, RGB error, ID agreement and exact Metal replay held. The timings vary with machine load. No public release or update feed.

@@ -21,7 +21,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.18.0"
+SERVER_VERSION = "0.19.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -447,7 +447,7 @@ class Server:
                 del converted, replay
                 self.models[name] = (kind,model)
                 self.origins[name] = kind+"_snapshot"
-            elif source.suffix in (".usd", ".usda", ".usdc"):
+            elif source.suffix.lower() in (".usd", ".usda", ".usdc", ".usdz"):
                 reader = USD_CLI if USD_CLI.is_file() else PORTABLE_USD
                 if not reader.is_file():
                     raise ValueError("USD scenes require make build/mote-render-usd or make app-portable-usd")
@@ -460,7 +460,7 @@ class Server:
                 if snapshot.stat().st_size > self.scene_bytes:
                     raise ValueError("Converted snapshot exceeds the session limit. Set --max-scene-mib at startup.")
                 cli("validate", snapshot)
-                self.origins[name] = "usd_snapshot"
+                self.origins[name] = "usdz_snapshot" if source.suffix.lower() == ".usdz" else "usd_snapshot"
             else:
                 if source.suffix != ".mote" or source.stat().st_size > self.scene_bytes:
                     raise ValueError("Expected .mote within the session limit, FBX, 3DS, OBJ, glTF, GLB or a trusted USD stage")

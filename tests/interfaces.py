@@ -1338,6 +1338,11 @@ def mcp():
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
+    if "--usdz" in sys.argv or "--usd" in sys.argv:
+        import usdz
+        usdz.exercise(work/"packages")
+        if "--usdz" in sys.argv:
+            sys.exit(0)
     if "--large-obj" in sys.argv or len(sys.argv)==1:
         import wavefront
         wavefront.exercise(work/"wavefront",command)

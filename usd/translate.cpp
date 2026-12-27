@@ -266,7 +266,22 @@ std::string stringValue(HdMaterialNodeSchema node,const char *name,const std::st
     check(v.IsHolding<std::string>(),"Expected a string or token parameter");
     return v.UncheckedGet<std::string>();
 }
-using ImageCache=std::map<std::tuple<std::string,uint,uint>,uint>;
+struct ImageCache : std::map<std::tuple<std::string,uint,uint>,uint> {
+    const PackageImages *package=nullptr;
+    size_t remaining=4194304;
+    Tile read(const std::string &path,TextureInfo &tex) {
+        if (!package) return readPNG(path,tex);
+        auto entry=package->find(path);
+        check(entry!=package->end(),"Expected a packaged USDZ texture");
+        auto data=entry->second;
+        ImageObject bytes(CFDataCreateWithBytesNoCopy(nullptr,reinterpret_cast<const UInt8 *>(data.data()),
+                                                      data.size(),kCFAllocatorNull));
+        ImageObject source(CGImageSourceCreateWithData(bytes,nullptr));
+        auto tile=decodeRaster(source,tex,1001,true,remaining);
+        remaining-=tile.pixels.size();
+        return tile;
+    }
+};
 bool connectMaps(Snapshot &out,ImageCache &cache,HdMaterialNetworkSchema graph,HdMaterialNodeSchema node) {
     auto ports=node.GetInputConnections().GetNames();
     if (ports.empty()) return false;
@@ -306,7 +321,7 @@ bool connectMaps(Snapshot &out,ImageCache &cache,HdMaterialNetworkSchema graph,H
         tex.address=wrap=="repeat"?Repeat:Edge;
         auto key=std::make_tuple(path,tex.address,tex.role);
         if (!cache.count(key)) {
-            auto tile=readPNG(path,tex);
+            auto tile=cache.read(path,tex);
             std::vector<Tile> tiles;
             tiles.push_back(std::move(tile));
             auto &atlas=out.surfaces.atlas;
@@ -374,7 +389,8 @@ void setLens(Camera &camera,float focalLength,float fStop,float focusDistance) {
     camera.focus=focusDistance;
     check(std::isfinite(camera.radius) && camera.radius>0,"Invalid pupil radius");
 }
-Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camera *overrideCamera) {
+Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camera *overrideCamera,
+                   const PackageImages *packageImages) {
     check(bool(input),"Terminal Hydra scene index required");
     auto scene=HdFlatteningSceneIndex::New(input,HdFlattenedDataSourceProviders());
     auto placements=pointInstances(scene);
@@ -383,6 +399,7 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
     Snapshot out;
     out.settings={{},w,h,42,10,3,0,0,0,{}};
     ImageCache cache;
+    cache.package=packageImages;
     int cameras=0;
     if (overrideCamera) { out.settings.camera=*overrideCamera; cameras=1; }
     for (auto const &path:HdSceneIndexPrimView(scene,SdfPath::AbsoluteRootPath())) {
@@ -518,6 +535,7 @@ Snapshot translate(const HdSceneIndexBaseRefPtr &input,uint w,uint h,const Camer
                       "Expected a resolved latlong dome");
                 check(length(normalize(y)-vec(0,1,0))<1.e-5f && length(normalize(x)-cross(normalize(y),normalize(z)))<1.e-5f,
                       "Textured dome requires a Y-axis rotation");
+                check(!packageImages,"USDZ environment images are unsupported");
                 map=readEnvironment(asset.GetResolvedPath().c_str());
                 // Centre +Z, quarter width +X per UsdLuxDomeLight.
                 map.rotation=float(std::atan2(double(z.x),-double(z.z))*180/std::acos(-1.));

@@ -1335,6 +1335,20 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         _ = try await finished("Flag")
         print("Flag height 2 → 2.25 → 2 m PASS")
     }
+    func checkPackage() async throws {
+        try require(Workspace.hasUSD && model.importer == nil,"Expected OpenUSD package reader")
+        _ = try await finished("Mosaic")
+        guard let completed = model.completed, let seconds = completed.importSeconds, seconds > 0 else {
+            throw AppError("Missing USDZ import time")
+        }
+        try require(model.source?.lastPathComponent == "Mosaic.usdz","Wrong USDZ document")
+        print(String(format:"Import time Mosaic %.2f ms",seconds*1000))
+        try await settle()
+        try await mark("Mosaic")
+        try await save("mosaic",.mote)
+        try await save("mosaic",.rgba)
+        print("Native USDZ import and render PASS")
+    }
     func checkWavefront() async throws {
         guard let session = model.importer, session.nativeOBJ else { throw AppError("Expected native OBJ") }
         try await wait("Ripple preview") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
@@ -1396,8 +1410,10 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
             if CommandLine.arguments.contains("--alembic") || CommandLine.arguments.contains("--polygon")
+                || CommandLine.arguments.contains("--package")
                 || CommandLine.arguments.contains("--wavefront") || CommandLine.arguments.contains("--flag") {
                 if CommandLine.arguments.contains("--polygon") { try await checkPolygon() }
+                else if CommandLine.arguments.contains("--package") { try await checkPackage() }
                 else if CommandLine.arguments.contains("--wavefront") { try await checkWavefront() }
                 else if CommandLine.arguments.contains("--flag") { try await checkFlag() }
                 else { try await checkCache() }

@@ -48,6 +48,8 @@ For [linear groom exchange](docs/RESULTS.md#linear-groom-exchange) follow the Re
 
 Update [the user guide](docs/USER_GUIDE.md) alongside each feature. Follow [guide maintenance](docs/MAC.md#guide-maintenance) for the illustrated PDF, web edition and Help menu. Preserve the actual Save Render Preset shortcut and disk replay check.
 
+For [USDZ](docs/USD.md#usdz-import-work), run `BLENDER=/unavailable python3 tests/interfaces.py --usdz` and `python3 bench/usdz.py` with the standalone SDK. Repeat the benchmark with `--reader build/portable/Mote.app/Contents/MacOS/mote-render-usd` and run the [Mosaic window check](docs/MAC.md#native-package-checks). Keep the sibling-file rejection, independent archive writer, packaged maps and MCP replay after package removal. With the pinned Blender available run `python3 tests/usdz.py --blender` and repeat with `--reader` for the extracted app.
+
 For the [portable stage reader](docs/USD.md#portable-stage-reader), build the isolated SDK with `bash usd/build-portable.sh`. Run `make test-portable-usd` with the headless fixture writer available. Retain the invalid plug-in path test, composition and missing resource failures, full relocation, MCP freeze, colour edit and raw geometry checks. Repeat on the extracted private app and verify the embedded notices. The development helper and the portable reader are different binaries. Run the native window checks on both.
 
 The user-approved distribution files tracked in Git are the [User Guide PDF](output/pdf/Mote-User-Guide.pdf) and the two source-only .mcpb files in [mcp](mcp/launch.py). Keep the app, rendered frames and raw captures out of Git. Refresh both guide editions every release. Run `make check-release-guide` and record the tests before packaging.

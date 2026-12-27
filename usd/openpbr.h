@@ -94,7 +94,8 @@ struct MaterialNetworkReader {
             tex.address=us=="periodic"?Repeat:Edge;
             auto key=std::make_tuple(path,tex.address,tex.role);
             if (!cache.count(key)) {
-                auto tile=tex.role==HDR?readHDR(path.c_str(),tex):readPNG(path,tex);
+                check(!cache.package || tex.role!=HDR,"USDZ HDR textures are unsupported");
+                auto tile=tex.role==HDR?readHDR(path.c_str(),tex):cache.read(path,tex);
                 auto &atlas=out.surfaces.atlas;
                 atlas.add(tex,{std::move(tile)});
                 cache[key]=uint(atlas.images.size());

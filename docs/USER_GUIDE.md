@@ -1,6 +1,6 @@
 # Mote User Guide
 
-26 December 2026 | Preview 24 | Apple silicon
+27 December 2026 | Preview 25 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -20,7 +20,7 @@ Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. 
 
 1. Mote opens **FBX** directly, along with static 3DS, OBJ with MTL, glTF and GLB. Keep relative textures beside the model. Check the camera and map warnings.
 2. For a dark FBX exterior, try **Lighting → Daylight**. If a volume became a solid box, set **Camera box → Hide**. Keep it for real walls. Click **Import Scene**.
-3. Open PLY, STL and supported ABC files directly. For USD, USDA or USDC, choose **Open with OpenUSD**. BLEND and USDZ files still need Blender for **Load Preview**.
+3. Open PLY, STL and supported ABC files directly. For USD, USDA, USDC or USDZ, choose **Open with OpenUSD**. Only BLEND requires Blender for **Load Preview**.
 
 > **Unknown field far_clip** after a double-click can mean Finder opened an older copy. Check **About Mote** in the Mote menu. Open the latest app and use **Command-O**. Keep the camera settings intact.
 
@@ -214,7 +214,7 @@ A .motepreset file works in the app, the command-line renderer and the MCP serve
 ## Open an Alembic cache
 <!-- alembic | Pipeline | Flag | Flag.abc at 0.0625 seconds. The middle field beneath the preview shows Height Y at 2.25 metres. -->
 
-Preview 23 reads trusted **Ogawa .abc** polygon caches without Blender. Import a single pose to check a cloth fold or a moving shape.
+Mote reads trusted **Ogawa .abc** polygon caches without Blender. Import a single pose to check a cloth fold or a moving shape.
 
 1. Drop **Flag.abc** onto Mote. Enter **0.0625** in **Seconds** and press Return. Below the preview, **Height Y** should read **2.25 m**. Click **Reset** to return to 2 m.
 2. With **Sail.abc**, try **Start**, **Middle** and **End**. Choose **Import Scene** and save a .mote copy. It keeps the pose and fitted camera. Animation and original materials stay in the cache.
@@ -236,13 +236,24 @@ Open a trusted polygon mesh without Blender. Mote fits the camera to the model, 
 ## Open a large OBJ
 <!-- wavefront | Pipeline | Wavefront | Ripple.obj in Native OBJ. The gold bands come from the companion Ripple.mtl file. -->
 
-Mote reads static OBJ meshes directly, including files over 32 MiB. Try the fluted lantern in Preview 24 with Blender closed.
+Mote reads static OBJ meshes directly, including files over 32 MiB. Try the fluted lantern with Blender closed.
 
 1. Keep **Ripple.obj** and **Ripple.mtl** together. Open the OBJ. Look for **Native OBJ**, 655,360 triangles and two materials. Check **Height Y** below the preview. It should read **1.2 m**.
 2. If the model looks grey, match the MTL filename to the OBJ’s **mtllib** line. Check the warnings for missing maps or omitted polygons. Choose **Import Scene** and save a **.mote** copy to reopen it without the source files.
 3. To try it with an agent, select the OBJ in **Mote Scene**. Ask for **mote_import_obj** with **dry_run** enabled. Check the dimensions and warnings before creating a revision.
 
 > The source limit is 1 GiB. Geometry and memory limits can apply sooner. If the converted scene exceeds 8 MiB, start the MCP server manually with a larger **--max-scene-mib**.
+
+## Open a USDZ package
+<!-- usdz | Pipeline | Mosaic | Mosaic.usdz in Mote. The patterned floor uses three maps stored inside the package. -->
+
+A USDZ file can carry a scene and its textures together. Preview 25 opens supported packages with Blender closed.
+
+1. Open **Mosaic.usdz** and choose **Open with OpenUSD**. Look for teal, orange and gold arches. Check the diamond pattern on the floor.
+2. Click the timer after rendering to see **Import time**. Save a **.mote** copy in a different folder and reopen it. The snapshot keeps the textures even if you move the package.
+3. In **Mote Scene**, select the package and a checkout with the USD reader. Ask your agent to check **mote_info** for **usdz_snapshot** and call **mote_render** for a preview.
+
+> Use trusted, self-contained packages up to 128 MiB with opaque RGB PNG or JPEG maps. If a layer or texture is missing, ask for a new package with all its dependencies inside.
 
 ## Connect an AI agent
 <!-- agent-setup | AI agents | reference -->
@@ -281,7 +292,7 @@ A desktop extension (.mcpb) can fill in the launch command for you. Use one of t
 
 ### Share one scene
 
-[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.obj**, **.ply**, **.stl** or **.abc** file. Run **make alembic** first for ABC. Reconnect after changes. Launch manually for snapshots over 8 MiB.
+[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.obj**, **.ply**, **.stl**, **.abc**, **.usd**, **.usda**, **.usdc** or **.usdz** file. Build **make alembic** for ABC or **make build/mote-render-usd** for USD with the SDK. Reconnect after changes. Launch manually for snapshots over 8 MiB.
 
 ### Install in Claude Desktop
 
@@ -375,7 +386,7 @@ Start Claude Code in that project. Check **/mcp** and approve the trusted local 
 
 ### Share a different file
 
-The following prints a configuration for one scene. Choose a trusted .mote, .fbx, .obj, .ply, .stl or .abc file. Repeat **--scene** for additional files with distinct stems.
+The following prints a configuration for one scene. Choose a trusted .mote, .fbx, .obj, .ply, .stl, .abc, .usd, .usda, .usdc or .usdz file. Repeat **--scene** for additional files with distinct stems.
 
 ```sh
 python3 tools/mcp_config.py json --scene fixtures/tidepool.mote
@@ -558,7 +569,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc or .usd file in Preview 23. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 25. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

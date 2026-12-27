@@ -12,7 +12,8 @@ The [development app](../README.md) and the [optional package](INTERFACES.md#mac
 | [Wavefront OBJ with MTL](INTERFACES.md#obj-and-gltf-import) | Native streaming reader | Preview 24 opens large files directly. Optional Blender evaluation |
 | [Alembic polygon pose](INTERFACES.md#native-alembic) | Optional `make alembic` then `make WITH_ALEMBIC=1 app` | Preview 22 includes the reader. Blender remains optional for other caches |
 | [PLY and STL meshes](INTERFACES.md#native-ply-and-stl) | Included in `make app` | Native since Preview 23. Optional Blender evaluation |
-| [BLEND and USDZ](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
+| [Self-contained USDZ](USD.md#usdz-import-work) | `make app-usd` or `make app-portable-usd` | Preview 25 includes the reader. Optional Blender evaluation |
+| [BLEND](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
 | [Linear strands](INTERFACES.md#groom-import-and-picking), width edits, source IDs and root UVs | Native, optional OpenUSD or Blender Poly hair | Native, packaged OpenUSD or separately installed Blender |
 | [Hair material](INTERFACES.md#hair-material), pigment, dye, roughness, cuticle, IOR, absorption and undo | CPU and Metal | CPU and Metal |
 | Direct stage loading for trusted USD, USDA and USDC | `make app-usd` with local SDK or [`make app-portable-usd`](USD.md#portable-stage-reader) | Separate reader since private Preview 19. The Sparkle rehearsal remains separate |
@@ -106,13 +107,17 @@ python3 tests/mac_app.py --bundle build/portable/Mote.app --finder-print
 
 Repeat with the extracted app and add `--print-file "/path/to/Print.mote"` to use an exact copy of the enclosed example. Default fixture generation uses the bundled helper to freeze the original Print stage and removes the source assets before launch. The harness uses `open -n -W -a` with the selected bundle and a real document event. It checks the 1,000,000 m far plane, three embedded textures, render completion, menu action, blocked write before approval, successful export after approval and a reopened moved folder. It also compares the original file bytes.
 
-A targeted launch cannot establish the user's default. On the test Mac, launch the new app once, check **About Mote · Preview 24** in the Mote menu, quit it, double-click the file and check the menu again. If another version wins, use [Finder → Open With](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac) to select the current copy for this file. Keep a separate record of which version handled the double-click.
+A targeted launch cannot establish the user's default. On the test Mac, launch the new app once, check **About Mote · Preview 25** in the Mote menu, quit it, double-click the file and check the menu again. If another version wins, use [Finder → Open With](https://support.apple.com/guide/mac-help/choose-an-app-to-open-a-file-on-mac-mh35597/mac) to select the current copy for this file. Keep a separate record of which version handled the double-click.
 
 ## USD export check
 
 In a USD build, open **File → Export USD Scene** with a dirty shot. The action is available before a new render. In Explore, commit the camera first. Export a copy into a new folder, confirm the document is still dirty and reopen the exported layer from a moved folder. Try a mapped scene requiring consent and Reeds for a hard stop. Check that a cancelled picker leaves the sheet usable. [Guide task](https://moterenderer.com/guide/#usd-export) on page 20.
 
 Run `MOTE_CAPTURE=USDExport python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export` to test both Studio encodings at 480 × 360 after edits, then capture the real Print sheet before accepting the PNG conversion. This supplies test destinations directly. Exercise the native name and location picker separately. Repeat the window check and [file comparisons](USD.md#static-scene-export) on the extracted candidate.
+
+## Native package checks
+
+Generate Mosaic with the [upstream SDK](USD.md#usdz-import-work). Use the USD build on a visible desktop. Run `BLENDER=/unavailable python3 tests/mac_app.py --package build/tiles/Mosaic.usdz`. Repeat with `--bundle` pointing at the extracted private app. The test copies the package, removes the temporary source after import and compares a saved copy with the CLI. For the manual check use [Open a USDZ package](https://moterenderer.com/guide/#usdz), record **Import time** separately and repeat with Command-R. Confirm the three arches and tiled floor survive reopening a saved copy from another directory.
 
 ## Native mesh checks
 

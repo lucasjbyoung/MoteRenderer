@@ -43,7 +43,7 @@ make build/mote-render
 python3 tools/mcp_config.py json
 ```
 
-- **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares one trusted .mote, .fbx, .obj, .ply, .stl or Ogawa .abc file. Build the ABC helper with `make alembic` first. These unsigned [source launchers](mcp/launch.py) run your local checkout.
+- **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares one trusted .mote, .fbx, .obj, .ply, .stl, Ogawa .abc, .usd, .usda, .usdc or .usdz file. Build `make alembic` for ABC or the [OpenUSD reader](docs/USD.md#portable-stage-reader) for USD and USDZ. These unsigned [source launchers](mcp/launch.py) run your local checkout.
 - **Codex or Claude Code** users can run `python3 tools/mcp_config.py codex` or `python3 tools/mcp_config.py claude-code` and then run the printed command. Restart the client. For Codex TOML use `python3 tools/mcp_config.py toml`.
 - **Other stdio clients** can merge the JSON entry under `mcpServers`. See [Copilot and VS Code](https://moterenderer.com/guide/#copilot), [Cursor, Windsurf and Zed](https://moterenderer.com/guide/#editors), [Gemini CLI and Antigravity](https://moterenderer.com/guide/#gemini) or [other clients](https://moterenderer.com/guide/#other-clients). For one project use `python3 tools/mcp_config.py json --scene /path/to/shot.mote`.
 
@@ -103,7 +103,18 @@ Ask the agent to run `mote_import_scene` with `scene` set to `Arcade`, `enclosur
 
 **[Portable USD import](docs/USD.md#portable-stage-reader)** in Preview 19 and later opens trusted .usd, .usda and .usdc stages directly. Keep layers and textures together. Choose **Open with OpenUSD** to freeze the supported scene at default time. The same reader works with `python3 tools/mote_mcp.py --scene fixtures/studio.usda` in a checkout built with `make app-portable-usd`. The dedicated development CLI takes precedence when installed.
 
-Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 24** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
+**[Open a USDZ package](https://moterenderer.com/guide/#usdz)** in Preview 25 or a current OpenUSD build. Choose **Open with OpenUSD** to load the supported layers and maps together without Blender. Try the original Mosaic example below after [building the standalone SDK](docs/USD.md). A saved .mote keeps the patterned floor even if the package moves.
+
+```sh
+make build/mote-render build/mote-render-usd
+python3 fixtures/mosaic.py build/tiles
+build/mote-render-usd snapshot build/tiles/Mosaic.usdz > build/tiles/Mosaic.mote
+python3 tools/mcp_config.py json --scene build/tiles/Mosaic.usdz
+```
+
+Ask the agent to check `mote_info` for the `usdz_snapshot` origin, then `mote_render` scene `Mosaic`. The [package limits](docs/USD.md#usdz-import-work) include 128 MiB, self-contained dependencies and opaque RGB maps. Use trusted files only. Blender remains optional for other conversions and required to load .blend.
+
+Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 25** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
 
 **[Export a USD scene](https://moterenderer.com/guide/#usd-export)** in Preview 20 or later with **File → Export USD Scene**. Choose USDA text or USDC binary for a separate copy of the current frame. Supported scenes include triangle meshes, a perspective camera, simple materials, relative PNG maps and rectangle lights. Keep the .mote master for animation. Opening Print.mote preserves the embedded textures. Only USD export asks for approval to round the maps to 8-bit PNG. Hair and fog block this first version.
 

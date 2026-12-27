@@ -77,9 +77,12 @@ def window(work):
     start = time.monotonic()
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
-    mesh_check = next((flag for flag in ("--alembic","--polygon","--wavefront","--flag") if flag in sys.argv),None)
+    mesh_check = next((flag for flag in ("--alembic","--polygon","--wavefront","--package","--flag") if flag in sys.argv),None)
     if mesh_check:
-        args.extend([mesh_check,Path(sys.argv[sys.argv.index(mesh_check)+1]).resolve(strict=True)])
+        model = Path(sys.argv[sys.argv.index(mesh_check)+1]).resolve(strict=True)
+        if mesh_check=="--package":
+            model = Path(shutil.copyfile(model,work/"Mosaic.usdz"))
+        args.extend([mesh_check,model])
     elif "--usd-export" in sys.argv:
         print_scene(work)
         args.extend(["--usd-export",studio])
@@ -125,6 +128,15 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
+    if mesh_check=="--package":
+        assert "Native USDZ import and render PASS" in text
+        expected = json.loads(subprocess.check_output([bundle/"Contents/MacOS/mote-render-usd","snapshot",args[-1]]))
+        args[-1].unlink()
+        scene = json.loads((work/"mosaic.mote").read_bytes())
+        assert len(scene["textures"])==3 and scene["textures"]==expected["textures"]
+        assert scene["meshes"]==expected["meshes"] and scene["camera"]==expected["camera"]
+        direct(work,"mosaic",work/"mosaic.mote",backend="metal",spp=32,seed=42,aovs="geometry")
+        return
     if mesh_check=="--flag":
         assert "Flag height 2 → 2.25 → 2 m PASS" in text
         print("Flag height 2 → 2.25 → 2 m PASS")
@@ -330,7 +342,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--region","--usd-export","--alembic","--polygon","--wavefront","--flag")):
+        if any(opt in sys.argv for opt in ("--region","--usd-export","--alembic","--polygon","--wavefront","--package","--flag")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

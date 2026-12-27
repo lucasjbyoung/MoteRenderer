@@ -52,7 +52,7 @@ PORTABLE_PREFIX = $(PORTABLE_SDK)/install
 PORTABLE_OUT = build/portable
 PORTABLE_FLAGS = -DMOTE_USD -std=c++17 -O2 -ffp-contract=off -DNDEBUG -arch arm64 -mmacosx-version-min=15.0 -isystem "$(PORTABLE_PREFIX)/include" -include "$(PORTABLE_PREFIX)/include/tbb/version.h"
 PORTABLE_OBJ = $(addprefix $(PORTABLE_OUT)/,standalone.o translate.o snapshot.o portable.o export.o)
-$(PORTABLE_OUT)/standalone.o: usd/standalone.cpp
+$(PORTABLE_OUT)/standalone.o: usd/standalone.cpp usd/package.h
 	$(compile_portable)
 $(PORTABLE_OUT)/translate.o: usd/translate.cpp
 	$(compile_portable)
@@ -101,6 +101,8 @@ guide-captures:
 	BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx
 	$(MAKE) alembic
 	$(MAKE) WITH_ALEMBIC=1 app-usd
+	python3 fixtures/mosaic.py build/guide-cache
+	BLENDER=/unavailable MOTE_CAPTURE=Mosaic python3 tests/mac_app.py --package build/guide-cache/Mosaic.usdz
 	MOTE_CAPTURE=USDExport python3 tests/mac_app.py --usd-export
 	BLENDER="$(BLENDER)" python3 tests/alembic_import.py --fixtures build/guide-cache
 	BLENDER=/unavailable MOTE_CAPTURE=Alembic python3 tests/mac_app.py --alembic build/guide-cache/Sail.abc

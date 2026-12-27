@@ -157,6 +157,8 @@ def test(lab, app):
         file.truncate(128*1024*1024 + 1)
     read(bad, "128 MiB")
     serve(lab, layer, b)
+    import usdz
+    usdz.exercise(lab/"packages",checkout=lab,portable=True)
 
 
 if __name__ == "__main__":

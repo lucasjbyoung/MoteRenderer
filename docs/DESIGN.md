@@ -1,4 +1,4 @@
-# Technical decisions · 2026-12-24
+# Technical decisions · 2026-12-27
 
 ## Portable interchange boundary
 
@@ -9,6 +9,14 @@ Attach conversion wall time to the accepted document in memory and copy it into 
 [Static scene export](USD.md#static-scene-export) freezes the edited shot when the panel opens. This prevents a stale completed render from selecting the frame or materials. Each invocation rebuilds the plan from the snapshot, including export after consent. USDA and USDC share one authored layer and the same import checks. Stage assets together in a private sibling directory and publish the whole directory with an exclusive rename. The MCP server chooses its own private destination and hands out file indices. No sampling, Metal buffer layouts or host APIs change.
 
 Check [raw frame fidelity](RESULTS.md#static-usd-scene-export) separately from structural checks. Shared placements can acquire new mesh or material IDs during translation. Compare depth and normals before comparing local identifiers. Keep direct validation with a second reader because matching two Mote paths alone can hide common errors.
+
+## Packaged USD input
+
+Treat the selected [USDZ](USD.md#usdz-import-work) as a single versioned input. Read the bounded byte stream once. [Check](../usd/package.h) the end record, central directory and local headers against one another and the member contents. Require contiguous ordered members with aligned payloads. Reject duplicate names including ASCII case collisions, path aliases and file versus directory conflicts. A private temporary copy of the validated archive gives OpenUSD the same bytes even if the original moves. Never turn member names into filesystem destinations. Destroy the stage and layer handles before cleaning up the copy.
+
+Open each Sdf layer individually before composing the stage. Check composition dependencies and supported authored asset fields, including sampled values, against their owning layer. Require both normalized membership and the expected package identifier from Sdf. Pass resolved identifiers and bounded image views to the existing translator. Decode directly from memory with the same row orientation, colour roles and texture cache used for loose maps. Apply an aggregate texel budget before allocating each raster. Constrain packaged HDR and environment reads explicitly. The renderer receives the ordinary snapshot, without an archive handle, resolver or USD dependency.
+
+Use trusted files. The bounds cover the supported input subset. They cannot cap all SDK allocations or protect against malicious parser inputs. The standalone helper owns this policy. Host delegates, the diagnostic and optional Blender evaluation have separate resolution rules. [Mosaic](RESULTS.md#native-usdz-import) checks that the saved scene outlives its source and that conversion leaves raw rendering unchanged.
 
 ## Finder and private previews
 

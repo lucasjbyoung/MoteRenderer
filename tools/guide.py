@@ -15,7 +15,7 @@ OUTPUT = ROOT / 'output/pdf/Mote-User-Guide.pdf'
 LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 SHOTS = {'Atelier','NativeFBX','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
-         'Motion','Progress','Compare','USDExport','Flag','MeshPLY','Wavefront','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
+         'Motion','Progress','Compare','USDExport','Flag','MeshPLY','Wavefront','Mosaic','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
 
 
 def chapters():
@@ -48,8 +48,8 @@ def chapters():
         entries.append(dict(id=key,group=group,title=title,shot=shot,caption=caption,
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
-    # Two contents pages, up to eleven links per column.
-    assert 0<len(SHOTS)<=22 and 0<len(entries)-len(SHOTS)<=16
+    # Two contents pages, up to twelve links per column.
+    assert 0<len(SHOTS)<=24 and 0<len(entries)-len(SHOTS)<=16
     assert all(('shot' in item)==(i<len(SHOTS)) for i,item in enumerate(entries))
     return dict(edition=header.strip().splitlines()[-1],chapters=entries)
 
@@ -111,7 +111,7 @@ def render(book,folder):
         link(pages[1-side][0],385,555,234,36)
         start,stop=(0,len(SHOTS)) if side==0 else (len(SHOTS),len(book['chapters']))
         rows=(stop-start+1)//2
-        spacing = 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
+        spacing = 21 if rows>11 else 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
         for j,a in enumerate(book['chapters'][start:stop]):
             x,y=44+295*(j//rows),612+spacing*(j%rows)
             box(x,y-11,271,.6,'#444351')

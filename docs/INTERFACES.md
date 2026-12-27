@@ -254,14 +254,15 @@ python3 tools/mote_mcp.py --scene Sail.abc
 
 ### Blender scene import
 
-**Open or drop** a trusted `.blend` or `.usdz` file. Choose **Load Preview**, inspect the evaluated geometry, then **Import Scene**. A fresh background Blender process evaluates the file once. The existing session stays untouched. The preview and final image use Mote. Cancel to retain the current scene.
+**Open or drop** a trusted `.blend` file. For a USDZ package in Preview 25, use **Preview via Blender** only if you want the optional Blender conversion. Choose **Load Preview**, inspect the evaluated geometry, then **Import Scene**. A fresh background Blender process evaluates the file once. The existing session stays untouched. The preview and final image use Mote. Cancel to retain the current scene.
 
 | Source | Mac app route |
 |---|---|
 | FBX | [Native](#native-fbx) in both builds |
 | ABC | [Native Alembic](#native-alembic) with the helper, optional Blender preview |
 | PLY, STL | [Native polygon import](#native-ply-and-stl), optional Blender preview |
-| BLEND, USDZ | Separate Blender installation |
+| BLEND | Separate Blender installation |
+| USDZ | In Preview 25 and current USD builds, choose **Open with OpenUSD** for a [self-contained package](USD.md#usdz-import-work). Blender is optional there. The basic build requires Blender |
 | USD, USDA, USDC | Preview 19 onward and [USD builds](USD.md#portable-stage-reader) offer **Open with OpenUSD** and **Preview via Blender** up to 128 MiB per root layer. Larger roots are refused. The basic build still uses Blender |
 | OBJ | [Native OBJ/MTL](#obj-and-gltf-import) up to 1 GiB, subject to geometry budgets. Choose **Use Blender instead** for external evaluation |
 | 3DS, glTF, GLB | Existing native readers and their [documented budgets](#obj-and-gltf-import) |
@@ -318,7 +319,7 @@ Use `python3 tools/package_mac.py --help` for staging. Supply a trusted HTTPS XM
 
 ### Local builds and checks
 
-`make app-usd` adds the existing local headless USD executable to the bundle. Use Open or drop a trusted `.usd`, `.usda` or `.usdc` stage, confirm access to referenced files and export a converted snapshot if needed. The [standalone translation limits](USD.md#translation-contract) apply. The developer helper still depends on the separately built local libraries. [`make app-portable-usd`](USD.md#portable-stage-reader) stages a separate app with a relocatable snapshot reader and schema resources. The CLI and MCP can use that reader from the checkout. `make app` and `make test-app` rebuild the normal bundle without the USD helper.
+`make app-usd` adds the existing local headless USD executable to the bundle. Use Open or drop a trusted `.usd`, `.usda` or `.usdc` stage or `.usdz` package, confirm access to referenced files and export a converted snapshot if needed. The [standalone translation limits](USD.md#translation-contract) apply. The developer helper still depends on the separately built local libraries. [`make app-portable-usd`](USD.md#portable-stage-reader) stages a separate app with a relocatable snapshot reader and schema resources. The CLI and MCP can use that reader from the checkout. `make app` and `make test-app` rebuild the normal bundle without the USD helper.
 
 On an unlocked desktop run `make test-app`. For USD, run `make app-usd` followed by `python3 tests/mac_app.py`. Use `python3 tests/mac_app.py --launch-model` to exercise cancelling the initial GLB preview and returning to Atelier. Use `python3 tests/mac_app.py --field` separately for [instanced framing](RESULTS.md#large-scene-framing). Keep the test window visible and run GUI suites one at a time. `MOTE_CAPTURE=1 python3 tests/mac_app.py` optionally saves 14 window captures in the layered build or 12 in the baseline to ignored `build/app-captures/`. The [test driver](../app/AppChecks.swift) targets its own window in an isolated run, renders the examples and exercises cancellation, edits, failed opens and export. [Python](../tests/mac_app.py) compares results to independent CLI and MCP runs. See [measurements](RESULTS.md#native-macos-workspace).
 
@@ -594,7 +595,7 @@ Run the binary from any directory in the source checkout. Metal sources are reso
 | raw | frame.rgba little-endian float32 RGBA, top row first, alpha 1, linear RGB in sRGB primaries, no header |
 | all | Both sets |
 
-Build `make build/mote-render-usd` with the separate [headless SDK](USD.md) for the same options on .usd, .usda or .usdc. The initial USD film is 160 × 120. Only this standalone loader performs [stage units and up-axis conversion](USD.md#translation-contract). Use trusted stages. Asset resolution is outside the snapshot interface. Verify with `make test-cli-usd`. The Blender worker and MCP render jobs use the host-free executable. `./build/mote-render-usd snapshot fixtures/lens-zup-cm.usda` writes the converted static snapshot as JSON to stdout. The conversion retains evaluated geometry, material values, camera and emitters. It drops USD identity, history, layers and authored structure.
+Build `make build/mote-render-usd` with the separate [headless SDK](USD.md) for the same options on .usd, .usda, .usdc or [self-contained .usdz](USD.md#usdz-import-work). The initial USD film is 160 × 120. Only this standalone loader performs [stage units and up-axis conversion](USD.md#translation-contract). Use trusted stages. Asset resolution is outside the snapshot interface. Verify with `make test-cli-usd`. The Blender worker and MCP render jobs use the host-free executable. `./build/mote-render-usd snapshot fixtures/lens-zup-cm.usda` writes the converted static snapshot as JSON to stdout. The conversion retains evaluated geometry, material values, camera and emitters. It drops USD identity, history, layers and authored structure.
 
 ### Finish a render
 
@@ -827,13 +828,13 @@ The portable helper in the checkout also works without the full development USD 
 
 ## MCP
 
-See the [agent guide](https://moterenderer.com/guide/#agent-setup) and [local client recipes](USER_GUIDE.md#connect-an-ai-agent). Use `python3 tools/mcp_config.py --help` for JSON, TOML and command generators. The two [MCP bundles](../mcp/launch.py) are Python launchers for a trusted local checkout. The examples bundle registers Studio and Tidepool. The other bundle accepts a trusted .mote, .obj, .ply, .stl, .fbx with supported local colour maps or .abc with the [native Alembic helper](#native-alembic). The 8 MiB snapshot budget applies to both bundles. Use the manual launch for larger snapshots. Neither bundle grants a preset store, unrestricted paths or host access.
+See the [agent guide](https://moterenderer.com/guide/#agent-setup) and [local client recipes](USER_GUIDE.md#connect-an-ai-agent). Use `python3 tools/mcp_config.py --help` for JSON, TOML and command generators. The two [MCP bundles](../mcp/launch.py) are Python launchers for a trusted local checkout. The examples bundle registers Studio and Tidepool. The other bundle accepts a trusted .mote, .obj, .ply, .stl, .fbx with supported local colour maps or .abc with the [native Alembic helper](#native-alembic). It also accepts .usd, .usda, .usdc and .usdz with a built USD reader. The 8 MiB snapshot budget applies to both bundles. Use the manual launch for larger snapshots. Neither bundle grants a preset store, unrestricted paths or host access.
 
 The [prompts capability](https://modelcontextprotocol.io/specification/2025-11-25/server/prompts) supplies `first-light`, `compare-samples`, `glass-study` and `preset-review`. Use `prompts/list` then `prompts/get` with a name and exactly one string argument, `scene`. The server rejects unknown scenes. Retrieving a prompt produces a user message without editing a scene or starting work. Clients without prompt support can use the [same requests in chat](USER_GUIDE.md#ask-for-a-useful-render).
 
 Launch `python3 tools/mote_mcp.py` as a child of a local MCP client. For clients with another working directory, use the absolute path to the script. Default scene name is studio. Repeating `--scene /path/to/name.mote` replaces the catalog at startup. Each input is frozen in a session directory, addressed by its filename stem. Scene and output paths are never accepted from the client. No shell access, live host control or network listener.
 
-With the optional upstream CLI installed in build/, the operator can also select trusted .usd, .usda or .usdc stages **at launch**. USD asset resolution can read referenced resources. Trust the entire composition and resolver environment before selecting it. Only this startup step launches the USD executable. It has a 60-second conversion timeout per stage. The converted snapshot must fit the snapshot limit (8 MiB by default). A failed import stops startup. Clients receive the evaluated [supported subset](USD.md#translation-contract) in metres and Y up. In this case authored inspection means the converted snapshot, without original USD paths or nodes. Edits never write back to USD. Do not use this path to evaluate MaterialX.
+With the optional upstream CLI or the checkout’s portable reader, the operator can select trusted .usd, .usda, .usdc or .usdz files **at launch**. Use `python3 tools/mote_mcp.py --scene build/tiles/Mosaic.usdz` to register the [packaged example](USD.md#usdz-import-work). `mote_info` reports `usdz_snapshot` for packages and `usd_snapshot` for loose stages. Use `--blender-scene` only to request external evaluation. USD asset resolution can read referenced resources. Trust the entire composition and resolver environment before selecting it. Only this startup step launches the USD executable. It has a 60-second conversion timeout per stage. The converted snapshot must fit the snapshot limit (8 MiB by default). A failed import stops startup. Clients receive the evaluated [supported subset](USD.md#translation-contract) in metres and Y up. In this case authored inspection means the converted snapshot, without original USD paths or nodes. Edits never write back to USD. Do not use this path to evaluate MaterialX.
 
 ```sh
 make build/mote-render build/mote-render-usd
@@ -844,7 +845,7 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.18.0 exposes sixteen baseline tools and adds `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.19.0 exposes sixteen baseline tools and adds `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|

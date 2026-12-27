@@ -1,5 +1,6 @@
 // Shared by the optional OpenUSD CLI and the isolated app importer.
 #include "translate.h"
+#include "package.h"
 #include <cfloat>
 #include <pxr/usd/usd/stage.h>
 #include <pxr/usd/usd/primRange.h>
@@ -10,7 +11,10 @@
 PXR_NAMESPACE_USING_DIRECTIVE
 namespace mote {
 Snapshot loadStage(const char *path) {
-    auto stage=UsdStage::Open(path);
+    std::unique_ptr<package::Package> archive;
+    if (package::folded(std::filesystem::path(path).extension().string())==".usdz")
+        archive=std::make_unique<package::Package>(path);
+    auto stage=archive?UsdStage::Open(archive->root()):UsdStage::Open(path);
     check(bool(stage),"Cannot open USD");
     check(stage->GetCompositionErrors().empty(),"USD composition failed. Check referenced layers and payloads.");
     const auto axis=UsdGeomGetStageUpAxis(stage);
@@ -49,7 +53,7 @@ Snapshot loadStage(const char *path) {
             width=uint(size[0]); height=uint(size[1]);
         }
     }
-    auto scene=translate(indices.finalSceneIndex,width,height);
+    auto scene=translate(indices.finalSceneIndex,width,height,nullptr,archive?&archive->images:nullptr);
     check(!zUp || scene.environment.pixels.size()<=1,"Textured domes require Y up");
     if (!zUp && units==1) return scene;
     check(scene.surfaces.program.empty(),"OpenPBR stages require Y up and metres");

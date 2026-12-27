@@ -104,6 +104,8 @@ TBB_ROOT ?= /opt/homebrew/opt/tbb
 USD_FLAGS = $(if $(PBR_SRC),-DMOTE_PBR) -std=c++17 -O2 -Wall -Wextra -ffp-contract=off -DNDEBUG -isystem $(USD_ROOT)/include -isystem $(TBB_ROOT)/include -include $(TBB_ROOT)/include/tbb/version.h
 USD_LIBS = -L$(USD_ROOT)/lib -Wl,-rpath,$(USD_ROOT)/lib -L$(TBB_ROOT)/lib -ltbb -lusd_hd -lusd_hf -lusd_usdGeom -lusd_usd -lusd_sdf -lusd_plug -lusd_vt -lusd_gf -lusd_tf -lusd_arch -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO
 
+build/usd-standalone.o: usd/package.h
+
 build/usd-%.o: usd/%.cpp usd/translate.h usd/openpbr.h $(CORE) $(PBR_DEPS) Makefile
 	mkdir -p build
 	$(CXX) $(USD_FLAGS) $(if $(filter usd/translate.cpp,$<),$(EXR_FLAGS)) -c $< -o $@

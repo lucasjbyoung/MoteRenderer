@@ -405,8 +405,11 @@ final class Workspace: ObservableObject {
     }
     private func confirmUSD(_ url:URL) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "Open this USD stage?"
-        alert.informativeText = "USD can read files referenced by this stage. Only open stages from sources you trust."
+        let package = url.pathExtension.lowercased() == "usdz"
+        alert.messageText = package ? "Open this USDZ package?" : "Open this USD stage?"
+        alert.informativeText = package
+            ? "OpenUSD reads the layers and images inside this package. Only open files you trust. The optional Blender preview can read external files."
+            : "USD can read files referenced by this stage. Only open stages from sources you trust."
         alert.addButton(withTitle:"Open with OpenUSD")
         alert.addButton(withTitle:"Cancel")
         alert.addButton(withTitle:"Preview via Blender…")
@@ -427,7 +430,7 @@ final class Workspace: ObservableObject {
                 importer = ModelImport(url:url)
                 return
             }
-            let nativeStage = Self.hasUSD && ["usd","usda","usdc"].contains(ext)
+            let nativeStage = Self.hasUSD && ["usd","usda","usdc","usdz"].contains(ext)
             if ModelImport.bridgeFormats[ext] != nil && !nativeStage {
                 importer = ModelImport(url:url,external:true)
                 return
@@ -438,16 +441,16 @@ final class Workspace: ObservableObject {
             return
         }
         if ext != "mote" && converted == nil {
-            guard Self.hasUSD && ["usd","usda","usdc"].contains(ext) else {
+            guard Self.hasUSD && ["usd","usda","usdc","usdz"].contains(ext) else {
                 error = "Choose a Mote, 3DS, OBJ, glTF, GLB, BLEND, FBX, ABC, PLY, STL or USD scene."
                 return
             }
             guard (try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize).map({ $0 <= 128*1024*1024 }) == true else {
-                error = "Choose a readable USD root layer up to 128 MiB."
+                error = "Choose a readable USD layer or USDZ package up to 128 MiB."
                 return
             }
             let testStage = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"].map { folder in
-                ["studio.usda","reeds.usda"].contains { url == URL(fileURLWithPath:folder).appendingPathComponent($0) }
+                ["studio.usda","reeds.usda","Mosaic.usdz"].contains { url == URL(fileURLWithPath:folder).appendingPathComponent($0) }
             }
             if !(testing && testStage == true) && !confirmUSD(url) { return }
         }

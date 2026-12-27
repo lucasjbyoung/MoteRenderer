@@ -330,6 +330,19 @@ elif MODE == "alembic-cache":
     scene.frame_set(0)
     assert 'FINISHED' in bpy.ops.wm.alembic_export(
         filepath=str(OUT/"Sail.abc"), start=0, end=24, as_background_job=False)
+elif MODE == "package-export":
+    # Exercise Blender's own crate and package writer with a single camera.
+    mote_engine.register()
+    make_scene()
+    settings.engine = 'CYCLES'
+    mote_engine.unregister()
+    key = scene.objects["Key"].data
+    for name, normalized in (("normalized",True), ("single",False)):
+        key.normalize = normalized
+        key.energy = (36 if normalized else 12) * math.pi
+        bpy.context.view_layer.update()
+        for ext in ("usda","usdz"):
+            assert 'FINISHED' in bpy.ops.wm.usd_export(filepath=str(OUT/(name+"."+ext)),export_normals=False)
 elif MODE == "exchange":
     mote_engine.register()
     make_scene()

@@ -4,13 +4,26 @@ For [Blender-assisted USD, USDA, USDC and USDZ import](INTERFACES.md#blender-sce
 
 ## USDZ import work
 
-Preview 24 still needs Blender for USDZ. The [initial check](RESULTS.md#usdz-feasibility-check) separates stage composition from image decoding. The diagnostic can translate the packaged Studio stage. The [material translator](../usd/translate.cpp) passes resolved asset identifiers to [the PNG reader](../src/image.h), which requires a regular local file. A packaged PNG needs a bounded byte source behind the same decode path.
+[Preview 25](RESULTS.md#native-usdz-import) and current standalone readers can open a trusted, self-contained package without Blender. Choose **Open with OpenUSD**. Mote takes a static snapshot at the default time. The [translation contract](#translation-contract) still applies. Include a supported camera, lights, materials and triangulated meshes. A package prepared for Quick Look may lack the camera or lighting needed here. For the tested Blender export use one perspective camera, a rectangular area light with **Normalize** off and triangulated meshes. Recheck the exposure when changing light settings.
 
-Before widening the file selectors, constrain package members, layers, references and image resolution to the selected package. Check size, alignment and path collisions. Reject external or escaping references, nested archives outside scope, truncation, invalid data and missing members. Keep unrelated sibling files out of the result. Exercise the same loose versus packaged stages with the development and relocated helpers, an extracted app, CLI and an MCP session after deleting the original. Compare linear colour, geometry, scale, camera, UVs, texture roles and import time. Preserve the explicit Blender option for trusted cases.
+```sh
+make build/mote-render build/mote-render-usd
+python3 fixtures/mosaic.py build/tiles
+build/mote-render-usd snapshot build/tiles/Mosaic.usdz >build/tiles/Mosaic.mote
+build/mote-render-usd render build/tiles/Mosaic.usdz --backend metal --seed 42 --spp 32 --output build/mosaic-render
+python3 tools/mote_mcp.py --scene build/tiles/Mosaic.usdz
+```
+
+The [fixture generator](../fixtures/mosaic.py) uses the headless SDK's `usdcat` and `usdzip`. The portable app requires neither tool to open a package. Keep any external Blender preview opt-in. That path has its own resolver and may read other files.
+
+- One stored archive, up to 128 MiB. Start with a USD root layer. Include at most 512 regular entries, up to 64 USD layers, 64-byte member data alignment and matching names, offsets, sizes and checksums. No nested packages, ZIP64, compression, descriptors, encrypted entries or archive comments.
+- Include every relative sublayer, reference, payload and supported asset inside the package, even for inactive choices. Use matching case and forward slashes. Clips, expression variables, URI schemes, external lookups and ambiguous names are outside this subset. A sibling texture cannot repair a broken package.
+- Include opaque 8-bit RGB PNG or JPEG surface maps up to 32 MiB each and 4,194,304 decoded texels total across distinct path, role and wrap combinations. Colour, normal and roughness maps are covered. Exclude alpha cutouts, UDIM patterns, HDR and textured domes. The [reader design](DESIGN.md#packaged-usd-input) covers the trust boundary.
+- Save a `.mote` to keep the evaluated scene and its decoded maps independently. [Export USD Scene](#static-scene-export) produces loose files. It cannot write USDZ.
 
 ## Portable stage reader
 
-Private Preview 19 introduced a separate arm64 reader. Preview 20 adds export in the same helper. From the checkout, use Xcode, Ninja and CMake with the [pinned archives and notices](DEPENDENCIES.md). The SDK is local to `build/sdk/portable`. The separate upstream headless SDK below supplies `usdcat` **only for writing test fixtures**.
+Private Preview 19 introduced a separate arm64 reader. Preview 20 adds export in the same helper. From the checkout, use Xcode, Ninja and CMake with the [pinned archives and notices](DEPENDENCIES.md). The SDK is local to `build/sdk/portable`. The separate upstream headless SDK below supplies `usdcat` and `usdzip` **only for writing test fixtures**.
 
 ```sh
 bash usd/build-portable.sh
@@ -24,9 +37,9 @@ python3 tools/mote_mcp.py --scene fixtures/studio.usda
 
 The reader is staged by `tools/bundle_usd.py`. The private build disables OpenUSD's environment plug-in path during compilation of the plug library. This is necessary because it reads paths before the helper's main function runs. Only data for linked libraries is listed in the packaged index. The standard developer SDK and host builds keep their original search rules.
 
-The MCP server tries `build/mote-render-usd` first, then the checkout's portable reader. Clients see a frozen `usd_snapshot` and the usual inspect, edit, render and output tools. They can [export a copy](INTERFACES.md#usd-scene-export) to session storage. They cannot choose arbitrary file paths or edit source layers. Use a trusted stage with a supported camera, light and material. App and portable helper cap the regular root file at 128 MiB and the encoded scene at 256 MiB. MCP also applies its session limit. USD may read much more through references. This is **not a sandbox**.
+The MCP server tries `build/mote-render-usd` first, then the checkout's portable reader. Clients see a frozen `usd_snapshot` or `usdz_snapshot` and the usual inspect, edit, render and output tools. They can [export a copy](INTERFACES.md#usd-scene-export) to session storage. They cannot choose arbitrary file paths or edit source layers. Use a trusted stage with a supported camera, light and material. App and portable helper cap the regular root file at 128 MiB and the encoded scene at 256 MiB. MCP also applies its session limit. Loose USD may read much more through references. This is **not a sandbox**.
 
-Choose **Open with OpenUSD** to evaluate the default time of USD, USDA or USDC with the standalone translator below. Keep relative dependencies beside the stage. Broken layer composition aborts the import. Direct USD does not use the model preview sheet. Click the elapsed time after rendering to see import time including process launch and snapshot decoding. Save a .mote copy to retain the translated scene without the source layers. Layer structure, variants, time samples and DCC-specific shader graphs are not preserved. The private reader excludes the optional MaterialX and EXR builds. USDZ still needs Blender.
+Choose **Open with OpenUSD** to evaluate the default time of USD, USDA, USDC or USDZ with the standalone translator below. Keep relative dependencies beside a loose stage or inside a package. Broken layer composition aborts the import. Direct USD does not use the model preview sheet. Click the elapsed time after rendering to see import time including process launch and snapshot decoding. Save a .mote copy to retain the translated scene without the source layers. Layer structure, variants, time samples and DCC-specific shader graphs are not preserved. The private reader excludes the optional MaterialX and EXR builds.
 
 `make app` and `make app-usd` keep their existing destinations. The portable target stages a copy in `build/portable/Mote.app`. Use a clean checkout with `MACOSX_DEPLOYMENT_TARGET=15.0` and `HAVE_EXR=no` for the portable parent app. Rebuild the SDK cache when changing the toolchain or pins. Before distribution verify both the parent and the reader. Run `python3 tests/portable_usd.py /path/to/Mote.app` on a relocated copy. Sign libraries first, then the reader, then the parent. No shipping binaries in Git.
 

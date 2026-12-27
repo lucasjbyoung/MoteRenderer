@@ -5,12 +5,13 @@ import zlib
 import sys
 
 
-def png(path, colors, alpha=False):
+def png(path, colors, alpha=False, size=2):
     def chunk(tag, data):
         return struct.pack(">I",len(data)) + tag + data + struct.pack(">I",zlib.crc32(tag+data))
-    image = b"".join(b"\0" + bytes(v for rgb in colors[start:start+2] for v in rgb) for start in (2,0))
+    image = b"".join(b"\0" + bytes(v for rgb in colors[start:start+size] for v in rgb)
+                     for start in reversed(range(0,size*size,size)))
     path.write_bytes(b"\x89PNG\r\n\x1a\n" +
-        chunk(b"IHDR",struct.pack(">IIBBBBB",2,2,8,6 if alpha else 2,0,0,0)) +
+        chunk(b"IHDR",struct.pack(">IIBBBBB",size,size,8,6 if alpha else 2,0,0,0)) +
         chunk(b"IDAT",zlib.compress(image)) + chunk(b"IEND",b""))
 
 

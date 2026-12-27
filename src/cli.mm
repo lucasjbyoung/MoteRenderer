@@ -326,9 +326,12 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     };
 #ifdef MOTE_USD
     if (action=="export-scene") return exportStage(argc,argv);
+    auto usdStage=[&] {
+        auto ext=[NSString stringWithUTF8String:argv[2]].pathExtension.lowercaseString;
+        return [@[@"usd",@"usda",@"usdc",@"usdz"] containsObject:ext];
+    };
     if (action=="snapshot" && argc==3) {
-        auto ext=fs::path(argv[2]).extension();
-        check(ext==".usd" || ext==".usda" || ext==".usdc","Expected USD stage");
+        check(usdStage(),"Expected USD stage");
         writeSnapshot(loadStage(argv[2]));
         return 0;
     }
@@ -440,7 +443,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     else if (exchange::nameFor([NSString stringWithUTF8String:argv[2]]))
         s=decodeSnapshot(exchange::convert([NSString stringWithUTF8String:argv[2]],@{},@{})[@"snapshot"]);
 #ifdef MOTE_USD
-    else if (ext==".usd" || ext==".usda" || ext==".usdc") s=loadStage(argv[2]);
+    else if (usdStage()) s=loadStage(argv[2]);
 #endif
     else throw std::runtime_error("Expected .mote, .3ds, .obj, .abc, .ply, .stl, .fbx, .gltf or .glb scene or use optional USD build for USD stages");
     std::signal(SIGINT,stop);
