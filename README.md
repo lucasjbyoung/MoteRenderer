@@ -69,7 +69,7 @@ See [Blender setup](https://moterenderer.com/guide/#blender), [Maya exchange](ht
 
 Choose **Help → Mote User Guide** for the PDF. **Render → Save Render Preset** (⇧⌘P) saves current render settings with optional resolution. Use **Manage Render Presets** to apply, import, export or replace them. Save camera, light and material edits with the scene. See [guide maintenance](docs/MAC.md#guide-maintenance) to build an offline copy.
 
-[Inspect a scene](https://moterenderer.com/guide/#finder) before you replace your current work. **File → Inspect Scene** accepts one supported model or scene. For .mote, PLY and STL files up to 8 MiB choose **Render Preview** for a small Metal render. **Done** keeps the current scene. **Open in Mote** runs the usual open or import flow. The optional [Finder action](docs/MAC.md#finder-quick-action) uses the same inspector. Build it with `make WITH_FINDER=1 app`. Launch Preview 30 once. Use **Quick Actions → Inspect in Mote 30**. Enable the numbered entry in **Customise** if needed. Check the **Preview 30** badge above the filename, especially if Finder still offers an older unnumbered action. With **Spiral.ply**, choose **Open in Mote** to review the mesh import. Cancel to keep your current scene.
+[Inspect a scene](https://moterenderer.com/guide/#finder) before you replace your current work. **File → Inspect Scene** accepts one supported model or scene. For .mote, PLY and STL files up to 8 MiB choose **Render Preview** for a small Metal render. **Done** keeps the current scene. **Open in Mote** runs the usual open or import flow. The optional [Finder action](docs/MAC.md#finder-quick-action) uses the same inspector. Build it with `make WITH_FINDER=1 app`. Launch Preview 31 once. Use **Quick Actions → Inspect in Mote 31**. Enable the numbered entry in **Customise** if needed. Check the **Preview 31** badge above the filename, especially if Finder still offers an older unnumbered action. With **Spiral.ply**, choose **Open in Mote** to review the mesh import. Cancel to keep your current scene.
 
 The first app or CLI build retrieves two [pinned ufbx sources](docs/DEPENDENCIES.md#fbx-reader) from GitHub and verifies SHA-256. For an offline build, prepare `build/ufbx` with `python3 tools/fetch_ufbx.py` while online or copy both matching files there. The installed app needs no download for FBX.
 
@@ -116,7 +116,20 @@ python3 tools/mcp_config.py json --scene build/tiles/Mosaic.usdz
 
 Ask the agent to check `mote_info` for the `usdz_snapshot` origin, then `mote_render` scene `Mosaic`. The [package limits](docs/USD.md#usdz-import-work) include 128 MiB, self-contained dependencies and opaque RGB maps. Use trusted files only. Blender remains optional for other conversions and required to load .blend.
 
-Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 30** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
+Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 31** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
+
+**[Find the export time](https://moterenderer.com/guide/#export-time)** beside the folder icon in the bottom status bar. Control-click for **Copy Export Time** or click to reveal the result in Finder. The last successful output stays visible after its sheet closes. The stopwatch shows render timing separately.
+
+**[Export PLY or STL](https://moterenderer.com/guide/#mesh-export)** with **File → Export PLY or STL Mesh**. Review the dimensions, units, up axis and changes before writing a static mesh. Defaults match the Mote importers. PLY uses metres and Y up. STL uses millimetres and Z up. Keep the .mote master for materials, cameras, lights and animation.
+
+```sh
+make build/mote-render
+build/mote-render export-scene fixtures/studio.mote --format ply --units m --up-axis y
+# After reviewing the plan
+build/mote-render export-scene fixtures/studio.mote --format ply --units m --up-axis y --allow-lossy --output build/Studio-PLY
+```
+
+For MCP, call `mote_export_scene` with `{"scene":"studio","format":"stl","units":"mm","up_axis":"z"}`. Review `size_xyz`, `blocked` and `losses`. On approval add `"dry_run":false,"allow_lossy":true`. Read `export_ms` and fetch `Scene.stl` via `mote_export_file` with the returned `export` ID and `file` 0. See the [mesh limits](docs/INTERFACES.md#mesh-export).
 
 **[Export OBJ and MTL](https://moterenderer.com/guide/#obj-export)** with **File → Export OBJ Scene**. Use this for static triangle meshes with one UV set, corner normals and diffuse colour. Move Scene.obj, Scene.mtl and the PNGs together. Each placement becomes a separate object. The original camera, lighting and animation stay in the .mote master. Review the [loss report and limits](docs/INTERFACES.md#obj-scene-export) before accepting.
 
@@ -128,7 +141,7 @@ build/mote-render export-scene fixtures/studio.mote --format obj --allow-lossy -
 
 For MCP, call `mote_export_scene` with `{"scene":"studio","format":"obj"}`. After approval, repeat with `"allow_lossy":true` and `"dry_run":false`. Fetch each file by index with `mote_export_file` and keep its name.
 
-**[Export GLB or glTF](https://moterenderer.com/guide/#gltf-export)** in Preview 30 with **File → Export glTF Scene**. Share a single GLB or a glTF folder with a binary buffer and separate PNG maps. Both preserve one evaluated frame. Review the omissions first. Mote leaves out lights and sky, and the receiving app supplies its own lighting. Save your editable .mote master separately. No Blender or USD SDK is required.
+**[Export GLB or glTF](https://moterenderer.com/guide/#gltf-export)** in Preview 31 with **File → Export glTF Scene**. Share a single GLB or a glTF folder with a binary buffer and separate PNG maps. Both preserve one evaluated frame. Review the omissions first. Mote leaves out lights and sky, and the receiving app supplies its own lighting. Save your editable .mote master separately. No Blender or USD SDK is required.
 
 ```sh
 make build/mote-render

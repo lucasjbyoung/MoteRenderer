@@ -23,21 +23,6 @@ struct Wavefront {
     explicit Wavefront(const Snapshot &scene):s(scene),g(scene.geometry) {}
 
     static string name(uint index) { return "Map_"+std::to_string(index)+".png"; }
-    static simd::double3 wide(float3 v) { return {v.x,v.y,v.z}; }
-    // Cofactors divided by the determinant give the inverse transpose. Only
-    // its sign survives normalisation. Match winding to the reflected basis.
-    struct Basis {
-        simd::double3 x,y,z;
-        bool mirror;
-        explicit Basis(const Instance &a):
-            x(cross(wide(a.y),wide(a.z))),y(cross(wide(a.z),wide(a.x))),
-            z(cross(wide(a.x),wide(a.y))),mirror(dot(wide(a.x),x)<0) {}
-        float3 normal(float3 v) const {
-            auto n=normalize(double(v.x)*x+double(v.y)*y+double(v.z)*z);
-            if (mirror) n=-n;
-            return vec(float(n.x),float(n.y),float(n.z));
-        }
-    };
     void surface(uint id) {
         const auto &m=s.materials.at(id);
         if (m.kind==Conductor) losses.insert("Metal becomes diffuse colour.");
@@ -102,7 +87,7 @@ struct Wavefront {
         for (auto &part:parts) {
             const auto &a=*part.placement;
             auto &m=g.meshes.at(a.mesh);
-            Basis basis(a);
+            PlacementBasis basis(a);
             out<<"o Object_"<<std::setfill('0')<<std::setw(5)<<++object<<"\n";
             for (uint i=0;i<m.count;++i) {
                 auto p=point(a,g.vertices.at(m.firstVertex+i));

@@ -1,5 +1,23 @@
 import SwiftUI
 
+// The last successful output belongs to the document, independent of
+// subsequent render jobs. Keep the path out of copied diagnostics.
+struct ExportReceipt {
+    let url: URL
+    let seconds: Double
+    let action: String
+    static var now: Double { ProcessInfo.processInfo.systemUptime }
+    init(_ url: URL, since start: Double, action: String = "Export") {
+        self.url = url
+        self.action = action
+        seconds = Self.now - start
+    }
+    var duration: String {
+        seconds >= 1 ? String(format:"%.2f s",seconds) : TimingReport.importTime(seconds)
+    }
+    var label: String { action + " " + duration }
+}
+
 // Describe the published image even if the inspector already has pending edits.
 // Keep paths, scene names and the contents of the scene off the clipboard.
 struct TimingReport {
@@ -12,7 +30,8 @@ struct TimingReport {
         String(format:"%.2f ms",seconds*1000)
     }
     let hasImport: Bool
-    init(_ frame:ResultFrame,device:String) {
+    let hasOutput: Bool
+    init(_ frame:ResultFrame,device:String,output:ExportReceipt? = nil) {
         let shot = frame.shot, image = frame.image
         let metal = shot.backend == "metal"
         let label = metal ? device + " · Metal" : "CPU"
@@ -33,6 +52,8 @@ struct TimingReport {
         }
         hasImport = frame.importSeconds != nil
         if let seconds = frame.importSeconds { items.append(("Import time",Self.importTime(seconds))) }
+        hasOutput = output != nil
+        if let output { items.append((output.action + " time",output.duration)) }
         rows = items
     }
     @discardableResult func copy(to board:NSPasteboard) -> Bool {
@@ -65,7 +86,8 @@ struct TimingDetails: View {
                     Text(row.value).monospacedDigit().foregroundStyle(i == 0 ? Theme.accent : Theme.text)
                 }
             }
-            Text(report.hasImport ? "Import time is separate from total elapsed. Render stages can overlap." :
+            Text(report.hasOutput ? "File times are separate from rendering. Render stages can overlap." :
+                 report.hasImport ? "Import time is separate from total elapsed. Render stages can overlap." :
                  "Elapsed time includes setup and rendering. The timings can overlap.")
                 .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
         }.lineLimit(nil).font(Theme.body).padding(18).frame(width:328)

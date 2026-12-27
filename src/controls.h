@@ -359,8 +359,12 @@ inline NSDictionary *controls() {
         NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432,@"max_scene_bytes":@(snapshotBytes)} mutableCopy];
         result[@"usd_export_formats"]=@[@"usda",@"usdc"];
         result[@"export_scene"]=@{
-            @"format":@{@"type":@"string",@"enum":@[@"glb",@"gltf",@"obj"],@"default":@"glb",
-                        @"description":@"GLB, glTF with a binary buffer or OBJ with MTL and optional colour maps. USDA and USDC require a USD helper."},
+            @"format":@{@"type":@"string",@"enum":@[@"glb",@"gltf",@"obj",@"ply",@"stl"],@"default":@"glb",
+                        @"description":@"GLB, glTF, OBJ with MTL, binary PLY or STL. USDA and USDC require a USD helper."},
+            @"units":@{@"type":@"string",@"enum":@[@"m",@"cm",@"mm",@"in",@"ft"],
+                       @"description":@"PLY and STL only. Default metres for PLY, millimetres for STL."},
+            @"up_axis":@{@"type":@"string",@"enum":@[@"y",@"z"],
+                         @"description":@"PLY and STL only. Default Y up for PLY, Z up for STL."},
             @"dry_run":@{@"type":@"boolean",@"default":@YES,@"description":@"Inspect the export plan without publishing files."},
             @"allow_lossy":@{@"type":@"boolean",@"default":@NO,@"description":@"Accept listed approximations. Blocked features still prevent export."},
             @"time":time};

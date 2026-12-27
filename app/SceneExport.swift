@@ -5,22 +5,35 @@ final class SceneExport: ObservableObject, Identifiable {
     let title: String
     let scene: Record
     enum Family: String {
-        case gltf = "glTF", usd = "USD", obj = "OBJ"
+        case gltf = "glTF", usd = "USD", obj = "OBJ", mesh = "Mesh"
         var formats: [String] {
             switch self {
             case .gltf: return ["glb","gltf"]
             case .usd: return ["usda","usdc"]
             case .obj: return ["obj"]
+            case .mesh: return ["ply","stl"]
             }
         }
     }
     let kind: Family
-    var family: String { kind.rawValue }
+    var family: String { kind == .mesh ? format.uppercased() : kind.rawValue }
     var fields: [String] {
-        [kind == .obj ? "triangles" : "meshes","instances","materials",kind == .usd ? "lights" : "maps"]
+        if kind == .mesh { return ["triangles","vertices","instances"] }
+        return [kind == .obj ? "triangles" : "meshes","instances","materials",kind == .usd ? "lights" : "maps"]
     }
     @Published private(set) var format: String
+    @Published private(set) var units = ""
+    @Published private(set) var upAxis = ""
     @Published var allowLossy = false
+    func choices(_ name:String) -> [String] {
+        MREngine.importOptions(file:"Scene." + format)[name]?["enum"] as? [String] ?? []
+    }
+    private func resetScale() {
+        if kind == .mesh {
+            units = choices("units").first ?? ""
+            upAxis = choices("up_axis").first ?? ""
+        }
+    }
     @Published private(set) var report: Record?
     @Published private(set) var issue: String?
     @Published private(set) var busy = false
@@ -30,6 +43,7 @@ final class SceneExport: ObservableObject, Identifiable {
         format = kind.formats[0]
         self.title = title
         scene = shot.scene
+        resetScale()
     }
     var losses: [String] { report?["losses"] as? [String] ?? [] }
     var blocked: [String] { report?["blocked"] as? [String] ?? [] }
@@ -40,6 +54,16 @@ final class SceneExport: ObservableObject, Identifiable {
         report = nil
         allowLossy = false
         format = value
+        resetScale()
+        run(in:model)
+    }
+    func scale(units next:String,axis:String,in model:Workspace) {
+        guard kind == .mesh, !busy, choices("units").contains(next), choices("up_axis").contains(axis),
+              next != units || axis != upAxis else { return }
+        units = next
+        upAxis = axis
+        allowLossy = false
+        report = nil
         run(in:model)
     }
 
@@ -52,9 +76,11 @@ final class SceneExport: ObservableObject, Identifiable {
         busy = true
         issue = nil
         if url != nil { model.setExportBusy(true) }
-        let doc = scene, choice = format, accept = allowLossy
+        let doc = scene, choice = format, accept = allowLossy, length = units, axis = upAxis
         DispatchQueue.global(qos:.userInitiated).async {
-            let result = Result { try Self.convert(doc,format:choice,accept:accept,to:url) }
+            let started = ExportReceipt.now
+            let result = Result { try Self.convert(doc,format:choice,units:length,axis:axis,accept:accept,to:url) }
+            let receipt = url.map { ExportReceipt($0,since:started) }
             DispatchQueue.main.async { [self] in
                 busy = false
                 if url != nil { model.setExportBusy(false) }
@@ -62,8 +88,8 @@ final class SceneExport: ObservableObject, Identifiable {
                 switch result {
                 case .success(let plan):
                     report = plan
-                    if let url {
-                        model.lastExport = url
+                    if let receipt {
+                        model.lastOutput = receipt
                         model.stageExport = nil
                     }
                 case .failure(let failure): issue = failure.localizedDescription
@@ -71,9 +97,9 @@ final class SceneExport: ObservableObject, Identifiable {
             }
         }
     }
-    private static func convert(_ doc:Record,format:String,accept:Bool,to url:URL?) throws -> Record {
+    private static func convert(_ doc:Record,format:String,units:String,axis:String,accept:Bool,to url:URL?) throws -> Record {
         if !Family.usd.formats.contains(format) {
-            return try MREngine.exportModel(doc,format:format,allowLossy:accept,folder:url?.path)
+            return try MREngine.exportModel(doc,format:format,units:units,upAxis:axis,allowLossy:accept,folder:url?.path)
         }
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -113,9 +139,41 @@ final class SceneExport: ObservableObject, Identifiable {
 struct SceneExportSheet: View {
     @ObservedObject var model: Workspace
     @ObservedObject var session: SceneExport
+    private var scaleControls: some View {
+        HStack(spacing:16) {
+            Picker("Units",selection:Binding(get:{ session.units },set:{
+                session.scale(units:$0,axis:session.upAxis,in:model)
+            })) {
+                ForEach(session.choices("units"),id:\.self) { unit in
+                    Text(["m":"Metres","cm":"Centimetres","mm":"Millimetres","in":"Inches","ft":"Feet"][unit] ?? unit).tag(unit)
+                }
+            }
+            Picker("Up axis",selection:Binding(get:{ session.upAxis },set:{
+                session.scale(units:session.units,axis:$0,in:model)
+            })) {
+                Text("Y").tag("y")
+                Text("Z").tag("z")
+            }.pickerStyle(.segmented).frame(width:146)
+        }.disabled(session.busy)
+    }
+    private func fileDetails(_ report:Record,maps:Int) -> String {
+        switch session.format {
+        case "ply","stl":
+            guard let xyz = report["size_xyz"] as? [NSNumber], xyz.count == 3 else { return "Binary mesh" }
+            let span = xyz.map { String(format:"%.5g",$0.doubleValue) }.joined(separator:" × ")
+            return "X × Y × Z   " + span + " " + session.units
+        case "obj": return "Scene.mtl" + (maps > 0 ? " + PNG maps" : "")
+        case "glb": return maps > 0 ? "Maps embedded" : "Self-contained"
+        case "gltf": return "Scene.bin" + (maps > 0 ? " + PNG maps" : "")
+        default: return "\(maps) PNG maps"
+        }
+    }
+    private var title: String {
+        "Export " + session.family + (session.kind == .mesh ? " mesh" : " scene")
+    }
     private func chooseFolder() {
         let panel = NSSavePanel()
-        panel.title = "Export \(session.family) scene"
+        panel.title = title
         panel.prompt = "Export"
         panel.message = "Choose a name for a new folder. Existing folders are never replaced."
         panel.nameFieldStringValue = session.title + " – " + session.family
@@ -127,7 +185,7 @@ struct SceneExportSheet: View {
                 Image(systemName:"cube.transparent").font(.system(size:22)).foregroundStyle(Theme.accent)
                     .frame(width:38,height:38).background(Theme.selected,in:RoundedRectangle(cornerRadius:10))
                 VStack(alignment:.leading,spacing:3) {
-                    Text("Export \(session.family) scene").font(.system(size:16,weight:.semibold))
+                    Text(title).font(.system(size:16,weight:.semibold))
                     Text(session.title).font(Theme.label).foregroundStyle(Theme.subtle).lineLimit(1)
                 }
                 Spacer()
@@ -137,7 +195,10 @@ struct SceneExportSheet: View {
             VStack(alignment:.leading,spacing:16) {
                 if session.kind != .obj {
                     Picker("Format",selection:Binding(get:{ session.format },set:{ session.select($0,in:model) })) {
-                        if session.kind == .gltf {
+                        if session.kind == .mesh {
+                            Text("PLY · Indexed mesh").tag("ply")
+                            Text("STL · Facets").tag("stl")
+                        } else if session.kind == .gltf {
                             Text("GLB · Single file").tag("glb")
                             Text("glTF · Separate files").tag("gltf")
                         } else {
@@ -146,6 +207,7 @@ struct SceneExportSheet: View {
                         }
                     }.pickerStyle(.segmented).labelsHidden().disabled(session.busy)
                 }
+                if session.kind == .mesh { scaleControls }
                 if let report = session.report {
                     HStack(spacing:0) {
                         ForEach(session.fields,id:\.self) { key in
@@ -156,11 +218,9 @@ struct SceneExportSheet: View {
                         }
                     }.padding(.vertical,13).background(Theme.field,in:RoundedRectangle(cornerRadius:9))
                     let maps = report["maps"] as? Int ?? ((report["files"] as? [String] ?? []).count - 1)
-                    let detail = session.format == "obj" ? "Scene.mtl" + (maps > 0 ? " + PNG maps" : "") :
-                        session.format == "glb" ? (maps > 0 ? "Maps embedded" : "Self-contained") :
-                        (session.format == "gltf" ? "Scene.bin" + (maps > 0 ? " + PNG maps" : "") : "\(maps) PNG maps")
+                    let detail = fileDetails(report,maps:maps)
                     let frame = (report["time"] as? NSNumber).map { " · Frame " + $0.stringValue } ?? ""
-                    Label("Scene.\(session.format) · \(detail)" + frame,systemImage:"folder")
+                    Label("Scene.\(session.format) · \(detail)" + frame,systemImage:"folder").fixedSize(horizontal:false,vertical:true)
                         .font(Theme.label).foregroundStyle(Theme.accent)
                     ScrollView {
                         VStack(alignment:.leading,spacing:9) {

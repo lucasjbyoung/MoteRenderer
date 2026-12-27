@@ -1,5 +1,17 @@
 # Technical decisions · 2026-12-27
 
+## Binary mesh delivery
+
+The [polygon writer](../src/polygon_export.h) evaluates a single pose with the shared [request and placement basis](../src/scene_export.h). It walks visible placements in order. Apply the instance transform in metres, rotate Y up to Z up by mapping (x, y, z) to (x, −z, y) when requested, then divide by metres per output unit. Round to float once before computing bounds or facet normals. A reflected placement reverses its second and third corners. Validate using exactly the same units and axis that were selected, including for formats that cannot encode them reliably.
+
+PLY keys include the local position, selected UV and normal indices. Split a seam only where the indices require it. Omit normals on a wholly flat mesh. When some surfaces have authored normals, fill missing normals from the triangle and split those corners by face. Transform authored normals by the inverse transpose and rotate them with the output axes. Fill missing coordinates with zero if other parts have UVs. STL counts unique positions for reader capacity, then emits each triangle independently. Recompute a unit facet normal from the final rounded corners and leave the attribute word zero. Emit scalars explicitly in little-endian order, without copying padded SIMD records.
+
+Plan and write share the same conversion. Both enforce the [reader budgets](INTERFACES.md#mesh-export). Count bytes before writing. Reopen the staged copy and compare face and point counts, PLY channels, skipped faces and STL orientation before the exclusive folder rename. Validate with [independent record decoding](../tests/mesh_export.py) and the existing reference importers. These checks do not certify manifoldness or physical printability.
+
+## Output timing
+
+Store the URL and monotonic write duration together per workspace. Commit the pair only after a successful write for the same document. Opening another scene clears it. The [status bar](../app/Window.swift) owns the reveal and copy actions. The [timing report](../app/Timings.swift) may include the duration, never the path. Render time remains tied to the completed frame independently. The CLI keeps machine-readable output stable by logging the duration on stderr. MCP measures wall time through subprocess completion and output registration. File bytes stay deterministic.
+
 ## Static OBJ delivery
 
 The [native dispatcher](../src/model_export.h) evaluates the same frozen revision once for each preflight or export. [Wavefront](../src/obj_export.h) walks visible placements in snapshot order. It assigns material and texture names on first use and never exports external paths. Independent one-based offsets for positions, texture coordinates and normals preserve authored corner indices, including seams. Write the shortest applicable face form for each part. Disable smoothing groups and retain explicit normals where authored.

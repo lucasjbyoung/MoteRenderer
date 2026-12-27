@@ -257,7 +257,10 @@ struct Writer {
 }
 
 int exportStage(delivery::Request &request,const char *path) {
-    auto &[format,folder,frame,allow]=request;
+    const auto &format=request.format;
+    const auto &folder=request.folder;
+    auto &frame=request.frame;
+    bool allow=request.allow;
     check(format=="usda" || format=="usdc","Choose usda or usdc");
     auto scene=request.evaluate(request.read(path));
     using delivery::strings;

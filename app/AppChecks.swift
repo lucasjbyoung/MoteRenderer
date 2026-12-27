@@ -78,7 +78,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         let url = folder.appendingPathComponent(name+"."+type.rawValue)
         model.save(type,to:url)
         try await wait("export "+name) { !model.saving }
-        try require(model.lastExport == url,"Failed to export "+name)
+        try require(model.lastExport == url && (model.lastOutput?.seconds ?? 0)>0,"Failed to time "+name)
     }
     func checkTimings(_ image:MRImage) async throws {
         try require(image.librariesCreated == 1 && image.pipelinesCreated == 2 &&
@@ -1291,21 +1291,37 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     func modelRoundTrip() async throws {
         let original = try await finished("Print")
         guard let menu = NSApp.mainMenu?.item(withTitle:"File")?.submenu else { throw AppError("Missing File menu") }
-        for ext in ["glb","gltf","obj"] {
-            let obj = ext == "obj"
-            let label = obj ? "Export OBJ Scene…" : "Export glTF Scene…"
+        for ext in ["glb","gltf","obj","ply","stl"] {
+            let obj = ext == "obj", mesh = ext == "ply" || ext == "stl"
+            let label = mesh ? "Export PLY or STL Mesh…" : (obj ? "Export OBJ Scene…" : "Export glTF Scene…")
+            let prior = model.lastOutput
             guard let item = menu.item(withTitle:label) else { throw AppError("Missing " + label) }
             menu.update()
             try require(item.isEnabled && app.validateMenuItem(item),label + " disabled")
             menu.performActionForItem(at:menu.index(of:item))
             guard let session = model.stageExport else { throw AppError("Missing scene export sheet") }
             try await wait(label + " preflight") { !session.busy && app.window.attachedSheet?.isVisible == true }
-            try require(session.format == (obj ? "obj" : "glb") && !session.ready && !session.allowLossy &&
-                        session.report?["maps"] as? Int == (obj ? 1 : 3) && session.blocked.isEmpty &&
+            try require(session.format == (mesh ? "ply" : (obj ? "obj" : "glb")) && !session.ready && !session.allowLossy &&
+                        session.report?["maps"] as? Int == (mesh ? 0 : (obj ? 1 : 3)) && session.blocked.isEmpty &&
                         session.report?["triangles"] as? Int == 8 &&
                         session.losses.contains { $0.localizedCaseInsensitiveContains("lights") } && !app.validateMenuItem(item),
                         session.issue ?? "Missing export report")
-            if ext != "gltf" {
+            if mesh {
+                try require(session.units == "m" && session.upAxis == "y","PLY defaults")
+                session.allowLossy = true
+                session.scale(units:"cm",axis:"z",in:model)
+                try await wait("Mesh scale") { !session.busy }
+                try require(!session.allowLossy && session.report?["units"] as? String == "cm" &&
+                            session.report?["up_axis"] as? String == "z","Scale did not refresh the plan")
+                session.allowLossy = true
+                if ext == "stl" { session.select(ext,in:model) }
+                else { session.scale(units:"m",axis:"y",in:model) }
+                try await wait("Mesh format") { !session.busy }
+                try require(!session.allowLossy && session.format == ext && session.blocked.isEmpty &&
+                            session.units == (ext == "stl" ? "mm" : "m") && session.upAxis == (ext == "stl" ? "z" : "y"),
+                            session.issue ?? "Incorrect mesh output settings")
+                if ext == "stl" { try await settle(); try await mark("MeshExport") }
+            } else if ext != "gltf" {
                 try await settle()
                 try await mark(obj ? "OBJExport" : "GLTFExport")
             } else {
@@ -1319,13 +1335,25 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             session.run(in:model,to:dir)
             try require(!session.busy && !FileManager.default.fileExists(atPath:dir.path),"Wrote without consent")
             session.allowLossy = true
-            try require(session.ready,"Missing scene export approval")
+            try require(session.ready && prior?.seconds == model.lastOutput?.seconds,"Approval or prior timing changed")
+            if ext == "obj" {
+                session.run(in:model,to:folder)
+                try await wait("Existing folder") { !session.busy }
+                try require(session.issue != nil && prior?.seconds == model.lastOutput?.seconds &&
+                            prior?.url == model.lastExport,"Failed export replaced previous result")
+            }
             session.run(in:model,to:dir)
             try await wait(label) { !session.busy && app.window.attachedSheet == nil }
             try require(model.lastExport == dir && model.completed?.image === original && !model.modified,
                         session.issue ?? "Changed the source document or render")
+            guard let receipt = model.lastOutput, let result = model.completed else { throw AppError("No export timing") }
+            let report = TimingReport(result,device:model.deviceName,output:receipt)
+            try require(receipt.seconds > 0 && report.text.contains("Export time  " + receipt.duration) &&
+                        !report.text.contains(dir.lastPathComponent),"Missing or private timing details")
+            print("Export",ext,receipt.duration)
+            if obj { try await settle(); try await mark("ExportTime") }
         }
-        print("Print glTF, GLB, OBJ, consent reset and unchanged original PASS")
+        print("Print glTF, GLB, OBJ, PLY, STL, consent reset, timing and unchanged original PASS")
     }
     func stageRoundTrip() async throws {
         _ = try await finished("Studio")
@@ -1349,7 +1377,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             let dir = folder.appendingPathComponent("USD copy " + ext)
             session.run(in:model,to:dir)
             try await wait("USD export") { !session.busy }
-            try require(model.lastExport == dir && model.stageExport == nil,session.issue ?? "USD export failed")
+            try require(model.lastExport == dir && (model.lastOutput?.seconds ?? 0)>0 && model.stageExport == nil,session.issue ?? "USD export failed")
             try await wait("dismiss USD export") { app.window.attachedSheet == nil }
             try require(model.modified && model.shot.revision == revision,"USD export marked the Mote scene saved")
             let reopened = try Workspace.read(dir.appendingPathComponent("Scene." + ext))

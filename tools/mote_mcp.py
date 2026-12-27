@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 if __package__:
     from . import scene_edits, render_presets
@@ -21,7 +22,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.21.0"
+SERVER_VERSION = "0.22.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -105,8 +106,8 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                          "offset": integer(0, 2**31-1)}, ["job", "format"]),
     }
     dry = {"type":"boolean", "default":False}
-    specs["mote_export_scene"] = ("Preflight one evaluated GLB, glTF, OBJ/MTL or optional USD frame from a frozen revision. "
-        "Defaults to strict dry_run. Set dry_run false to stage files for mote_export_file. "
+    specs["mote_export_scene"] = ("Preflight one evaluated GLB, glTF, OBJ/MTL, PLY, STL or optional USD frame from a frozen revision. "
+        "Defaults to strict dry_run. Set dry_run false to receive export_ms and stage files for mote_export_file. "
         "Only accept listed losses after user approval. No client filesystem paths.",
         {**source, **schema["export_scene"]}, ["scene"])
     specs["mote_export_file"] = ("Read an immutable export file by zero-based manifest index. "
@@ -524,6 +525,11 @@ class Server:
         kind = args.get("format", self.schema["export_scene"]["format"]["default"])
         reader = self.usd_exporter if kind in self.schema["usd_export_formats"] else CLI
         command = [reader, "export-scene", scene, "--format", kind]
+        for key in ("units","up_axis"):
+            if key in args:
+                if kind not in ("ply","stl"):
+                    raise ValueError("Units and up axis require PLY or STL")
+                command.extend(["--"+key.replace("_","-"),args[key]])
         dry = args.get("dry_run", True)
         if "time" in args:
             command.extend(["--time", str(args["time"])])
@@ -536,6 +542,7 @@ class Server:
             command.extend(["--output", folder])
         env = None if reader != PORTABLE_USD else {"PATH":"/usr/bin:/bin", "HOME":str(self.folder), "TMPDIR":str(self.folder)}
         keep = False
+        started = time.monotonic()
         try:
             result = subprocess.run(command, capture_output=True, text=True, env=env,
                                     stdin=subprocess.DEVNULL, timeout=90)
@@ -552,7 +559,7 @@ class Server:
                     raise ValueError("Session export limit is 256 MiB")
                 self.exports.append(files)
                 self.export_bytes += size
-                report.update(export=len(self.exports), bytes=size)
+                report.update(export=len(self.exports), bytes=size, export_ms=(time.monotonic()-started)*1000)
                 keep = True
             return content(report)
         finally:

@@ -182,8 +182,8 @@ def window(work):
         direct(work,"sail",work/"sail.mote",backend="metal",spp=32,seed=42,aovs="geometry")
         return
     if "--gltf-export" in sys.argv:
-        assert "Print glTF, GLB, OBJ, consent reset and unchanged original PASS" in text
-        for ext in ("glb","gltf","obj"):
+        assert "Print glTF, GLB, OBJ, PLY, STL, consent reset, timing and unchanged original PASS" in text
+        for ext in ("glb","gltf","obj","ply","stl"):
             target = work / ("CLI " + ext)
             plan = json.loads(subprocess.check_output([cli,"export-scene",work/"Print.mote","--format",ext,
                                                        "--allow-lossy","--output",target]))
@@ -191,7 +191,7 @@ def window(work):
             assert sorted(p.name for p in moved.iterdir()) == sorted(plan["files"])
             for name in plan["files"]:
                 assert (moved/name).read_bytes() == (target/name).read_bytes(), name
-        print("App files match CLI for GLB, glTF and OBJ PASS")
+        print("App files match CLI for GLB, glTF, OBJ, PLY and STL PASS")
         return
     if "--usd-export" in sys.argv:
         assert "Print open, File menu, explicit export consent and moved PNGs PASS" in text

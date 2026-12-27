@@ -1268,9 +1268,9 @@ def mcp():
             assert {"mote_export_scene","mote_export_file"} <= tools.keys()
             export = c.call("describe",section="export_scene")["export_scene"]
             expected = json.loads(command("schema"))["export_scene"]
-            assert expected["format"]["enum"] == ["glb","gltf","obj"] and expected["format"]["default"] == "glb"
+            assert expected["format"]["enum"] == ["glb","gltf","obj","ply","stl"] and expected["format"]["default"] == "glb"
             if available:
-                expected["format"].update(default="usda", enum=["usda","usdc","glb","gltf","obj"])
+                expected["format"].update(default="usda", enum=["usda","usdc","glb","gltf","obj","ply","stl"])
             assert export == expected
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
@@ -1350,6 +1350,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         import wavefront
         wavefront.exercise(work/"wavefront",command)
         if "--large-obj" in sys.argv:
+            sys.exit(0)
+    if "--mesh-export" in sys.argv or len(sys.argv)==1:
+        import mesh_export
+        mesh_export.exercise(work/"mesh-export",command)
+        if "--mesh-export" in sys.argv:
             sys.exit(0)
     if "--obj-export" in sys.argv or len(sys.argv)==1:
         import obj_export

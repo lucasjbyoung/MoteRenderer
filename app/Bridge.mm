@@ -219,10 +219,13 @@ static void report(NSError **error,const std::exception &e) {
     try { return exchange::convert(path,settings,links,^bool(){return job.cancelled;}); }
     catch (const std::exception &e) { report(error,e); return nil; }
 }
-+ (NSDictionary *)exportModel:(NSDictionary *)scene format:(NSString *)format allowLossy:(BOOL)allow
++ (NSDictionary *)exportModel:(NSDictionary *)scene format:(NSString *)format units:(NSString *)units upAxis:(NSString *)axis
+                                               allowLossy:(BOOL)allow
                        folder:(NSString *)folder error:(NSError **)error {
     try {
         delivery::Request request(format.UTF8String);
+        request.units=units.UTF8String;
+        request.upAxis=axis.UTF8String;
         request.allow=allow;
         if (folder) request.folder=folder.fileSystemRepresentation;
         return delivery::exportModel(request,scene);

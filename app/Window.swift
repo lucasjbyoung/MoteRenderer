@@ -38,6 +38,7 @@ private struct Header: View {
                 }
                 Button("glTF scene…") { model.exportScene(.gltf) }.disabled(!model.canExportScene)
                 Button("OBJ scene…") { model.exportScene(.obj) }.disabled(!model.canExportScene)
+                Button("PLY or STL mesh…") { model.exportScene(.mesh) }.disabled(!model.canExportScene)
                 if Workspace.hasUSD {
                     Button("USD scene…") { model.exportUSD() }.disabled(!model.canExportUSD)
                 }
@@ -259,13 +260,28 @@ private struct Status: View {
                 }.buttonStyle(.plain).foregroundStyle(Theme.accent)
                     .help("Show render timings").accessibilityLabel("Show render timings, \(time(result.elapsed))")
                     .popover(isPresented:$timings,arrowEdge:.top) {
-                        TimingDetails(report:TimingReport(result,device:model.deviceName))
+                        TimingDetails(report:TimingReport(result,device:model.deviceName,output:model.lastOutput))
                     }
             }
-            if let url = model.lastExport, !busy {
-                Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
-                    Label(url.lastPathComponent,systemImage:"folder").lineLimit(1).truncationMode(.middle).frame(maxWidth:130)
-                }.buttonStyle(.plain).foregroundStyle(Theme.accent).help("Reveal in Finder")
+            if let output = model.lastOutput, !model.loading && !model.saving {
+                Button { NSWorkspace.shared.activateFileViewerSelecting([output.url]) } label: {
+                    HStack(spacing:5) {
+                        Image(systemName:"folder")
+                        Text(output.label).fixedSize()
+                        if !model.rendering {
+                            Text(output.url.lastPathComponent).truncationMode(.middle)
+                                .frame(maxWidth:120,alignment:.leading).foregroundStyle(Theme.subtle)
+                        }
+                    }
+                }.buttonStyle(.plain).foregroundStyle(Theme.accent).layoutPriority(1)
+                    .help(output.label + " · Reveal " + output.url.lastPathComponent + " in Finder")
+                    .contextMenu {
+                        Button("Copy " + output.action + " Time") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(output.duration,forType:.string)
+                        }
+                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([output.url]) }
+                    }
             }
             Spacer(minLength:0)
             if model.source != nil {
@@ -408,7 +424,7 @@ struct WorkspaceView: View {
         }
         .ignoresSafeArea()
         .sheet(item:$model.stageExport) { SceneExportSheet(model:model,session:$0) }
-        .sheet(item:$model.finishing) { FinishSheet(session:$0) }
+        .sheet(item:$model.finishing) { FinishSheet(session:$0,model:model) }
         .sheet(isPresented:$model.presetSheet) { PresetSheet(model:model) }
         .sheet(item:$model.importer,onDismiss:{
             // A model opened from Finder can be the very first document.

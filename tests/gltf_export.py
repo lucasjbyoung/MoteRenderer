@@ -85,7 +85,7 @@ def transfer(folder,source,expected,check):
                                      clientInfo=dict(name="model-export",version="1")))
             c.send("notifications/initialized",notify=True)
             formats = c.call("describe",section="export_scene")["export_scene"]["format"]
-            assert {"glb","gltf","obj"} <= set(formats["enum"])
+            assert {"glb","gltf","obj","ply","stl"} <= set(formats["enum"])
             for wrong in [dict(format="fbx"),dict(format="glb",output="abc"),dict(format="gltf",time=1),
                           dict(format="glb",dry_run=False),dict(format="glb",allow_lossy=1)]:
                 c.call("export_scene",scene="chart",error=True,**wrong)
@@ -97,6 +97,7 @@ def transfer(folder,source,expected,check):
                 out = c.call("export_scene",**args,allow_lossy=True,dry_run=False)
                 assert out["files"] == list(reference) and out["revision"] == 0
                 assert out["bytes"] == sum(map(len,reference.values()))
+                assert out["export_ms"] > 0 and "export_ms" not in plan
                 for i,name in enumerate(out["files"]):
                     result = bytearray()
                     while True:

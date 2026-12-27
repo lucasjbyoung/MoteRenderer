@@ -287,7 +287,8 @@ final class Workspace: ObservableObject {
     @Published var live = true {
         didSet { if !live { pending?.cancel(); pending = nil } }
     }
-    @Published var lastExport: URL?
+    @Published var lastOutput: ExportReceipt?
+    var lastExport: URL? { lastOutput?.url }
     @Published var recents = NSDocumentController.shared.recentDocumentURLs
     var title: String { source?.deletingPathExtension().lastPathComponent ?? "Mote" }
     var exampleName: String? { Self.examples.contains(title) && source == Self.example(title) ? title : nil }
@@ -503,7 +504,7 @@ final class Workspace: ObservableObject {
                     triangleCount = counts.triangles; segmentCount = counts.segments; strandEnds = counts.ends
                     basis = CGSize(width:next.width,height:next.height)
                     savedRevision = 0; modified = false; source = url
-                    loading = false; completed = nil; previous = nil; lastExport = nil
+                    loading = false; completed = nil; previous = nil; lastOutput = nil
                     exposure = 0; fit(); pass = .beauty; comparing = false
                     undoStack.removeAll(); redoStack.removeAll()
                     if !demo && !testing {
@@ -1137,10 +1138,12 @@ final class Workspace: ObservableObject {
         saving = true
         DispatchQueue.global(qos:.userInitiated).async {
             do {
+                let started = ExportReceipt.now
                 try frame.writeSet(to:url,includeScene:includeScene)
+                let receipt = ExportReceipt(url,since:started)
                 DispatchQueue.main.async { [self] in
                     saving = false
-                    if file == source { lastExport = url }
+                    if file == source { lastOutput = receipt }
                 }
             } catch {
                 DispatchQueue.main.async { [self] in saving = false; self.error = error.localizedDescription }
@@ -1167,11 +1170,13 @@ final class Workspace: ObservableObject {
         saving = true
         DispatchQueue.global(qos:.userInitiated).async {
             do {
+                let started = ExportReceipt.now
                 try Self.write(type: type,doc:doc,image:image,to:url)
+                let receipt = ExportReceipt(url,since:started,action:type == .mote ? "Save" : "Export")
                 DispatchQueue.main.async { [self] in
                     saving = false
                     if file == source {
-                        lastExport = url
+                        lastOutput = receipt
                         if type == .mote { savedRevision = saved; modified = shot.revision != saved }
                     }
                 }

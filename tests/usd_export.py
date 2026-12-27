@@ -91,7 +91,7 @@ def agent(folder,source):
             assert {"mote_export_scene","mote_export_file"} <= tools
             schema = c.call("describe",section="export_scene")["export_scene"]
             expected = invoke("schema",program=CLI)["export_scene"]
-            expected["format"].update(default="usda", enum=["usda","usdc","glb","gltf","obj"])
+            expected["format"].update(default="usda", enum=["usda","usdc","glb","gltf","obj","ply","stl"])
             assert schema == expected
             plan = c.call("export_scene",scene=source.stem)
             assert plan["dry_run"] and plan["ready"] and not plan["allow_lossy"]

@@ -62,7 +62,7 @@ final class FinishSession: ObservableObject, Identifiable {
         busy = false
     }
 
-    func save(_ ext: String) {
+    func save(_ ext: String, in model: Workspace) {
         guard ready, let data = files["frame."+ext] else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = title + (ext == "png" ? " Display.png" : " Linear.rgba")
@@ -75,10 +75,13 @@ final class FinishSession: ObservableObject, Identifiable {
         saving = true
         error = nil
         DispatchQueue.global(qos:.userInitiated).async {
+            let started = ExportReceipt.now
             let output = Result { try data.write(to:url,options:.atomic) }
+            let receipt = ExportReceipt(url,since:started)
             DispatchQueue.main.async { [self] in
                 saving = false
                 if case .failure(let problem) = output { error = problem.localizedDescription }
+                else if model.finishing === self { model.lastOutput = receipt }
             }
         }
     }
@@ -86,6 +89,7 @@ final class FinishSession: ObservableObject, Identifiable {
 
 struct FinishSheet: View {
     @ObservedObject var session: FinishSession
+    @ObservedObject var model: Workspace
     @Environment(\.dismiss) var dismiss
     private let labels = ["agx":"AgX","standard":"Standard","neutral":"Khronos PBR Neutral",
                           "off":"Off","metal":"Metal","cpu":"CPU"]
@@ -177,8 +181,8 @@ struct FinishSheet: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(session.saving)
                 Text("Original render preserved").foregroundStyle(Theme.muted)
                 Spacer()
-                Button("Save Linear RGBA…") { session.save("rgba") }.disabled(!session.ready)
-                Button("Save PNG…") { session.save("png") }.disabled(!session.ready).buttonStyle(.borderedProminent)
+                Button("Save Linear RGBA…") { session.save("rgba",in:model) }.disabled(!session.ready)
+                Button("Save PNG…") { session.save("png",in:model) }.disabled(!session.ready).buttonStyle(.borderedProminent)
             }.padding(16)
         }.frame(width:824).font(Theme.body).foregroundStyle(Theme.text).background(Theme.base)
             .interactiveDismissDisabled(session.saving).onDisappear { session.cancel() }

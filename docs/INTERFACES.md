@@ -4,9 +4,9 @@ Use the project root on an Apple Silicon Mac. The core works without Blender, US
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 30** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 31** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 30 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 30** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 31 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 31** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -816,6 +816,35 @@ The tests create their own scenes. The UI test needs a desktop and exits its own
 - Enable **Geometry Passes** for the final or batch result. In Blender 5.3 choose Multi-Layer Image and 32-bit OpenEXR to preserve all six extra passes. Mote Depth uses metres, Mote Normal is in Blender XYZ, and Mote Instance, Material, Primitive and Light are scalar indices. Blender stores these channels as floats. Values above 2²⁴ are rejected. IDs refer to exported tables and material groups, independent of Blender pass indices. Viewport remains beauty-only.
 - Final and batch return full linear float RGBA to Combined, flipped to Blender row order. Final checks for cancellation while waiting. Blender controls the saved image. Viewport previews are pinhole, capped at 640 pixels on the long edge, with Reinhard followed by Blender viewport display conversion. No matched AgX preview. The adapter writes a full snapshot per submission, reuses a Metal worker across viewport edits and skips superseded results. [Window redraws](RESULTS.md#blender-viewport-presentation) can continue briefly after the worker completes. They reuse the display texture without rendering additional samples. New geometry rebuilds acceleration structures. Preview data crosses disk and CPU memory. No progressive viewport refinement or zero-copy texture sharing.
 
+## Output timing
+
+The [status bar](USER_GUIDE.md#find-the-export-time) shows the latest successful write beside the folder. Click to reveal the file or directory. Control-click for **Copy Export Time** or **Copy Save Time**. After rendering, the stopwatch popover and its **Copy** action include the file duration separately from render and import times. No filename or path enters the timing text. A new scene clears the previous receipt. Cancelled preflight and failed writes leave it unchanged.
+
+App scene export measures the worker from conversion through verification and publication, excluding the time spent reviewing the sheet and picking a destination. USD includes the helper process. Image, render set and .mote saves measure writing their output. CLI `export-scene` prints successful export time to stderr, keeping the JSON report on stdout. MCP `mote_export_scene` returns `export_ms` only on successful publication. This measures the command and file registration in the server. Retrieval time is separate. The three measurements cover different work.
+
+## Mesh export
+
+**File → Export PLY or STL Mesh** and **Export → PLY or STL mesh** open the [same sheet](MAC.md#mesh-export-and-timing-check). Review the triangle and vertex counts, dimensions in output axes and losses before accepting the changes. Changing units or up axis refreshes the report and clears approval. Switching format also resets units and up axis.
+
+```sh
+make build/mote-render
+build/mote-render export-scene fixtures/motion.mote --format stl --time 12.5 --units mm --up-axis z
+# After reviewing the plan
+build/mote-render export-scene fixtures/motion.mote --format stl --time 12.5 --units mm --up-axis z --allow-lossy --output build/pose-stl
+build/mote-render import-stl build/pose-stl/Scene.stl --units mm --up-axis z > build/pose-stl.mote
+```
+
+| Format | Defaults | Data |
+| --- | --- | --- |
+| `ply` | `m`, `y` | Binary little-endian indexed triangles. Split vertex rows at normal and UV seams. Preserve authored normals and one selected UV set when available. Missing UVs in mixed meshes become zero. |
+| `stl` | `mm`, `z` | Binary triangles, orientation following the original winding, geometric facet normals and zero attribute bytes. No UVs or vertex normals. |
+
+Choose `m`, `cm`, `mm`, `in` or `ft` and `y` or `z`. Match those settings when reopening. `size_xyz` is the axis-aligned extent in the selected units and output axes. `file_bytes` is the planned length. `instances` counts visible input placements, which are combined into one mesh. STL vertex count uses distinct output positions, though each facet carries three coordinates. These options apply only to mesh export.
+
+Each file represents one evaluated pose. Materials, textures, camera, lights, animation and object boundaries are lost. Keep a .mote master. Reject volumes, strands and unbaked refinement or displacement. The native readers limit publication to 250,000 triangles after expansion and 300,000 output vertices. Check for closed surfaces, intersections and consistent winding before 3D printing. Mote checks staged import and orientation, without repairing topology.
+
+For MCP, discover `mote_describe` section `export_scene`. Try `mote_export_scene` with `{"scene":"motion","format":"ply","units":"cm","up_axis":"z","time":12.5}` on a registered animated scene. Use a specific revision to include edits. Omit `time` for a static scene. Review `blocked`, `losses`, `notes` and `size_xyz` first. After approval repeat with `"allow_lossy":true,"dry_run":false`. Read `export_ms` and fetch `file` 0 with `mote_export_file` using the returned `export` ID. Follow `next` for remaining bytes. See the [checks and measurements](RESULTS.md#binary-mesh-export).
+
 ## OBJ scene export
 
 Use **File → Export OBJ Scene** or **Export → OBJ scene** for a static triangle mesh. Finish edits and commit the Explore camera before opening an export sheet. The [sheet](MAC.md#obj-export-check) freezes the scene, lists counts and names the changes. Approval applies to this copy. **Export Folder** needs an unused name in an existing folder. Mote leaves the original document and completed image intact.
@@ -897,7 +926,7 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.21.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.22.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|
@@ -912,7 +941,7 @@ Server 0.21.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_
 | mote_import_ply, mote_import_stl | Optional. scene, units, up_axis, normals, view and dry_run. Returns a [mesh report](#native-ply-and-stl) with dimensions in metres and optional revision |
 | mote_import_abc | Optional. scene, seconds, units, up_axis, normals, view and dry_run. Returns a [polygon pose report](#native-alembic) and optional revision |
 | mote_import_3ds | Optional. scene, units, scale_mode, up_axis, coordinates, view, textures, relink and dry_run. Returns a [conversion report](#3d-studio-import) and optional revision |
-| mote_export_scene | [OBJ and MTL](#obj-scene-export), [glTF and GLB](#gltf-scene-export) or [USD](#usd-scene-export) from scene, optional revision, format, time, dry_run and allow_lossy. USD formats need a helper |
+| mote_export_scene | [PLY or STL](#mesh-export) with optional units and up_axis, [OBJ and MTL](#obj-scene-export), [glTF and GLB](#gltf-scene-export) or [USD](#usd-scene-export) from scene, optional revision, format, time, dry_run and allow_lossy. USD formats need a helper |
 | mote_export_file | Read a published file by export, file index and optional byte offset. Returns name, size, base64 and next |
 | mote_import_obj | Optional. scene, units, up_axis, view, textures, normals, colour_space, relink and dry_run. Returns an [OBJ report](#obj-and-gltf-import) and optional revision |
 | mote_import_gltf | Optional. scene, units, up_axis, view, textures, shading, uv_transform, relink, relink_packed and dry_run. Returns a [glTF or GLB report](#obj-and-gltf-import) and optional revision |

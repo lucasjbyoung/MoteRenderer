@@ -15,7 +15,7 @@ OUTPUT = ROOT / 'output/pdf/Mote-User-Guide.pdf'
 LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 SHOTS = {'Atelier','NativeFBX','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
-         'Motion','Progress','Compare','USDExport','GLTFExport','OBJExport','Flag','MeshPLY','Wavefront','Mosaic','Inspect','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
+         'Motion','Progress','Compare','USDExport','GLTFExport','OBJExport','MeshExport','ExportTime','Flag','MeshPLY','Wavefront','Mosaic','Inspect','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
 
 
 def chapters():
@@ -48,8 +48,8 @@ def chapters():
         entries.append(dict(id=key,group=group,title=title,shot=shot,caption=caption,
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
-    # Two contents pages, up to thirteen links per column.
-    assert 0<len(SHOTS)<=26 and 0<len(entries)-len(SHOTS)<=16
+    # Two contents pages, up to fourteen links per column.
+    assert 0<len(SHOTS)<=28 and 0<len(entries)-len(SHOTS)<=16
     assert all(('shot' in item)==(i<len(SHOTS)) for i,item in enumerate(entries))
     return dict(edition=header.strip().splitlines()[-1],chapters=entries)
 
@@ -111,14 +111,15 @@ def render(book,folder):
         link(pages[1-side][0],385,555,234,36)
         start,stop=(0,len(SHOTS)) if side==0 else (len(SHOTS),len(book['chapters']))
         rows=(stop-start+1)//2
-        spacing = 19 if rows>12 else 21 if rows>11 else 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
+        spacing = 18 if rows>13 else 19 if rows>12 else 21 if rows>11 else 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
         for j,a in enumerate(book['chapters'][start:stop]):
-            x,y=44+295*(j//rows),612+spacing*(j%rows)
-            box(x,y-11,271,.6,'#444351')
-            text(x,y+11,f'{j+1+start:02}',11,lilac,'Helvetica-Bold')
+            x,top=44+295*(j//rows),607+spacing*(j%rows)
+            baseline=top+spacing/2+4
+            box(x,top,271,.6,'#444351')
+            text(x,baseline,f'{j+1+start:02}',11,lilac,'Helvetica-Bold')
             assert c.stringWidth(a['title'],'Helvetica-Bold',13)<243
-            text(x+29,y+11,a['title'],13,'#FAF9FF','Helvetica-Bold')
-            link(a['id'],x,y-10,270,spacing-1)
+            text(x+29,baseline,a['title'],13,'#FAF9FF','Helvetica-Bold')
+            link(a['id'],x,top+1,270,spacing-1)
         text(44,888,'moterenderer.com/guide',12,lilac)
         c.linkURL(SITE,(44,29,220,50))
         text(616,888,'Select a topic to open it',11,'#CBC8DE',right=True)

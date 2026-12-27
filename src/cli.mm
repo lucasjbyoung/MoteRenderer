@@ -81,9 +81,10 @@ mote-render render SCENE --output NEW_DIRECTORY [--preset BUILTIN_OR_FILE] [--sc
     [--filter box|tent|gaussian] [--filter-radius 0..4000] [--seed-mode locked|per_frame]
     [--depth 1..64] [--roulette 1..65] [--sampler stratified|independent]
 Defaults: metal, 32 spp, seed 42, images. Resolution overrides preserve the authored frustum.
-mote-render export-scene SHOT.mote [--format glb|gltf|obj] [--time FRAME]
+mote-render export-scene SHOT.mote [--format glb|gltf|obj|ply|stl] [--time FRAME]
     [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
-Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc|glb|gltf|obj] [--time FRAME]
+    PLY and STL only: [--units m|cm|mm|in|ft] [--up-axis y|z]
+Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc|glb|gltf|obj|ply|stl] [--time FRAME]
     [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
 Optional USD build: mote-render-usd snapshot STAGE.usd (write snapshot v1 JSON to stdout))";
 
@@ -340,16 +341,22 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         return (NSDictionary *)copy;
     };
     if (action=="export-scene") {
+        auto started=Clock::now();
+        auto finish=[&](const delivery::Request &request,int result) {
+            if (!result && !request.folder.empty())
+                fprintf(stderr,"Export time %.2f ms\n",std::chrono::duration<double,std::milli>(Clock::now()-started).count());
+            return result;
+        };
 #ifdef MOTE_USD
         delivery::Request request(argc,argv,"usda");
-        if (request.format=="usda" || request.format=="usdc") return exportStage(request,argv[2]);
+        if (request.format=="usda" || request.format=="usdc") return finish(request,exportStage(request,argv[2]));
 #else
         delivery::Request request(argc,argv,"glb");
 #endif
         auto report=delivery::exportModel(request,request.read(argv[2]));
         auto data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingSortedKeys error:nullptr];
         check(data && fwrite(data.bytes,1,data.length,stdout)==data.length,"Cannot write export report");
-        return 0;
+        return finish(request,0);
     }
 #ifdef MOTE_USD
     auto usdStage=[&] {

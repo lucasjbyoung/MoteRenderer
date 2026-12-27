@@ -43,7 +43,7 @@ def exercise(cli,src,work,repeats,formats):
                 first = data
         info = subprocess.check_output(["assimp","info",target/report["files"][0],"-r"],text=True)
         for label,expected in [("Meshes",report["meshes"]),("Faces",report["triangles"]),
-                                ("Cameras",0 if fmt=="obj" else 1),("Lights",0),("Textures (embed.)",report["maps"] if fmt=="glb" else 0)]:
+                                ("Cameras",1 if fmt in ("glb","gltf") else 0),("Lights",0),("Textures (embed.)",report["maps"] if fmt=="glb" else 0)]:
             match = re.search(r"^"+re.escape(label)+r":\s+(\d+)",info,re.M)
             assert match and int(match[1]) == expected, (label,info)
         print(f"{src.stem} {fmt} {report['instances']} placements, {report['triangles']} triangles, "

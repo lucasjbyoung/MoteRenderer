@@ -1,6 +1,6 @@
 # Mote User Guide
 
-27 December 2026 | Preview 30 | Apple silicon
+27 December 2026 | Preview 31 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -222,6 +222,28 @@ Use **File → Export OBJ Scene** to move a static mesh into another app. Save a
 
 > Ask an agent to preflight **mote_export_scene** with **format** set to **obj**. After approval, retrieve all files with **mote_export_file**.
 
+## Export PLY or STL
+<!-- mesh-export | Output | MeshExport | STL uses millimetres and Z up by default. The dimensions show the axes in the exported file. -->
+
+Choose **File → Export PLY or STL Mesh** for one static mesh. Materials, textures, cameras and lights stay in Mote.
+
+1. Choose **PLY** for indexed triangles, vertex normals and one UV set. Choose **STL** for triangle facets. Check that the mesh is watertight in your slicer before printing.
+2. Set **Units** and **Up axis** for the receiving app. Check X × Y × Z. Spiral is 0.12 m tall along Y in the default PLY and 120 mm along Z in the default STL.
+3. Review the warnings, accept the changes and choose **Export Folder**. Open **Scene.ply** or **Scene.stl** with the same units and up axis. Changing format resets both settings.
+
+> Ask an agent to preflight **mote_export_scene** with **format**, **units** and **up_axis**. Check **size_xyz** before accepting. Retrieve the file with **mote_export_file**.
+
+## Find the export time
+<!-- export-time | Output | ExportTime | After the sheet closes, the folder button shows the last successful export time for this scene. -->
+
+Look for **Export** beside the folder icon at the bottom of the window. The render timer beside the stopwatch measures a separate task.
+
+1. Export a scene, mesh or image. The timer starts after you confirm the destination. Scene export includes writing and reopening the copy for verification.
+2. Click the folder button to reveal the result in Finder. Control-click it and choose **Copy Export Time** for the duration alone. Saving a .mote master shows **Save**.
+3. With a completed render, click the stopwatch and choose **Copy** to include file and render times. The report leaves out filenames and paths.
+
+> A cancelled or failed export keeps the previous result. A successful save or export replaces it. Opening another scene clears it.
+
 ## Reuse a preset in automation
 <!-- automation | Pipeline | Plume | Plume is an original Mote scene that can be rendered in the app or from a saved snapshot. -->
 
@@ -280,9 +302,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 30 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 31 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 30**. If missing, enable it in **Customise**. Check for **Preview 30** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 31**. If missing, enable it in **Customise**. Check for **Preview 31** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -602,7 +624,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 30. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 31. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

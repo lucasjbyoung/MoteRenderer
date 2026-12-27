@@ -11,8 +11,24 @@
 namespace mote::delivery {
 namespace fs=std::filesystem;
 using std::string;
+inline simd::double3 exportPoint(float3 v) { return {v.x,v.y,v.z}; }
+// Cofactors divided by the determinant give the inverse transpose. Only
+// its sign survives normalisation. Match winding to the reflected basis.
+struct PlacementBasis {
+    simd::double3 x,y,z;
+    bool mirror;
+    explicit PlacementBasis(const Instance &a):
+        x(cross(exportPoint(a.y),exportPoint(a.z))),y(cross(exportPoint(a.z),exportPoint(a.x))),
+        z(cross(exportPoint(a.x),exportPoint(a.y))),mirror(dot(exportPoint(a.x),x)<0) {}
+    float3 normal(float3 v) const {
+        auto n=normalize(double(v.x)*x+double(v.y)*y+double(v.z)*z);
+        if (mirror) n=-n;
+        return vec(float(n.x),float(n.y),float(n.z));
+    }
+};
+
 struct Request {
-    string format;
+    string format,units,upAxis;
     fs::path folder;
     NSNumber *frame=nil;
     bool allow=false;
@@ -28,6 +44,8 @@ struct Request {
             check(++i<argc && *argv[i],"Missing export option value");
             if (key=="--format") format=argv[i];
             else if (key=="--output") folder=argv[i];
+            else if (key=="--units") units=argv[i];
+            else if (key=="--up-axis") upAxis=argv[i];
             else if (key=="--time") {
                 char *end=nullptr;
                 double value=std::strtod(argv[i],&end);
@@ -35,6 +53,8 @@ struct Request {
                 frame=@(value);
             } else throw std::runtime_error("Unknown export option");
         }
+        check((units.empty() && upAxis.empty()) || format=="ply" || format=="stl",
+              "Units and up axis are only available for PLY and STL");
     }
     NSDictionary *read(const char *path) const {
         auto file=fs::path(path);
