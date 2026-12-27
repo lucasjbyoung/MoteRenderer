@@ -36,7 +36,8 @@ private struct Header: View {
                         .disabled(type == .mote ? model.source == nil :
                                     model.completed == nil || (type == .exr && !MREngine.hasEXR()))
                 }
-                Button("glTF scene…") { model.exportScene() }.disabled(!model.canExportScene)
+                Button("glTF scene…") { model.exportScene(.gltf) }.disabled(!model.canExportScene)
+                Button("OBJ scene…") { model.exportScene(.obj) }.disabled(!model.canExportScene)
                 if Workspace.hasUSD {
                     Button("USD scene…") { model.exportUSD() }.disabled(!model.canExportUSD)
                 }

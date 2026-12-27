@@ -295,9 +295,4 @@ struct GLTF {
             @"blocked":strings(blocked),@"losses":strings(losses),@"notes":strings(notes)};
     }
 };
-inline NSDictionary *exportGLTF(Request &r,NSDictionary *doc) {
-    check(r.format=="glb" || r.format=="gltf","Choose glb or gltf");
-    auto scene=r.evaluate(doc);
-    return GLTF(scene,r.format=="glb").run(r);
-}
 }

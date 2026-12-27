@@ -21,7 +21,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.20.0"
+SERVER_VERSION = "0.21.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -105,7 +105,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                          "offset": integer(0, 2**31-1)}, ["job", "format"]),
     }
     dry = {"type":"boolean", "default":False}
-    specs["mote_export_scene"] = ("Preflight one evaluated GLB, glTF or optional USD frame from a frozen revision. "
+    specs["mote_export_scene"] = ("Preflight one evaluated GLB, glTF, OBJ/MTL or optional USD frame from a frozen revision. "
         "Defaults to strict dry_run. Set dry_run false to stage files for mote_export_file. "
         "Only accept listed losses after user approval. No client filesystem paths.",
         {**source, **schema["export_scene"]}, ["scene"])

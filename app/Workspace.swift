@@ -159,11 +159,11 @@ final class Workspace: ObservableObject {
     }
     func exportUSD() {
         guard canExportUSD else { return }
-        exportScene(gltf:false)
+        exportScene(.usd)
     }
-    func exportScene(gltf:Bool = true) {
-        guard canExportScene && (gltf || Self.hasUSD) else { return }
-        let session = SceneExport(shot,title:title,gltf:gltf)
+    func exportScene(_ family:SceneExport.Family) {
+        guard canExportScene && (family != .usd || Self.hasUSD) else { return }
+        let session = SceneExport(shot,title:title,kind:family)
         stageExport = session
         session.run(in:self)
     }

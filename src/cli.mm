@@ -2,7 +2,7 @@
 #include "output.h"
 #include "geometry_output.h"
 #include "import_model.h"
-#include "gltf_export.h"
+#include "model_export.h"
 #include "finish.h"
 #include "preset.h"
 #include "comparison.h"
@@ -81,9 +81,9 @@ mote-render render SCENE --output NEW_DIRECTORY [--preset BUILTIN_OR_FILE] [--sc
     [--filter box|tent|gaussian] [--filter-radius 0..4000] [--seed-mode locked|per_frame]
     [--depth 1..64] [--roulette 1..65] [--sampler stratified|independent]
 Defaults: metal, 32 spp, seed 42, images. Resolution overrides preserve the authored frustum.
-mote-render export-scene SHOT.mote [--format glb|gltf] [--time FRAME]
+mote-render export-scene SHOT.mote [--format glb|gltf|obj] [--time FRAME]
     [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
-Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc|glb|gltf] [--time FRAME]
+Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc|glb|gltf|obj] [--time FRAME]
     [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
 Optional USD build: mote-render-usd snapshot STAGE.usd (write snapshot v1 JSON to stdout))";
 
@@ -346,7 +346,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
 #else
         delivery::Request request(argc,argv,"glb");
 #endif
-        auto report=delivery::exportGLTF(request,request.read(argv[2]));
+        auto report=delivery::exportModel(request,request.read(argv[2]));
         auto data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingSortedKeys error:nullptr];
         check(data && fwrite(data.bytes,1,data.length,stdout)==data.length,"Cannot write export report");
         return 0;

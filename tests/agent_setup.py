@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory(dir=ROOT/"build",prefix="Agents ") as tmp:
         if mode=="Scene":
             command[-1]=str(source)
             session(command,folder,["gallery"],manifest["version"])
-            for kind in ("glb","gltf"):
+            for kind in ("glb","gltf","obj"):
                 dest=folder/kind
                 subprocess.run([ROOT/"build/mote-render","export-scene",ROOT/"fixtures/studio.mote",
                                 "--format",kind,"--allow-lossy","--output",dest],check=True,capture_output=True)

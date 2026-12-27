@@ -25,8 +25,8 @@ def grid(n=128):
     return scene
 
 
-def exercise(cli,src,work,repeats):
-    for fmt in ("glb","gltf"):
+def exercise(cli,src,work,repeats,formats):
+    for fmt in formats:
         flags = [cli,"export-scene",src,"--format",fmt]
         plan = json.loads(subprocess.check_output(flags))
         assert not plan["blocked"] and plan["dry_run"] and plan["losses"], plan
@@ -43,7 +43,7 @@ def exercise(cli,src,work,repeats):
                 first = data
         info = subprocess.check_output(["assimp","info",target/report["files"][0],"-r"],text=True)
         for label,expected in [("Meshes",report["meshes"]),("Faces",report["triangles"]),
-                                ("Cameras",1),("Lights",0),("Textures (embed.)",report["maps"] if fmt=="glb" else 0)]:
+                                ("Cameras",0 if fmt=="obj" else 1),("Lights",0),("Textures (embed.)",report["maps"] if fmt=="glb" else 0)]:
             match = re.search(r"^"+re.escape(label)+r":\s+(\d+)",info,re.M)
             assert match and int(match[1]) == expected, (label,info)
         print(f"{src.stem} {fmt} {report['instances']} placements, {report['triangles']} triangles, "
@@ -55,7 +55,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli",type=Path,default=ROOT/"build/mote-render")
     parser.add_argument("--repeats",type=int,default=5)
-    parser.add_argument("--mapped",type=Path)
+    parser.add_argument("--mapped",type=Path,help="Additional original .mote fixture")
+    parser.add_argument("--format",choices=("glb","gltf","obj"),help="Limit the run to one format")
     args = parser.parse_args()
     assert 1 <= args.repeats <= 20
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
@@ -64,4 +65,4 @@ if __name__ == "__main__":
         model.write_text(json.dumps(grid()))
         for source in (ROOT/"fixtures/studio.mote",model,args.mapped):
             if source:
-                exercise(args.cli,source,work,args.repeats)
+                exercise(args.cli,source,work,args.repeats,[args.format] if args.format else ("glb","gltf","obj"))

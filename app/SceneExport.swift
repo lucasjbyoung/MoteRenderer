@@ -4,17 +4,30 @@ import SwiftUI
 final class SceneExport: ObservableObject, Identifiable {
     let title: String
     let scene: Record
-    let gltf: Bool
-    var family: String { gltf ? "glTF" : "USD" }
+    enum Family: String {
+        case gltf = "glTF", usd = "USD", obj = "OBJ"
+        var formats: [String] {
+            switch self {
+            case .gltf: return ["glb","gltf"]
+            case .usd: return ["usda","usdc"]
+            case .obj: return ["obj"]
+            }
+        }
+    }
+    let kind: Family
+    var family: String { kind.rawValue }
+    var fields: [String] {
+        [kind == .obj ? "triangles" : "meshes","instances","materials",kind == .usd ? "lights" : "maps"]
+    }
     @Published private(set) var format: String
     @Published var allowLossy = false
     @Published private(set) var report: Record?
     @Published private(set) var issue: String?
     @Published private(set) var busy = false
 
-    init(_ shot: Shot, title: String, gltf: Bool) {
-        self.gltf = gltf
-        format = gltf ? "glb" : "usda"
+    init(_ shot: Shot, title: String, kind: Family) {
+        self.kind = kind
+        format = kind.formats[0]
         self.title = title
         scene = shot.scene
     }
@@ -23,7 +36,7 @@ final class SceneExport: ObservableObject, Identifiable {
     var ready: Bool { report != nil && blocked.isEmpty && (losses.isEmpty || allowLossy) && !busy }
 
     func select(_ value:String, in model:Workspace) {
-        guard !busy, value != format, (gltf ? ["glb","gltf"] : ["usda","usdc"]).contains(value) else { return }
+        guard !busy, value != format, kind.formats.contains(value) else { return }
         report = nil
         allowLossy = false
         format = value
@@ -59,8 +72,8 @@ final class SceneExport: ObservableObject, Identifiable {
         }
     }
     private static func convert(_ doc:Record,format:String,accept:Bool,to url:URL?) throws -> Record {
-        if format == "glb" || format == "gltf" {
-            return try MREngine.exportGLTF(doc,format:format,allowLossy:accept,folder:url?.path)
+        if !Family.usd.formats.contains(format) {
+            return try MREngine.exportModel(doc,format:format,allowLossy:accept,folder:url?.path)
         }
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -122,18 +135,20 @@ struct SceneExportSheet: View {
             }.padding(20).background(Theme.bar)
             Rule()
             VStack(alignment:.leading,spacing:16) {
-                Picker("Format",selection:Binding(get:{ session.format },set:{ session.select($0,in:model) })) {
-                    if session.gltf {
-                        Text("GLB · Single file").tag("glb")
-                        Text("glTF · Separate files").tag("gltf")
-                    } else {
-                        Text("USDA · Text").tag("usda")
-                        Text("USDC · Binary").tag("usdc")
-                    }
-                }.pickerStyle(.segmented).labelsHidden().disabled(session.busy)
+                if session.kind != .obj {
+                    Picker("Format",selection:Binding(get:{ session.format },set:{ session.select($0,in:model) })) {
+                        if session.kind == .gltf {
+                            Text("GLB · Single file").tag("glb")
+                            Text("glTF · Separate files").tag("gltf")
+                        } else {
+                            Text("USDA · Text").tag("usda")
+                            Text("USDC · Binary").tag("usdc")
+                        }
+                    }.pickerStyle(.segmented).labelsHidden().disabled(session.busy)
+                }
                 if let report = session.report {
                     HStack(spacing:0) {
-                        ForEach(["meshes","instances","materials",session.gltf ? "maps" : "lights"],id:\.self) { key in
+                        ForEach(session.fields,id:\.self) { key in
                             VStack(spacing:4) {
                                 Text(String(report[key] as? Int ?? 0)).font(.system(size:18,weight:.medium)).monospacedDigit()
                                 Text(key.capitalized).font(Theme.label).foregroundStyle(Theme.subtle)
@@ -141,7 +156,8 @@ struct SceneExportSheet: View {
                         }
                     }.padding(.vertical,13).background(Theme.field,in:RoundedRectangle(cornerRadius:9))
                     let maps = report["maps"] as? Int ?? ((report["files"] as? [String] ?? []).count - 1)
-                    let detail = session.format == "glb" ? (maps > 0 ? "Maps embedded" : "Self-contained") :
+                    let detail = session.format == "obj" ? "Scene.mtl" + (maps > 0 ? " + PNG maps" : "") :
+                        session.format == "glb" ? (maps > 0 ? "Maps embedded" : "Self-contained") :
                         (session.format == "gltf" ? "Scene.bin" + (maps > 0 ? " + PNG maps" : "") : "\(maps) PNG maps")
                     let frame = (report["time"] as? NSNumber).map { " · Frame " + $0.stringValue } ?? ""
                     Label("Scene.\(session.format) · \(detail)" + frame,systemImage:"folder")
@@ -155,7 +171,7 @@ struct SceneExportSheet: View {
                                 Label(note,systemImage:"info.circle").foregroundStyle(Theme.subtle)
                             }
                         }.frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
-                    }.frame(height:session.gltf ? 172 : 124)
+                    }.frame(height:session.kind == .usd ? 124 : (session.kind == .obj ? 196 : 172))
                     if !session.losses.isEmpty && session.blocked.isEmpty {
                         VStack(alignment:.leading,spacing:6) {
                             Toggle("Accept the listed changes for this \(session.family) copy",isOn:$session.allowLossy)

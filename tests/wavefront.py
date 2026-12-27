@@ -102,6 +102,27 @@ def exercise(work, command):
             assert result == reference
         else:
             assert result[0] != reference[0]
+    # OBJ leaves framing to the reader. Keep the original rig fixed when
+    # testing the exported geometry, independent of the fitted camera.
+    target = work/"exported"
+    plan = json.loads(command("export-scene",work/"base.mote","--format","obj",
+                              "--allow-lossy","--output",target))
+    assert plan["triangles"]==r["triangles"] and plan["materials"]==2 and plan["instances"]==2
+    back = json.loads(command("import-obj",target.rename(work/"moved")/"Scene.obj"))
+    original = base["snapshot"]
+    for old,new in zip(original["meshes"],back["meshes"],strict=True):
+        assert expand(old["vertices"],3)==expand(new["vertices"],3)
+        assert old["indices"]==new["indices"] and old["uv_sets"]==new["uv_sets"]
+        assert old["normals"]["indices"]==new["normals"]["indices"]
+        # Unit-vector renormalisation and rounding to binary32 may each
+        # contribute half a float epsilon in Euclidean norm.
+        before,after = [expand(m["normals"]["values"],3) for m in (old,new)]
+        assert max(math.dist(a,b) for a,b in zip(before,after,strict=True)) <= 2**-23
+    back.update(camera=original["camera"],lights=original["lights"])
+    restored = work/"restored.mote"
+    restored.write_text(json.dumps(back))
+    replay = film(restored,"reimport")
+    assert replay[1]==reference[1] and replay==film(restored,"repeated")
     assert json.loads(subprocess.check_output([sys.executable,ROOT/"tools/mcp_config.py",
                       "json","--scene",path]))["mcpServers"]["mote"]["args"][-1] == str(path)
     folder = work/"launcher"

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-27 December 2026 | Preview 29 | Apple silicon
+27 December 2026 | Preview 30 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
@@ -211,6 +211,17 @@ Choose **File → Export glTF Scene** to share the current frame. Save a .mote m
 
 > Ask an agent to preflight **mote_export_scene** with **format** set to **glb** or **gltf**. After approval, retrieve every file with **mote_export_file**.
 
+## Export OBJ and MTL
+<!-- obj-export | Output | OBJExport | Print exports eight triangles, two materials and a colour map. The original scene stays open. -->
+
+Use **File → Export OBJ Scene** to move a static mesh into another app. Save a .mote master to keep your camera, lighting and animation.
+
+1. Check the triangle count. Each visible placement becomes a separate object. Mote writes one UV set per mesh. Metal and glass become opaque diffuse colours.
+2. Review the changes, tick **Accept the listed changes** and choose **Export Folder**. Pick a new name. Strands and volumes need conversion before export.
+3. Move **Scene.obj**, **Scene.mtl** and any PNGs together. Open the OBJ in metres with Y up. If the model looks grey, check the MTL and colour maps are still beside it.
+
+> Ask an agent to preflight **mote_export_scene** with **format** set to **obj**. After approval, retrieve all files with **mote_export_file**.
+
 ## Reuse a preset in automation
 <!-- automation | Pipeline | Plume | Plume is an original Mote scene that can be rendered in the app or from a saved snapshot. -->
 
@@ -269,9 +280,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 29 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 30 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 29**. If missing, enable it in **Customise**. Check for **Preview 29** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 30**. If missing, enable it in **Customise**. Check for **Preview 30** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -591,7 +602,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 29. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 30. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

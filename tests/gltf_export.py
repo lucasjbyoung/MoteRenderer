@@ -71,7 +71,7 @@ def chart():
     return result
 
 
-def transfer(folder,source,expected):
+def transfer(folder,source,expected,check):
     large = folder/"many.mote"
     value = chart()
     value["instances"] *= 160
@@ -82,10 +82,10 @@ def transfer(folder,source,expected):
         try:
             c = Client(proc)
             c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},
-                                     clientInfo=dict(name="gltf-export",version="1")))
+                                     clientInfo=dict(name="model-export",version="1")))
             c.send("notifications/initialized",notify=True)
             formats = c.call("describe",section="export_scene")["export_scene"]["format"]
-            assert {"glb","gltf"} <= set(formats["enum"])
+            assert {"glb","gltf","obj"} <= set(formats["enum"])
             for wrong in [dict(format="fbx"),dict(format="glb",output="abc"),dict(format="gltf",time=1),
                           dict(format="glb",dry_run=False),dict(format="glb",allow_lossy=1)]:
                 c.call("export_scene",scene="chart",error=True,**wrong)
@@ -108,32 +108,36 @@ def transfer(folder,source,expected):
                         assert page["next"] == len(result)
                     assert result == reference[name]
                 c.call("export_file",export=out["export"],file=len(reference),error=True)
-            big = c.call("export_scene",scene="many",format="glb",allow_lossy=True,dry_run=False)
-            assert big["bytes"] > 48*1024
-            payload = bytearray()
-            while True:
-                page = c.call("export_file",export=big["export"],file=0,offset=len(payload))
-                payload.extend(base64.b64decode(page["base64"],validate=True))
-                if page["next"] is None:
-                    break
-                assert len(payload) == page["next"]
-            assert len(payload) == big["bytes"]
-            saved = folder/"many.glb"
-            saved.write_bytes(payload)
-            doc,_,_ = read(saved)
-            assert len(doc["nodes"]) == 481 and len(doc["meshes"]) == 2
-            rev = c.call("edit",scene="chart",changes=[
-                dict(op="replace",path="/materials/0/color",value=[.125,1,0])])["revision"]
-            changed = c.call("export_scene",scene="chart",format="glb",allow_lossy=True,dry_run=False,revision=rev)
-            assert changed["revision"] == rev
-            page = c.call("export_file",export=changed["export"],file=0)
-            saved = folder/"revision.glb"
-            saved.write_bytes(base64.b64decode(page["base64"]))
-            doc,_,_ = read(saved)
-            assert doc["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] == [.125,1,0,1]
+            check(c,folder)
         finally:
             proc.stdin.close()
             assert proc.wait(timeout=10) == 0
+
+
+def check_glb(c,folder):
+    big = c.call("export_scene",scene="many",format="glb",allow_lossy=True,dry_run=False)
+    assert big["bytes"] > 48*1024
+    payload = bytearray()
+    while True:
+        page = c.call("export_file",export=big["export"],file=0,offset=len(payload))
+        payload.extend(base64.b64decode(page["base64"],validate=True))
+        if page["next"] is None:
+            break
+        assert len(payload) == page["next"]
+    assert len(payload) == big["bytes"]
+    saved = folder/"many.glb"
+    saved.write_bytes(payload)
+    doc,_,_ = read(saved)
+    assert len(doc["nodes"]) == 481 and len(doc["meshes"]) == 2
+    rev = c.call("edit",scene="chart",changes=[
+        dict(op="replace",path="/materials/0/color",value=[.125,1,0])])["revision"]
+    changed = c.call("export_scene",scene="chart",format="glb",allow_lossy=True,dry_run=False,revision=rev)
+    assert changed["revision"] == rev
+    page = c.call("export_file",export=changed["export"],file=0)
+    saved = folder/"revision.glb"
+    saved.write_bytes(base64.b64decode(page["base64"]))
+    doc,_,_ = read(saved)
+    assert doc["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] == [.125,1,0,1]
 
 
 def exercise(folder,command):
@@ -203,7 +207,7 @@ def exercise(folder,command):
         frozen = folder/(kind+".mote")
         frozen.write_text(json.dumps(copy))
         assert control == film(folder,"reopen-"+kind,frozen), kind
-    transfer(folder,source,expected)
+    transfer(folder,source,expected,check_glb)
     bad = folder/"blocked.mote"
     shot["instances"][0]["transform"] = [[1,.5,0],[0,1,0],[0,0,1],[0,0,0]]
     bad.write_text(json.dumps(shot))

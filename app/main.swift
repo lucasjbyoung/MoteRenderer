@@ -127,6 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(.separator())
         file.addItem(withTitle:"Finish with Blender…",action:#selector(finish),keyEquivalent:"")
         file.addItem(withTitle:"Export glTF Scene…",action:#selector(exportGLTF),keyEquivalent:"")
+        file.addItem(withTitle:"Export OBJ Scene…",action:#selector(exportOBJ),keyEquivalent:"")
         if Workspace.hasUSD { file.addItem(withTitle:"Export USD Scene…",action:#selector(exportUSD),keyEquivalent:"") }
         file.addItem(withTitle:"Export PNG…",action:#selector(png),keyEquivalent:"s")
         if MREngine.hasEXR() { file.addItem(withTitle:"Export OpenEXR…",action:#selector(exr),keyEquivalent:"e") }
@@ -197,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return model.region.active || model.canStartRegion
         }
         if item.action == #selector(fullFrame) { return !model.rendering && model.source != nil && !model.loading }
-        if item.action == #selector(exportGLTF) { return model.canExportScene && window.attachedSheet == nil }
+        if item.action == #selector(exportGLTF) || item.action == #selector(exportOBJ) { return model.canExportScene && window.attachedSheet == nil }
         if item.action == #selector(exportUSD) { return model.canExportUSD && window.attachedSheet == nil }
         if item.action == #selector(finish) { return model.canFinish && window.attachedSheet == nil }
         if item.action == #selector(frameView) {
@@ -215,7 +216,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc func userGuide() { NSWorkspace.shared.open(Self.guideURL) }
     @objc func searchGuide() { NSWorkspace.shared.open(Self.guideSite) }
-    @objc func exportGLTF() { model.exportScene() }
+    @objc func exportGLTF() { model.exportScene(.gltf) }
+    @objc func exportOBJ() { model.exportScene(.obj) }
     @objc func exportUSD() { model.exportUSD() }
     @objc func saveScene() { if model.source != nil { model.export(.mote) } }
     @objc func finish() { model.finishRender() }

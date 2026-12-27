@@ -1,5 +1,13 @@
 # Technical decisions · 2026-12-27
 
+## Static OBJ delivery
+
+The [native dispatcher](../src/model_export.h) evaluates the same frozen revision once for each preflight or export. [Wavefront](../src/obj_export.h) walks visible placements in snapshot order. It assigns material and texture names on first use and never exports external paths. Independent one-based offsets for positions, texture coordinates and normals preserve authored corner indices, including seams. Write the shortest applicable face form for each part. Disable smoothing groups and retain explicit normals where authored.
+
+Transform positions with the renderer’s float basis. Validation already rejects world-space face collapse. For basis columns a, b, c, the normal matrix has columns b × c, c × a, a × b divided by the determinant. Compute the cofactors in double precision. Normalisation removes the determinant magnitude. For a negative determinant, negate the normal and reverse the second and third corners together with their UV and normal indices. Bake each placement once. OBJ cannot express shared transform nodes.
+
+Write decimal floats with a fixed locale and enough significant digits for a float round trip. Keep Kd in linear RGB and convert only the colour map to sRGB, reversing atlas rows for PNG. Use the [shared publication path](../src/scene_export.h). Reopen the staged files with relative maps enabled, reject missing materials or maps, discarded triangles, skipped polygons or count changes, and publish the folder exclusively. The [regression suite](../tests/obj_export.py) checks file bytes, restored rendering and analytic face orientation separately. Matrix flattening and regenerated shading normals can change floating-point results. [Measured drift](RESULTS.md#static-obj-export) is distinct from deterministic replay.
+
 ## Static glTF delivery
 
 Use one [native writer](../src/gltf_export.h) for the Swift bridge and CLI. The agent calls the CLI with a frozen revision. Share the [argument validation, pose evaluation, PNG encoding and exclusive publication](../src/scene_export.h) with the USD helper. Keep SDK code in that process. The sheet freezes edits and resets consent on format changes. No write occurs during preflight.
