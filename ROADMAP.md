@@ -1,6 +1,6 @@
 # Mote roadmap
 
-Updated 2026-12-27. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
+Updated 2026-12-28. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
 
 ## Standalone import order
 
@@ -100,6 +100,8 @@ See the [five-renderer review](docs/FEATURES.md) and [shot specification](docs/S
 - [ ] Compare temporal errors, artist controls, compositing and memory at matched quality. Keep each vendor, hardware configuration and engine mode separate.
 
 ## Standalone macOS app
+
+- [x] Preview 32 · Three [editable gallery scenes](docs/INTERFACES.md#gallery-scenes) open in the live renderer. Keep the earlier twelve as Studies. Check [scene timings](docs/RESULTS.md#preview-32-gallery), first draw, particle scrubbing and memory on the 8 GiB Air before increasing the default sample count. Future outdoor work includes foliage transmission, water transport and a physically based sky.
 
 The [Mac workspace](docs/INTERFACES.md#macos-app) uses the [existing renderer and control registry](docs/DESIGN.md#standalone-macos-app) without a DCC host. Run `make test-app` on a visible desktop. Use `make app-usd` then `python3 tests/mac_app.py` to include standalone USD.
 

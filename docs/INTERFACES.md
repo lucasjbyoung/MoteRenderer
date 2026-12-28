@@ -4,9 +4,9 @@ Use the project root on an Apple Silicon Mac. The core works without Blender, US
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 31** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 32** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 31 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 31** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 32 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 32** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -15,6 +15,23 @@ build/mote-render render "Mosaic Study.mote" --width 400 --height 300 --spp 8 --
 ```
 
 With the file registered at startup under a valid scene name, ask for `mote_inspect` to read the snapshot and `mote_render` at those settings. For a model use `mote_import_ply` or `mote_import_stl` with `dry_run` for an import report. Clients can read the linear film. They cannot drive Finder or choose new filesystem paths. The [regression](RESULTS.md#scene-inspection-and-finder) compares each manual preview with both paths.
+
+## Gallery scenes
+
+Launch without a document for **Sunbreak**. Select **Alpenglow** or **Drift** below the film or from the title menu. **Studies** in either location contains the twelve older examples. An explicit document takes priority. Each bundled gallery scene starts at 256 samples per pixel with Fast hit ordering. Choose [Stable](#hit-order) for regression work on overlapping needles. Opening a copy uses the normal document settings. All three are 1024 × 576. Each thumbnail is a smaller render of the same geometry.
+
+Generate the individual snapshots in a source checkout with Python 3 and the standard library. The example below reproduces the [large forest render](RESULTS.md#preview-32-gallery) and registers all three scenes with the local MCP server.
+
+```sh
+make build/mote-render
+for name in Sunbreak Alpenglow Drift; do
+  python3 fixtures/wild.py "$name" > "build/$name.mote"
+done
+build/mote-render render build/Sunbreak.mote --width 2048 --height 1152 --spp 2048 --backend metal --seed 42 --output build/sunrise
+python3 tools/mote_mcp.py --scene build/Sunbreak.mote --scene build/Alpenglow.mote --scene build/Drift.mote
+```
+
+Ask your agent to render Sunbreak at 1024 × 576 with `mote_render`, Metal, 256 spp and seed 42. Set `/medium/extinction` to zero with `mote_edit` and compare at the same settings. For Alpenglow inspect `/materials/0/ior` before changing the interface. For Drift compare frames 1, 24 and 48 using `time`. The [session limits](#mcp) cover all three at the bundled size. To render 2048 × 1152 through MCP, set `--max-pixels 2359296` when starting the server. Keep the existing scene and job limits.
 
 ## macOS app
 

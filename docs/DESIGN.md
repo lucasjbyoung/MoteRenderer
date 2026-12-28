@@ -1,4 +1,14 @@
-# Technical decisions · 2026-12-27
+# Technical decisions · 2026-12-28
+
+## Gallery construction
+
+[Sunbreak, Alpenglow and Drift](INTERFACES.md#gallery-scenes) use native editable scene data. [The authoring script](../fixtures/wild.py) consumes independent seeded random streams and packs positions, normals, UVs, indices and procedural textures into the existing snapshot format. Run it during the build. Users need neither Python nor an asset folder at launch. The app opens the actual scene, builds acceleration structures and accumulates a fresh image. The 512 × 288 PNGs serve only as shelf thumbnails. Explicit files from Finder and the command line take precedence. Cancelling the first model preview returns to Sunbreak.
+
+- **Sunbreak** uses a finite sun, cool sky, a box of participating media and a thin lens. Reuse meshes for cedars, branches, two levels of needles, ferns, grass and stones. The two foliage resolutions are chosen when generating the scene and stay fixed during navigation. Bark and ground colour come from embedded noise textures. The opening in the canopy is part of the art direction. Opaque diffuse leaves omit transmission.
+- **Alpenglow** uses an indexed wave field with analytic derivatives, a clear dielectric interface at IOR 1.333 and a shaded lake bed. Shadow visibility is off on the interface for direct connections. The waves and boat are static. A gradient sky, faceted granite, slope-dependent snow and instanced evergreens complete this view. Water depth, multiple scattering, caustics and dynamic surface simulation would need a different model.
+- **Drift** animates 40,000 analytically intersected spheres with stable IDs, six emissive prototypes and authored linear velocities. The two curving ribbons describe the arrangement at frame 24. The motion is ballistic over frames 1–48 at 24 fps. A finite lens creates the defocused lights. No composited glow, simulated fluid, or imported image is involved.
+
+Keep the first display on Fast. Use [Stable replay](RESULTS.md#preview-32-gallery) for pixel and ID regression on dense overlapping details. The twelve smaller controls remain accessible through Studies. Bridge the thousands of gallery instance names once on the loading queue so outline labels do not repeatedly convert the instance array.
 
 ## Binary mesh delivery
 

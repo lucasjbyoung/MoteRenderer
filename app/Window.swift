@@ -76,8 +76,13 @@ private struct Header: View {
                     }
                 }
                 Divider()
-                ForEach(Workspace.examples,id:\.self) { name in
+                ForEach(Workspace.gallery,id:\.self) { name in
                     Button(name) { model.open(Workspace.example(name)) }
+                }
+                Menu("Studies") {
+                    ForEach(Workspace.studies,id:\.self) { name in
+                        Button(name) { model.open(Workspace.example(name)) }
+                    }
                 }
             } label: {
                 HStack(spacing:7) {
@@ -179,7 +184,7 @@ private struct Thumbnail: View {
     let selected: Bool
     let action: () -> Void
     @State private var hover = false
-    static let pictures = Dictionary(uniqueKeysWithValues:Workspace.examples.map { name in
+    static let pictures = Dictionary(uniqueKeysWithValues:Workspace.gallery.map { name in
         (name,NSImage(contentsOf:Workspace.example(name,ext:"png")) ?? NSImage())
     })
     var body: some View {
@@ -194,7 +199,13 @@ private struct Thumbnail: View {
                         .overlay(RoundedRectangle(cornerRadius:9).inset(by:-3)
                             .stroke(selected ? Theme.accent : .clear,lineWidth:2))
                 }
-                Text(name).font(Theme.label).foregroundStyle(selected ? Theme.accent : hover ? Theme.text : Theme.subtle)
+                HStack(spacing:4) {
+                    Text(name).font(.system(size:12,weight:.semibold))
+                        .foregroundStyle(selected ? Theme.accent : hover ? Theme.text : Theme.subtle)
+                    Spacer(minLength:0)
+                    Text(name == "Sunbreak" ? "Forest mist" : name == "Alpenglow" ? "Mountain lake" : "Particles")
+                        .font(.system(size:11)).foregroundStyle(Theme.muted)
+                }.lineLimit(1).padding(.horizontal,2)
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).onHover { hover = $0 }
             .help("Open \(name)").accessibilityLabel("Open \(name) example")
@@ -213,15 +224,26 @@ private struct Examples: View {
                     }
                 }.buttonStyle(.plain)
                 Spacer()
+                Menu {
+                    ForEach(Workspace.studies,id:\.self) { name in
+                        Button(name) { model.open(Workspace.example(name)) }
+                    }
+                } label: {
+                    HStack(spacing:5) {
+                        Text("Studies")
+                        Image(systemName:"chevron.down").font(.system(size:9,weight:.bold))
+                    }.font(Theme.label).foregroundStyle(Theme.subtle)
+                }.flatMenu().help("Open a lighting, material or animation study")
+                Divider().frame(height:12).padding(.horizontal,5)
                 Button { model.choose() } label: {
                     Label("Open scene…",systemImage:"folder").font(Theme.label).foregroundStyle(Theme.subtle)
                 }.buttonStyle(.plain)
             }
             HStack(spacing:16) {
-                ForEach(Workspace.examples,id:\.self) { name in
+                ForEach(Workspace.gallery,id:\.self) { name in
                     Thumbnail(name:name,selected:model.exampleName == name) { model.open(Workspace.example(name)) }
                 }
-            }.frame(maxWidth:980)
+            }.frame(maxWidth:906)
         }.padding(.horizontal,21).padding(.top,12).padding(.bottom,11).background(Theme.base)
     }
 }
@@ -429,7 +451,7 @@ struct WorkspaceView: View {
         .sheet(item:$model.importer,onDismiss:{
             // A model opened from Finder can be the very first document.
             if model.source == nil && !model.loading && model.importer == nil && model.error == nil {
-                model.open(Workspace.example("Atelier"))
+                model.open(Workspace.example(Workspace.opening))
             }
         }) { session in
             ImportSheet(session:session,model:model)

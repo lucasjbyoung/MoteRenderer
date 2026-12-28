@@ -109,7 +109,10 @@ struct AppError: LocalizedError {
 
 // The model is owned by the main thread. Workers only receive immutable values.
 final class Workspace: ObservableObject {
-    static let examples = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater","Solstice"]
+    static let opening = "Sunbreak"
+    static let gallery = [opening,"Alpenglow","Drift"]
+    static let studies = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater","Solstice"]
+    static let examples = gallery + studies
     static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
     static let usd = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("mote-render-usd")
@@ -485,12 +488,14 @@ final class Workspace: ObservableObject {
                     switch title {
                     case "Plume","Tresses": break
                     case "Studio","Motion","Particles": next.options["spp"] = 128
-                    case "Tidepool","Stillwater","Solstice": next.options["spp"] = 256
+                    case "Sunbreak","Alpenglow","Drift","Tidepool","Stillwater","Solstice": next.options["spp"] = 256
                     default: next.options["spp"] = 1024
                     }
                 }
                 // Bridge label arrays once, away from the outline and the main thread.
-                let objects = converted?.report["objects"] as? [String] ?? []
+                let objects = demo && Self.gallery.contains(title)
+                    ? next.instances.enumerated().map { i,item in item["id"] as? String ?? "Object \(i+1)" }
+                    : converted?.report["objects"] as? [String] ?? []
                 let materials = converted?.report["materials"] as? [String] ?? []
                 let counts = next.geometryCounts
                 let ids = next.particles?["ids"] as? [Int] ?? []

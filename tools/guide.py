@@ -14,7 +14,7 @@ BUILD = ROOT / 'build/guide'
 OUTPUT = ROOT / 'output/pdf/Mote-User-Guide.pdf'
 LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
-SHOTS = {'Atelier','NativeFBX','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
+SHOTS = {'Sunbreak','NativeFBX','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
          'Motion','Progress','Compare','USDExport','GLTFExport','OBJExport','MeshExport','ExportTime','Flag','MeshPLY','Wavefront','Mosaic','Inspect','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
 
 
@@ -96,7 +96,7 @@ def render(book,folder):
             c.drawImage(ImageReader(buf),(W-w*scale)/2,H-y-h*scale,w*scale,h*scale)
     # Split the directory into two illustrated spreads. The page numbers
     # in the footer include these pages. Topic numbers match the website.
-    pages=[('home','User Guide','RENDERING','Atelier','AI agents and 3D software  >'),
+    pages=[('home','User Guide','RENDERING','Sunbreak','AI agents and 3D software  >'),
            ('connections','Connections','AI AGENTS AND 3D SOFTWARE','Stillwater','<  Rendering')]
     for side,(key,title,label,hero,switch) in enumerate(pages):
         c.bookmarkPage(key)

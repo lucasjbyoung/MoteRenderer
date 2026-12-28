@@ -105,6 +105,10 @@ def window(work):
     elif "--field" in sys.argv:
         subprocess.run([sys.executable,root/"fixtures/interchange.py",work,"--field"],check=True)
         args.extend(["--field",work/"Field.glb"])
+    elif "--gallery" in sys.argv:
+        args.append("--gallery")
+        if "--launch-model" in sys.argv:
+            args.append(work / "Galleria.glb")
     elif "--region" in sys.argv:
         args.append("--region")
     elif "--launch-model" in sys.argv:
@@ -142,6 +146,19 @@ def window(work):
             if proc.poll() is None:
                 proc.kill()
     text = "".join(log)
+    if "--gallery" in sys.argv:
+        assert "Mote app PASS" in text and "First drawable" in text
+        if "--launch-model" in sys.argv:
+            assert "Cancelled initial model preview" in text
+        cases = []
+        for name in ("Sunbreak","Alpenglow","Drift"):
+            path = bundle/"Contents/Resources/Examples"/(name+".mote")
+            settings = dict(backend="metal",spp=64,seed=42,aovs="geometry",hit_order="stable")
+            direct(work,name,path,**settings)
+            cases.append((name,path,settings))
+        replay(work,cases)
+        print("Peak child RSS %.1f MiB" % (resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 2**20))
+        return
     if "--inspect" in sys.argv:
         assert "Inspection stopped, replayed, closed and opened PASS" in text
         assert (work/"Mosaic Study.mote").read_bytes() == source.read_bytes()
@@ -289,7 +306,7 @@ def direct(work, name, scene, **settings):
         scene, program = frozen, cli
     subprocess.run([program, "render", scene, "--format", "all", "--output", dest, *opts],
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
-    exts = ["rgba","geom"] if name == "external" else ["rgba"]
+    exts = ["rgba","geom"] if name in ("external","Sunbreak","Alpenglow","Drift") else ["rgba"]
     if name == "baseline":
         exts += ["png", "geom"]
         if (dest / "frame.exr").exists():
@@ -364,7 +381,7 @@ def replay(work, cases):
                 job = client.call("render", scene=scene.stem, revision=revision, format="raw", **settings)["job"]
                 result = client.wait(job)
                 assert result["state"] == "complete", result
-                for ext in (["rgba", "geom"] if name in ("baseline","plume") else ["rgba"]):
+                for ext in (["rgba", "geom"] if name in ("baseline","plume","Sunbreak","Alpenglow","Drift") else ["rgba"]):
                     assert client.read(job, ext) == (work/(name+"."+ext)).read_bytes(), (name, ext)
                 print(name, "app equals MCP PASS")
         finally:
@@ -379,7 +396,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--region","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--inspect")):
+        if any(opt in sys.argv for opt in ("--gallery","--region","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--inspect")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

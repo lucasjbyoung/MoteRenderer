@@ -2760,7 +2760,7 @@ Exports repeated byte for byte. The first PLY writer split flat corners unnecess
 - Regenerated the 44-page guide from the shared source and captures with `python3 tools/guide.py` and `make check-guide`. Fixed contents dividers crossing titles at 14 rows. Reviewed pages, links, text bounds and the new mesh and timing screenshots. The bundled PDF matches the tracked copy. All 27 local site tests passed. Search, deep links, keyboard controls and all 28 screenshots passed at 1,400, 390 and 320 px.
 - Private Developer ID signature verified. Apple accepted the submission in 46.07 s with zero issues. Stapling and extraction passed. Mote-Air-31.zip contains 48,799,236 bytes with SHA-256 `afaa9204f41188ebfe39c815d29eeda3f586129d06202f0f20e8c58332691390`.
 
-**Preview 31 verification.** The extracted app passed the full window suite, native exports, Print document handling, both USD encodings, Blender, FBX, Alembic, PLY, STL, Ripple, USDZ, Finder handoff and inspection. Meridian frame 41 and Silk frame 17.5 matched previous controls. Taildrop reported the paired Air offline before transfer. Keep the verified private ZIP for retry. No public app binary was released. The next Air check covers Ripple timing after the sheet closes, Copy Export Time, both Spiral formats, approval reset and cancellation.
+**Preview 31 verification.** The extracted app passed the full window suite, native exports, Print document handling, both USD encodings, Blender, FBX, Alembic, PLY, STL, Ripple, USDZ, Finder handoff and inspection. Meridian frame 41 and Silk frame 17.5 matched previous controls. The Air was offline at first. Taildrop subsequently confirmed transfer of all 48,799,236 bytes on retry. No public app binary was released. The next Air check covers Ripple timing after the sheet closes, Copy Export Time, both Spiral formats, approval reset and cancellation.
 
 Verified [source e1fb6dc](https://github.com/lucasjbyoung/MoteRenderer/commit/e1fb6dc), both raw MCPB downloads and site revision `b709c08`. The live HTML, PDF and all 28 screenshots matched the published files byte for byte. The PDF also matched GitHub and the extracted app. The [mesh](https://moterenderer.com/guide/#mesh-export) and [export timing](https://moterenderer.com/guide/#export-time) chapters, search, keyboard navigation and deep links passed at 1,400, 390 and 320 px. Four image requests reset in the first browser run. The full check passed over HTTP/1.1, then all 28 images loaded and decoded at each width with default Chrome settings.
 
@@ -2776,3 +2776,44 @@ Reopened USDA and USDC stages with samples at 1, 25 and 49 at 24 fps. Compared t
 | Translation, quaternion orientation, signed scale | 9.44e−16 | 1.0 |
 
 At the midpoint of a 90° Y rotation, averaging matrices shortens the X and Z axes by a factor of 1/√2 each. The volume therefore halves. The new 1e−12 comparison allows double-precision rounding when normalising and converting unit-scale poses. No image threshold changed. This check covers transforms alone. A full stage writer, motion sampling through the reader and rendered subframe comparisons remain open.
+
+## Preview 32 gallery
+
+28 December 2026 · Apple M5 Max, 128 GiB, macOS 27.4, Xcode 27.3, Apple Clang 21, Python 3.13.12. [Generator](../fixtures/wild.py), [construction and limits](DESIGN.md#gallery-construction), [app and agent commands](INTERFACES.md#gallery-scenes). The app opens Sunbreak unless a document was supplied. Alpenglow and Drift complete the shelf. The twelve earlier examples are in Studies.
+
+### Generated data and repeatability
+
+Run `python3 bench/gallery.py`. Two independent generator runs were byte identical for each scene. The table counts triangles after placement separately from shared storage. Snapshot bytes include the generator’s trailing newline. Each scene fits the default 8 MiB MCP allowance. The app’s build step omits the newline.
+
+| Scene | Bytes | Stored triangles | Placed triangles | Other geometry | Median render ms |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Sunbreak | 4,061,185 | 169,276 | 3,562,696 | 4,205 placements | 326.71 |
+| Alpenglow | 5,448,858 | 343,317 | 3,546,273 | 4,529 placements | 283.07 |
+| Drift | 2,577,726 | 2 | 2 | 40,000 moving spheres | 189.92 |
+
+Three fresh CLI runs at 320 × 180, 32 spp, seed 42, Metal, Stable, geometry AOVs per scene. Raw RGBA32F and geometry repeated exactly. Disabling fog in Sunbreak and lowering the lake interface IOR from 1.333 to 1.01 changed linear RGB relative L2 by 2.260248 and 0.584188 with byte-identical geometry passes. On Drift the differences for frames 1 and 48 relative to frame 24 were 1.462088 and 1.287350. Geometry changed at both endpoints.
+
+**Overlap.** At 1024 × 576, 256 spp, seed 42 with Fast hit ordering, four runs of the final forest through CLI and MCP produced two raw colours at pixel (325, 57). Peak absolute channel difference 0.0001398474. No other pixel differed. All four geometry buffers matched. With Stable ordering the four colour and geometry buffers matched byte for byte. Stable costs extra traversal, particularly among the overlapping sprays. Kept Fast for the opening view. The new window test renders a second complete film at 64 spp with Stable in each interface. No image tolerance was relaxed.
+
+### Window and large frames
+
+`MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery` opened the app without a document and waited for the actual Metal drawable at 256 spp on each scene. Process to window 318.15 ms, Sunbreak first presentation 319.51 ms after starting the window check. Peak child RSS 475.8 MiB. At 64 spp the full-resolution Stable RGBA and geometry buffers matched the native CLI and paged MCP output exactly in all three cases.
+
+| Scene | Window GPU ms | Window elapsed ms | Large PNG and EXR spp | Large render s | Half EXR mean RGB | Peak channel |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sunbreak | 4,929.83 | 5,153.98 | 2,048 | 134.29 | 7.626839 | 20,160 |
+| Alpenglow | 1,911.78 | 2,080.72 | 1,024 | 16.27 | 0.198468 | 9.5234 |
+| Drift | 1,616.69 | 1,710.99 | 1,024 | 14.07 | 0.204427 | 20.8281 |
+
+Large images used 2048 × 1152, Metal, seed 42, stratified sampling, default Fast ordering, the authored camera and frame, and Mote’s own PNG transform. An independent OpenEXR reader checked every RGB channel for finite values. Directly visible sunlight dominates the forest’s linear mean. An earlier 0.017-radian test sun overflowed half-float EXR at higher radiance. The final art direction uses a 0.035-radian disc. The first 80.97 s forest pass used coarser foliage. The final pass used individual near needles. Other GPU tasks overlapped some measurements. These are observed wall times, unsuitable for hardware comparisons.
+
+The final PNGs are renderer outputs. The three screenshots show actual 2820 × 1820 app windows at the bundled settings. No compositing, external imagery, denoising or generative fill. Kept the originals and sharing copies outside the repository.
+
+### Preview 32 validation
+
+- `make -j5 test` passed, including baseline reference images, optional OpenPBR furnace, CLI and MCP tests. Inspected the sphere and room previews. OpenEXR readback means were 0.147267274 and 0.333040409. Room, thin lens and fog linear relative L2 were 1.04e−6, 3.0e−7 and 4.0e−7.
+- `make -j5 test-app`, `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` and `python3 tests/mac_app.py` passed on the development desktop. The original Atelier picking and view checks now explicitly open that study after the first live Sunbreak frame. `python3 tests/licensing.py` confirmed the same five Blender scripts. No additional dependency or asset licence.
+- `python3 tools/guide.py` and `make check-guide` passed. The 44-page guide includes the new forest view, timings and Finder badge. The other walkthroughs retain some earlier shelf illustrations. Checked page thumbnails, text bounds, links, contents and PDF bookmarks. Imported the 42 topics and 29 hashed assets into a local copy of the search page. Chrome checks at 1400, 390 and 320 px covered the three names, other queries, keyboard use, deep links, numbered action and all 28 images. This check did not deploy the site.
+- Rebuilt the isolated macOS 15.0 arm64 target with `HAVE_EXR=no WITH_ALEMBIC=1 WITH_FINDER=1` and the existing portable SDK. The private build omits layered OpenPBR, EXR and automatic updates. Verified Developer ID, hardened runtime, notarisation in 56.67 s with zero issues, and stapled tickets. The 57,079,725-byte archive has SHA-256 `bdbd629ae71f64a04c1e2a23e2d9b0f288b9694521634397f5e04b4311440c5a`. All 15 scene snapshots are present. The three gallery snapshots and thumbnails match the development bundle byte for byte.
+- The extracted app passed the full window suite, Finder handoff and inspection, Print document opening, Blender, FBX, USD, Alembic, PLY, STL, OBJ and USDZ checks. Meridian frame 41 and Silk frame 17.5 matched prior control bytes. In the extracted gallery Sunbreak first presented at 309.61 ms and completed in 5374.38 ms. Peak child RSS was 475.4 MiB. All three Stable films matched CLI and MCP colour and geometry bytes. On the development build, `python3 tests/mac_app.py --gallery --launch-model` returned to the forest after cancelling the initial GLB import and repeated all three comparisons successfully.
+- Taildrop reported the paired Air offline. The verified private ZIP is retained locally for retry. Air timings remain open.

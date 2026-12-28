@@ -1,17 +1,17 @@
 # Mote User Guide
 
-27 December 2026 | Preview 31 | Apple silicon
+28 December 2026 | Preview 32 | Apple silicon
 
 ## Render your first image
-<!-- first-render | Start | Atelier | Atelier opens with a lit still life, the scene outline and render settings. -->
+<!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
 
-Start with a built-in example to get a finished image before importing your own work.
+Follow the morning light through the trees, look for reflections on a mountain lake or scrub through a cloud of 40,000 moving particles.
 
-1. Open **Mote**. Atelier starts rendering automatically. To build from source on an Apple silicon Mac with Xcode, run **make -j4 app** in the project folder, then **open build/Mote.app**.
-2. Choose **Studio** in the examples strip for a quick test. The picture refines as samples accumulate. Press **Command-R** to render again or **Escape** to stop.
+1. Open **Mote**. **Sunbreak** starts rendering automatically. To build from source on an Apple silicon Mac with Xcode, run **make -j4 app** in the project folder, then **open build/Mote.app**.
+2. Try **Alpenglow** for water or **Drift** for particles. Open **Studies** for Studio, Atelier and the other small scenes. Press **Command-R** to render or **Escape** to stop.
 3. Choose **Export** and save a PNG. If you start a second render, Export still refers to the last completed image until the replacement finishes.
 
-> Press Command-1 for the outline, Command-2 for the inspector and Command-3 for examples. Use Help to reopen this guide.
+> In Sunbreak, select Fog and switch to Off to see which shadows come from the trees. Press Command-Z to restore the mist. Command-3 toggles the examples.
 
 ## Open a scene or model
 <!-- import | Start | NativeFBX | Arcade.fbx in Native FBX. Hiding a box around the camera lets daylight reach the arches. -->
@@ -302,9 +302,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 31 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 32 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 31**. If missing, enable it in **Customise**. Check for **Preview 31** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 32**. If missing, enable it in **Customise**. Check for **Preview 32** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -624,7 +624,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 31. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 32. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

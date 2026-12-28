@@ -89,7 +89,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         let report = TimingReport(model.completed!,device:model.deviceName)
         try require(report.copy(to:board) && board.string(forType:.string) == report.text &&
                     report.text.contains("GPU shading") && report.text.contains("2 new") &&
-                    !report.text.contains("Import time") && !report.text.contains("Atelier"),"Render timing copy")
+                    !report.text.contains("Import time") && !report.text.contains(Workspace.opening),"Render timing copy")
         print("TIMINGS",report.text.replacingOccurrences(of:"\n",with:" / "))
         try await settle()
         let visible = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
@@ -719,12 +719,49 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             self.lastPass = channel
             if self.firstPresentation == nil { self.firstPresentation = Date().timeIntervalSince(opened) }
         }
+        let galleryCheck = CommandLine.arguments.contains("--gallery")
+        for name in (galleryCheck ? Workspace.gallery : [Workspace.opening]) {
+            if name != Workspace.opening {
+                lastSample = 0
+                model.open(Workspace.example(name))
+                try await wait("gallery switch") { model.exampleName == name && !model.loading }
+            }
+            let image = try await finished(name)
+            try require(model.exampleName == name && model.firstPreview != nil && image.samples == 256 &&
+                        image.width == 1024 && image.height == 576,"Missing example preview")
+            try await wait("Metal drawable") { lastSample == image.samples && lastPass == 0 }
+            try require(NSImage(contentsOf:Workspace.example(name,ext:"png"))?.size.width == 512,
+                        "Missing gallery thumbnail")
+            if name == Workspace.opening {
+                print(String(format:"First drawable after open %.2f ms",firstPresentation!*1000))
+                try require(model.objectName(0) == "Cedar 1","Missing tree labels")
+            } else if name == "Drift" {
+                try require(model.pointOrder.count == 40000 && model.shot.time == 24,"Particle playhead")
+            }
+            try await mark(name)
+            if name == Workspace.opening { try await checkTimings(image) }
+            if galleryCheck {
+                // Keep interactive timing separate from strict equal-distance hit replay.
+                let live = model.live
+                model.live = false
+                model.edit(scene:false) {
+                    $0.options["spp"] = 64
+                    $0.options["hit_order"] = "stable"
+                }
+                model.render()
+                let strict = try await finished(name+" stable")
+                try require(strict.samples == 64 && strict.geometry != nil,"Stable gallery passes")
+                try strict.rgba.write(to:folder.appendingPathComponent(name+".rgba"))
+                try strict.geometry!.write(to:folder.appendingPathComponent(name+".geom"))
+                model.live = live
+            }
+        }
+        if galleryCheck { return }
+        model.open(Workspace.example("Atelier"))
         let demo = try await finished("Atelier")
-        try require(model.exampleName == "Atelier" && model.firstPreview != nil,"Missing example preview")
-        try await wait("Metal drawable") { lastSample == demo.samples }
-        print(String(format:"First drawable after open %.2f ms",firstPresentation!*1000))
+        try require(model.exampleName == "Atelier" && model.firstPreview != nil,"Missing Atelier preview")
+        try await wait("Atelier drawable") { lastSample == demo.samples }
         try await mark("Atelier")
-        try await checkTimings(demo)
         try await save("atelier",.rgba)
         // Exercise actual hit testing on the header and the scene outline.
         click(201,28)
@@ -1533,6 +1570,12 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                 print("Cancelled initial model preview")
             }
             try await exercise()
+            if CommandLine.arguments.contains("--gallery") {
+                print("Mote app PASS")
+                fflush(stdout)
+                NSApp.terminate(nil)
+                return
+            }
             try await checkImport()
             try await checkKnot()
             for file in ["Arcade.obj","Cards.gltf","Galleria.glb"] { try await checkExchange(file) }

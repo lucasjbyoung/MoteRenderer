@@ -2,6 +2,8 @@
 
 Apple Silicon renderer for macOS. The CPU reference and Metal ray tracer share a host-independent scene and transport implementation. Tested locally in Blender 5.3.1 and upstream OpenUSD 26.05 including usdview and usdrecord. An earlier delegate revision compiled and linked against Houdini 22.0.508’s bundled USD. Running it in Solaris requires an eligible licence. Maya requires a matching installation and devkit. This is a development build. Binary releases are still under review.
 
+**[Render the new examples](docs/INTERFACES.md#gallery-scenes)** · Sunbreak opens on a forest trail in morning mist. Alpenglow puts a red sail on a rippled mountain lake. Drift follows 40,000 animated particles. [Build the app](#standalone-macos-app) or generate the same three editable scenes with Python. All run locally without a host app, an asset download or an account.
+
 The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift, RenderMan, V-Ray, Arnold and OctaneRender capabilities from Mote measurements. See the [animation and production shot specification](docs/SHOTS.md) for the proposed build order.
 
 Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two standalone Mote scenes. With Blender installed and `build/mote-render` built, run `python3 bench/meridian.py`. The printed folder contains the Blender launcher and both snapshots. Add `--stills` for finished images or `--movie` for the Blender frame range and optional local FFmpeg playback copy. Add `--animation` to bake 510 transform tracks, render 96 frames with a restart and compare selected frames with Blender and MCP.
@@ -69,7 +71,7 @@ See [Blender setup](https://moterenderer.com/guide/#blender), [Maya exchange](ht
 
 Choose **Help → Mote User Guide** for the PDF. **Render → Save Render Preset** (⇧⌘P) saves current render settings with optional resolution. Use **Manage Render Presets** to apply, import, export or replace them. Save camera, light and material edits with the scene. See [guide maintenance](docs/MAC.md#guide-maintenance) to build an offline copy.
 
-[Inspect a scene](https://moterenderer.com/guide/#finder) before you replace your current work. **File → Inspect Scene** accepts one supported model or scene. For .mote, PLY and STL files up to 8 MiB choose **Render Preview** for a small Metal render. **Done** keeps the current scene. **Open in Mote** runs the usual open or import flow. The optional [Finder action](docs/MAC.md#finder-quick-action) uses the same inspector. Build it with `make WITH_FINDER=1 app`. Launch Preview 31 once. Use **Quick Actions → Inspect in Mote 31**. Enable the numbered entry in **Customise** if needed. Check the **Preview 31** badge above the filename, especially if Finder still offers an older unnumbered action. With **Spiral.ply**, choose **Open in Mote** to review the mesh import. Cancel to keep your current scene.
+[Inspect a scene](https://moterenderer.com/guide/#finder) before you replace your current work. **File → Inspect Scene** accepts one supported model or scene. For .mote, PLY and STL files up to 8 MiB choose **Render Preview** for a small Metal render. **Done** keeps the current scene. **Open in Mote** runs the usual open or import flow. The optional [Finder action](docs/MAC.md#finder-quick-action) uses the same inspector. Build it with `make WITH_FINDER=1 app`. Launch Preview 32 once. Use **Quick Actions → Inspect in Mote 32**. Enable the numbered entry in **Customise** if needed. Check the **Preview 32** badge above the filename, especially if Finder still offers an older unnumbered action. With **Spiral.ply**, choose **Open in Mote** to review the mesh import. Cancel to keep your current scene.
 
 The first app or CLI build retrieves two [pinned ufbx sources](docs/DEPENDENCIES.md#fbx-reader) from GitHub and verifies SHA-256. For an offline build, prepare `build/ufbx` with `python3 tools/fetch_ufbx.py` while online or copy both matching files there. The installed app needs no download for FBX.
 
@@ -80,7 +82,7 @@ make -j4 app
 open build/Mote.app
 ```
 
-Mote opens **Atelier** and starts rendering. Click the elapsed time in the status bar to [inspect and copy the timings](docs/INTERFACES.md#performance-and-linear-comparison) for the finished frame. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. The scene outline, inspector and eight example scenes each collapse to leave more room for the image.
+Mote opens **Sunbreak** and starts rendering. Click the elapsed time in the status bar to [inspect and copy the timings](docs/INTERFACES.md#performance-and-linear-comparison) for the finished frame. Pick an object in the finished image, then change a material or camera setting. After the next render, click the split rectangle beside **Beauty** and drag the divider to compare images. Select **Beauty** to switch passes. Collapse the outline, inspector or examples strip to make room for the image. The twelve earlier examples, including Atelier and Studio, are under **Studies**.
 
 For repeatable renders of overlapping surfaces, set **Render → Hit order → Stable**. This spends extra GPU time resolving equal-distance intersections. The default is **Fast**. The same [setting](docs/INTERFACES.md#hit-order) works in presets, on the CLI and through MCP.
 
@@ -116,7 +118,7 @@ python3 tools/mcp_config.py json --scene build/tiles/Mosaic.usdz
 
 Ask the agent to check `mote_info` for the `usdz_snapshot` origin, then `mote_render` scene `Mosaic`. The [package limits](docs/USD.md#usdz-import-work) include 128 MiB, self-contained dependencies and opaque RGB maps. Use trusted files only. Blender remains optional for other conversions and required to load .blend.
 
-Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 31** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
+Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 32** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
 
 **[Find the export time](https://moterenderer.com/guide/#export-time)** beside the folder icon in the bottom status bar. Control-click for **Copy Export Time** or click to reveal the result in Finder. The last successful output stays visible after its sheet closes. The stopwatch shows render timing separately.
 
@@ -141,7 +143,7 @@ build/mote-render export-scene fixtures/studio.mote --format obj --allow-lossy -
 
 For MCP, call `mote_export_scene` with `{"scene":"studio","format":"obj"}`. After approval, repeat with `"allow_lossy":true` and `"dry_run":false`. Fetch each file by index with `mote_export_file` and keep its name.
 
-**[Export GLB or glTF](https://moterenderer.com/guide/#gltf-export)** in Preview 31 with **File → Export glTF Scene**. Share a single GLB or a glTF folder with a binary buffer and separate PNG maps. Both preserve one evaluated frame. Review the omissions first. Mote leaves out lights and sky, and the receiving app supplies its own lighting. Save your editable .mote master separately. No Blender or USD SDK is required.
+**[Export GLB or glTF](https://moterenderer.com/guide/#gltf-export)** in Preview 32 with **File → Export glTF Scene**. Share a single GLB or a glTF folder with a binary buffer and separate PNG maps. Both preserve one evaluated frame. Review the omissions first. Mote leaves out lights and sky, and the receiving app supplies its own lighting. Save your editable .mote master separately. No Blender or USD SDK is required.
 
 ```sh
 make build/mote-render

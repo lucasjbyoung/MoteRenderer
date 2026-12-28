@@ -15,13 +15,13 @@ def fixture(name,*args):
     return json.loads(subprocess.check_output([sys.executable,f"fixtures/{name}.py",*args]))
 
 
-def generate(name,doc):
+def generate(name,doc,width=240):
     src=out/(name+".mote")
     src.write_text(json.dumps(doc,separators=(",",":")))
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         dest=Path(tmp)/"images"
         subprocess.run([cli,"render",src,"--output",dest,"--spp","256","--backend",backend,
-                        "--width","240","--height",str(round(240*doc["height"]/doc["width"]))],
+                        "--width",str(width),"--height",str(round(width*doc["height"]/doc["width"]))],
                        check=True,stdout=subprocess.DEVNULL)
         shutil.copyfile(dest/"frame.png",out/(name+".png"))
 
@@ -33,6 +33,9 @@ def crop(doc,eye,scale,focus):
         camera[k]=[v*scale for v in camera[k]]
     return doc
 
+
+for name in ("Sunbreak","Alpenglow","Drift"):
+    generate(name,fixture("wild",name),512)
 
 generate("Atelier",fixture("atelier"))
 generate("Inlay",crop(fixture("inlay"),[-.8,2.55,6.8],.86,7))
