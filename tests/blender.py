@@ -330,6 +330,28 @@ elif MODE == "alembic-cache":
     scene.frame_set(0)
     assert 'FINISHED' in bpy.ops.wm.alembic_export(
         filepath=str(OUT/"Sail.abc"), start=0, end=24, as_background_job=False)
+elif MODE == "usd-playback":
+    # Inspect evaluated world coordinates rather than the imported action
+    # curves. The importer can drive motion through a cache or a parent.
+    samples = {}
+    for source in sorted(OUT.glob("*.usd[ac]")):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        assert 'FINISHED' in bpy.ops.wm.usd_import(filepath=str(source),import_textures_mode='IMPORT_NONE')
+        current = bpy.context.scene
+        meshes = sorted((o for o in current.objects if o.type=="MESH"),key=lambda o:o.name)
+        times = [1,1.5,2,2.75,3] if source.stem=="pennant" else [1,6.25,13,25,37,48.5,49]
+        poses = []
+        for t in times:
+            current.frame_set(int(t),subframe=t-int(t))
+            graph = bpy.context.evaluated_depsgraph_get()
+            objects = []
+            for mesh in meshes:
+                obj = mesh.evaluated_get(graph)
+                world = (obj.matrix_world @ v.co for v in obj.data.vertices)
+                objects.append([[p.x,p.z,-p.y] for p in world])
+            poses.append(objects)
+        samples[source.name] = dict(times=times,poses=poses)
+    (OUT/"playback.json").write_text(json.dumps(samples))
 elif MODE == "package-export":
     # Exercise Blender's own crate and package writer with a single camera.
     mote_engine.register()

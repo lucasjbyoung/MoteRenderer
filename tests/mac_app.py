@@ -213,6 +213,14 @@ def window(work):
     if "--usd-export" in sys.argv:
         assert "Print open, File menu, explicit export consent and moved PNGs PASS" in text
         assert "USD export strict preflight, edited frame and reopen PASS" in text
+        assert "USD current subframe, full shot, approval reset and unchanged playhead PASS" in text
+        animated = work/"Motion copy/Scene.usdc"
+        assert animated.read_bytes().startswith(b"PXR-USDC")
+        expected = work/"Motion CLI"
+        subprocess.run([bundle/"Contents/MacOS/mote-render-usd","export-scene",
+                        bundle/"Contents/Resources/Examples/Motion.mote","--animated","--format","usdc",
+                        "--output",expected],check=True,stdout=subprocess.DEVNULL)
+        assert animated.read_bytes() == (expected/"Scene.usdc").read_bytes()
         return
     if "--exchange" not in sys.argv and "--field" not in sys.argv:
         assert "Region drag, resize, undo, raw replay, detail, live and cancellation PASS" in text

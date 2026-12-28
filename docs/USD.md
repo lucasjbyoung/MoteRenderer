@@ -61,6 +61,31 @@ python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export
 
 The [regression](../tests/usd_export.py) also requires the headless SDK's `usdchecker`, development CLI and Metal. Only the optional `--blender` check requires Blender. [Results](RESULTS.md#static-usd-scene-export) distinguish strict pixel tests from independent geometry inspection. See [commands and MCP](INTERFACES.md#usd-scene-export).
 
+## Animated scene export
+
+Preview 33 adds **Full shot** for native .mote animation. Pass `--animated` to the USD helper or `animated: true` to [mote_export_scene](INTERFACES.md#usd-scene-export). The default remains one evaluated frame. The layer contains a start pose for default-time consumers and sparse numeric samples for playback. The playhead and render sequence are independent. Both USDA and USDC carry start and end time codes, frames per second, time codes per second and camera shutter offsets. The root layer also records integer `moteRateNumerator`, `moteRateDenominator` and `moteStep` values in custom layer data. Step concerns Mote frame output only. Every animation key is retained, including fractional times and keys outside the play range.
+
+| Track | USD representation |
+| --- | --- |
+| Instance transform | Translation, quaternion orientation, signed scale in double precision. Named targets resolve before hidden placements are removed. Static transforms keep the matrix path. |
+| Camera pose or eye | Rigid motion, gate size and offsets for pose keys. An eye track translates the fixed basis. Focus distance can change with a fixed nonzero aperture. |
+| Fixed-topology mesh | Shared points and indexed face-varying normal values. The reader normalises sampled directions. No topology, UV or index animation. |
+| Rectangle light | Centre and linear RGB emission. |
+| Simple material | Untextured diffuse or metal base colour. |
+
+Keep the [static restrictions](#static-scene-export). Additional blockers include a missing track set, unsupported held changes, animated masks, particle motion, animated hidden targets, varying pupil radius, animated mesh emission and a texture overriding animated tint. Loss approval never overrides a blocker. A shot may have up to 65,536 keys in total and two million sampled position and normal vectors. Layer text and final output still have separate 128 MiB limits. A dry run cannot predict every size or intermediate validation failure. Before publishing, reopen the default pose plus the first, midpoint and last numeric times through UsdImaging. Failure discards the staged directory.
+
+```sh
+make test-cli-usd
+python3 tests/usd_animation.py build/portable/Mote.app/Contents/MacOS/mote-render-usd
+# Optional isolated Blender 5.3.1 playback
+python3 tests/usd_animation.py --blender
+DYLD_LIBRARY_PATH="$PWD/build/sdk/view/lib" PYTHONPATH="$PWD/build/sdk/view/lib/python" \
+  PYTHONDONTWRITEBYTECODE=1 build/sdk/viewenv/bin/python bench/usd_animation.py
+```
+
+Run the same benchmark with `--limit` for a separate 65,536-key placement test. The [benchmark](../bench/usd_animation.py) accepts `--reader` for a packaged helper and `--silk` for the optional original cloth example. It checks the composed stage with the separate Python SDK, samples each requested time into a disposable session layer, flattens that pose and compares actual Metal rendering to the native evaluator. See [measurements](RESULTS.md#animated-usd-export). The optional Blender check compares evaluated world-space vertices against Mote at keys and subframes for both encodings. These tests cover the writer. The app still imports one pose and does not reconstruct animation tracks.
+
 ## Animated transform probe
 
 Preview 31 exports one pose. For moving placements, the [interpolation experiment](RESULTS.md#usd-transform-interpolation) found that storing only the matrices at the keys shrinks a turning mesh. Use separate double-precision translation, quaternion orientation and signed scale operations, in that order. Match `shot::Pose` by assigning a reflection to the Z scale. Keep static transforms as matrices, including any shear.

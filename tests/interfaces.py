@@ -1270,6 +1270,7 @@ def mcp():
             expected = json.loads(command("schema"))["export_scene"]
             assert expected["format"]["enum"] == ["glb","gltf","obj","ply","stl"] and expected["format"]["default"] == "glb"
             if available:
+                expected.update(json.loads(command("schema"))["usd_export_options"])
                 expected["format"].update(default="usda", enum=["usda","usdc","glb","gltf","obj","ply","stl"])
             assert export == expected
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
@@ -1489,6 +1490,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         export_folder.mkdir()
         usd_export.test(export_folder, usd_export.USD)
         usd_export.agent(export_folder, STUDIO)
+        import usd_animation
+        motion_folder = work/"usd-animation"
+        motion_folder.mkdir()
+        usd_animation.test(motion_folder,usd_export.USD)
+        usd_animation.agent(motion_folder)
         stage = render("usd", program=ROOT / "build/mote-render-usd", scene=ROOT / "fixtures/studio.usda")
         compare(gpu, stage, "Snapshot / OpenUSD")
         pair_usd = render("usd-pair", program=ROOT / "build/mote-render-usd", scene=ROOT / "fixtures/two-lights.usda")

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-28 December 2026 | Preview 32 | Apple silicon
+28 December 2026 | Preview 33 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -194,11 +194,22 @@ When comparing performance, keep the scene, device, resolution and render settin
 
 Choose **File → Export USD Scene** in a USD build. The copy includes current edits before rendering. In Explore, choose **Use View** first.
 
-1. Choose **USDA** for text or **USDC** for binary. Both export one frame. Check the counts and warnings. Fog and hair block export.
+1. Choose **USDA** for text or **USDC** for binary. Both default to the current frame. Check the counts and warnings. Fog and hair block export.
 2. Opening **Print.mote** keeps its textures intact. USD export asks to round them to 8-bit PNG. Tick **Accept the listed changes for this USD copy** to enable **Export Folder**.
 3. Name a new folder. Keep **Scene.usda** or **Scene.usdc** beside its PNGs. Move the folder and reopen the layer with **Open with OpenUSD**.
 
 > Save a .mote master for animation and further edits. With a USD helper, ask your agent to preflight with **mote_export_scene** and retrieve each file with **mote_export_file**.
+
+## Export an animated USD shot
+<!-- animated-usd | Output | USDAnimation | Full shot exports all 49 frames of Motion in one USDC file. The playhead stays at 12.5. -->
+
+Give another artist one scene they can scrub. To save rendered pictures instead, use **Render Range**.
+
+1. Choose **Studies → Motion**. Scrub to a frame and open **File → Export USD Scene**. Choose **USDA** for readable text or **USDC** for a smaller file.
+2. Switch from **Current frame** to **Full shot**. Look for **Frames 1–49** and **24 fps**. Review any warnings, then choose **Export Folder**. Keep the layer and any maps together.
+3. In an animation-aware USD viewer, compare frames 1, 13 and 25. The object turns as the light changes. Reopening in Mote shows the start pose. Edit the original **.mote** to keep the timeline.
+
+> Ask your agent to preflight **mote_export_scene** with **animated** set to true. Omit **time**. Held changes, particle motion and changing aperture radius need another workflow.
 
 ## Export GLB or glTF
 <!-- gltf-export | Output | GLTFExport | Print has two meshes and three maps. Review the lighting and UV changes before exporting. -->
@@ -302,9 +313,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 32 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 33 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 32**. If missing, enable it in **Customise**. Check for **Preview 32** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 33**. If missing, enable it in **Customise**. Check for **Preview 33** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -624,7 +635,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 32. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 33. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

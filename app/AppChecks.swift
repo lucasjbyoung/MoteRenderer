@@ -1392,6 +1392,36 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         }
         print("Print glTF, GLB, OBJ, PLY, STL, consent reset, timing and unchanged original PASS")
     }
+    func exportMotion() async throws {
+        model.open(Workspace.example("Motion"))
+        _ = try await finished("Motion")
+        model.seek(12.5)
+        _ = try await finished("Motion subframe")
+        let revision = model.shot.revision
+        model.exportUSD()
+        guard let session = model.stageExport else { throw AppError("Missing Motion export sheet") }
+        try await wait("Current pose") { !session.busy && app.window.attachedSheet?.isVisible == true }
+        try require(session.ready && session.hasRange && !session.animated &&
+                    session.report?["time"] as? Double == 12.5,"Expected the current playhead by default")
+        session.allowLossy = true
+        session.setAnimated(true,in:model)
+        try await wait("Shot plan") { !session.busy }
+        try require(!session.allowLossy && session.ready,session.issue ?? "Missing range plan")
+        session.select("usdc",in:model)
+        try await wait("Binary animation") { !session.busy }
+        let timing = session.report?["animation"] as? Record
+        try require(session.ready && session.animated && timing?["start"] as? Int == 1 &&
+                    timing?["end"] as? Int == 49 && timing?["fps"] as? [Int] == [24,1],
+                    session.issue ?? "Missing Motion range")
+        try await settle()
+        try await mark("USDAnimation")
+        let dir = folder.appendingPathComponent("Motion copy")
+        session.run(in:model,to:dir)
+        try await wait("Motion export") { !session.busy && app.window.attachedSheet == nil }
+        try require(model.lastExport == dir && model.shot.revision == revision && model.shot.time == 12.5,
+                    session.issue ?? "Export changed the playhead or scene")
+        print("USD current subframe, full shot, approval reset and unchanged playhead PASS")
+    }
     func stageRoundTrip() async throws {
         _ = try await finished("Studio")
         model.live = false
@@ -1535,6 +1565,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             if CommandLine.arguments.contains("--usd-export") || CommandLine.arguments.contains("--finder-print") {
                 if CommandLine.arguments.contains("--usd-export") {
                     try await stageRoundTrip()
+                    try await exportMotion()
                     model.open(folder.appendingPathComponent("Print.mote"))
                 } else {
                     try require(!CommandLine.arguments.contains(where:{ $0.hasSuffix(".mote") }),

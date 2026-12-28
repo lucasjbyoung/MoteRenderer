@@ -4,9 +4,9 @@ Use the project root on an Apple Silicon Mac. The core works without Blender, US
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 32** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 33** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 32 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 32** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 33 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 33** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -912,6 +912,8 @@ build/mote-render-usd export-scene fixtures/studio.mote
 build/mote-render-usd export-scene fixtures/studio.mote --format usdc --output build/copy-usdc
 build/mote-render-usd snapshot build/copy-usdc/Scene.usdc >build/reloaded.mote
 build/mote-render-usd export-scene fixtures/motion.mote --time 2.5
+build/mote-render-usd export-scene fixtures/motion.mote --animated --format usdc
+build/mote-render-usd export-scene fixtures/motion.mote --animated --format usdc --output build/shot-usdc
 python3 tools/mote_mcp.py --scene fixtures/studio.mote
 ```
 
@@ -921,6 +923,10 @@ With either helper available, call `mote_describe` with `{"section":"export_scen
 2. Check `ready`, `blocked`, `losses`, `notes`, counts and `files`. Blocked scenes require editing. If the user accepts specific losses, request `allow_lossy: true` or pass `--allow-lossy` on the CLI. See [conversion details](USD.md#static-scene-export).
 3. Repeat with the same scene, revision and options plus `"dry_run":false`. On success the result adds a numeric `export` ID and total `bytes`. The client cannot choose a server destination.
 4. For each index in `files`, call `mote_export_file`. For the first file of export 1 use `{"export":1,"file":0,"offset":0}`. Decode `base64`, append bytes and pass `next` as the next byte offset until null. Check `size`, preserve each `name` in a new client folder and move the entire folder together. Each page carries at most 48 KiB before encoding. Session storage expires at shutdown and is capped at 32 exports and 256 MiB in aggregate.
+
+**Full shot.** In Preview 33 choose **Studies → Motion**, then **File → Export USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
+
+With a USD helper, `mote_describe` and tool discovery expose the boolean `animated` (default false). Start the server with `--scene fixtures/motion.mote`. Try `{"scene":"motion","format":"usdc","animated":true}` and check `animation.start`, `end`, `step`, the `fps` numerator and denominator, `tracks`, `keys` and `vectors`. A full shot has `time: null`. The `time` override and `animated: true` are exclusive. A single-frame USD report has `animation: null`. Keep the same revision and use the retrieval steps above. [Supported tracks and limits](USD.md#animated-scene-export) apply at preflight and delivery.
 
 The portable helper in the checkout also works without the full development USD CLI. The operator still builds the ordinary `build/mote-render` for the MCP server. The .mcpb launchers reuse that checkout.
 
@@ -943,7 +949,7 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.22.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.23.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|

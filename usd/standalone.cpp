@@ -7,10 +7,11 @@
 #include <pxr/usd/usd/attribute.h>
 #include <pxr/usd/usdGeom/metrics.h>
 #include <pxr/usdImaging/usdImaging/sceneIndices.h>
+#include <pxr/usdImaging/usdImaging/stageSceneIndex.h>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 namespace mote {
-Snapshot loadStage(const char *path) {
+static Snapshot readStage(const char *path,UsdTimeCode time) {
     std::unique_ptr<package::Package> archive;
     if (package::folded(std::filesystem::path(path).extension().string())==".usdz")
         archive=std::make_unique<package::Package>(path);
@@ -39,6 +40,7 @@ Snapshot loadStage(const char *path) {
     UsdImagingCreateSceneIndicesInfo info;
     info.stage=stage;
     auto indices=UsdImagingCreateSceneIndices(info);
+    if (!time.IsDefault()) indices.stageSceneIndex->SetTime(time);
     // Our interchange files author standard USD render settings. Keep the
     // legacy film for unrelated stages without an explicit render product.
     uint width=160,height=120;
@@ -76,4 +78,6 @@ Snapshot loadStage(const char *path) {
     scene.validate();
     return scene;
 }
+Snapshot loadStage(const char *path) { return readStage(path,UsdTimeCode::Default()); }
+Snapshot loadStageAt(const char *path,double frame) { return readStage(path,UsdTimeCode(frame)); }
 }

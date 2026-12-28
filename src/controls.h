@@ -357,6 +357,9 @@ inline NSDictionary *controls() {
             @{@"properties":@{@"materials":@{@"contains":@{@"required":@[@"emission"]}}}}];
         schema[@"not"]=@{@"required":@[@"light",@"lights"]};
         NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432,@"max_scene_bytes":@(snapshotBytes)} mutableCopy];
+        result[@"usd_export_options"]=@{
+            @"animated":@{@"type":@"boolean",@"default":@NO,
+                @"description":@"Write the whole shot with time samples. USDA and USDC only. Omit time."}};
         result[@"usd_export_formats"]=@[@"usda",@"usdc"];
         result[@"export_scene"]=@{
             @"format":@{@"type":@"string",@"enum":@[@"glb",@"gltf",@"obj",@"ply",@"stl"],@"default":@"glb",

@@ -121,6 +121,7 @@ guide-captures:
 	build/mote-render-usd snapshot build/guide-cache/Mosaic.usdz >build/guide-cache/Mosaic.mote
 	BLENDER=/unavailable MOTE_CAPTURE=Inspect python3 tests/mac_app.py --inspect build/guide-cache/Mosaic.mote
 	MOTE_CAPTURE=USDExport python3 tests/mac_app.py --usd-export
+	MOTE_CAPTURE=USDAnimation python3 tests/mac_app.py --usd-export
 	MOTE_CAPTURE=GLTFExport python3 tests/mac_app.py --gltf-export
 	MOTE_CAPTURE=OBJExport python3 tests/mac_app.py --gltf-export
 	MOTE_CAPTURE=MeshExport python3 tests/mac_app.py --gltf-export

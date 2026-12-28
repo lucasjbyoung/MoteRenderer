@@ -22,7 +22,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.22.0"
+SERVER_VERSION = "0.23.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -106,7 +106,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                          "offset": integer(0, 2**31-1)}, ["job", "format"]),
     }
     dry = {"type":"boolean", "default":False}
-    specs["mote_export_scene"] = ("Preflight one evaluated GLB, glTF, OBJ/MTL, PLY, STL or optional USD frame from a frozen revision. "
+    specs["mote_export_scene"] = ("Preflight GLB, glTF, OBJ/MTL, PLY, STL or optional USD from a frozen revision. USD supports a frame or the animated shot. "
         "Defaults to strict dry_run. Set dry_run false to receive export_ms and stage files for mote_export_file. "
         "Only accept listed losses after user approval. No client filesystem paths.",
         {**source, **schema["export_scene"]}, ["scene"])
@@ -385,6 +385,7 @@ class Server:
         self.usd_exporter = USD_CLI if USD_CLI.is_file() else PORTABLE_USD
         if self.usd_exporter.is_file():
             usd = self.schema["usd_export_formats"]
+            self.schema["export_scene"].update(self.schema["usd_export_options"])
             formats = self.schema["export_scene"]["format"]
             formats.update(default=usd[0], enum=usd + formats["enum"])
         maximum = self.schema["max_scene_bytes"]//(1024*1024)
@@ -530,6 +531,8 @@ class Server:
                 if kind not in ("ply","stl"):
                     raise ValueError("Units and up axis require PLY or STL")
                 command.extend(["--"+key.replace("_","-"),args[key]])
+        if args.get("animated"):
+            command.append("--animated")
         dry = args.get("dry_run", True)
         if "time" in args:
             command.extend(["--time", str(args["time"])])

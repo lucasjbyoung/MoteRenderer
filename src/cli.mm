@@ -84,7 +84,8 @@ Defaults: metal, 32 spp, seed 42, images. Resolution overrides preserve the auth
 mote-render export-scene SHOT.mote [--format glb|gltf|obj|ply|stl] [--time FRAME]
     [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
     PLY and STL only: [--units m|cm|mm|in|ft] [--up-axis y|z]
-Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc|glb|gltf|obj|ply|stl] [--time FRAME]
+Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc|glb|gltf|obj|ply|stl] [--time FRAME | --animated]
+    --animated writes all supported shot keys to USDA or USDC.
     [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
 Optional USD build: mote-render-usd snapshot STAGE.usd (write snapshot v1 JSON to stdout))";
 
@@ -280,6 +281,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             NSArray *usd=doc[@"usd_export_formats"];
             format[@"enum"]=[usd arrayByAddingObjectsFromArray:format[@"enum"]];
             format[@"default"]=usd.firstObject;
+            [section addEntriesFromDictionary:doc[@"usd_export_options"]];
             section[@"format"]=format;
             full[@"export_scene"]=section;
             doc=full;

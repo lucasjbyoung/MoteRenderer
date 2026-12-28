@@ -24,6 +24,8 @@ final class SceneExport: ObservableObject, Identifiable {
     @Published private(set) var format: String
     @Published private(set) var units = ""
     @Published private(set) var upAxis = ""
+    @Published private(set) var animated = false
+    var hasRange: Bool { kind == .usd && scene["animation"] != nil }
     @Published var allowLossy = false
     func choices(_ name:String) -> [String] {
         MREngine.importOptions(file:"Scene." + format)[name]?["enum"] as? [String] ?? []
@@ -57,6 +59,13 @@ final class SceneExport: ObservableObject, Identifiable {
         resetScale()
         run(in:model)
     }
+    func setAnimated(_ value:Bool,in model:Workspace) {
+        guard hasRange, !busy, animated != value else { return }
+        animated = value
+        report = nil
+        allowLossy = false
+        run(in:model)
+    }
     func scale(units next:String,axis:String,in model:Workspace) {
         guard kind == .mesh, !busy, choices("units").contains(next), choices("up_axis").contains(axis),
               next != units || axis != upAxis else { return }
@@ -76,10 +85,10 @@ final class SceneExport: ObservableObject, Identifiable {
         busy = true
         issue = nil
         if url != nil { model.setExportBusy(true) }
-        let doc = scene, choice = format, accept = allowLossy, length = units, axis = upAxis
+        let doc = scene, choice = format, accept = allowLossy, length = units, axis = upAxis, range = animated
         DispatchQueue.global(qos:.userInitiated).async {
             let started = ExportReceipt.now
-            let result = Result { try Self.convert(doc,format:choice,units:length,axis:axis,accept:accept,to:url) }
+            let result = Result { try Self.convert(doc,format:choice,units:length,axis:axis,animated:range,accept:accept,to:url) }
             let receipt = url.map { ExportReceipt($0,since:started) }
             DispatchQueue.main.async { [self] in
                 busy = false
@@ -97,7 +106,7 @@ final class SceneExport: ObservableObject, Identifiable {
             }
         }
     }
-    private static func convert(_ doc:Record,format:String,units:String,axis:String,accept:Bool,to url:URL?) throws -> Record {
+    private static func convert(_ doc:Record,format:String,units:String,axis:String,animated:Bool,accept:Bool,to url:URL?) throws -> Record {
         if !Family.usd.formats.contains(format) {
             return try MREngine.exportModel(doc,format:format,units:units,upAxis:axis,allowLossy:accept,folder:url?.path)
         }
@@ -114,6 +123,7 @@ final class SceneExport: ObservableObject, Identifiable {
         let process = Process()
         process.executableURL = Workspace.usd
         var args = ["export-scene",input.path,"--format",format]
+        if animated { args.append("--animated") }
         if accept { args.append("--allow-lossy") }
         if let url { args += ["--output",url.path] }
         process.arguments = args
@@ -129,7 +139,8 @@ final class SceneExport: ObservableObject, Identifiable {
             throw AppError(reason.isEmpty ? "Could not export the scene." : String(reason.suffix(512)))
         }
         guard let summary = try JSONSerialization.jsonObject(with:Data(contentsOf:plan)) as? Record,
-              summary["version"] as? Int == 1, summary["format"] as? String == format else {
+              summary["version"] as? Int == 1, summary["format"] as? String == format,
+              (summary["animated"] as? Bool ?? false) == animated else {
             throw AppError("The USD helper returned an invalid export report.")
         }
         return summary
@@ -165,7 +176,14 @@ struct SceneExportSheet: View {
         case "obj": return "Scene.mtl" + (maps > 0 ? " + PNG maps" : "")
         case "glb": return maps > 0 ? "Maps embedded" : "Self-contained"
         case "gltf": return "Scene.bin" + (maps > 0 ? " + PNG maps" : "")
-        default: return "\(maps) PNG maps"
+        default:
+            if let shot = report["animation"] as? Record, let fps = shot["fps"] as? [Int], fps.count == 2,
+               let start = shot["start"] as? Int, let end = shot["end"] as? Int {
+                let rate = fps[1] == 1 ? "\(fps[0])" : "\(fps[0])/\(fps[1])"
+                let mapsText = maps == 0 ? "" : " · \(maps) PNG maps"
+                return "Frames \(start)–\(end) · \(rate) fps" + mapsText
+            }
+            return "\(maps) PNG maps"
         }
     }
     private var title: String {
@@ -206,6 +224,12 @@ struct SceneExportSheet: View {
                             Text("USDC · Binary").tag("usdc")
                         }
                     }.pickerStyle(.segmented).labelsHidden().disabled(session.busy)
+                }
+                if session.hasRange {
+                    Picker("Animation",selection:Binding(get:{ session.animated },set:{ session.setAnimated($0,in:model) })) {
+                        Text("Current frame").tag(false)
+                        Text("Full shot").tag(true)
+                    }.pickerStyle(.segmented).disabled(session.busy)
                 }
                 if session.kind == .mesh { scaleControls }
                 if let report = session.report {

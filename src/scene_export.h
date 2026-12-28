@@ -31,7 +31,7 @@ struct Request {
     string format,units,upAxis;
     fs::path folder;
     NSNumber *frame=nil;
-    bool allow=false;
+    bool allow=false,animated=false;
 
     explicit Request(string kind):format(std::move(kind)) {}
     Request(int argc,const char *const *argv,string kind):Request(std::move(kind)) {
@@ -40,6 +40,7 @@ struct Request {
         for (int i=3;i<argc;++i) {
             string key=argv[i];
             check(seen.insert(key).second,"Duplicate export option");
+            if (key=="--animated") {animated=true;continue;}
             if (key=="--allow-lossy") {allow=true;continue;}
             check(++i<argc && *argv[i],"Missing export option value");
             if (key=="--format") format=argv[i];
@@ -53,6 +54,8 @@ struct Request {
                 frame=@(value);
             } else throw std::runtime_error("Unknown export option");
         }
+        check(!animated || format=="usda" || format=="usdc","--animated requires USDA or USDC");
+        check(!animated || !frame,"Choose --animated or --time, not both");
         check((units.empty() && upAxis.empty()) || format=="ply" || format=="stl",
               "Units and up axis are only available for PLY and STL");
     }
@@ -66,9 +69,10 @@ struct Request {
         check([doc isKindOfClass:NSDictionary.class],"Invalid .mote document");
         return doc;
     }
-    Snapshot evaluate(NSDictionary *doc) {
+    Snapshot evaluate(NSDictionary *doc,const shot::Clip *range=nullptr) {
         Snapshot scene;
-        if (doc[@"animation"]) {
+        if (range) scene=range->pose(range->start);
+        else if (doc[@"animation"]) {
             shot::Clip clip(doc);
             if (!frame) frame=@(clip.time);
             scene=clip.pose(frame.doubleValue);

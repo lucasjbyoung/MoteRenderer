@@ -1,4 +1,4 @@
-// One evaluated frame. This target alone depends on the upstream USD SDK.
+// One evaluated frame or a sparse, time-sampled shot. This target alone depends on the upstream USD SDK.
 #import <Foundation/Foundation.h>
 #include <pxr/usd/sdf/layer.h>
 #include "../src/scene_export.h"
@@ -10,6 +10,7 @@
 
 namespace mote {
 Snapshot loadStage(const char *);
+Snapshot loadStageAt(const char *,double);
 namespace {
 namespace fs=std::filesystem;
 using std::string;
@@ -20,14 +21,60 @@ struct Writer {
     std::set<uint> meshes,materials,images;
     std::set<string> blocked,losses,notes;
     std::ostringstream text;
-    size_t visible=0;
+    size_t visible=0,keyCount=0,vectorCount=0;
+    const shot::Clip *clip;
+    using Target=std::tuple<string,NSInteger,string>;
+    std::map<Target,const shot::Track *> tracks;
+
+    const shot::Track *track(const char *table,NSInteger index,const char *field) const {
+        if (!clip) return nullptr;
+        auto it=tracks.find({table,index,field});
+        return it==tracks.end()?nullptr:it->second;
+    }
+    void planAnimation() {
+        if (clip->points.size()) blocked.insert("Particle motion needs a cache. Export a single supported pose instead.");
+        if (clip->tracks.empty()) blocked.insert("The shot has no animation tracks to export.");
+        for (auto &t:clip->tracks) {
+            string table=t.table.UTF8String, field=t.field.UTF8String;
+            NSInteger index=t.index;
+            if (table=="light") {table="lights";index=0;}
+            keyCount+=t.keys.count;
+            if (t.hold && t.keys.count>1) blocked.insert("Held changes cannot be exported as linear USD samples.");
+            if (t.mesh) {
+                if (!meshes.count(uint(index))) blocked.insert("An animated mesh has no visible placement.");
+                vectorCount+=[t.keys[0][@"value"] count]*t.keys.count;
+            } else if (table=="instances") {
+                if (!t.pose) blocked.insert("Animated traversal masks are unsupported.");
+                if (!g.instances.at(index).mask) blocked.insert("An animated placement is hidden.");
+            } else if (table=="camera") {
+                if (field=="radius") blocked.insert("A changing pupil radius cannot be represented by linear f-stop samples.");
+                if (field=="focus" && !s.settings.camera.radius) blocked.insert("Use a nonzero aperture for animated focus.");
+                if (field=="focus") for (NSDictionary *key in t.keys)
+                    if ([key[@"value"] doubleValue]<=0) blocked.insert("Focus must stay positive.");
+            } else if (table=="materials") {
+                if (field!="color") blocked.insert("Emissive material tracks are unsupported.");
+                if (!materials.count(uint(index))) blocked.insert("An animated material has no visible placement.");
+                auto it=s.surfaces.mappings.find(uint(index));
+                if (it!=s.surfaces.mappings.end() && it->second.slot.colorMap)
+                    blocked.insert("A colour texture would hide the animated tint.");
+            } else if (table!="lights" || (field!="center" && field!="emission"))
+                blocked.insert("Only rectangle light centre and emission tracks are supported.");
+            tracks.emplace(Target{table,index,field},&t);
+        }
+        if (keyCount>65536 || vectorCount>2000000)
+            blocked.insert("Limit animation to 65,536 keys and 2,000,000 sampled vertex and normal vectors.");
+        notes.insert("Full shot in metres, Y up. Opening in Mote reads the start pose. Save the .mote master for editing.");
+        if (clip->step!=1) notes.insert("Frame step is Mote metadata. Other players may show every frame.");
+        if (clip->shutter.open!=clip->shutter.close)
+            notes.insert("Shutter times are included. Set motion blur sampling in the destination.");
+    }
 
     void uvName(const string &name) {
         // Only generated names and validated identifiers enter the layer.
         if (!pxr::SdfPath::IsValidIdentifier(name) || name=="normals" || name=="displayColor")
             blocked.insert("Rename UV sets to valid USD identifiers.");
     }
-    explicit Writer(const Snapshot &scene):s(scene),g(s.geometry) {
+    explicit Writer(const Snapshot &scene,const shot::Clip *range):s(scene),g(s.geometry),clip(range) {
         text.imbue(std::locale::classic());
         text<<std::setprecision(9);
         if (s.settings.medium.bounded || s.settings.medium.extinction!=0)
@@ -80,14 +127,53 @@ struct Writer {
         if (pixels>1048576) blocked.insert("The reader supports up to 1,048,576 texture pixels in total.");
         if (blocked.empty()) for (auto id:images) texture(id,{});
         if (!s.settings.camera.farClip) notes.insert("An unlimited camera far plane is written at 1,000,000 metres.");
-        notes.insert("One static frame in metres, Y up. Sampling, render passes and edit history stay in Mote.");
+        if (clip) planAnimation();
+        else notes.insert("One static frame in metres, Y up. Sampling, render passes and edit history stay in Mote.");
+    }
+    // Always provide a default value for consumers that read DefaultTime.
+    // Author original key times (including handles) instead of baking a frame grid.
+    template<class F> void samples(const char *attr,const shot::Track *t,F emit) {
+        if (!t) return;
+        text<<"        "<<attr<<".timeSamples = {\n"<<std::setprecision(17);
+        for (NSDictionary *key in t->keys) { @autoreleasepool {
+            check(size_t(text.tellp())<layerLimit,"USD text exceeds 128 MiB");
+            text<<"            "<<[key[@"time"] doubleValue]<<": ";
+            emit(key[@"value"]);
+            text<<",\n";
+        }}
+        text<<"        }\n"<<std::setprecision(9);
+    }
+    template<class F> void op(const char *attr,const shot::Track *t,F emit) {
+        text<<"        "<<attr<<" = "<<std::setprecision(17);
+        emit(t->sample(clip->start));
+        text<<"\n";
+        samples(attr,t,emit);
+    }
+    void xyz(simd_double3 v) { text<<"("<<v.x<<", "<<v.y<<", "<<v.z<<")"; }
+    void motion(const shot::Track *t,bool lens=false) {
+        op("double3 xformOp:translate",t,[&](id v){xyz(shot::Pose(v).position);});
+        op("quatd xformOp:orient",t,[&](id v){
+            auto q=shot::Pose(v).rotation.vector;
+            text<<"("<<q.w<<", "<<q.x<<", "<<q.y<<", "<<q.z<<")";
+        });
+        // Camera right/up lengths belong to the film gate, never the world basis.
+        if (!lens) op("double3 xformOp:scale",t,[&](id v){xyz(shot::Pose(v).scale);});
+        text<<"        uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:orient\"";
+        if (!lens) text<<", \"xformOp:scale\"";
+        text<<"]\n";
     }
     void triplet(float3 v) { text<<"("<<v.x<<", "<<v.y<<", "<<v.z<<")"; }
-    void transform(float3 x,float3 y,float3 z,float3 t) {
+    void transform(float3 x,float3 y,float3 z,float3 t,const shot::Track *position=nullptr) {
+        if (position) {
+            op("double3 xformOp:translate",position,[&](id v){xyz(shot::xyz(v));});
+            t=vec(0);
+        }
         text<<"        matrix4d xformOp:transform = (";
         for (auto v:{x,y,z}) text<<"("<<v.x<<", "<<v.y<<", "<<v.z<<", 0), ";
         text<<"("<<t.x<<", "<<t.y<<", "<<t.z<<", 1))\n"
-            <<"        uniform token[] xformOpOrder = [\"xformOp:transform\"]\n";
+            <<"        uniform token[] xformOpOrder = [";
+        if (position) text<<"\"xformOp:translate\", ";
+        text<<"\"xformOp:transform\"]\n";
     }
     template<class F> void list(size_t count,F emit) {
         text<<"[";
@@ -127,7 +213,16 @@ struct Writer {
         // Divide by the same lengths as the gate. SIMD reciprocal-square-root
         // normalisation can turn an axis-aligned basis into 0.99999994 and
         // move the depth AOV by several ulps on reimport.
-        transform(c.right/w,c.up/h,-c.forward,c.eye);
+        samples("float focusDistance",track("camera",-1,"focus"),[&](id v){text<<[v doubleValue];});
+        if (auto pose=track("camera",-1,"pose")) {
+            motion(pose,true);
+            samples("float horizontalAperture",pose,[&](id v){text<<shot::Pose(v).scale.x;});
+            samples("float verticalAperture",pose,[&](id v){text<<shot::Pose(v).scale.y;});
+            samples("float horizontalApertureOffset",pose,[&](id v){text<<shot::Pose(v).scale.x*c.shiftX*.5;});
+            samples("float verticalApertureOffset",pose,[&](id v){text<<shot::Pose(v).scale.y*c.shiftY*.5;});
+        } else transform(c.right/w,c.up/h,-c.forward,c.eye,track("camera",-1,"eye"));
+        if (clip) text<<"        double shutter:open = "<<std::setprecision(17)<<clip->shutter.open
+                      <<"\n        double shutter:close = "<<clip->shutter.close<<"\n"<<std::setprecision(9);
         text<<"    }\n    def RenderSettings \"Render\" {\n"
             <<"        rel camera = </Mote/Camera>\n"
             <<"        uniform int2 resolution = ("<<s.settings.width<<", "<<s.settings.height<<")\n    }\n";
@@ -140,7 +235,8 @@ struct Writer {
                 <<"        bool inputs:normalize = false\n        float inputs:intensity = 1\n"
                 <<"        color3f inputs:color = ";
             triplet(l.emission);text<<"\n";
-            transform(l.u,-l.v,-normalize(cross(l.u,l.v)),l.center);
+            samples("color3f inputs:color",track("lights",i-1,"emission"),[&](id v){xyz(shot::xyz(v));});
+            transform(l.u,-l.v,-normalize(cross(l.u,l.v)),l.center,track("lights",i-1,"center"));
             text<<"    }\n";
         }
         if (s.environment.pixels.size()==1) {
@@ -185,6 +281,7 @@ struct Writer {
             <<"            float inputs:metallic = "<<(m.kind==Conductor?1:0)<<"\n";
         if (slot.colorMap) text<<"            color3f inputs:diffuseColor.connect = <"<<path<<"/Color.outputs:rgb>\n";
         else { text<<"            color3f inputs:diffuseColor = ";triplet(m.color);text<<"\n"; }
+        samples("color3f inputs:diffuseColor",track("materials",id,"color"),[&](NSArray *v){xyz(shot::xyz(v));});
         if (slot.roughnessMap) text<<"            float inputs:roughness.connect = <"<<path<<"/Roughness.outputs:"
             <<(slot.flags&RoughGreen?"g":slot.flags&RoughBlue?"b":"r")<<">\n";
         else text<<"            float inputs:roughness = "<<(m.kind==Conductor?std::sqrt(m.alpha):1)<<"\n";
@@ -196,7 +293,13 @@ struct Writer {
         text<<"    class Mesh \"Geometry_"<<id<<"\" {\n        uniform token subdivisionScheme = \"none\"\n"
             <<"        point3f[] points = ";
         list(m.count,[&](size_t i){triplet(g.vertices[m.firstVertex+i]);});
-        text<<"\n        int[] faceVertexCounts = ";
+        text<<"\n";
+        auto vectors=[&](NSArray *values) {
+            list(values.count,[&](size_t i){xyz(shot::xyz(values[i]));});
+        };
+        samples("point3f[] points",track("meshes",id,"vertices"),vectors);
+        samples("normal3f[] primvars:normals",track("meshes",id,"normals/values"),vectors);
+        text<<"        int[] faceVertexCounts = ";
         list(m.triangles,[&](size_t){text<<3;});
         text<<"\n        int[] faceVertexIndices = ";
         list(3ull*m.triangles,[&](size_t i){text<<g.indices[m.index+i];});
@@ -221,7 +324,16 @@ struct Writer {
     }
     void publish(const fs::path &folder,const string &file) {
         text<<"#usda 1.0\n(\n    defaultPrim = \"Mote\"\n    metersPerUnit = 1\n"
-            <<"    upAxis = \"Y\"\n    renderSettingsPrimPath = \"/Mote/Render\"\n)\n"
+            <<"    upAxis = \"Y\"\n    renderSettingsPrimPath = \"/Mote/Render\"\n";
+        if (clip) {
+            double fps=[clip->rate[0] doubleValue]/[clip->rate[1] doubleValue];
+            text<<"    startTimeCode = "<<clip->start<<"\n    endTimeCode = "<<clip->end
+                <<"\n    timeCodesPerSecond = "<<std::setprecision(17)<<fps<<"\n    framesPerSecond = "<<fps
+                <<"\n    customLayerData = {\n        int moteStep = "<<clip->step
+                <<"\n        int moteRateNumerator = "<<[clip->rate[0] intValue]
+                <<"\n        int moteRateDenominator = "<<[clip->rate[1] intValue]<<"\n    }\n"<<std::setprecision(9);
+        }
+        text<<")\n"
             <<"def Xform \"Mote\" {\n";
         camera();lights();
         for (auto id:materials) material(id);
@@ -235,7 +347,8 @@ struct Writer {
             if (a.hidden&CameraRayMask) text<<"        bool primvars:mote:visible_camera = false (interpolation = \"constant\")\n";
             if (a.hidden&ShadowRayMask) text<<"        bool primvars:mote:visible_shadow = false (interpolation = \"constant\")\n";
             if (a.hidden&SecondaryRayMask) text<<"        bool primvars:mote:visible_secondary = false (interpolation = \"constant\")\n";
-            transform(a.x,a.y,a.z,a.p);
+            if (auto t=track("instances",&a-g.instances.data(),"transform")) motion(t);
+            else transform(a.x,a.y,a.z,a.p);
             text<<"    }\n";
         }
         text<<"}\n";
@@ -247,10 +360,19 @@ struct Writer {
             auto root=fs::path(temp)/file;
             for (auto id:images) texture(id,temp);
             check(layer->Export(root.string()) && fs::file_size(root)<=layerLimit,"USD layer failed or exceeds 128 MiB");
-            auto replay=loadStage(root.c_str());
-            check(replay.geometry.instances.size()==visible && replay.lights.size()==s.lights.size() &&
+            auto verify=[&](const Snapshot &replay) {
+                check(replay.geometry.instances.size()==visible && replay.lights.size()==s.lights.size() &&
                   replay.settings.width==s.settings.width && replay.settings.height==s.settings.height,
-                  "Export verification failed for placements, lighting or resolution");
+                      "Export verification failed for placements, lighting or resolution");
+            };
+            verify(loadStage(root.c_str()));
+            if (clip) {
+                verify(loadStageAt(root.c_str(),clip->start));
+                if (clip->end>clip->start) {
+                    verify(loadStageAt(root.c_str(),.5*(clip->start+clip->end)));
+                    verify(loadStageAt(root.c_str(),clip->end));
+                }
+            }
         });
     }
 };
@@ -262,9 +384,15 @@ int exportStage(delivery::Request &request,const char *path) {
     auto &frame=request.frame;
     bool allow=request.allow;
     check(format=="usda" || format=="usdc","Choose usda or usdc");
-    auto scene=request.evaluate(request.read(path));
+    auto doc=request.read(path);
+    std::unique_ptr<shot::Clip> clip;
+    if (request.animated) {
+        check(doc[@"animation"]!=nil,"--animated requires an animated shot");
+        clip=std::make_unique<shot::Clip>(doc);
+    }
+    auto scene=request.evaluate(doc,clip.get());
     using delivery::strings;
-    Writer writer(scene);
+    Writer writer(scene,clip.get());
     if (frame) writer.notes.insert("Only the selected pose is exported. Animation and shutter samples are excluded.");
     bool ok=writer.blocked.empty() && (allow || writer.losses.empty());
     string root="Scene."+format;
@@ -279,6 +407,10 @@ int exportStage(delivery::Request &request,const char *path) {
         @"width":@(scene.settings.width),@"height":@(scene.settings.height),
         @"instances":@(writer.visible),@"meshes":@(writer.meshes.size()),@"materials":@(writer.materials.size()),
         @"lights":@(scene.lights.size()),@"files":files,@"time":frame ?: NSNull.null,
+        @"animated":@(request.animated),@"animation":clip ? @{
+            @"start":@(clip->start),@"end":@(clip->end),@"fps":clip->rate,@"step":@(clip->step),
+            @"tracks":@(clip->tracks.size()),@"keys":@(writer.keyCount),@"vectors":@(writer.vectorCount)
+        } : NSNull.null,
         @"blocked":strings(writer.blocked),@"losses":strings(writer.losses),@"notes":strings(writer.notes)};
     auto data=[NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingSortedKeys error:nullptr];
     check(data && fwrite(data.bytes,1,data.length,stdout)==data.length,"Cannot write USD report");
