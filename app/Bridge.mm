@@ -8,6 +8,7 @@
 #include "geometry_output.h"
 #include "contact_sheet.h"
 #include "image_sequence.h"
+#include "movie.h"
 
 using namespace mote;
 
@@ -255,6 +256,25 @@ static void report(NSError **error,const std::exception &e) {
     try {
         check(samples==2 || (samples>=32 && samples<=256 && samples%32==0),"Invalid viewport sampling budget");
         return [viewport previewWith:[self deviceCache] pose:pose samples:uint(samples)];
+    } catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSDictionary *)moviePlan:(NSDictionary *)info options:(NSDictionary *)options error:(NSError **)error {
+    try { return shot::MoviePlan(info,options).report(); }
+    catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSDictionary *)movieSource:(NSString *)folder error:(NSError **)error {
+    try {
+        shot::StoredRange r(folder.fileSystemRepresentation);
+        return @{@"start":@(r.first),@"end":@(r.end),@"step":@(r.step),@"width":@(r.w),@"height":@(r.h),
+                 @"fps":r.fps,@"identity":r.identity};
+    } catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSDictionary *)exportMovie:(NSString *)folder options:(NSDictionary *)options destination:(NSString *)destination
+           identity:(NSString *)identity job:(MRJob *)job progress:(void (^)(NSInteger,NSInteger))progress
+           error:(NSError **)error {
+    try {
+        return shot::exportMovie(folder.fileSystemRepresentation,options,destination.fileSystemRepresentation,
+            identity,[&]{ return job.cancelled; },[&](int done,int count){ progress(done,count); });
     } catch (const std::exception &e) { report(error,e); return nil; }
 }
 + (NSDictionary *)imageNames:(NSDictionary *)info options:(NSDictionary *)options error:(NSError **)error {

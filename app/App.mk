@@ -19,7 +19,7 @@ build/app/%.o: src/%.mm $(APP_HEADERS)
 build/app/Mote: $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 	@# swiftc can leave an executable even after diagnosing an input changed during the build.
 	mkdir -p build/app/link
-	swiftc $(APP_TARGET) -swift-version 5 -O -whole-module-optimization -import-objc-header app/Bridge.h $(UPDATE_FLAGS) $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) -o build/app/link/Mote
+	swiftc $(APP_TARGET) -swift-version 5 -O -whole-module-optimization -import-objc-header app/Bridge.h $(UPDATE_FLAGS) $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) $(MOVIE_LIBS) -o build/app/link/Mote
 	mv build/app/link/Mote $@
 
 # Enable explicitly for Finder checks. Sparkle rehearsals use their own ID.
@@ -36,7 +36,7 @@ scan-swift:
 
 build/app/Inspect: $(INSPECT_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 	mkdir -p build/app/link
-	swiftc $(APP_TARGET) -swift-version 5 -O -application-extension -parse-as-library -whole-module-optimization -import-objc-header app/Bridge.h $(INSPECT_SWIFT) $(APP_OBJ) -Xlinker -e -Xlinker _NSExtensionMain -lc++ $(LIBS) -o build/app/link/Inspect
+	swiftc $(APP_TARGET) -swift-version 5 -O -application-extension -parse-as-library -whole-module-optimization -import-objc-header app/Bridge.h $(INSPECT_SWIFT) $(APP_OBJ) -Xlinker -e -Xlinker _NSExtensionMain -lc++ $(LIBS) $(MOVIE_LIBS) -o build/app/link/Inspect
 	mv build/app/link/Inspect $@
 
 ifeq ($(WITH_FINDER),1)
@@ -97,7 +97,7 @@ endef
 -include $(PORTABLE_OBJ:.o=.d)
 
 $(PORTABLE_OUT)/mote-render-usd: $(PORTABLE_OBJ)
-	$(CXX) -arch arm64 -mmacosx-version-min=15.0 -Wl,-headerpad_max_install_names $^ -o $@ -L"$(PORTABLE_PREFIX)/lib" -lusd_usdImaging -ltbb -lusd_hd -lusd_hf -lusd_usdGeom -lusd_usd -lusd_sdf -lusd_plug -lusd_vt -lusd_gf -lusd_tf -lusd_arch -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO -lz
+	$(CXX) -arch arm64 -mmacosx-version-min=15.0 -Wl,-headerpad_max_install_names $^ -o $@ -L"$(PORTABLE_PREFIX)/lib" -lusd_usdImaging -ltbb -lusd_hd -lusd_hf -lusd_usdGeom -lusd_usd -lusd_sdf -lusd_plug -lusd_vt -lusd_gf -lusd_tf -lusd_arch -framework Metal -framework Foundation -framework CoreGraphics -framework ImageIO -lz $(MOVIE_LIBS)
 
 .PHONY: app-portable-usd test-portable-usd
 app-portable-usd: app $(PORTABLE_OUT)/mote-render-usd

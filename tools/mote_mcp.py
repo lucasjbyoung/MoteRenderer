@@ -77,7 +77,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "render_region", "sequence", "contact_sheet", "export_sequence", "preset", "snapshot", "performance", "comparison", "import_abc", "import_ply", "import_stl", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand", "export_scene")}, []),
+                          {"section": choice("all", "render", "render_region", "sequence", "contact_sheet", "export_sequence", "export_movie", "preset", "snapshot", "performance", "comparison", "import_abc", "import_ply", "import_stl", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand", "export_scene")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -110,6 +110,10 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         "Defaults to strict dry_run. Set dry_run false to receive export_ms and stage files for mote_export_file. "
         "Only accept listed losses after user approval. No client filesystem paths.",
         {**source, **schema["export_scene"]}, ["scene"])
+    specs["mote_export_movie"] = (
+        "Verify a completed sequence and preview movie timing. Inherit fps or supply fps_num and fps_den. "
+        "Set dry_run false to encode in the session. Use mote_export_file with file 0 and page until next is null.",
+        {"job":job, **schema["export_movie"]}, ["job"])
     specs["mote_export_sequence"] = (
         "Verify a completed sequence job and preview numbered beauty filenames. Check available and formats. "
         "Set dry_run false to export into the session and retrieve with mote_export_file, file 0 through count-1. "
@@ -596,11 +600,12 @@ class Server:
         env = None if reader != PORTABLE_USD else {"PATH":"/usr/bin:/bin", "HOME":str(self.folder), "TMPDIR":str(self.folder)}
         return self.stage_export(command, dry, dict(scene=args["scene"],revision=args.get("revision",0)), env)
 
-    def export_sequence(self, job, args):
+    def export_sequence(self, job, args, movie=False):
         if not job.sequence or job.status()["state"] != "complete":
             raise ValueError("Finish or resume the entire sequence before exporting")
-        command = [CLI,"export-sequence",job.out]
-        for key in ("template","format","padding","first_number"):
+        command = [CLI,"export-movie" if movie else "export-sequence",job.out]
+        keys = ("codec","timing","fps_num","fps_den") if movie else ("template","format","padding","first_number")
+        for key in keys:
             if key in args:
                 command.extend(["--"+key.replace("_","-"),str(args[key])])
         dry = args.get("dry_run",True)
@@ -610,17 +615,22 @@ class Server:
             minimum = {"rgba":16, "tiff":12}.get(args.get("format"),0)
             if self.export_bytes + pixels * minimum > 256*1024*1024:
                 raise ValueError("Session export limit is 256 MiB")
-        return self.stage_export(command, dry, dict(job=args["job"],revision=job.data["revision"]))
+        filename = None
+        if movie:
+            filename = "Movie.mov" if args.get("codec") in ("prores422","prores4444") else "Movie.mp4"
+        return self.stage_export(command, dry, dict(job=args["job"],revision=job.data["revision"]), filename=filename)
 
-    def stage_export(self, command, dry, metadata, env=None):
+    def stage_export(self, command, dry, metadata, env=None, filename=None):
         folder = self.folder / f"export-{len(self.exports)+1}"
         if not dry:
             if len(self.exports) >= 32:
                 raise ValueError("32 exports per session")
-            command.extend(["--output", folder])
+            command.extend(["--output", folder / filename if filename else folder])
         keep = False
         started = time.monotonic()
         try:
+            if filename and not dry:
+                folder.mkdir(mode=0o700)
             result = subprocess.run(command, capture_output=True, text=True, env=env,
                                     stdin=subprocess.DEVNULL, timeout=90)
             if result.returncode:
@@ -687,7 +697,7 @@ class Server:
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","render_region","sequence","contact_sheet","export_sequence","preset","snapshot","performance","comparison","openpbr","import_abc","import_ply","import_stl","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
+            for key in ("render","render_region","sequence","contact_sheet","export_sequence","export_movie","preset","snapshot","performance","comparison","openpbr","import_abc","import_ply","import_stl","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             if "mote_export_scene" in self.tools and section in ("all","export_scene"):
@@ -908,8 +918,8 @@ class Server:
             return content(job.cancel())
         if name == "mote_output":
             return job.output(args["format"], args.get("offset", 0),args.get("frame"))
-        if name=="mote_export_sequence":
-            return self.export_sequence(job,args)
+        if name in ("mote_export_sequence","mote_export_movie"):
+            return self.export_sequence(job,args,movie=name=="mote_export_movie")
         if name=="mote_contact_sheet":
             return job.contact_sheet(args.get("page",1))
         if name=="mote_pause":

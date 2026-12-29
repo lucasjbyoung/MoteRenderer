@@ -17,7 +17,7 @@ SITE = 'https://moterenderer.com/guide/'
 # Original large Metal renders and real application windows have distinct sources.
 RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
 SHOTS = {'Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
-         'Drift','RangeQueue','ContactSheet','ImageSequence','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
+         'Drift','RangeQueue','ContactSheet','ImageSequence','Movie','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
 def chapter_fields(tag):
@@ -63,7 +63,7 @@ def chapters():
         entries.append(dict(id=key,group=group,title=title,shot=shot,caption=caption,
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
-    # Two contents pages, up to sixteen links per column.
+    # Two contents pages, up to seventeen illustrated links per column.
     assert 0<len(SHOTS)<=34 and 0<len(entries)-len(SHOTS)<=16
     assert all(('shot' in item)==(i<len(SHOTS)) for i,item in enumerate(entries))
     return dict(edition=header.strip().splitlines()[-1],chapters=entries)

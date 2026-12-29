@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         export.addItem(withTitle:"Render Set…",action:#selector(exportSet),keyEquivalent:"")
         export.addItem(withTitle:"Render Range…",action:#selector(exportRange),keyEquivalent:"")
         export.addItem(withTitle:"Image Sequence…",action:#selector(exportSequence),keyEquivalent:"")
+        export.addItem(withTitle:"Movie…",action:#selector(exportMovie),keyEquivalent:"")
         let region = NSMenu(title:"Region")
         export.addItem(withTitle:"Region",action:nil,keyEquivalent:"").submenu = region
         for type in [Output.png,.exr,.rgba] where type != .exr || MREngine.hasEXR() {
@@ -212,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return model.region.active || model.canStartRegion
         }
         if item.action == #selector(fullFrame) { return !model.rendering && model.source != nil && !model.loading }
-        if item.action == #selector(exportSequence) { return !model.saving && !model.loading && window.attachedSheet == nil }
+        if item.action == #selector(exportSequence) || item.action == #selector(exportMovie) { return !model.saving && !model.loading && window.attachedSheet == nil }
         if item.action == #selector(exportRange) { return model.canRenderRange && window.attachedSheet == nil }
         if item.action == #selector(exportRegion(_:)) {
             return model.region.result != nil && !model.saving && window.attachedSheet == nil
@@ -249,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func finish() { model.finishRender() }
     @objc func rgba() { if model.completed != nil { model.export(.rgba) } }
     @objc func exportSet() { if model.completed != nil { model.exportSet() } }
+    @objc func exportMovie() { model.chooseMovie() }
     @objc func exportSequence() { model.chooseSequence() }
     @objc func exportRange() { if model.canRenderRange { model.showingRange = true } }
     @objc func exportRegion(_ sender:NSMenuItem) {

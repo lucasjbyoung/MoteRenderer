@@ -1,6 +1,6 @@
 // Plain shared records. Node indices address a material-local register file.
 // Surface stores consume a register or an immediate triple.
-enum Pattern : uint {
+enum PatternOpcode : uint {
     Literal, Coordinates, Image, Extract, Combine, NormalMap, Invert, Add, Subtract,
     Multiply, Divide, Mix, Clamp, Power, Minimum, Maximum, Absolute, DotProduct,
     Normalize, CrossProduct, Magnitude, Convert, Ramp, Remap, Contrast, Gamma,

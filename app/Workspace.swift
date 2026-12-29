@@ -160,6 +160,11 @@ final class Workspace: ObservableObject {
     @Published private(set) var triangleCount = 0
     @Published private(set) var segmentCount = 0
     @Published var stageExport: SceneExport?
+    @Published var movieDelivery:MovieDelivery?
+    func chooseMovie() {
+        guard !saving && !loading && movieDelivery == nil else { return }
+        movieDelivery=MovieDelivery(shot:shot,title:title)
+    }
     @Published var sequenceDelivery:SequenceDelivery?
     func chooseSequence() {
         guard !saving && !loading && sequenceDelivery == nil else { return }
@@ -980,7 +985,23 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func renderRange(_ range:Record,to url:URL,resume:Bool,job:MRJob,pause:MRJob,
+    func encodeMovie(from folder:URL,options:Record,to url:URL,identity:String?,job:MRJob,
+                     progress:@escaping (Int,Int)->Void,completion:@escaping (Result<Record,Error>)->Void) {
+        saving=true
+        queue.async {
+            let result=Result {
+                try MREngine.exportMovie(folder.path,options:options,destination:url.path,identity:identity,job:job) { i,n in
+                    DispatchQueue.main.async { progress(i,n) }
+                }
+            }
+            DispatchQueue.main.async {
+                self.saving=false
+                completion(result)
+            }
+        }
+    }
+
+    func renderRange(_ range:Record,to url:URL,resume:Bool,job:MRJob,pause:MRJob,movieShot:Shot?=nil,
                      progress:@escaping (Record)->Void,
                      completion:@escaping (Result<Record,Error>)->Void) {
         guard !saving, !loading, !rendering, shot.animation != nil else {
@@ -988,7 +1009,7 @@ final class Workspace: ObservableObject {
         }
         invalidate()
         saving = true
-        let request = shot
+        let request = movieShot ?? shot
         queue.async { [self] in
             let result = Result {
                 try MREngine.sequence(request.scene,settings:request.settings,range:range,folder:url.path,

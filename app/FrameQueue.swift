@@ -8,6 +8,7 @@ final class FrameQueue: ObservableObject {
     @Published var stride = "" { didSet { if stride != oldValue { clear() } } }
     @Published var retries = 0
     @Published var keepGoing = false
+    @Published var movie:MovieDelivery?
     @Published var delivery:SequenceDelivery?
     @Published private(set) var folder:URL?
     @Published private(set) var status = ""
@@ -61,6 +62,10 @@ final class FrameQueue: ObservableObject {
         start = String(first); end = String(last)
         stride = String(shot.animation?["step"] as? Int ?? 1)
         clear()
+    }
+    func exportMovie() {
+        guard canReview, done == count, let folder else { return }
+        movie=MovieDelivery(folder:folder)
     }
     func exportSequence(_ model:Workspace) {
         guard canReview, done == count, let folder else { return }
@@ -214,6 +219,7 @@ struct FrameRangeSheet: View {
                 Button("Contact Sheet") { queue.review(1) }.disabled(!queue.canReview)
                 if queue.done == queue.count && queue.count > 0 {
                     Button("Export Frames…") { queue.exportSequence(model) }.disabled(!queue.canReview)
+                    Button("Movie…") { queue.exportMovie() }.disabled(!queue.canReview)
                 }
             }
         }
@@ -255,7 +261,9 @@ struct FrameRangeSheet: View {
         }
     }
     var body:some View {
-        if let delivery=queue.delivery {
+        if let movie=queue.movie {
+            MovieSheet(model:model,session:movie) { queue.movie=nil }
+        } else if let delivery=queue.delivery {
             SequenceDeliverySheet(model:model,session:delivery) { queue.delivery=nil }
         } else { rangeControls }
     }

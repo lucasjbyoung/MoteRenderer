@@ -10,6 +10,7 @@
 #include "sky_input.h"
 #include "contact_sheet.h"
 #include "image_sequence.h"
+#include "movie.h"
 #include <sstream>
 #include <charconv>
 #include <filesystem>
@@ -32,6 +33,9 @@ using namespace mote;
 static const char *usage=R"(mote-render info
 mote-render schema
 mote-render evaluate SHOT.mote --time FRAME
+mote-render export-movie SEQUENCE_DIRECTORY [--codec h264|prores422|prores4444] [--timing timeline|consecutive]
+    [--fps-num N --fps-den D] [--output NEW_FILE.mp4|NEW_FILE.mov] [--plan]
+    Omit --output for verification and exact timing. Playback inherits the shot rate by default.
 mote-render export-sequence SEQUENCE_DIRECTORY [--template 'frame.{frame}'] [--padding 1..8]
     [--first-number N] [--format png|tiff|exr|rgba] [--output NEW_DIRECTORY] [--plan]
     Verify all frames. Omit --output or use --plan to preview. Keep source numbers by default.
@@ -125,7 +129,8 @@ static double frameNumber(const char *text) {
 
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
-    if (action=="export-sequence") {
+    if (action=="export-sequence" || action=="export-movie") {
+        bool movie=action=="export-movie";
         check(argc>=3,usage);
         fs::path target;
         bool plan=false;
@@ -139,6 +144,15 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             if (key=="--output") {
                 check(*argv[i],"Empty destination");
                 target=argv[i];
+            } else if (movie) {
+                if (key=="--fps-num" || key=="--fps-den")
+                    options[key=="--fps-num"?@"fps_num":@"fps_den"]=@(number(argv[i]));
+                else {
+                    check(key=="--codec" || key=="--timing",usage);
+                    NSString *value=[NSString stringWithUTF8String:argv[i]];
+                    check(value,"Invalid movie option");
+                    options[key=="--codec"?@"codec":@"timing"]=value;
+                }
             } else if (key=="--template" || key=="--format") {
                 NSString *value=[NSString stringWithUTF8String:argv[i]];
                 check(value,"Invalid text");
@@ -149,7 +163,9 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         }
         std::signal(SIGINT,stop);
         std::signal(SIGTERM,stop);
-        auto report=shot::exportSequence(argv[2],options,target,plan || target.empty(),nil,
+        auto report=movie ? shot::exportMovie(argv[2],options,plan ? fs::path() : target,nil,
+            []{ return interrupted!=0; },[](int,int){}) :
+            shot::exportSequence(argv[2],options,target,plan || target.empty(),nil,
             []{ return interrupted!=0; },[](int,int){});
         puts([[NSString alloc] initWithData:shot::json(report) encoding:NSUTF8StringEncoding].UTF8String);
         return 0;

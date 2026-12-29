@@ -39,6 +39,13 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 @end
 
 @interface MREngine : NSObject
++ (nullable NSDictionary<NSString *,id> *)moviePlan:(NSDictionary<NSString *,id> *)info
+    options:(NSDictionary<NSString *,id> *)options error:(NSError **)error;
++ (nullable NSDictionary<NSString *,id> *)movieSource:(NSString *)folder error:(NSError **)error;
++ (nullable NSDictionary<NSString *,id> *)exportMovie:(NSString *)folder
+    options:(NSDictionary<NSString *,id> *)options destination:(NSString *)destination
+    identity:(nullable NSString *)identity job:(MRJob *)job
+    progress:(void (^)(NSInteger,NSInteger))progress error:(NSError **)error;
 + (nullable NSDictionary<NSString *,id> *)imageNames:(NSDictionary<NSString *,id> *)info
     options:(NSDictionary<NSString *,id> *)options error:(NSError **)error;
 + (BOOL)renderImages:(NSDictionary<NSString *,id> *)scene

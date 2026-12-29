@@ -11,6 +11,7 @@ extension AppChecks {
             $0.scene["width"] = 320; $0.scene["height"] = 180
             $0.options["spp"] = 64
         }
+        try await checkMovie()
         let direct = try await checkDirectSequence()
         let range = model.frameQueue
         let url = folder.appendingPathComponent("Drift review")
@@ -49,11 +50,63 @@ extension AppChecks {
             try require(image == raw,"Direct image differs from verified range at \(index)")
         }
         print("Direct image sequence, 13 exact images, playhead, cancellation and collision PASS")
+        range.exportMovie()
+        guard let movie=range.movie else { throw AppError("No saved movie controls") }
+        try require(!movie.needsRender && movie.plan?["ticks"] as? Int==37,"Wrong saved movie")
+        movie.codec="prores422"
+        movie.run(model,to:folder.appendingPathComponent("Saved.mov"))
+        try await wait("Saved movie") { !movie.busy }
+        try require(movie.receipt != nil,movie.issue ?? "No saved movie")
+        range.movie=nil
         try await checkSequenceExport(range,from:url)
         try await checkMissingFrame(range)
         model.showingRange = false
         try await wait("Dismiss contact sheet") { app.window.attachedSheet == nil }
         print("Drift queue recovered \(partial) frames, 13 total, both review pages PASS")
+    }
+
+    private func checkMovie() async throws {
+        let time=model.shot.time
+        app.exportMovie()
+        try await wait("Movie sheet") { app.window.attachedSheet != nil }
+        guard let movie=model.movieDelivery else { throw AppError("Missing movie controls") }
+        try require(movie.plan?["count"] as? Int==48 && movie.codec=="h264","Wrong movie defaults")
+        movie.end="49"
+        try require(movie.plan==nil,"Out of bounds movie")
+        movie.end="37"; movie.step="3"
+        movie.rate="custom"; movie.denominator="0"
+        try require(movie.plan==nil,"Invalid playback rate")
+        movie.rate="source"; movie.codec="prores4444"
+        try require(movie.plan?["duration"] as? [Int]==[37,24],"Wrong movie duration")
+        try await Task.sleep(nanoseconds:450_000_000)
+        try await mark("Movie")
+        let dest=folder.appendingPathComponent("Direct.mov")
+        movie.run(model,to:dest)
+        try await wait("Cancel movie after frame") { movie.progress>0 || !movie.busy }
+        try require(movie.busy,movie.issue ?? "Movie finished before cancellation")
+        movie.job?.cancel()
+        try await wait("Movie stopped") { !movie.busy }
+        try require(!FileManager.default.fileExists(atPath:dest.path) && movie.issue != nil,"Partial movie")
+        movie.run(model,to:dest)
+        try await wait("Direct movie") { !movie.busy }
+        guard let output=movie.receipt else { throw AppError(movie.issue ?? "No movie") }
+        let bytes=try Data(contentsOf:dest)
+        try require(movie.cached && bytes.count>1000 && bytes[4..<8]==Data("ftyp".utf8),"Missing MOV")
+        movie.codec="h264"; movie.rate="24000/1001"; movie.timing="consecutive"
+        try require(movie.cached && movie.plan?["duration"] as? [Int]==[13013,24000],"Changed cached timing")
+        let copy=folder.appendingPathComponent("Review.mp4")
+        movie.run(model,to:copy)
+        try await wait("Re-encode") { !movie.busy }
+        guard let second=movie.receipt else { throw AppError(movie.issue ?? "No MP4") }
+        try require(model.lastExport==copy && model.shot.time==time,"Movie changed playhead")
+        movie.run(model,to:copy)
+        try require(movie.issue != nil && !movie.busy && model.lastExport==copy,"Overwrote movie")
+        movie.end="36"
+        try require(!movie.cached,"Stale movie frames")
+        model.movieDelivery=nil
+        try await wait("Dismiss movie") { app.window.attachedSheet == nil }
+        print(String(format:"Movie direct 4444 %.2f ms, cached H.264 %.2f ms, playhead and cancel PASS",
+                     output.seconds*1000,second.seconds*1000))
     }
 
     private func checkDirectSequence() async throws -> URL {

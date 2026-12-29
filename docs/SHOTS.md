@@ -19,7 +19,7 @@ The [native shot subset](INTERFACES.md#animated-shots) now handles sharp and [sh
 
 ### Movie export acceptance plan
 
-This is the next delivery test. Preview 37 ends at [numbered images](INTERFACES.md#image-sequence-export).
+Preview 39 implements [movie export](INTERFACES.md#movie-export) from direct and saved ranges. Retain these acceptance tests for every format. [Measured results](RESULTS.md#movie-export).
 
 - Read the verified range directly, so changing a filename or retrying a movie never traces the shot again. Show the source range, rate, intended duration, output dimensions, colour transform, codec and destination before starting. Reject unsupported combinations before opening the output. Publish only after the writer finishes. Share the plan with CLI and MCP, keeping agent files inside the session.
 - For frames 1–37, step 3 at 24 fps, test two explicit timing choices. Preserving the inclusive timeline holds frames 1 through 34 for three ticks each and frame 37 for one tick, totalling 37/24 s. Consecutive playback presents each saved image once for 13/24 s. Changing a filename or the first output number must never change playback. No intermediate motion is synthesised.
@@ -91,7 +91,8 @@ The table covers the long-term design. Use [current tool names](INTERFACES.md#an
 | Edit or retime | `shot edit --changes FILE --dry-run` | `mote_edit` accepts atomic key, tangent, range, shutter, material, groom, light and AOV changes with a base revision. Return affected frames, costs and invalidations. Reject stale revisions. |
 | Estimate and submit | `sequence plan` and `sequence render --start 1 --end 96 --step 1` | Use `mote_sequence` with `plan` to inspect settings or omit it to pin a revision and start. Add memory policy and explicit output planning. No untrusted paths or arbitrary host scripts. |
 | Manage a run | `sequence status / pause / resume / cancel / retry` | Use `mote_status`, `mote_cancel`, `mote_pause` and `mote_resume`. Resume verifies saved frames and retries gaps on the pinned revision. Add a bounded event cursor and explicit subset retries. |
-| Deliver frames | `export-sequence DIRECTORY --template take.{frame} --first-number 1001` | Preview with `mote_export_sequence`, publish with `dry_run` false and page through `mote_export_file`. Movie encoding remains open. |
+| Deliver frames | `export-sequence DIRECTORY --template take.{frame} --first-number 1001` | Preview with `mote_export_sequence`, publish with `dry_run` false and page through `mote_export_file`. |
+| Encode a movie | `export-movie DIRECTORY --codec prores4444 --output take.mov` | Run `mote_export_movie` with the completed job, check duration, repeat with `dry_run` false and retrieve file 0 through `mote_export_file`. |
 | Review and compare | `sequence output` and `sequence compare` | Use `mote_contact_sheet` for a page of previews and `mote_output` for a frame. Extend `mote_compare` with frame, view, channel and temporal window. Page manifest and binary data. Expose raw, finished and denoised variants independently. |
 
 For every field test discovery, authored default, non-default readback, invalid input, reset and visible effect. Compare CLI and independent stdio jobs. Test worker loss between write and publish, a cancelled queue, expired handles, truncated caches and an edit during playback. Current MCP limits of 32 jobs and 32 revisions per session make one existing job per frame unsuitable for long ranges. Charge one sequence handle with bounded retained outputs and explicit storage and lifetime limits. Separate creative access from permission to read files, publish assets or consume render nodes.

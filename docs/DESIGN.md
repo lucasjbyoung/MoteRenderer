@@ -163,6 +163,12 @@ For a render started in a host, honour its frame range, step, frame rate, resolu
 
 For a standalone job, share the output plan across the app, CLI and MCP. When a host supplies settings, show inherited values and explicit overrides. Keep the [resumable frame folders](INTERFACES.md#animated-shots) intact. Export named images from verified frames and preview the resolved names before writing. Retain MCP's private storage boundary. A failed movie encode should be retryable at the chosen frame rate without tracing the scene again.
 
+### Movie export
+
+[MoviePlan](../src/movie.h) derives integer presentation times from the inclusive range. With rate N/D, image i starts at i × stride × D units on a time scale of N. Stride is the source step for timeline playback or one for consecutive playback. Clamp the last hold to the exact end of the movie. Supply each duration explicitly to Core Media. Set both movie and track time scales, disable H.264 reordering and finish at the exact exclusive end. No frame interpolation or repeated rendering for holds.
+
+The [standalone sheet](../app/MovieDelivery.swift) freezes a shot and runs the existing range renderer on the serial queue. Its private temporary directory lasts through re-encodes and disappears on a range change or dismissal. Disk usage grows with the sampled image count. Already completed queues, CLI and MCP use the same verified reader and writer without a scene. The encoder retains selected frame digests and feeds one image at a time under AVFoundation back pressure. Reuse the contact sheet decoder at native size. Publish the finished file by exclusive rename from a sibling staging folder. A failed encode preserves the source. A killed process may leave temporary files. [Controls and limits](INTERFACES.md#movie-export) · [measurements](RESULTS.md#movie-export).
+
 ### Image sequence export
 
 The [Mac export sheet](INTERFACES.md#image-sequence-export) starts from a snapshot of the open animation. The direct path uses the existing shot evaluator, frame loop and Metal cache. It stages the numbered beauty files beside the destination, converting the raw film for TIFF and moving the other images. After each published frame the private working files are removed. Only the finished folder is visible to the user. An interrupted direct export has no resume point. Use Render Range for recovery. No new sampling, naming or colour settings are introduced.

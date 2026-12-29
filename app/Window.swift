@@ -29,6 +29,7 @@ private struct Header: View {
                 }
                 Button("Finish with Blender…") { model.finishRender() }.disabled(!model.canFinish)
                 Button("Image Sequence…") { model.chooseSequence() }.disabled(model.loading)
+                Button("Movie…") { model.chooseMovie() }.disabled(model.loading)
                 Button("Render Set…") { model.exportSet() }.disabled(model.completed == nil)
                 if model.shot.animation != nil {
                     Button("Render Range…") { model.showingRange = true }.disabled(!model.canRenderRange)
@@ -449,6 +450,9 @@ struct WorkspaceView: View {
             }
         }
         .ignoresSafeArea()
+        .sheet(item:$model.movieDelivery) { session in
+            MovieExportSheet(model:model,session:session)
+        }
         .sheet(item:$model.sequenceDelivery) { session in
             SequenceExportSheet(model:model,session:session)
         }

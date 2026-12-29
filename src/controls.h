@@ -376,6 +376,12 @@ inline NSDictionary *controls() {
             @"keep_going":@{@"type":@"boolean",@"default":@NO,
                 @"description":@"Continue past failed frames until 32 fail. Integrity failures always stop the run."},
             @"limit":integer(1,100000,nil,@"Pause after this many newly completed frames. Omit for the full range.")};
+        result[@"export_movie"]=@{
+            @"codec":option(@[@"h264",@"prores422",@"prores4444"],@"H.264 MP4 or Apple ProRes 422 or 4444 MOV. SDR, opaque, no audio."),
+            @"timing":option(@[@"timeline",@"consecutive"],@"Hold each image to the next source frame, including the final tick, or show each once."),
+            @"fps_num":integer(1,1000000,nil,@"Playback numerator. Supply both rate fields or omit both to inherit the shot."),
+            @"fps_den":integer(1,1000000,nil,@"Playback denominator. The rate must be 1 to 120 fps."),
+            @"dry_run":@{@"type":@"boolean",@"default":@YES,@"description":@"Verify every frame and report exact timing without writing."}};
         result[@"export_sequence"]=@{
             @"template":@{@"type":@"string",@"maxLength":@96,@"default":@"frame.{frame}",
                           @"description":@"One {frame} token. Use ASCII letters, numbers, dot, dash, spaces and underscores. Extension is appended."},

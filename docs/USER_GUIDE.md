@@ -1,6 +1,6 @@
 # Mote User Guide
 
-29 December 2026 | Preview 38 | Animation export edition
+29 December 2026 | Preview 39 | Movie export edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -202,6 +202,19 @@ Render the open animation straight to numbered images. Mote uses your current re
 
 > Already rendered the frames? Choose **From Saved Range** or click **Export Frames** in the queue. Agents can run **mote_sequence**, then **mote_export_sequence** and **mote_export_file**.
 
+## Export a movie
+<!-- movie | Motion | Movie | Drift plays 13 images over 37 frames. ProRes 4444 preserves fine colour detail in the particles. -->
+
+Open **Drift** and choose **File → Export → Movie**. Use **From Saved Range** to reuse a completed render.
+
+1. Set frames **1** to **37** and **Step** to **3**. At 24 fps, **Preserve timeline** holds each image until the next for a total of 1.542 s. **Consecutive** shows each once in 0.542 s.
+
+2. Choose **H.264** for a small MP4, **ProRes 422** for editing or **ProRes 4444** for fine colour detail. Movies use the sRGB preview, without sound or transparency.
+
+3. Click **Render & Export** and name a new file. Keep the sheet open to change format or playback rate and **Export** again without rendering.
+
+> For an AI workflow, ask for a **mote_export_movie** plan on a completed job. Check the duration before encoding. Fetch file 0 with **mote_export_file**.
+
 ## Compare and export
 <!-- export | Output | ForestCompare | The split in Sunbreak compares a bank of mist with a clear view between the trees. -->
 
@@ -359,9 +372,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 38 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 39 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 38**. If missing, enable it in **Customise**. Check for **Preview 38** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 39**. If missing, enable it in **Customise**. Check for **Preview 39** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -681,7 +694,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 38. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 39. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 
