@@ -9,7 +9,7 @@ The [security workflow](../.github/workflows/codeql.yml) uses two GitHub Actions
 - [actions/checkout v7.0.1](https://github.com/actions/checkout/tree/3d3c42e5aac5ba805825da76410c181273ba90b1) reads the public tree without retaining Git credentials.
 - [github/codeql-action v4.39.7](https://github.com/github/codeql-action/tree/536ab0cf61cdc964bbc218ac93b5274e7c297b2c) runs GitHub code scanning. The action obtains its own CodeQL tooling under [GitHub's CodeQL terms](https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md). The tools stay on the runner. They are absent from Mote builds and release files.
 
-The Swift job builds the app and Finder executables with the same pinned ufbx inputs as a local build. These checks require no signing credentials, DCC installations or uploaded scenes.
+The Swift job uses `make scan-swift` to compile the app and Finder sources to objects with the system SDK. It skips linking and fetching optional or third-party libraries. These checks require no signing credentials, DCC installations or uploaded scenes.
 
 ## Active build
 

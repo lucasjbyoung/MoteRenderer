@@ -24,6 +24,14 @@ build/app/Mote: $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 
 # Enable explicitly for Finder checks. Sparkle rehearsals use their own ID.
 INSPECT_SWIFT = app/SceneInspection.swift app/InspectionIdentity.swift app/action/Controller.swift app/action/Handoff.swift
+
+# CodeQL traces Swift compilation. Skip linking, external readers and app packaging.
+.PHONY: scan-swift
+scan-swift:
+	mkdir -p build/scan
+	swiftc $(APP_TARGET) -swift-version 5 -Onone -whole-module-optimization -import-objc-header app/Bridge.h -module-name Mote -emit-object $(APP_SWIFT) -o build/scan/Mote.o
+	swiftc $(APP_TARGET) -swift-version 5 -Onone -application-extension -parse-as-library -whole-module-optimization -import-objc-header app/Bridge.h -module-name Inspect -emit-object $(INSPECT_SWIFT) -o build/scan/Inspect.o
+
 build/app/Inspect: $(INSPECT_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 	mkdir -p build/app/link
 	swiftc $(APP_TARGET) -swift-version 5 -O -application-extension -parse-as-library -whole-module-optimization -import-objc-header app/Bridge.h $(INSPECT_SWIFT) $(APP_OBJ) -Xlinker -e -Xlinker _NSExtensionMain -lc++ $(LIBS) -o build/app/link/Inspect
@@ -139,6 +147,7 @@ guide:
 	$(MAKE) app
 
 check-guide:
+	python3 tests/guide_metadata.py
 	python3 tools/guide.py --check
 	python3 tools/mcp_bundles.py --check
 

@@ -241,7 +241,7 @@ struct Snapshot {
                   simd_reduce_min(fog.upper-fog.lower)>0,"Fog size must be positive and representable at its centre");
         if (fog.nx || fog.ny || fog.nz || !density.empty()) {
             check(fog.bounded && fog.nx && fog.ny && fog.nz && fog.nx<=64 && fog.ny<=64 && fog.nz<=64 &&
-                  density.size()==fog.nx*fog.ny*fog.nz,"Expected a local 1 to 64 cell grid on each axis");
+                  density.size()==size_t(fog.nx)*fog.ny*fog.nz,"Expected a local 1 to 64 cell grid on each axis");
             const uint count[]={fog.nx,fog.ny,fog.nz};
             for (uint axis=0;axis<3;axis++) {
                 float lo=fog.lower[axis],hi=fog.upper[axis],cell=(hi-lo)/count[axis],last=lo;

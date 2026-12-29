@@ -67,9 +67,10 @@ struct TextureAtlas {
         if (tex.filter>=Trilinear)
             for (uint n=std::max(tex.width,tex.height);n>1;n/=2) ++tex.levels;
         uint count=tex.address==Udim?999:1;
-        check(tiles.size()<=count && offsets.size()+count*tex.levels<UINT_MAX,"Too many tiles");
+        const size_t end=offsets.size()+size_t(count)*tex.levels;
+        check(tiles.size()<=count && end<UINT_MAX,"Too many tiles");
         tex.start=uint(offsets.size());
-        offsets.resize(offsets.size()+count*tex.levels,~0u);
+        offsets.resize(end,~0u);
         for (auto &tile:tiles) {
             check(tile.number>=1001 && tile.number<1001+count,"Invalid tile number");
             uint base=tex.start+(tile.number-1001)*tex.levels;

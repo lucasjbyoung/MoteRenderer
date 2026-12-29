@@ -18,12 +18,25 @@ SHOTS = {'Sunbreak','NativeFBX','Selection','OrbitHistory','FreeHair','SavePrese
          'Motion','Progress','Compare','USDExport','USDAnimation','GLTFExport','OBJExport','MeshExport','ExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
 
 
+def chapter_fields(tag):
+    # A single metadata comment. Fields contain plain text only.
+    if not (tag.startswith('<!-- ') and tag.endswith(' -->')):
+        raise ValueError('Expected a guide chapter marker')
+    text = tag[5:-4]
+    fields = text.split(' | ')
+    if ('<' in text or '>' in text or '--' in text or
+            len(fields) not in (3, 4) or any(not field.strip() for field in fields) or
+            (fields[2] == 'reference') != (len(fields) == 3)):
+        raise ValueError('Invalid guide chapter metadata')
+    return fields
+
+
 def chapters():
     header, *sections = GUIDE.read_text().strip().split('\n## ')
     entries = []
     for section in sections:
         title, tag, *body = [s.strip() for s in section.strip().splitlines() if s.strip()]
-        key, group, shot, *alt = re.fullmatch(r'<!-- (.+) -->',tag).group(1).split(' | ')
+        key, group, shot, *alt = chapter_fields(tag)
         assert re.fullmatch('[a-z-]+',key) and all(x['id'] != key for x in entries)
         if shot=='reference':
             assert body[-1].startswith('> ') and not alt

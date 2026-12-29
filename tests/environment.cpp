@@ -41,6 +41,12 @@ int main() {
         check(skyLookup(t,vec(0,1,0)).end<=cells[7].end &&
               skyLookup(t,vec(0,-1,0)).end>cells[39].end,"Pole lookup");
     }
+    // An odd width makes the scaled selector mass exceed float precision.
+    Environment odd{3,1,1,0,Luminance,{vec(5),vec(1),vec(1)}};
+    LightDistribution distribution{};
+    const auto first=odd.prepare(distribution).front();
+    const double area=4*pi/3;
+    check(first.pdf==float(first.end/area),"Sky PDF rounded before division by cell area");
     puts("Sky CDF edge mass, support, normalization, poles, rotation and MIS lookup PASS");
     Snapshot s;
     s.geometry.add({vec(-5,0,-5),vec(-5,0,5),vec(5,0,5),vec(5,0,-5)},{0,1,2,0,2,3});

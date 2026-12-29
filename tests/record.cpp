@@ -29,8 +29,9 @@ int main(int argc,char **argv) {
     auto b=readRGB(argc==3?argv[2]:"build/usdrecord.exr");
     double norm=0,diff=0;
     for (size_t i=0;i<a.size();i++) {
-        norm+=a[i]*a[i];
-        diff+=(a[i]-b[i])*(a[i]-b[i]);
+        const double value=a[i],delta=value-b[i];
+        norm+=value*value;
+        diff+=delta*delta;
     }
     double rel=std::sqrt(diff/norm);
     printf("CLI half vs usdrecord float RGB relative linear L2 %.8f\n",rel);

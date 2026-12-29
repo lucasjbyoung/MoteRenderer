@@ -248,7 +248,7 @@ Use public [issues](../CONTRIBUTING.md) for feedback and [private reporting](../
 
 The [CodeQL workflow](../.github/workflows/codeql.yml) runs on pushes to `main`, weekly and on manual dispatch from `main`. It never runs on issue events. Pin GitHub-owned actions by full commit. Limit job access to reading contents and writing scan results. Keep signing identities, notarisation credentials and private scenes off these runners.
 
-The C/C++ and Python jobs analyse source without building. The Swift job builds the app and Finder executables on macOS. These checks cover only the code the scanner can extract. Retain local Metal execution, host tests, dependency checks and release verification.
+The C/C++, Python and GitHub Actions jobs analyse source without building. The Swift job compiles the app and Finder Swift sources to object files on macOS. The scan omits the optional Sparkle build and does not link or package the app. These checks cover only the code the scanner can extract. Retain local Metal execution, host tests, dependency checks and release verification.
 
 ### Mac update delivery
 

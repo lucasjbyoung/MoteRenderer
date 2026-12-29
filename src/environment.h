@@ -49,7 +49,7 @@ struct Environment {
             sum+=mass;
             cell.end=i+1==cells.size()?1.f:float((i+1+std::round(sum*(0x1p24-cells.size())))*0x1p-24);
             check(cell.end>previous && cell.end<=1,"Invalid environment distribution");
-            cell.pdf=d.sampleSky?float((cell.end-previous)*width/(2*pi*dy)):0;
+            cell.pdf=d.sampleSky?float((double(cell.end)-previous)*width/(2*pi*dy)):0;
             previous=cell.end;
         }
         return cells;
