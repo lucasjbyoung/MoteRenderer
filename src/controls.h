@@ -372,7 +372,11 @@ inline NSDictionary *controls() {
             @"allow_lossy":@{@"type":@"boolean",@"default":@NO,@"description":@"Accept listed approximations. Blocked features still prevent export."},
             @"time":time};
         result[@"sequence"]=@{@"time":time,@"shutter":shutter,@"start":frame,@"end":frame,@"step":stride,
+            @"retries":integer(0,3,@0,@"Additional attempts per failed frame. Successful frames are never replaced."),
+            @"keep_going":@{@"type":@"boolean",@"default":@NO,
+                @"description":@"Continue past failed frames until 32 fail. Integrity failures always stop the run."},
             @"limit":integer(1,100000,nil,@"Pause after this many newly completed frames. Omit for the full range.")};
+        result[@"contact_sheet"]=@{@"page":integer(1,8334,@1,@"One-based page of 12 frames in sequence order. Missing frames are marked.")};
         result[@"comparison"]=@{
             @"region":@{@"type":@"array",@"items":integer(0,16384,nil,@"Pixel coordinate or extent"),
                          @"minItems":@4,@"maxItems":@4,

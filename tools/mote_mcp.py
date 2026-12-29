@@ -77,7 +77,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "render_region", "sequence", "preset", "snapshot", "performance", "comparison", "import_abc", "import_ply", "import_stl", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand", "export_scene")}, []),
+                          {"section": choice("all", "render", "render_region", "sequence", "contact_sheet", "preset", "snapshot", "performance", "comparison", "import_abc", "import_ply", "import_stl", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand", "export_scene")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -92,7 +92,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                           {**source, **controls}, ["scene"]),
         "mote_render": ("Start a revision-pinned render. Poll mote_status with the job number. "
                         "Set width and height together. Optional region uses base pixels. Returned width and height describe the stored area. See region_stats for the projection.", {**source, **controls}, ["scene"]),
-        "mote_status": ("Read completed samples, state, available outputs, performance (wall stages, Metal shader setup, GPU command times and memory), playhead glass interior_stats (enclosing objects and IOR or fallback reason), medium_stats for fog bounds and camera placement, texture footprint_stats and final refinement_stats including capped_edges, probe_points and timings.", {"job": job}, ["job"]),
+        "mote_status": ("Read job progress. For sequences see completed, reused, failed, remaining, attempts, failures and eta_ms (null while warming up). For stills see completed samples, state, available outputs, performance (wall stages, Metal shader setup, GPU command times and memory), playhead glass interior_stats (enclosing objects and IOR or fallback reason), medium_stats for fog bounds and camera placement, texture footprint_stats and final refinement_stats including capped_edges, probe_points and timings.", {"job": job}, ["job"]),
         "mote_compare": ("Compare completed jobs with matching film dimensions and raw or all output. "
                          + comparison["metrics"], {"reference":job, "candidate":job, "region":comparison["region"]},
                          ["reference","candidate"]),
@@ -119,15 +119,20 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         specs[key][1]["time"] = temporal["time"]
     specs["mote_sequence"] = (
         "Render an inclusive range of an animated revision. Use plan for effective range and settings. "
-        "Status counts published frames. Limit pauses after N new frames. Outputs last for this session.",
+        "Status counts verified and new frames, reports eta_ms, attempts and failures. Limit pauses after N new frames. "
+        "Use mote_contact_sheet to review and mote_resume to retry missing frames. Session storage only.",
         {**source, **controls, **{k:v for k,v in temporal.items() if k!="time"}, "plan":dry}, ["scene"])
     for key in ("mote_validate","mote_render"):
         specs[key][1]["shutter"] = temporal["shutter"]
         specs[key][1].update(schema["render_region"])
     specs["mote_pause"] = ("Pause a sequence at a frame boundary. Poll mote_status until paused.",
                            {"job":job}, ["job"])
-    specs["mote_resume"] = ("Verify and continue a paused, cancelled or failed sequence with pinned settings.",
-                            {"job":job,"limit":temporal["limit"]}, ["job"])
+    specs["mote_resume"] = ("Verify all published frames and retry missing frames with pinned scene and settings. "
+                            "Keeps the last retry policy unless overridden.",
+                            {"job":job, **{k:temporal[k] for k in ("limit","retries","keep_going")}}, ["job"])
+    specs["mote_contact_sheet"] = ("Review a page of a sequence job as PNG. Includes frame numbers and marks missing frames. "
+                                    "See sequence.pages on mote_status. No paths.",
+                                    {"job":job, **schema["contact_sheet"]}, ["job"])
     specs["mote_output"][1]["frame"] = dict(temporal["start"],description="Required for published sequence frames.")
     for key in ("mote_validate", "mote_render", "mote_sequence"):
         specs[key][1].update(preset=preset_name, scene_size=dict(dry,
@@ -295,8 +300,17 @@ class Job:
 
     def launch(self, *extra):
         self.position = 0
-        self.data.pop("error",None)
+        self.last = ""
+        for field in ("error","event","reason","frame","samples","attempt","frame_ms"):
+            self.data.pop(field,None)
         self.data.update(state="running",completed=0)
+        if self.sequence:
+            queue=self.data["sequence"]
+            self.data.update(reused=0,rendered=0,attempts=0,failed=0,failures=[],
+                             remaining=queue["count"],eta_ms=None)
+            extra=(*extra,"--retries",str(queue["retries"]))
+            if queue["keep_going"]:
+                extra=(*extra,"--keep-going")
         with self.log.open("w") as log:
             self.child = subprocess.Popen([*self.args, *extra],
                                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
@@ -319,13 +333,19 @@ class Job:
                             self.data.update(frame=int(parts[1]),samples=0)
                         elif parts[0]=="progress":
                             self.data.update(samples=int(parts[1]))
-                        elif parts[0]=="sequence":
-                            self.data.update(frame=int(parts[1]),completed=int(parts[2]))
-                if code==0:
+                        elif parts[0]=="queue":
+                            update=json.loads(self.last.split(" ",1)[1])
+                            if update["event"]=="failed":
+                                self.data["failures"].append(dict(frame=update["frame"],attempts=update["attempt"],
+                                                                  error=update.pop("reason")))
+                            self.data.update(update)
+                if code in (0,2) and self.last.startswith("{"):
                     result = json.loads(self.last)
-                    self.data.update(state=result["state"],completed=result["completed"],reused=result["reused"])
+                    for key in ("state","completed","remaining","eta_ms","rendered","reused","attempts","failed","failures","error"):
+                        if key in result:
+                            self.data[key]=result[key]
                 elif code is not None:
-                    self.data.update(state="failed",error=getattr(self,"last","Sequence failed")[-512:])
+                    self.data.update(state="failed",error=self.last[-512:] or "Sequence failed")
                 return self.data
             lines = self.log.read_text(errors="replace").splitlines()
             for line in reversed(lines):
@@ -348,8 +368,10 @@ class Job:
             except subprocess.TimeoutExpired:
                 self.child.kill()
                 self.child.wait()
-            # A child may have finished between poll and terminate. Its directory
-            # is private to this job and cannot be served after cancellation.
+            # Read any final published frames so a cancelled range can be reviewed.
+            if self.sequence:
+                self.status()
+                self.data.pop("error",None)
             self.data.update(state="cancelled")
             if not self.sequence:
                 shutil.rmtree(self.folder)
@@ -361,9 +383,22 @@ class Job:
         self.child.send_signal(signal.SIGUSR1)
         return self.data
 
-    def resume(self, limit=None):
+    def contact_sheet(self, page):
+        if not self.sequence or not (self.out/"sequence.json").is_file():
+            raise ValueError("Expected a sequence job after setup")
+        with tempfile.TemporaryDirectory(dir=self.folder) as tmp:
+            target=Path(tmp)/"review"
+            cli("contact-sheet",self.out,"--page",str(page),"--output",target)
+            encoded=base64.b64encode((target/"contact.png").read_bytes()).decode("ascii")
+            return {"content":[dict(type="image",mimeType="image/png",data=encoded)]}
+
+    def resume(self, args):
         if not self.sequence or self.status()["state"] not in ("paused","cancelled","failed"):
             raise ValueError("Expected a paused, cancelled or failed sequence")
+        limit=args.get("limit")
+        for key in ("retries","keep_going"):
+            if key in args:
+                self.data["sequence"][key]=args[key]
         flags = ["--resume"] if self.out.exists() else []
         self.launch(*flags, *(["--limit",str(limit)] if limit else []))
         return self.data
@@ -624,7 +659,7 @@ class Server:
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","render_region","sequence","preset","snapshot","performance","comparison","openpbr","import_abc","import_ply","import_stl","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
+            for key in ("render","render_region","sequence","contact_sheet","preset","snapshot","performance","comparison","openpbr","import_abc","import_ply","import_stl","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             if "mote_export_scene" in self.tools and section in ("all","export_scene"):
@@ -802,7 +837,10 @@ class Server:
                 for key in ("start","end","step"):
                     if key in args:
                         flags.extend(["--"+key,str(args[key])])
-                plan=json.loads(cli("sequence",scene,"--plan",*flags))
+                policy=["--retries",str(args.get("retries",0))]
+                if args.get("keep_going"):
+                    policy.append("--keep-going")
+                plan=json.loads(cli("sequence",scene,"--plan",*flags,*policy))
                 if settings["width"]*settings["height"]*plan["count"]>self.limits["sequence_pixels"]:
                     raise ValueError("Range exceeds session sequence pixel limit")
                 if args.get("plan"):
@@ -842,12 +880,14 @@ class Server:
             return content(job.cancel())
         if name == "mote_output":
             return job.output(args["format"], args.get("offset", 0),args.get("frame"))
+        if name=="mote_contact_sheet":
+            return job.contact_sheet(args.get("page",1))
         if name=="mote_pause":
             return content(job.pause())
         if name=="mote_resume":
             if any(j.status()["state"]=="running" for j in self.jobs.values()):
                 raise ValueError("One active job per session")
-            return content(job.resume(args.get("limit")))
+            return content(job.resume(args))
         return content(job.status())
 
     def start_job(self, action, scene, settings, flags, limit=None):

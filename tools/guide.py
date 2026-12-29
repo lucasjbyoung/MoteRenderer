@@ -17,7 +17,7 @@ SITE = 'https://moterenderer.com/guide/'
 # Original large Metal renders and real application windows have distinct sources.
 RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
 SHOTS = {'Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
-         'Drift','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
+         'Drift','RangeQueue','ContactSheet','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
 def chapter_fields(tag):
@@ -63,8 +63,8 @@ def chapters():
         entries.append(dict(id=key,group=group,title=title,shot=shot,caption=caption,
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
-    # Two contents pages, up to fifteen links per column.
-    assert 0<len(SHOTS)<=30 and 0<len(entries)-len(SHOTS)<=16
+    # Two contents pages, up to sixteen links per column.
+    assert 0<len(SHOTS)<=32 and 0<len(entries)-len(SHOTS)<=16
     assert all(('shot' in item)==(i<len(SHOTS)) for i,item in enumerate(entries))
     return dict(edition=header.strip().splitlines()[-1],chapters=entries)
 
@@ -133,7 +133,7 @@ def render(book,folder):
         link(pages[1-side][0],385,555,234,36)
         start,stop=(0,len(SHOTS)) if side==0 else (len(SHOTS),len(book['chapters']))
         rows=(stop-start+1)//2
-        spacing = 17 if rows>14 else 18 if rows>13 else 19 if rows>12 else 21 if rows>11 else 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
+        spacing = 16 if rows>15 else 17 if rows>14 else 18 if rows>13 else 19 if rows>12 else 21 if rows>11 else 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
         for j,a in enumerate(book['chapters'][start:stop]):
             x,top=44+295*(j//rows),607+spacing*(j%rows)
             baseline=top+spacing/2+4

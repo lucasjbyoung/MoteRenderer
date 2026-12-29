@@ -63,7 +63,7 @@ The [regression](../tests/usd_export.py) also requires the headless SDK's `usdch
 
 ## USDZ export
 
-In Preview 35, choose **USDZ · Package** in **File → Export → USD Scene**. Move the resulting **Scene.usdz** on its own. The app, CLI and MCP use the same material conversion, [animation restrictions](#animated-scene-export) and explicit loss approval as a loose layer. The current frame is the default. **Full shot** stores time samples. Reopening in Mote reads a static pose. Use an animation-aware viewer to play the shot.
+In Preview 35 or later, choose **USDZ · Package** in **File → Export → USD Scene**. Move the resulting **Scene.usdz** on its own. The app, CLI and MCP use the same material conversion, [animation restrictions](#animated-scene-export) and explicit loss approval as a loose layer. The current frame is the default. **Full shot** stores time samples. Reopening in Mote reads a static pose. Use an animation-aware viewer to play the shot.
 
 The [OpenUSD package specification](https://openusd.org/release/spec_usdz.html) defines the layout. The [Sdf writer](https://openusd.org/release/api/class_sdf_zip_file_writer.html) stores an uncompressed, 64-byte aligned `Scene.usdc` first. The only other members are generated PNG maps with relative names. Mote applies its own [reader limits](#usdz-import-work), including 511 maps for one layer, 1,048,576 texture pixels total and 128 MiB for the complete archive. Preflight counts maps and pixels. Actual size is checked during writing, including the ZIP directory. Output stays in a temporary folder until the package alone passes normal dependency checks and translation. A failed write leaves an existing destination untouched.
 

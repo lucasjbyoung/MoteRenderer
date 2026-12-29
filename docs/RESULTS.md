@@ -2959,3 +2959,45 @@ The arm64 app targets macOS 15.0. The extracted app passed signature and notaris
 The extracted helper passed the relocated reader, static and animated export suites with Blender playback. Independent USDZ packages reopened on the same Mac. For the [local manual check](MAC.md#usd-export-check), use Print and Motion. Confirm the single file, PNG warning, reopening from a new location and the playhead after saving a full shot. The verified archive stayed local. No second-machine measurements were taken.
 
 The extracted window also lost focus during the first two Edit menu runs. Opening its Window menu in the foreground run allowed native validation to proceed. The unedited Reeds orbit, Undo, Redo and exact 256 spp replay passed. Keep GUI checks separate from other active applications.
+
+### Preview 35 feedback
+
+The tester reported that the Preview 35 checks worked. No separate timing or additional host coverage was reported.
+
+## Animation queue
+
+29 December 2026 on Apple M5 Max, macOS 27.4, Apple clang 21.0.0, Swift 6.4.4 and Python 3.13.12. [Queue controls](INTERFACES.md#animation-queue) apply to a single pinned shot. They leave the transport, random dimensions, raw output and scene format unchanged.
+
+### Estimates and recovery
+
+Run `python3 bench/queue.py` after generating the gallery. Drift, frames 1–37 step 3, 40,000 particles, 320 × 180, Metal Stable, 64 spp, seed 42, all outputs. Times are wall milliseconds. Both development runs overlapped local compilation, so use these as smoke measurements. The clean build omits the optional layered material and OpenEXR SDKs.
+
+| Measurement | Development 1 | Development 2 | Clean build |
+| --- | ---: | ---: | ---: |
+| 13 frames including process startup | 2797.93 | 2157.67 | 2205.89 |
+| After 2 new frames, estimate / observed time left | 924.48 / 1005.28 | 886.68 / 839.38 | 925.60 / 859.14 |
+| After 6 | 589.97 / 667.61 | 542.40 / 532.31 | 534.66 / 561.24 |
+| After 10 | 293.19 / 288.80 | 223.36 / 234.05 | 237.93 / 254.12 |
+| Verify 12 frames and restore frame 22 | 654.79 | 503.70 | 441.66 |
+| Verify and encode page 1, 12 pictures | 186.15 | 156.03 | 118.74 |
+| Verify and encode page 2, one picture | 64.31 | 53.31 | 35.80 |
+
+The first estimator included cold setup. It predicted 22,965 ms after one success with 1,558 ms left. The [revised estimator](DESIGN.md#animation-queue) ignores this first sample, waits for two new successes and keeps up to five recent times. The observed remainder ends at the last publish event. Variable geometry, shading, failures and I/O can change it substantially. The initial estimate and retry timings describe this fixture only.
+
+Moved frame 22 aside and resumed. Each run took one attempt. Frame 37 retained its file timestamp. Both the restored linear RGBA and PNG matched the original and an independently rendered still byte for byte. The contact sheets measured 1,639,568 and 143,086 bytes. Review reads the files again, so a large pass set or slow drive will cost more.
+
+At the larger manual check settings, the clean CLI ran the same 13 frames in 22.75 s and wrote 137,935,211 bytes while Swift compilation was running. Use `build/mote-render sequence build/app/examples/Drift.mote --step 3 --start 1 --end 37 --output build/drift-queue --backend metal --spp 256 --width 1024 --height 576 --seed 42 --format all` with a new output folder. After two successes, the estimate was 18.97 s against 19.15 s remaining. At six and ten completions the pairs were 12.41 / 12.00 s and 5.14 / 5.21 s. This uses default hit ordering and includes process startup in the total.
+
+### Queue regression checks
+
+- `python3 tests/interfaces.py --queue` passed with and without layered materials. The full interface run initially found two tests using the same output path. Queue fixtures now have their own directory. A zero focus distance with a nonzero aperture fails at frame 2. Two retries and continuation take five attempts across three frames. Frames 1 and 3 survive. A second run verifies both and only attempts frame 2. Persistent failures stop at one by default and at 32 with continuation.
+- Checked invalid policy and page values, cancellation, pinned revisions, complete verification before writes, a symlink at the missing frame, changed settings, corrupt content, paused and last pages, and CLI versus MCP PNG bytes. A CPU Motion run at 4 spp, frames 1–3, yielded byte-identical contact sheets from raw-only and image-only folders.
+- The Drift window test pauses after warmup, resumes with verified frames and opens both pages. Stable 1024 × 576 gallery images at 64 spp retained exact app, CLI and MCP linear RGBA and geometry for Sunbreak, Alpenglow and Drift. A contact sheet is an sRGB review image. The per-frame linear data remains authoritative. Arbitrary output names, movie encoding, multiple queued shots and recovery within a frame remain open.
+
+### Private Preview 36
+
+- `make -j5 test`, `make test-cli-usd`, `make scan-swift`, `python3 tests/licensing.py` and `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` passed. Inspected the sphere and room PNGs and checked their RGB half EXRs. The sphere peak was 3.48438 and the room peak was 10. The baseline build targeted arm64 macOS 15.0 and used the cached FBX, portable OpenUSD and Alembic dependencies. It excludes OpenEXR, layered OpenPBR and automatic updates. Runtime testing was on 27.4 only.
+- The background `make test-app` launch timed out waiting for the Edit menu. The first foreground replay saw a missing USD film because the development bundle was rebuilt with the USD reader between rendering and comparison. Keep the bundle fixed until the whole test finishes. The complete `python3 tests/mac_app.py --foreground` run with USD passed after giving the test window focus through its Window menu. The unedited Reeds orbit, native Undo and Redo and exact 256 spp replay passed. The isolated private build also passed the full window suite against its own baseline CLI.
+- In a manual run of the first signed candidate, opened Motion with focus keys 5, 0, 5 and pupil radius 0.1. At 160 × 120 and 32 spp, Metal completed frames 1 and 3 with one retry and continuation enabled. **Retry Missing Frames** reported two reused frames. The **Save PNG** panel wrote a page identical to a separate CLI review with **Not rendered** at frame 2. **Back** initially hid the lens error. Kept frame and review errors separate and added a Drift regression for return, failure details and a second retry. The [window test](MAC.md#animation-queue-check) now requires these checks.
+- Reviewed the 48-page PDF, including both new Drift captures. All 46 topics, bookmarks, bounds and links passed. Both MCP bundles passed their launch checks. The [searchable edition](https://moterenderer.com/guide/#frame-queue) passed 31 site tests. Checked production search at desktop and 390 pixel widths and verified the HTML and 35 assets on both hostnames, including the PDF.
+- Rebuilt the app after the error display fix. Both `make scan-swift` and `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` passed again. The standard gallery and `MOTE_GUIDE_GALLERY=1 python3 tests/mac_app.py --gallery` passed with the additional failure test. Verified the signed portable reader and export helper with `tests/portable_usd.py` and `tests/usd_export.py`. Apple accepted the revised private build. Verified the extracted app with Gatekeeper, the stapled ticket and the bundled PDF. Repeated the Finder action, PLY and STL handoff, inspection, gallery including failure recovery, and USD export window checks on the final ZIP. The complete foreground suite preceded the display fix. The final window runs targeted the affected queue and adjacent integration checks.

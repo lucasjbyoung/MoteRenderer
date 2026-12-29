@@ -38,11 +38,12 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 @end
 
 @interface MREngine : NSObject
++ (nullable NSData *)contactSheet:(NSString *)folder page:(NSInteger)page error:(NSError **)error;
 @property(class,nonatomic,readonly) NSUInteger snapshotLimit;
 + (nullable NSDictionary<NSString *,id> *)sequence:(NSDictionary<NSString *,id> *)scene
            settings:(NSDictionary<NSString *,id> *)settings range:(NSDictionary<NSString *,id> *)range
            folder:(NSString *)folder resume:(BOOL)resume job:(MRJob *)job pause:(MRJob *)pause
-           progress:(void (^)(NSInteger, NSInteger, NSInteger, BOOL))progress error:(NSError **)error;
+           progress:(void (^)(NSDictionary<NSString *,id> *))progress error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)finishOptions;
 + (nullable NSDictionary<NSString *,NSData *> *)finish:(MRImage *)image settings:(NSDictionary<NSString *,id> *)settings
                                                     job:(MRJob *)job error:(NSError **)error;

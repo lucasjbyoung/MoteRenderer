@@ -6,7 +6,7 @@
 #include "finish.h"
 #include "preset.h"
 #include "geometry_output.h"
-#include "sequence.h"
+#include "contact_sheet.h"
 
 using namespace mote;
 
@@ -256,14 +256,19 @@ static void report(NSError **error,const std::exception &e) {
         return [viewport previewWith:[self deviceCache] pose:pose samples:uint(samples)];
     } catch (const std::exception &e) { report(error,e); return nil; }
 }
++ (NSData *)contactSheet:(NSString *)folder page:(NSInteger)page error:(NSError **)error {
+    try {
+        return shot::contactSheet(folder.fileSystemRepresentation,shot::integer(@(page),1,8334));
+    } catch (const std::exception &e) { report(error,e); return nil; }
+}
 + (NSDictionary *)sequence:(NSDictionary *)scene settings:(NSDictionary *)settings range:(NSDictionary *)range
            folder:(NSString *)folder resume:(BOOL)resume job:(MRJob *)job pause:(MRJob *)pause
-           progress:(void (^)(NSInteger, NSInteger, NSInteger, BOOL))progress error:(NSError **)error {
+           progress:(void (^)(NSDictionary<NSString *,id> *))progress error:(NSError **)error {
     try {
         auto root=[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Shaders"];
         return shot::sequence(scene,settings,range,folder.fileSystemRepresentation,root.fileSystemRepresentation,
             resume,false,[&]{ return job.cancelled; },[&]{ return pause.cancelled; },
-            [&](int frame,int done,int count,bool reused){ progress(frame,done,count,reused); });
+            [&](NSDictionary *record){ progress(record); });
     } catch (const std::exception &e) { report(error,e); return nil; }
 }
 + (BOOL)hasEXR {

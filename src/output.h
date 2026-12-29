@@ -24,6 +24,11 @@ inline double elapsed(Clock::time_point start) {
 static void requireOutput(bool ok,const char *why) {
     if (!ok) throw std::runtime_error(why);
 }
+inline unsigned char previewByte(float radiance) {
+    float x=radiance/(1+radiance); // Reinhard per channel, preview only
+    float y=x<=0.0031308f ? 12.92f*x : 1.055f*std::pow(x,1/2.4f)-0.055f;
+    return std::lround(255*y);
+}
 static void save(const Frame &frame, uint w, uint h, const char *base="build/mote") {
     requireOutput(w && h && frame.size()==size_t(w)*h,"Frame size mismatch");
     std::string stem(base);
@@ -35,11 +40,7 @@ static void save(const Frame &frame, uint w, uint h, const char *base="build/mot
 #ifdef MOTE_EXR
         hdr.push_back(Imf::Rgba(p.x,p.y,p.z,1));
 #endif
-        for (int c=0;c<3;c++) {
-            float x=p[c]/(1+p[c]); // Reinhard per channel, preview only
-            float y=x<=0.0031308f ? 12.92f*x : 1.055f*std::pow(x,1/2.4f)-0.055f;
-            bytes.push_back(std::lround(255*y));
-        }
+        for (int c=0;c<3;c++) bytes.push_back(previewByte(p[c]));
     }
     auto data=CGDataProviderCreateWithData(nullptr,bytes.data(),bytes.size(),nullptr);
     auto space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);

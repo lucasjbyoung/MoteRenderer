@@ -1,5 +1,6 @@
 #pragma once
 #include "animation.h"
+#include <array>
 #include "frame_job.h"
 #include <CommonCrypto/CommonDigest.h>
 
@@ -72,15 +73,36 @@ inline bool matches(const fs::path &file,NSDictionary *doc) {
         [expected isEqualToData:[NSData dataWithContentsOfFile:name(file)]];
 }
 
+// Statistics belong to one invocation. Queue policy and timings must never
+// affect frame identity, sample dimensions, or a resumed job's estimates.
+struct FrameTimes {
+    std::array<double,5> recent{};
+    int rendered=0;
+    void add(double ms) {
+        // Pipeline creation and the first acceleration build can dwarf steady-state work.
+        if (++rendered>1) recent[(rendered-2) % recent.size()]=ms;
+    }
+    id estimate(int remaining) const {
+        if (!remaining) return @0;
+        if (rendered<2) return NSNull.null;
+        double sum=0;
+        for (double t:recent) sum+=t;
+        return @(sum/std::min(rendered-1,int(recent.size()))*remaining);
+    }
+};
+constexpr int sheetFrames=12;
 inline NSDictionary *sequence(NSDictionary *doc,NSDictionary *input,NSDictionary *range,const fs::path &target,
         const fs::path &shaders,bool resume,bool plan,const std::function<bool()> &cancel,
-        const std::function<bool()> &pause,const std::function<void(int,int,int,bool)> &progress) {
+        const std::function<bool()> &pause,const std::function<void(NSDictionary *)> &progress) {
     Clip clip(doc);
-    fields(range,@[],@[@"start",@"end",@"step",@"limit"]);
+    fields(range,@[],@[@"start",@"end",@"step",@"limit",@"retries",@"keep_going"]);
     int start=integer(range[@"start"] ?: @(clip.start),clip.start,clip.end);
     int end=integer(range[@"end"] ?: @(clip.end),start,clip.end);
     int step=integer(range[@"step"] ?: @(clip.step),1,2000000);
     int limit=integer(range[@"limit"] ?: @100000,1,100000);
+    int retries=integer(range[@"retries"] ?: @0,0,3);
+    id keep=range[@"keep_going"] ?: @NO;
+    check(CFGetTypeID((__bridge CFTypeRef)keep)==CFBooleanGetTypeID(),"Expected a boolean for keep_going");
     int count=(end-start)/step+1;
     check(count<=100000,"More than 100000 frames in one range");
     auto settings=renderSettings(input);
@@ -96,7 +118,8 @@ inline NSDictionary *sequence(NSDictionary *doc,NSDictionary *input,NSDictionary
     NSMutableDictionary *summary=[@{@"start":@(start),@"end":@(end),@"step":@(step),@"count":@(count),
                                      @"fps":clip.rate,@"settings":settings} mutableCopy];
     if (NSDictionary *window=exposureSettings(&clip,settings)) summary[@"shutter"]=window;
-    if (plan) return summary;
+    auto queue=@{@"retries":@(retries),@"keep_going":keep,@"pages":@((count+sheetFrames-1)/sheetFrames)};
+    if (plan) { [summary addEntriesFromDictionary:queue]; return summary; }
 
     // A playhead move cannot change this explicit render range.
     NSMutableDictionary *source=[doc mutableCopy],*anim=[doc[@"animation"] mutableCopy];
@@ -118,7 +141,8 @@ inline NSDictionary *sequence(NSDictionary *doc,NSDictionary *input,NSDictionary
         staging.publish(target);
     }
     std::unique_ptr<MetalCache> cache;
-    int completed=0,reused=0;
+    [summary addEntriesFromDictionary:queue];
+    int reused=0;
     // Verify all previously published frames before extending a partial run.
     std::vector<bool> existing(count,false);
     for (int i=0;i<count;i++) { @autoreleasepool {
@@ -131,29 +155,72 @@ inline NSDictionary *sequence(NSDictionary *doc,NSDictionary *input,NSDictionary
                   matches(folder/"manifest.json",contents(folder,frame,identity)),
                   "Frame verification failed. Use a fresh destination or restore the complete original frame");
             existing[i]=true;
+            ++reused;
         }
     }}
+    FrameTimes times;
+    int attempts=0;
+    auto failures=[NSMutableArray array];
+    auto stats=[&] {
+        int completed=reused+times.rendered;
+        int remaining=count-completed-int(failures.count);
+        return @{@"completed":@(completed),@"reused":@(reused),@"rendered":@(times.rendered),
+                 @"attempts":@(attempts),@"failed":@(failures.count),@"remaining":@(remaining),
+                 @"eta_ms":times.estimate(remaining)};
+    };
+    auto notify=[&](NSString *event,int frame,int attempt,NSString *reason=nil,double frameMs=0) {
+        NSMutableDictionary *update=[stats() mutableCopy];
+        update[@"event"]=event;
+        update[@"frame"]=@(frame);
+        update[@"count"]=@(count);
+        update[@"attempt"]=@(attempt);
+        if (frameMs>0) update[@"frame_ms"]=@(frameMs);
+        if (reason) update[@"reason"]=reason;
+        progress(update);
+    };
+    notify(@"verified",start,0);
     for (int i=0;i<count;i++) { @autoreleasepool {
         check(!cancel(),"Interrupted");
+        if (existing[i]) continue;
+        if (times.rendered>=limit || pause()) break;
         int frame=start+i*step;
-        if (existing[i]) ++reused;
-        else {
-            if (completed-reused>=limit || pause()) break;
-            printf("begin-frame %d\n",frame);
-            auto begin=Clock::now();
-            NSMutableDictionary *options=[settings mutableCopy];
-            options[@"time"]=@(frame); options[@"fps"]=clip.rate;
-            auto snapshot=prototype ? clip.retime(*prototype,frame) : clip.pose(frame);
-            if (metal && !cache) cache=std::make_unique<MetalCache>(shaders.c_str());
-            drawFrame(std::move(snapshot),options,target/("frame-"+std::to_string(frame)),cache.get(),shaders,
-                      begin,false,cancel,[&](const auto &dir) {
-                writeNew(dir/"manifest.json",contents(dir,frame,identity));
-            },&clip);
+        auto folder=target/("frame-"+std::to_string(frame));
+        auto frameStart=Clock::now();
+        for (int attempt=1;;++attempt) {
+            check(!cancel(),"Interrupted");
+            ++attempts;
+            notify(attempt==1?@"rendering":@"retrying",frame,attempt);
+            try {
+                auto begin=Clock::now();
+                NSMutableDictionary *options=[settings mutableCopy];
+                options[@"time"]=@(frame); options[@"fps"]=clip.rate;
+                auto snapshot=prototype ? clip.retime(*prototype,frame) : clip.pose(frame);
+                if (metal && !cache) cache=std::make_unique<MetalCache>(shaders.c_str());
+                drawFrame(std::move(snapshot),options,folder,cache.get(),shaders,begin,false,cancel,[&](const auto &dir) {
+                    writeNew(dir/"manifest.json",contents(dir,frame,identity));
+                },&clip);
+            } catch (const std::runtime_error &error) {
+                // Staging has unwound. Never repeat a cancelled or conflicting publication.
+                if (cancel() || fs::exists(fs::symlink_status(folder))) throw;
+                cache.reset();
+                if (attempt<=retries && !pause()) continue;
+                NSString *reason=[NSString stringWithUTF8String:error.what()] ?: @"Frame failed";
+                if (reason.length>512) reason=[reason substringToIndex:512];
+                [failures addObject:@{@"frame":@(frame),@"attempts":@(attempt),@"error":reason}];
+                notify(@"failed",frame,attempt,reason);
+                break;
+            }
+            double frameMs=1000*elapsed(frameStart);
+            times.add(frameMs);
+            notify(@"published",frame,attempt,nil,frameMs);
+            break;
         }
-        progress(frame,++completed,count,existing[i]);
+        if (failures.count && (![keep boolValue] || failures.count>=32)) break;
     }}
-    summary[@"completed"]=@(completed); summary[@"reused"]=@(reused);
-    summary[@"state"]=completed==count?@"complete":@"paused";
+    [summary addEntriesFromDictionary:stats()];
+    summary[@"failures"]=failures;
+    summary[@"state"]=failures.count?@"failed":([summary[@"completed"] intValue]==count?@"complete":@"paused");
+    if (failures.count) summary[@"error"]=[failures firstObject][@"error"];
     return summary;
 }
 }

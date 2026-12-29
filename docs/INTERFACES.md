@@ -10,9 +10,9 @@ Drag an animated shot for a 2 spp preview, up to 480 pixels on the long edge. It
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 35** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 36** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 35 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 35** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 36 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 36** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -275,7 +275,7 @@ python3 tools/mcp_config.py json --scene build/mesh-examples/Spiral.stl
 
 ### Native Alembic
 
-With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 35 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
+With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 36 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
 
 ```sh
 build/mote-render import-abc Sail.abc --report
@@ -284,7 +284,7 @@ build/mote-render render build/sail.mote --backend metal --spp 32 --output build
 python3 tools/mote_mcp.py --scene Sail.abc
 ```
 
-In Preview 35, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
+In Preview 36, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
 
 `build/mote-render import-abc Sail.abc --mode animation --seconds 0.5 --fps 24 > build/gust.mote`
 
@@ -389,7 +389,24 @@ build/mote-render sequence fixtures/motion.mote --output build/turn --spp 64 --s
 - Tracks have a `path`, `keys` of increasing `time` and `value`, and `interpolation` of `linear` or `hold`. Outside its own knots a track holds the nearest value. Numeric array indices start at zero. Use `/instances/@spire/transform` with an instance’s optional unique `id` for a reorder-safe binding. IDs are 1–128 UTF-16 units without controls, slash or tilde. Masks require hold. Numeric bindings and pick buffers are local to the current ordering.
 - A transform is three orthogonal basis columns and a position. Author intermediate keys for rotations over 180°. A camera `pose` is right, up, unit back and eye. Camera `eye`, `focus` and `radius` can be keyed separately. Lights accept existing centre (`center`), emission, intensity or irradiance vectors. Basic materials accept `color` and diffuse surfaces accept `emission`. Check `schema` for exact paths. Interpolation preserves scale and translation separately. Shear, singular axes and linear interpolation across a handedness change are rejected. Render validation checks the selected pose. Later frames can still fail physical validation.
 - `--plan` reports the range, fps and resolved settings without drawing. `--limit` counts newly rendered frames, up to 100,000 per range. Send SIGUSR1 to pause or SIGINT to cancel. A range has `sequence.json` and `frame-N` folders, including `frame--2` for frame −2. Each contains the selected channels, `result.json` and a SHA-256 manifest. Resume checks the entire scene except playhead, range, settings, executable, relevant shader sources, OS and device, then verifies each existing frame. Preserve outputs unchanged. Use a new destination after changes. App and CLI executables have different identities. Use the originating program for recovery. Private staging directories left by a killed process are ignored.
-- MCP exposes `mote_describe` section `sequence`. Use `mote_inspect` with `path` and `time` for evaluated properties, or omit time for authored tracks. `mote_edit` creates revisions. `mote_validate` and `mote_render` accept fractional `time`. `mote_sequence` accepts the render controls plus `start`, `end`, `step`, `limit` and `plan`. For example `{"scene":"motion","start":1,"end":49,"step":3,"limit":4,"format":"raw"}` returns a job. `mote_status` reports completed frames, current frame and sample progress. Use `mote_pause` after setup, `mote_cancel` or `mote_resume` with that job number. Resume keeps the original revision, accepts a new limit and otherwise continues to the end. `mote_output` requires `frame` for sequences and serves published channels even during pause. Use a timed still job for comparison and finishing. Ranges are limited to 67,108,864 aggregate pixels per job plus the normal per-film limit. MCP storage lasts for the server session. Use the CLI or app for durable ranges.
+- MCP exposes `mote_describe` section `sequence`. Use `mote_inspect` with `path` and `time` for evaluated properties, or omit time for authored tracks. `mote_edit` creates revisions. `mote_validate` and `mote_render` accept fractional `time`. `mote_sequence` accepts the render controls plus `start`, `end`, `step`, `limit`, `retries`, `keep_going` and `plan`. For example `{"scene":"motion","start":1,"end":49,"step":3,"limit":4,"format":"raw"}` returns a job. `mote_status` reports completed frames, current frame and sample progress. Use `mote_pause` after setup, `mote_cancel` or `mote_resume` with that job number. Resume keeps the original revision, accepts a new limit and otherwise continues to the end. `mote_output` requires `frame` for sequences and serves published channels even during pause. Use a timed still job for comparison and finishing. Ranges are limited to 67,108,864 aggregate pixels per job plus the normal per-film limit. MCP storage lasts for the server session. Use the CLI or app for durable ranges.
+
+### Animation queue
+
+Try **File → Export → Render Range** in Drift or run this small test from the repository root. Use fresh output names for each run.
+
+```sh
+build/mote-render sequence fixtures/motion.mote --output build/queue --spp 16 --step 3 --end 37 --limit 4
+build/mote-render contact-sheet build/queue --page 1 --output build/before
+build/mote-render sequence fixtures/motion.mote --output build/queue --spp 16 --step 3 --end 37 --resume --retries 1 --keep-going
+build/mote-render contact-sheet build/queue --page 2 --output build/after
+```
+
+- **Retries per frame** (`--retries`, MCP `retries`) allows 0–3 extra attempts. Default 0. Enable **Continue after errors** (`--keep-going`, MCP `keep_going`, default false) to visit later frames after a render failure. Stop at 32 failures. The final state is `failed` if any failed, with frame numbers, attempts and messages in `failures`. CLI exits 2 for this report. Invalid settings, a conflicting destination or failed verification stop the job directly.
+- **Pause After Frame** leaves the current frame to finish. Use **Continue** or **Retry Missing Frames** for that folder. **Resume…** reopens a saved range with the original parameters. Change retry policy without changing the frame identity. A damaged file requires restoration or a fresh folder. A changed scene always requires a new range.
+- CLI `queue` lines contain JSON. MCP `mote_status` reports the same counts. Ready (`completed`) includes `reused` plus newly `rendered`. `remaining` excludes failures already recorded on this run. `attempts` includes retries. `eta_ms` estimates time to visit the rest of the range. It is null until two new successes and zero when none remain. Estimates exclude the first success and average up to five recent successful frame times. Retries and complex shots can change the estimate. The raw RGBA figure excludes other files.
+- **Contact Sheet** verifies up to 12 published frames on the chosen page and labels gaps. Click the folder name to reveal output. **Save PNG…** saves one page. CLI writes `contact.png` in a new directory. MCP `mote_contact_sheet` takes a sequence `job` and optional `page` starting at 1 and returns the PNG directly. Discover the schema with `mote_describe` section `contact_sheet`. See `sequence.pages` in status. The server only reads its own session. Use a separate output folder for review images.
+- This queue handles one shot. It does not encode a movie or manage multiple jobs. [Benchmarks and recovery tests](RESULTS.md#animation-queue).
 
 ### Deforming surfaces
 
@@ -944,7 +961,7 @@ With either helper available, call `mote_describe` with `{"section":"export_scen
 
 **One package.** For [USDZ](USD.md#usdz-export) pass `{"scene":"studio","format":"usdz"}` to `mote_export_scene`. The plan lists only `Scene.usdz` in `files`. The `maps` count describes the embedded PNGs. Review losses before requesting `dry_run: false`. Fetch file 0 until `next` is null. Keep the bytes in order, including the final page. A revision remains frozen even if you later edit the source. With no USD helper the server omits all three USD formats.
 
-**Full shot.** In Preview 35 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
+**Full shot.** In Preview 36 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
 
 With a USD helper, `mote_describe` and tool discovery expose the boolean `animated` (default false). Start the server with `--scene fixtures/motion.mote`. Try `{"scene":"motion","format":"usdc","animated":true}` and check `animation.start`, `end`, `step`, the `fps` numerator and denominator, `tracks`, `keys` and `vectors`. A full shot has `time: null`. The `time` override and `animated: true` are exclusive. A single-frame USD report has `animation: null`. Keep the same revision and use the retrieval steps above. [Supported tracks and limits](USD.md#animated-scene-export) apply at preflight and delivery.
 
@@ -994,8 +1011,9 @@ Server 0.24.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_
 | mote_render | Same arguments as validate. Starts a job tied to that immutable revision and returns its number and settings |
 | mote_sequence | scene, optional revision, render settings and [sequence options](#animated-shots). Set plan to preview the inclusive range |
 | mote_pause | job. Pause a sequence at a frame boundary |
-| mote_resume | job and optional limit. Verify and continue with the original settings |
-| mote_status | job, returns completed samples, state, settings, performance, available diagnostics and outputs |
+| mote_resume | job and optional limit, retries and keep_going. Verify and continue with the original settings |
+| mote_contact_sheet | job and optional page. Review up to 12 frames as one [PNG](#animation-queue) |
+| mote_status | job, returns samples or frame counts, state, settings, queue estimate, failures, available diagnostics and outputs |
 | mote_compare | reference and candidate job numbers, optional region. Returns [linear RGB error metrics](#performance-and-linear-comparison) |
 | mote_cancel | job, stops a running render. Completed jobs remain available |
 | mote_output | job, format and frame for sequences. png returns an MCP image. rgba, exr, geom, geometry.exr, stats and sampling.exr return base64 chunks in JSON text. Supply the returned next byte offset until null |

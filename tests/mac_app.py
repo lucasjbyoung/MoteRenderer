@@ -162,6 +162,8 @@ def window(work):
         assert "Mote app PASS" in text and "First drawable" in text
         if "--launch-model" in sys.argv:
             assert "Cancelled initial model preview" in text
+        assert "13 total, both review pages PASS" in text
+        assert "Partial contact sheet, preserved diagnosis and retry PASS" in text
         if env.get("MOTE_GUIDE_GALLERY") == "1":
             assert "Gallery guide controls PASS" in text
         cases = []

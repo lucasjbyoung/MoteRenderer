@@ -765,6 +765,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             }
         }
         if galleryCheck {
+            try await checkFrameQueue()
             if ProcessInfo.processInfo.environment["MOTE_GUIDE_GALLERY"] == "1" {
                 try await checkGuideScenes()
             }
@@ -1004,7 +1005,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         for resume in [false,true] {
             var answer:Result<Record,Error>?
             model.renderRange(["start":1,"end":25,"step":24,"limit":1],to:dest,resume:resume,job:MRJob(),pause:MRJob(),
-                              progress:{ _,_,_,_ in },completion:{ answer = $0 })
+                              progress:{ _ in },completion:{ answer = $0 })
             try await wait("sequence") { answer != nil }
             let report = try answer!.get()
             try require(report["state"] as? String == (resume ? "complete" : "paused"),"Resume state")

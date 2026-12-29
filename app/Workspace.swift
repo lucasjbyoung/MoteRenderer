@@ -160,7 +160,10 @@ final class Workspace: ObservableObject {
     @Published private(set) var triangleCount = 0
     @Published private(set) var segmentCount = 0
     @Published var stageExport: SceneExport?
-    @Published var showingRange = false
+    let frameQueue = FrameQueue()
+    @Published var showingRange = false {
+        willSet { if newValue && !showingRange { frameQueue.prepare(shot) } }
+    }
     var canRenderRange: Bool { shot.animation != nil && canExportScene && !rendering && !scrubbing }
     var canExportUSD: Bool { Self.hasUSD && canExportScene }
     var canExportScene: Bool {
@@ -942,7 +945,7 @@ final class Workspace: ObservableObject {
     }
 
     func renderRange(_ range:Record,to url:URL,resume:Bool,job:MRJob,pause:MRJob,
-                     progress:@escaping (Int,Int,Int,Bool)->Void,
+                     progress:@escaping (Record)->Void,
                      completion:@escaping (Result<Record,Error>)->Void) {
         guard !saving, !loading, !rendering, shot.animation != nil else {
             completion(.failure(AppError("Wait for the current operation to finish."))); return
@@ -953,8 +956,8 @@ final class Workspace: ObservableObject {
         queue.async { [self] in
             let result = Result {
                 try MREngine.sequence(request.scene,settings:request.settings,range:range,folder:url.path,
-                                      resume:resume,job:job,pause:pause) { frame,done,count,reused in
-                    DispatchQueue.main.async { progress(frame,done,count,reused) }
+                                      resume:resume,job:job,pause:pause) { update in
+                    DispatchQueue.main.async { progress(update) }
                 }
             }
             DispatchQueue.main.async { [self] in

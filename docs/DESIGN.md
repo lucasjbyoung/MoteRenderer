@@ -163,6 +163,14 @@ For a render started in a host, honour its frame range, step, frame rate, resolu
 
 For a standalone job, share the output plan across the app, CLI and MCP. When a host supplies settings, show inherited values and explicit overrides. Keep the [resumable frame folders](INTERFACES.md#animated-shots) intact. Export named images from verified frames and preview the resolved names before writing. Retain MCP's private storage boundary. A failed movie encode should be retryable at the chosen frame rate without tracing the scene again.
 
+### Animation queue
+
+The [queue](INTERFACES.md#animation-queue) is a serial walk over one pinned shot. Verify every existing frame first, including those beyond a gap. Record retries, continuation policy, time and failures per invocation outside the range identity. Count a success only after the staging folder has been published. Retry a failed render with a fresh Metal cache and the original sample stream. Never retry cancellation, failed verification or a destination collision. Stop at 32 failed frames even when continuation is requested.
+
+Estimate remaining work from the mean wall time of up to five recently published frames, including their retries and writes. Discard the first successful frame to exclude cold setup. Verified frames contribute to progress only. Work per frame can vary, so estimates carry no deadline guarantee. The macOS app, CLI and MCP consume the same counts and events.
+
+For review, verify only the requested page against the range and frame manifests. Decode one frame at a time into a bounded sRGB contact sheet using Image I/O, Core Graphics and Core Text. Prefer the saved PNG. Apply the renderer’s preview transfer to a raw-only film before scaling. Mark absent folders explicitly and fail on invalid ones. No scene evaluation or renderer cache is required. Saving a page is independent of frame publication.
+
 ### Time ownership
 
 The [Meridian check](MERIDIAN.md) evaluates Blender's dependency graph independently for each frame. It exercises rotations, mesh sharing, host delivery and repeatable single-time snapshots. Optional [v1 animation tracks](INTERFACES.md#animated-shots) compile once per sequence. The evaluator checks identities, key order, target types and affine bases, samples rotations along the shortest quaternion arc and copies only changed JSON tables and rows. Use named targets if instance order can change. Each pose is decoded into the existing value snapshot. The Metal cache retains matching prototype acceleration structures between frames. CPU scene decoding and instance structures still cost work per pose.

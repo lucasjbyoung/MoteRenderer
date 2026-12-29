@@ -8,7 +8,7 @@
 #include "comparison.h"
 #include "image.h"
 #include "sky_input.h"
-#include "sequence.h"
+#include "contact_sheet.h"
 #include <sstream>
 #include <charconv>
 #include <filesystem>
@@ -31,8 +31,12 @@ using namespace mote;
 static const char *usage=R"(mote-render info
 mote-render schema
 mote-render evaluate SHOT.mote --time FRAME
+mote-render contact-sheet SEQUENCE_DIRECTORY --output NEW_DIRECTORY [--page N]
+    Verify up to 12 frames per page (one-based) and write contact.png.
 mote-render sequence SHOT.mote [--start N --end N --step N] [--limit COUNT]
-    (--plan | --output DIRECTORY [--resume]) [render options]
+    (--plan | --output DIRECTORY [--resume]) [--retries 0..3] [--keep-going] [render options]
+    Queue JSON reports attempts, remaining frames and eta_ms. Failed frames exit 2.
+    Keep going skips failed frames until 32 fail. Resume retries missing frames only.
     Optional --shutter '{"open":-0.25,"close":0.25,"slices":8,"pattern":"stratified"}'
     on animated render, validate or sequence. Use fixed samples with geometry or none.
     Endpoints inclusive. Limit pauses after newly rendered frames. Resume verifies existing output.
@@ -116,6 +120,26 @@ static double frameNumber(const char *text) {
 
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
+    if (action=="contact-sheet") {
+        check(argc==5 || argc==7,usage);
+        fs::path target;
+        int page=1;
+        std::set<std::string> seen;
+        for (int i=3;i<argc;i+=2) {
+            std::string key=argv[i];
+            check(seen.insert(key).second,"Repeated option");
+            if (key=="--page") page=shot::integer(@(number(argv[i+1])),1,8334);
+            else if (key=="--output") target=argv[i+1];
+            else check(false,usage);
+        }
+        check(!target.empty(),"--output required");
+        auto data=shot::contactSheet(argv[2],page);
+        Staging output(target);
+        check([data writeToFile:shot::name(output.dir/"contact.png") options:NSDataWritingWithoutOverwriting error:nullptr],
+              "Cannot write contact sheet");
+        output.publish(target);
+        return 0;
+    }
     if (argc==2 && action=="--help") { puts(usage); return 0; }
     if (action=="import-scene" || action=="import-3ds" || action=="import-abc" || action=="import-ply" || action=="import-stl" || action=="import-obj" || action=="import-gltf" || action=="navigate" || action=="strand" || action=="finish") {
         check(argc>=3,usage);
@@ -384,6 +408,8 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     for (int i=3;i<argc;++i) {
         std::string key=argv[i];
         check(seen.insert(key).second,"Repeated option");
+        if (sequence && key=="--keep-going") { range[@"keep_going"]=@YES; continue; }
+        if (sequence && key=="--retries") { check(++i<argc,usage); range[@"retries"]=@(number(argv[i])); continue; }
         if (sequence && key=="--plan") { plan=true; continue; }
         if (sequence && key=="--resume") { resume=true; continue; }
         if (key=="--scene-size") { sceneSize=true; continue; }
@@ -453,11 +479,18 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         std::signal(SIGUSR1,pauseAfterFrame);
         auto result=shot::sequence(doc,options,range,target,resources(),resume,plan,
             []{return interrupted!=0;},[]{return pauseRequested!=0;},
-            [](int frame,int done,int total,bool reused) {
-                printf("sequence %d %d %d %d\n",frame,done,total,int(reused));
+            [](NSDictionary *update) {
+                int frame=[update[@"frame"] intValue];
+                NSString *event=update[@"event"];
+                if ([event isEqual:@"rendering"] || [event isEqual:@"retrying"]) printf("begin-frame %d\n",frame);
+                if ([event isEqual:@"published"])
+                    printf("sequence %d %d %d 0\n",frame,[update[@"completed"] intValue],[update[@"count"] intValue]);
+                NSData *record=shot::json(update);
+                printf("queue %.*s\n",int(record.length),static_cast<const char *>(record.bytes));
+                fflush(stdout);
             });
         puts([[NSString alloc] initWithData:shot::json(result) encoding:NSUTF8StringEncoding].UTF8String);
-        return 0;
+        return [result[@"state"] isEqual:@"failed"]?2:0;
     }
     check(validate || !target.empty(),"--output required");
     auto start=Clock::now();

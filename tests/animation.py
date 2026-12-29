@@ -17,6 +17,9 @@ def test(work, command):
         return json.loads(command("evaluate",source,"--time",str(t)))
 
     schema = json.loads(command("schema"))["sequence"]
+    queue = work/"animation-queue"
+    queue.mkdir()
+    queue_test(queue, command, schema)
     seq = work/"range"
     plan = json.loads(command("sequence",MOTION,"--plan"))
     assert [plan[k] for k in ("start","end","step","count","fps")]==[1,49,1,49,[24,1]]
@@ -173,3 +176,152 @@ def test(work, command):
             proc.stdin.close()
             assert proc.wait(timeout=10)==0
     print("Shot tracks, exact interrupted frames, revision pinning, pause, resume and integrity PASS")
+
+
+def queue_test(work, command, schema):
+    assert schema["retries"]["default"] == 0 and schema["keep_going"]["default"] is False
+    assert schema["retries"]["maximum"] == 3
+    assert json.loads(command("schema"))["contact_sheet"]["page"]["default"] == 1
+    for bad in ("4", "-1", "1.5", "1e9"):
+        command("sequence", MOTION, "--plan", "--retries", bad, fail=True)
+    src = json.loads(MOTION.read_bytes())
+    src["camera"].update(radius=.1, focus=5)
+    src["animation"]["tracks"].append(dict(path="/camera/focus",
+        keys=[dict(time=k,value=x) for k,x in [(1,5),(2,0),(3,5)]]))
+    bad = work/"broken.mote"
+    bad.write_text(json.dumps(src))
+    root = work/"queue"
+    opts = ["--output",root,"--format","raw","--spp","4","--end","3"]
+
+    def failed(*flags):
+        p = subprocess.run([ROOT/"build/mote-render","sequence",bad,*opts,*flags],
+                           capture_output=True,text=True,timeout=20)
+        assert p.returncode == 2, p.stderr
+        lines = p.stdout.splitlines()
+        report = json.loads(lines[-1])
+        updates = [json.loads(line[6:]) for line in lines if line.startswith("queue ")]
+        assert report["state"] == "failed" and report["failed"] == 1
+        assert report["failures"][0]["frame"] == 2 and "lens" in report["error"].lower()
+        assert not (root/"frame-2").exists()
+        assert updates[0]["event"] == "verified" and updates[0]["eta_ms"] is None
+        return report, updates
+
+    # A persistent invalid lens must stop at the first error by default.
+    # The opt-in path still caps the size of the failure report.
+    invalid = copy.deepcopy(src)
+    invalid["animation"]["tracks"][-1]["keys"].pop()
+    cap = work/"capped.mote"
+    cap.write_text(json.dumps(invalid))
+    for stop,extra in [(1,[]),(32,["--keep-going"])]:
+        dest = work/f"stop-{stop}"
+        p = subprocess.run([ROOT/"build/mote-render","sequence",cap,"--output",dest,
+                            "--backend","cpu","--width","8","--height","8","--spp","1",*extra],
+                           capture_output=True,text=True,timeout=20)
+        assert p.returncode == 2, p.stderr
+        report = json.loads(p.stdout.splitlines()[-1])
+        assert report["failed"] == stop and report["attempts"] == stop+1
+        assert report["completed"] == 1 and report["remaining"] == report["count"]-stop-1
+        assert [item["frame"] for item in report["failures"]] == list(range(2,stop+2))
+        assert list(dest.glob("frame-*")) == [dest/"frame-1"]
+    result,events = failed("--retries","2","--keep-going")
+    assert result["rendered"] == 2 and result["attempts"] == 5 and result["remaining"] == 0
+    assert [e["attempt"] for e in events if e["event"]=="retrying"] == [2,3]
+    assert next(e["eta_ms"] for e in events if e["event"]=="published") is None
+    assert events[-1]["eta_ms"] == 0
+    files = [root/f"frame-{k}/frame.rgba" for k in (1,3)]
+    before = [f.stat().st_mtime_ns for f in files]
+    result,events = failed("--resume")
+    assert result["attempts"] == 1 and result["reused"] == 2 and result["rendered"] == 0
+    assert [f.stat().st_mtime_ns for f in files] == before
+    assert [e["frame"] for e in events if e["event"]=="rendering"] == [2]
+    command("sequence",bad,*opts,"--resume","--keep-going","--retries","1","--seed","23",fail=True)
+
+    def review(folder, name, page=1):
+        target = work/name
+        command("contact-sheet",folder,"--output",target,"--page",str(page))
+        data = (target/"contact.png").read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        return data
+    # Raw-only folders must use exactly the renderer's colour transfer and scaling.
+    sheets = []
+    for fmt in ("raw","images"):
+        target = work/f"film-{fmt}"
+        command("sequence",MOTION,"--output",target,"--spp","4","--format",fmt,
+                "--start","1","--end","3","--backend","cpu")
+        sheets.append(review(target,f"review-{fmt}"))
+    assert sheets[0] == sheets[1]
+    missing = review(root,"missing")
+    command("contact-sheet",root,"--output",work/"missing",fail=True)
+    for page in (0,2):
+        command("contact-sheet",root,"--output",work/"unused","--page",str(page),fail=True)
+    short = work/"short"
+    flags = ["sequence",MOTION,"--output",short,"--spp","4","--end","13","--format","all"]
+    partial = json.loads(command(*flags,"--limit","1").splitlines()[-1])
+    assert partial["state"]=="paused" and partial["eta_ms"] is None and partial["pages"]==2
+    pending = review(short,"pending",2)
+    stream = command(*flags,"--resume")
+    times = []
+    for line in stream.splitlines():
+        if not line.startswith("queue "):
+            continue
+        event=json.loads(line[6:])
+        if event["event"]=="published":
+            times.append(event["frame_ms"])
+            recent=times[1:][-5:]
+            if recent:
+                assert math.isclose(event["eta_ms"],sum(recent)/len(recent)*event["remaining"],rel_tol=1e-10)
+            else:
+                assert event["eta_ms"] is None
+    assert len(times)==12
+    complete = review(short,"last",2)
+    assert pending!=complete
+    # Recreate a hole ahead of verified later frames. Check against the original full page.
+    original = review(short,"original")
+    (short/"frame-5").rename(work/"kept")
+    assert review(short,"hole")!=original
+    link=short/"frame-5"
+    link.symlink_to(work/"kept",target_is_directory=True)
+    command("contact-sheet",short,"--output",work/"link",fail=True)
+    command(*flags,"--resume","--retries","1","--keep-going",fail=True)
+    assert link.is_symlink() and not (work/"link").exists()
+    link.unlink()
+    result = json.loads(command(*flags,"--resume","--limit","1").splitlines()[-1])
+    assert result["completed"] == 13 and result["reused"]==12 and result["attempts"]==1
+    assert review(short,"restored")==original
+    assert (short/"frame-5/frame.rgba").read_bytes()==(work/"kept/frame.rgba").read_bytes()
+    files[0].write_bytes(b"bad")
+    command("contact-sheet",root,"--output",work/"unused",fail=True)
+    assert not (work/"unused").exists()
+    assert review(short,"unchanged",2)==complete
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",bad,"--scene",MOTION],
+                          cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
+        try:
+            c = Client(proc)
+            c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},clientInfo=dict(name="queue",version="1")))
+            c.send("notifications/initialized",notify=True)
+            assert c.call("describe",section="contact_sheet")["contact_sheet"]["page"]["minimum"]==1
+            for wrong in [dict(keep_going=1),dict(retries=True),dict(retries=4)]:
+                c.call("sequence",scene="broken",plan=True,error=True,**wrong)
+            options = dict(scene="broken",spp=4,format="raw",end=3,keep_going=True,retries=2)
+            plan = c.call("sequence",plan=True,**options)
+            assert plan["keep_going"] and plan["retries"]==2
+            job = c.call("sequence",**options)["job"]
+            report = c.wait(job)
+            assert report["state"]=="failed" and report["attempts"]==5 and report["completed"]==2
+            assert report["failures"][0]["frame"]==2 and report["eta_ms"]==0
+            assert c.call("contact_sheet",job=job)==missing
+            c.call("contact_sheet",job=job,page=2,error=True)
+            c.call("contact_sheet",job=job,page=0,error=True)
+            c.call("resume",job=job,retries=-1,error=True)
+            c.call("resume",job=job,retries=0,keep_going=False)
+            status=c.wait(job)
+            assert status["reused"]==2 and status["attempts"]==1 and status["state"]=="failed"
+            assert c.read(job,"rgba",frame=3)==files[1].read_bytes()
+            job = c.call("sequence",scene="motion",spp=4,end=13,limit=2,format="all")["job"]
+            assert c.wait(job)["eta_ms"]>0 and c.call("contact_sheet",job=job,page=2)==pending
+            c.call("resume",job=job)
+            assert c.wait(job)["eta_ms"]==0 and c.call("contact_sheet",job=job,page=2)==complete
+        finally:
+            proc.stdin.close()
+            assert proc.wait(timeout=10)==0
+    print("Frame retries, estimates, verified holes, raw and PNG contact sheets and MCP replay PASS")

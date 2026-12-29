@@ -3,6 +3,81 @@ import AppKit
 // Only the isolated --gallery check can request these extra guide captures.
 // The reference films have already been saved for CLI and MCP comparison.
 extension AppChecks {
+    func checkFrameQueue() async throws {
+        let live = model.live
+        model.live = false
+        defer { model.live = live }
+        model.edit {
+            $0.scene["width"] = 320; $0.scene["height"] = 180
+            $0.options["spp"] = 64
+        }
+        let range = model.frameQueue
+        let url = folder.appendingPathComponent("Drift review")
+        model.showingRange = true
+        try await wait("Range controls") { app.window.attachedSheet != nil }
+        guard let window = app.window.attachedSheet else { throw AppError("Missing range sheet") }
+        range.start = "1"; range.end = "37"; range.stride = "3"
+        range.retries = 1; range.keepGoing = true
+        try require(range.count == 13 && range.pages == 2,"Frame pagination")
+        range.run(model,at:url,resume:false)
+        try await wait("Warm range") { range.done >= 2 || !range.busy }
+        try require(range.busy && range.record["eta_ms"] as? Double != nil,"Missing estimate")
+        range.stop(afterFrame:true)
+        try await wait("Pause") { !range.busy }
+        try require(range.canResume && range.failed == 0,"No partial range")
+        let partial = range.done
+        range.run(model,at:url,resume:true)
+        try await wait("Resume") { !range.busy }
+        try require(range.done == 13 && range.record["reused"] as? Int == partial &&
+                    range.record["retries"] as? Int == 1 && range.error == nil,"Unexpected resume")
+        try await Task.sleep(nanoseconds:450_000_000)
+        try await mark("RangeQueue \(window.windowNumber)")
+        range.review(1)
+        try await wait("Contact sheet") { !range.busy }
+        guard let png = range.sheet, let image = NSBitmapImageRep(data:png) else { throw AppError("Missing contact sheet") }
+        try require(image.pixelsWide == 1232 && image.pixelsHigh == 760,"Review page size")
+        try await Task.sleep(nanoseconds:450_000_000)
+        try await mark("ContactSheet \(window.windowNumber)")
+        range.review(2)
+        try await wait("Last page") { !range.busy }
+        try require(range.page == 2 && range.sheet != nil && range.sheet != png,"Missing last page")
+        range.back()
+        try await checkMissingFrame(range)
+        model.showingRange = false
+        try await wait("Dismiss contact sheet") { app.window.attachedSheet == nil }
+        print("Drift queue recovered \(partial) frames, 13 total, both review pages PASS")
+    }
+
+    private func checkMissingFrame(_ range:FrameQueue) async throws {
+        // Drift has a nonzero pupil. Only the second focus key is physically invalid.
+        model.edit { shot in
+            var animation = shot.animation!
+            let keys:[Record] = [["time":1,"value":5],["time":2,"value":0],["time":3,"value":5]]
+            animation["tracks"] = [["path":"/camera/focus","keys":keys] as Record]
+            shot.scene["animation"] = animation
+        }
+        defer { model.undo() }
+        range.end = "3"; range.stride = "1"
+        let url = folder.appendingPathComponent("Lens failure")
+        range.run(model,at:url,resume:false)
+        try await wait("Failed frame") { !range.busy }
+        try require(range.canResume && range.done == 2 && range.failed == 1 &&
+                    range.record["attempts"] as? Int == 4,"Unexpected retry count")
+        let reason = range.error
+        try require(reason?.contains("Frame 2") == true && reason?.contains("Invalid lens") == true,
+                    "Missing frame diagnosis")
+        range.review(1)
+        try await wait("Partial review") { !range.busy }
+        try require(range.sheet != nil && range.error == nil,"Partial review failed")
+        range.back()
+        try require(range.error == reason,"Review discarded the frame diagnosis")
+        range.run(model,at:url,resume:true)
+        try await wait("Retry missing") { !range.busy }
+        try require(range.record["reused"] as? Int == 2 && range.record["attempts"] as? Int == 2 &&
+                    range.error == reason,"Failed frame retry replaced a good frame")
+        print("Partial contact sheet, preserved diagnosis and retry PASS")
+    }
+
     func checkGuideScenes() async throws {
         let live = model.live, quality = model.quality
         defer { model.live = live; model.quality = quality }

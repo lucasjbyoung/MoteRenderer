@@ -1264,7 +1264,8 @@ def mcp():
             assert c.send("ping") == {}
             tools = {t["name"]:t for t in c.send("tools/list")["tools"]}
             available = (ROOT/"build/mote-render-usd").is_file() or (ROOT/"build/portable/Mote.app/Contents/MacOS/mote-render-usd").is_file()
-            assert len(tools) == 18+int("mote_materialx" in tools)
+            assert tools["mote_contact_sheet"]["inputSchema"]["properties"]["page"]==c.call("describe",section="contact_sheet")["contact_sheet"]["page"]
+            assert len(tools) == 19+int("mote_materialx" in tools)
             assert {"mote_export_scene","mote_export_file"} <= tools.keys()
             export = c.call("describe",section="export_scene")["export_scene"]
             expected = json.loads(command("schema"))["export_scene"]
@@ -1342,6 +1343,10 @@ def mcp():
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
+    if "--queue" in sys.argv:
+        import animation
+        animation.test(work,command)
+        sys.exit(0)
     if "--usdz" in sys.argv or "--usd" in sys.argv:
         import usdz
         usdz.exercise(work/"packages")

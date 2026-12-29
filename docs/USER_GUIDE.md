@@ -1,6 +1,6 @@
 # Mote User Guide
 
-29 December 2026 | Preview 35 | USDZ export edition
+29 December 2026 | Preview 36 | Animation queue edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -167,6 +167,28 @@ Check a few frames before committing a long sequence.
 
 > Pause finishes the current frame. To resume, choose the sequence folder itself and keep the scene, endpoints and settings unchanged. Completed frames remain available after cancellation.
 
+## Manage the render queue
+<!-- frame-queue | Motion | RangeQueue | Drift after a pause and restart. Ready includes the frames Mote verified and reused. -->
+
+Render a shot in stages and keep the frames that finished successfully.
+
+1. Open **Drift** and choose **File → Export → Render Range**. Try frames 1 to 37 with a step of 3. **Retries per frame** gives each frame up to three extra attempts. The default is zero.
+2. Choose **Render…** and a new folder. **Time left** starts after two new frames. Use **Pause After Frame** to stop safely, then **Continue** to finish. Click the folder name to reveal it in Finder.
+3. Turn on **Continue after errors** to skip failed frames. Use **Retry Missing Frames** to fill gaps. Mote stops after 32 failures or a verification error. Keep all saved frame files intact.
+
+> To return later, use **Resume…** in the same build with the original scene, range and settings. Choose the sequence folder containing sequence.json. Use a new folder if you change the shot.
+
+## Review a contact sheet
+<!-- contact-sheet | Motion | ContactSheet | Frames 1 to 34 of Drift at a step of 3. Frame 37 appears on the second page. -->
+
+Check motion, lighting and missing frames together without rendering the shot again.
+
+1. Pause a range or wait for it to finish. Choose **Contact Sheet**. Mote checks each saved frame on the page before showing its thumbnail. A gap reads **Not rendered**.
+2. Use the arrows to move through pages of up to 12 pictures. Check the frame numbers under the thumbnails. Choose **Save PNG…** to share the current page outside the sequence folder.
+3. Choose **Back** to return to the queue. Continue a paused render or retry missing frames. If verification fails, restore the original files or render to a new folder.
+
+> For an AI review, ask your agent to check **mote_status** for the sequence job, then call **mote_contact_sheet** with that job number and page 1. Ask it to list any missing frames.
+
 ## Compare and export
 <!-- export | Output | ForestCompare | The split in Sunbreak compares a bank of mist with a clear view between the trees. -->
 
@@ -324,9 +346,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 35 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 36 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 35**. If missing, enable it in **Customise**. Check for **Preview 35** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 36**. If missing, enable it in **Customise**. Check for **Preview 36** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -646,7 +668,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 35. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 36. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 
