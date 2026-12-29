@@ -113,38 +113,50 @@ def window(work):
         args.append("--region")
     elif "--launch-model" in sys.argv:
         args.append(work / "Galleria.glb")
-    with subprocess.Popen(args, env=env, cwd=work,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
-        timer = threading.Timer(210 if capture == "1" else 150, proc.kill)
-        timer.start()
-        try:
-            for line in proc.stdout:
-                log.append(line)
-                if line.startswith("WINDOW "):
-                    number = int(line.split()[1])
-                    print(f"Process to window {1000*(time.monotonic()-start):.2f} ms")
-                if line.startswith("CHECK ") and capture in ("1", line.split()[1]):
-                    out = root / "build/app-captures"
-                    out.mkdir(exist_ok=True)
-                    path = out / (line.split()[1] + ".png")
-                    target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets","Inspect","LakeSavePreset","LakePresets") else number
-                    # AppKit can assign a sheet its window number before WindowServer
-                    # exposes an image. Stay inside mark()'s 950 ms hold.
-                    for attempt in range(4):
-                        grab = subprocess.run(["screencapture", "-x", "-o", "-l", str(target), path],
-                                              capture_output=True)
-                        if grab.returncode == 0:
-                            break
-                        if attempt == 3:
-                            grab.check_returncode()
-                        time.sleep(.1)
-                if line.startswith(("Scrub ", "Slider ", "Full shot ", "Alembic ", "Mac scene drop", "External ", "USD ", "Repeat ", "Import time ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
-                    print(line.rstrip())
-            assert proc.wait(timeout=5) == 0, "".join(log[-20:])
-        finally:
-            timer.cancel()
-            if proc.poll() is None:
-                proc.kill()
+    if "--foreground" in sys.argv:
+        # Launch Services can give the isolated app a key window when a
+        # direct child of a background process cannot activate its Edit menu.
+        if capture:
+            raise ValueError("Use the direct test process for timed captures")
+        output, error = work/"stdout", work/"stderr"
+        subprocess.run(["/usr/bin/open","-n","-W","-a",bundle,"--stdout",output,"--stderr",error,
+                        "--env","MOTE_APP_CHECKS="+str(work),"--args",*args[1:]],check=True,timeout=210)
+        log = output.read_text().splitlines(keepends=True)
+        assert "Mote app PASS" in "".join(log), ("".join(log[-12:]), error.read_text()[-500:])
+        print("".join(log),end="")
+    else:
+        with subprocess.Popen(args, env=env, cwd=work,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
+            timer = threading.Timer(210 if capture == "1" else 150, proc.kill)
+            timer.start()
+            try:
+                for line in proc.stdout:
+                    log.append(line)
+                    if line.startswith("WINDOW "):
+                        number = int(line.split()[1])
+                        print(f"Process to window {1000*(time.monotonic()-start):.2f} ms")
+                    if line.startswith("CHECK ") and capture in ("1", line.split()[1]):
+                        out = root / "build/app-captures"
+                        out.mkdir(exist_ok=True)
+                        path = out / (line.split()[1] + ".png")
+                        target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets","Inspect","LakeSavePreset","LakePresets") else number
+                        # AppKit can assign a sheet its window number before WindowServer
+                        # exposes an image. Stay inside mark()'s 950 ms hold.
+                        for attempt in range(4):
+                            grab = subprocess.run(["screencapture", "-x", "-o", "-l", str(target), path],
+                                                  capture_output=True)
+                            if grab.returncode == 0:
+                                break
+                            if attempt == 3:
+                                grab.check_returncode()
+                            time.sleep(.1)
+                    if line.startswith(("Scrub ", "Slider ", "Full shot ", "Alembic ", "Mac scene drop", "External ", "USD ", "Repeat ", "Import time ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                        print(line.rstrip())
+                assert proc.wait(timeout=5) == 0, "".join(log[-20:])
+            finally:
+                timer.cancel()
+                if proc.poll() is None:
+                    proc.kill()
     text = "".join(log)
     if "--gallery" in sys.argv:
         assert "Mote app PASS" in text and "First drawable" in text
@@ -221,6 +233,7 @@ def window(work):
         assert "Print open, File menu, explicit export consent and moved PNGs PASS" in text
         assert "USD export strict preflight, edited frame and reopen PASS" in text
         assert "USD current subframe, full shot, approval reset and unchanged playhead PASS" in text
+        assert "USDZ single file, approval reset and relocated maps PASS" in text
         animated = work/"Motion copy/Scene.usdc"
         assert animated.read_bytes().startswith(b"PXR-USDC")
         expected = work/"Motion CLI"

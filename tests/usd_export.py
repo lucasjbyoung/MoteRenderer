@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import struct
+from zipfile import ZIP_STORED, ZipFile
 
 from mcp_client import Client
 
@@ -35,6 +37,25 @@ def film(folder, name, source):
     return tuple((dest / ("frame." + ext)).read_bytes() for ext in ("rgba","geom"))
 
 
+def package_files(path, maps=0):
+    # Independent ZIP reader, local offsets and CRCs. Do not unpack any paths.
+    with ZipFile(path) as archive, path.open("rb") as raw:
+        names = archive.namelist()
+        assert names[0]=="Scene.usdc" and len(names)==1+maps==len(set(names))
+        assert all(name.startswith("texture_") and name.endswith(".png") for name in names[1:])
+        assert archive.testzip() is None and path.stat().st_size<=128*1024**2
+        for entry in archive.infolist():
+            assert entry.compress_type==ZIP_STORED and not (entry.flag_bits & 1)
+            raw.seek(entry.header_offset+26)
+            name,extra = struct.unpack("<HH",raw.read(4))
+            start = entry.header_offset+30+name+extra
+            assert start%64==0
+            raw.seek(start)
+            assert raw.read(entry.file_size)==archive.read(entry)
+        assert archive.read(names[0]).startswith(b"PXR-USDC")
+        return {name:archive.read(name) for name in names}
+
+
 def roundtrip(folder, reader, model, kind):
     name = model.stem + "-" + kind
     target = folder / ("Export " + name)
@@ -46,7 +67,11 @@ def roundtrip(folder, reader, model, kind):
     target.rename(moved)
     stage = moved / plan["files"][0]
     assert stage.suffix == "."+kind
-    assert stage.read_bytes().startswith(b"PXR-USDC" if kind=="usdc" else b"#usda")
+    if kind=="usdz":
+        assert [stage]==list(moved.iterdir()) and plan["maps"]==0
+        assert package_files(stage)["Scene.usdc"]==(folder/("Moved "+model.stem+"-usdc")/"Scene.usdc").read_bytes()
+    else:
+        assert stage.read_bytes().startswith(b"PXR-USDC" if kind=="usdc" else b"#usda")
     subprocess.run([ROOT/"build/sdk/local/bin/usdchecker", stage], check=True, stdout=subprocess.PIPE)
     saved = invoke("snapshot", stage, program=reader)
     doc = json.loads(model.read_bytes())
@@ -74,13 +99,36 @@ def roundtrip(folder, reader, model, kind):
     print(f"{name} {elapsed:.2f} ms, {stage.stat().st_size} bytes, linear RGBA exact")
 
 
+def package_limits(folder,reader,base):
+    # One binary root leaves 511 map slots. Each index is distinct even
+    # when the RGB samples match. Exercise the last allowed member on disk.
+    for count in (511,512):
+        scene = dict(base)
+        scene["textures"] = [base["textures"][0]]*count
+        scene["materials"] = [dict(base["materials"][0],maps=dict(color=i,uv_set="UVMap")) for i in range(count)]
+        scene["instances"] = [dict(base["instances"][0],material=i) for i in range(count)]
+        source = folder/f"maps{count}.mote"
+        source.write_text(json.dumps(scene))
+        args = ("export-scene",source,"--format","usdz","--allow-lossy")
+        report = invoke(*args,program=reader)
+        assert report["maps"]==count and report["ready"]==(count==511)
+        output = folder/f"maps{count}"
+        invoke(*args,"--output",output,program=reader,fail=count>511)
+        if count==511:
+            single, = output.iterdir()
+            assert len(package_files(single,511))==512
+        else:
+            assert any("511" in reason for reason in report["blocked"]) and not output.exists()
+    print("USDZ member limit, alignment and rejected overflow PASS")
+
+
 def agent(folder,source):
     grid = folder / "grid.mote"
     value = json.loads(source.read_bytes())
     value["instances"] *= 100
     grid.write_text(json.dumps(value))
     with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",source,"--scene",grid,
-                           "--scene",folder/"mapped.mote"],
+                           "--scene",folder/"mapped.mote","--scene",folder/"maps511.mote"],
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=folder,text=True) as proc:
         try:
             c = Client(proc)
@@ -92,7 +140,7 @@ def agent(folder,source):
             schema = c.call("describe",section="export_scene")["export_scene"]
             expected = invoke("schema",program=CLI)["export_scene"]
             expected.update(invoke("schema",program=CLI)["usd_export_options"])
-            expected["format"].update(default="usda", enum=["usda","usdc","glb","gltf","obj","ply","stl"])
+            expected["format"].update(default="usda", enum=["usda","usdc","usdz","glb","gltf","obj","ply","stl"])
             assert schema == expected
             plan = c.call("export_scene",scene=source.stem)
             assert plan["dry_run"] and plan["ready"] and not plan["allow_lossy"]
@@ -142,6 +190,29 @@ def agent(folder,source):
                 assert page["next"] is None and page["name"] == name
                 (dest/name).write_bytes(base64.b64decode(page["base64"], validate=True))
             assert len(invoke("snapshot", dest/maps["files"][0])["textures"]) == 3
+            pkg = dict(scene="mapped",format="usdz")
+            assert not c.call("export_scene",**pkg)["ready"]
+            c.call("export_scene",**pkg,dry_run=False,error=True)
+            result = c.call("export_scene",**pkg,dry_run=False,allow_lossy=True)
+            assert result["files"]==["Scene.usdz"] and result["maps"]==3
+            c.call("export_file",export=result["export"],file=1,error=True)
+            page = c.call("export_file",export=result["export"],file=0)
+            assert page["next"] is None and page["size"]==result["bytes"]
+            path = folder/"agent.usdz"
+            path.write_bytes(base64.b64decode(page["base64"],validate=True))
+            assert package_files(path,3)==package_files(folder/"Relocated print.usdz",3)
+            large = c.call("export_scene",scene="maps511",format="usdz",allow_lossy=True,dry_run=False)
+            data = bytearray()
+            while True:
+                part = c.call("export_file",export=large["export"],file=0,offset=len(data))
+                assert part["name"]=="Scene.usdz" and part["offset"]==len(data)
+                data.extend(base64.b64decode(part["base64"],validate=True))
+                if part["next"] is None:
+                    break
+                assert part["next"]==len(data)
+            assert len(data)==large["bytes"] and part["offset"]>0
+            path.write_bytes(data)
+            assert package_files(path,511)==package_files(folder/"maps511/Scene.usdz",511)
             print("MCP export discovery, defaults, revision, paged layer and mapped retrieval PASS")
         finally:
             proc.stdin.close()
@@ -160,7 +231,7 @@ def test(folder, reader):
     # Preserve both through the equivalent 50 mm camera and compare depth exactly.
     clay = folder/"clay.mote"
     clay.write_text(json.dumps(invoke("snapshot",ROOT/"fixtures/studio.usda",program=reader)))
-    for kind in ("usda","usdc"):
+    for kind in ("usda","usdc","usdz"):
         for model in (STUDIO,clay,mirror):
             roundtrip(folder,reader,model,kind)
     for flags in (["--format","usd"], ["--format","usdc","--format","usda"],
@@ -205,9 +276,40 @@ def test(folder, reader):
     for x,y in zip(before["textures"],after["textures"]):
         delta = max(abs(a-b) for a,b in zip(sum(x["tiles"][0]["pixels"],[]),sum(y["tiles"][0]["pixels"],[])))
         assert delta <= .5/255+1e-7, delta
+    args = ("export-scene",source,"--format","usdz")
+    preflight = invoke(*args,program=reader)
+    assert not preflight["ready"] and preflight["maps"]==3 and preflight["files"]==["Scene.usdz"]
+    packed = folder/"packed"
+    invoke(*args,"--output",packed,program=reader,fail=True)
+    assert not packed.exists()
+    result = invoke(*args,"--output",packed,"--allow-lossy",program=reader)
+    assert result["ready"] and result["files"]==preflight["files"] and result["losses"]==plan["losses"]
+    package, = packed.iterdir()
+    moved = package.rename(folder/"Relocated print.usdz")
+    members = package_files(moved,3)
+    for image in plan["files"][1:]:
+        assert members[image]==(dest/image).read_bytes()
+    subprocess.run([ROOT/"build/sdk/local/bin/usdchecker",moved],check=True,stdout=subprocess.PIPE)
     (dest/plan["files"][1]).unlink()
     invoke("snapshot",stage,program=reader,fail=True)
-    assert not list(folder.glob(".mote-usd-*"))
+    assert invoke("snapshot",moved,program=reader)==after
+    # A single package must also preserve animation and maps together.
+    # Key the untextured accent and compare to the independent loose files.
+    moving = folder/"colours.mote"
+    accent = before["materials"][1]["color"]
+    keys = [dict(time=1,value=accent),dict(time=25,value=[.9,.2,.5])]
+    clip = dict(start=1,end=25,tracks=[dict(path="/materials/1/color",keys=keys)])
+    moving.write_text(json.dumps(dict(before,animation=clip)))
+    for fmt in ("usdc","usdz"):
+        result = invoke("export-scene",moving,"--animated","--allow-lossy","--format",fmt,
+                        "--output",folder/("colours-"+fmt),program=reader)
+        assert result["animation"]["keys"]==2 and result["maps"]==3 and result["losses"]
+    moving.unlink()
+    path = folder/"colours-usdz/Scene.usdz"
+    assert package_files(path,3)=={file.name:file.read_bytes() for file in (folder/"colours-usdc").iterdir()}
+    assert invoke("snapshot",path,program=reader)==after
+    package_limits(folder,reader,before)
+    assert not list(folder.glob(".mote-export-*"))
     print("Pose, shared placements, loss consent, no clobber, moved PNGs and missing maps PASS")
 
 
@@ -215,7 +317,7 @@ def independent(folder):
     """Read the displaced copy via the isolated stock Blender exchange path."""
     expected = json.loads(STUDIO.read_bytes())
     copies = []
-    for suffix in ("usda", "usdc"):
+    for suffix in ("usda", "usdc", "usdz"):
         stage = folder / ("Moved mirror-" + suffix) / ("Scene." + suffix)
         imported = invoke("import-scene", stage, "--report", program=CLI)
         report = imported["report"]
@@ -228,8 +330,8 @@ def independent(folder):
                 (light[key], value) for key, value in expected["light"].items()]:
             assert len(a) == len(b) and max(abs(x-y) for x,y in zip(a,b)) < 2e-6
         copies.append(imported["snapshot"])
-    assert copies[0] == copies[1]
-    print("Blender", report["blender"], "placement count, camera eye, area light and both encodings PASS")
+    assert copies[0] == copies[1] == copies[2]
+    print("Blender", report["blender"], "placement count, camera eye, area light and all three encodings PASS")
 
 
 if __name__ == "__main__":

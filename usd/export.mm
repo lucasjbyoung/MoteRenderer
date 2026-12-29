@@ -1,6 +1,7 @@
 // One evaluated frame or a sparse, time-sampled shot. This target alone depends on the upstream USD SDK.
 #import <Foundation/Foundation.h>
 #include <pxr/usd/sdf/layer.h>
+#include <pxr/usd/sdf/zipFile.h>
 #include "../src/scene_export.h"
 #include <filesystem>
 #include <fstream>
@@ -322,6 +323,29 @@ struct Writer {
         }
         text<<"    }\n";
     }
+    void package(const fs::path &root) const {
+        // Only add files emitted by this writer. No asset search or recursive folder scan.
+        auto dir=root.parent_path();
+        std::vector<string> members{"Scene.usdc"};
+        for (auto id:images) members.push_back(imageName(id));
+        size_t remaining=layerLimit;
+        for (const auto &name:members) {
+            auto size=fs::file_size(dir/name);
+            check(size && size<=remaining,"USDZ payload exceeds 128 MiB");
+            remaining-=size;
+        }
+        auto zip=pxr::SdfZipFileWriter::CreateNew(root.string());
+        check(bool(zip),"Cannot create USDZ package");
+        for (const auto &name:members) {
+            if (zip.AddFile((dir/name).string(),name)!=name) {
+                zip.Discard();
+                throw std::runtime_error("Cannot add USDZ member");
+            }
+        }
+        check(zip.Save() && fs::file_size(root)<=layerLimit,"USDZ write failed or exceeds 128 MiB");
+        // Replay the package with no loose fallback files before publishing it.
+        for (const auto &name:members) check(fs::remove(dir/name),"Cannot clear staged USDZ files");
+    }
     void publish(const fs::path &folder,const string &file) {
         text<<"#usda 1.0\n(\n    defaultPrim = \"Mote\"\n    metersPerUnit = 1\n"
             <<"    upAxis = \"Y\"\n    renderSettingsPrimPath = \"/Mote/Render\"\n";
@@ -359,7 +383,10 @@ struct Writer {
         delivery::stage(folder,[&](const fs::path &temp) {
             auto root=fs::path(temp)/file;
             for (auto id:images) texture(id,temp);
-            check(layer->Export(root.string()) && fs::file_size(root)<=layerLimit,"USD layer failed or exceeds 128 MiB");
+            bool packed=root.extension()==".usdz";
+            auto stage=packed ? temp/"Scene.usdc" : root;
+            check(layer->Export(stage.string()) && fs::file_size(stage)<=layerLimit,"USD layer failed or exceeds 128 MiB");
+            if (packed) package(root);
             auto verify=[&](const Snapshot &replay) {
                 check(replay.geometry.instances.size()==visible && replay.lights.size()==s.lights.size() &&
                   replay.settings.width==s.settings.width && replay.settings.height==s.settings.height,
@@ -383,7 +410,8 @@ int exportStage(delivery::Request &request,const char *path) {
     const auto &folder=request.folder;
     auto &frame=request.frame;
     bool allow=request.allow;
-    check(format=="usda" || format=="usdc","Choose usda or usdc");
+    bool packed=format=="usdz";
+    check(format=="usda" || format=="usdc" || packed,"Choose usda, usdc or usdz");
     auto doc=request.read(path);
     std::unique_ptr<shot::Clip> clip;
     if (request.animated) {
@@ -394,10 +422,14 @@ int exportStage(delivery::Request &request,const char *path) {
     using delivery::strings;
     Writer writer(scene,clip.get());
     if (frame) writer.notes.insert("Only the selected pose is exported. Animation and shutter samples are excluded.");
+    if (packed) {
+        if (writer.images.size()>511) writer.blocked.insert("USDZ supports one layer and up to 511 PNG maps.");
+        writer.notes.insert("One USDC layer and its PNG maps. The 128 MiB package limit is checked on export.");
+    }
     bool ok=writer.blocked.empty() && (allow || writer.losses.empty());
     string root="Scene."+format;
     auto files=[NSMutableArray arrayWithObject:[NSString stringWithUTF8String:root.c_str()]];
-    for (auto id:writer.images) [files addObject:[NSString stringWithUTF8String:Writer::imageName(id).c_str()]];
+    if (!packed) for (auto id:writer.images) [files addObject:[NSString stringWithUTF8String:Writer::imageName(id).c_str()]];
     if (!folder.empty()) {
         check(ok,"Export blocked. Run without --output for the preflight report.");
         writer.publish(folder,root);
@@ -406,7 +438,7 @@ int exportStage(delivery::Request &request,const char *path) {
         @"dry_run":@(folder.empty()),@"allow_lossy":@(allow),@"ready":@(ok),
         @"width":@(scene.settings.width),@"height":@(scene.settings.height),
         @"instances":@(writer.visible),@"meshes":@(writer.meshes.size()),@"materials":@(writer.materials.size()),
-        @"lights":@(scene.lights.size()),@"files":files,@"time":frame ?: NSNull.null,
+        @"lights":@(scene.lights.size()),@"maps":@(writer.images.size()),@"files":files,@"time":frame ?: NSNull.null,
         @"animated":@(request.animated),@"animation":clip ? @{
             @"start":@(clip->start),@"end":@(clip->end),@"fps":clip->rate,@"step":@(clip->step),
             @"tracks":@(clip->tracks.size()),@"keys":@(writer.keyCount),@"vectors":@(writer.vectorCount)

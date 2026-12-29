@@ -17,7 +17,7 @@ SITE = 'https://moterenderer.com/guide/'
 # Original large Metal renders and real application windows have distinct sources.
 RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
 SHOTS = {'Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
-         'Drift','LakeProgress','ForestCompare','USDExport','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
+         'Drift','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
 def chapter_fields(tag):

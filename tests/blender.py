@@ -334,7 +334,7 @@ elif MODE == "usd-playback":
     # Inspect evaluated world coordinates rather than the imported action
     # curves. The importer can drive motion through a cache or a parent.
     samples = {}
-    for source in sorted(OUT.glob("*.usd[ac]")):
+    for source in sorted(OUT.glob("*.usd[acz]")):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         assert 'FINISHED' in bpy.ops.wm.usd_import(filepath=str(source),import_textures_mode='IMPORT_NONE')
         current = bpy.context.scene

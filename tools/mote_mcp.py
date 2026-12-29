@@ -106,7 +106,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                          "offset": integer(0, 2**31-1)}, ["job", "format"]),
     }
     dry = {"type":"boolean", "default":False}
-    specs["mote_export_scene"] = ("Preflight GLB, glTF, OBJ/MTL, PLY, STL or optional USD from a frozen revision. USD supports a frame or the animated shot. "
+    specs["mote_export_scene"] = ("Preflight GLB, glTF, OBJ/MTL, PLY, STL or optional USD from a frozen revision. Choose USDA, USDC or a single USDZ package for one frame or the full shot. "
         "Defaults to strict dry_run. Set dry_run false to receive export_ms and stage files for mote_export_file. "
         "Only accept listed losses after user approval. No client filesystem paths.",
         {**source, **schema["export_scene"]}, ["scene"])

@@ -68,3 +68,48 @@ with tempfile.TemporaryDirectory(dir=ROOT/"build") as name:
     print("CPU vs Metal RGB relative L2 %.9g, ID record differences %d, exact Metal replay" %
           (error, mismatches))
     assert math.isfinite(error) and not mismatches
+
+
+def benchmark_print(work):
+    """Compare the same PNG conversion in loose and packaged binary scenes."""
+    from shutil import rmtree
+    original = runpy.run_path(str(ROOT/"fixtures/print_tile.py"))["generate"](work)
+    frozen = work/"Print.mote"
+    frozen.write_bytes(capture(original)[0])
+    cases = ["usdc","usdz"]
+    times = {kind: [] for kind in cases}
+    peak = dict.fromkeys(cases,0)
+    for trial in range(6):
+        for kind in cases[::(-1 if trial%2 else 1)]:
+            folder = work/f"{kind}-{trial}"
+            start = time.perf_counter()
+            cmd = ["/usr/bin/time","-l",args.reader.resolve(),"export-scene",frozen,
+                   "--format",kind,"--allow-lossy","--output",folder]
+            proc = subprocess.run(cmd,env=env,check=True,capture_output=True,timeout=60)
+            times[kind].append((time.perf_counter()-start)*1000)
+            rss = int(re.search(rb"(\d+)\s+maximum resident set size",proc.stderr)[1])
+            peak[kind] = max(peak[kind],rss/1048576)
+            result = json.loads(proc.stdout)
+            assert result["ready"] and result["losses"] and result["maps"]==3
+            assert len(list(folder.iterdir()))==len(result["files"])==(1 if kind=="usdz" else 4)
+    # Move the package alone, then delete the sources, all loose maps and the master.
+    package = (work/"usdz-5/Scene.usdz").rename(work.parent/"Moved Print.usdz")
+    loose = capture(work/"usdc-5/Scene.usdc")[0]
+    rmtree(work)
+    moved = capture(package)[0]
+    assert moved==loose
+    films = []
+    for kind,data in zip(cases,[loose,moved],strict=True):
+        print("Print",kind,"first %.2f ms, next five median %.2f ms, peak %.1f MiB" %
+              (times[kind][0],median(times[kind][1:]),peak[kind]))
+        path = package.parent/(kind+".mote")
+        path.write_bytes(data)
+        films.append(render(path,"metal",package.parent/kind))
+    assert films[0]==films[1]
+    print("Moved Print",package.stat().st_size,"bytes, exact loose and packaged snapshots, Metal RGBA and geometry PASS")
+
+
+with tempfile.TemporaryDirectory(dir=ROOT/"build") as name:
+    scratch = Path(name)/"inputs"
+    scratch.mkdir()
+    benchmark_print(scratch)

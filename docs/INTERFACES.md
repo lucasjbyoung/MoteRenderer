@@ -10,9 +10,9 @@ Drag an animated shot for a 2 spp preview, up to 480 pixels on the long edge. It
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 34** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 35** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 34 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 34** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 35 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 35** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -275,7 +275,7 @@ python3 tools/mcp_config.py json --scene build/mesh-examples/Spiral.stl
 
 ### Native Alembic
 
-With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 34 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
+With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 35 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
 
 ```sh
 build/mote-render import-abc Sail.abc --report
@@ -284,7 +284,7 @@ build/mote-render render build/sail.mote --backend metal --spp 32 --output build
 python3 tools/mote_mcp.py --scene Sail.abc
 ```
 
-In Preview 34, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
+In Preview 35, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
 
 `build/mote-render import-abc Sail.abc --mode animation --seconds 0.5 --fps 24 > build/gust.mote`
 
@@ -931,6 +931,7 @@ build/mote-render-usd snapshot build/copy-usdc/Scene.usdc >build/reloaded.mote
 build/mote-render-usd export-scene fixtures/motion.mote --time 2.5
 build/mote-render-usd export-scene fixtures/motion.mote --animated --format usdc
 build/mote-render-usd export-scene fixtures/motion.mote --animated --format usdc --output build/shot-usdc
+build/mote-render-usd export-scene fixtures/motion.mote --animated --format usdz --output build/packed-shot
 python3 tools/mote_mcp.py --scene fixtures/studio.mote
 ```
 
@@ -941,7 +942,9 @@ With either helper available, call `mote_describe` with `{"section":"export_scen
 3. Repeat with the same scene, revision and options plus `"dry_run":false`. On success the result adds a numeric `export` ID and total `bytes`. The client cannot choose a server destination.
 4. For each index in `files`, call `mote_export_file`. For the first file of export 1 use `{"export":1,"file":0,"offset":0}`. Decode `base64`, append bytes and pass `next` as the next byte offset until null. Check `size`, preserve each `name` in a new client folder and move the entire folder together. Each page carries at most 48 KiB before encoding. Session storage expires at shutdown and is capped at 32 exports and 256 MiB in aggregate.
 
-**Full shot.** In Preview 34 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
+**One package.** For [USDZ](USD.md#usdz-export) pass `{"scene":"studio","format":"usdz"}` to `mote_export_scene`. The plan lists only `Scene.usdz` in `files`. The `maps` count describes the embedded PNGs. Review losses before requesting `dry_run: false`. Fetch file 0 until `next` is null. Keep the bytes in order, including the final page. A revision remains frozen even if you later edit the source. With no USD helper the server omits all three USD formats.
+
+**Full shot.** In Preview 35 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
 
 With a USD helper, `mote_describe` and tool discovery expose the boolean `animated` (default false). Start the server with `--scene fixtures/motion.mote`. Try `{"scene":"motion","format":"usdc","animated":true}` and check `animation.start`, `end`, `step`, the `fps` numerator and denominator, `tracks`, `keys` and `vectors`. A full shot has `time: null`. The `time` override and `animated: true` are exclusive. A single-frame USD report has `animation: null`. Keep the same revision and use the retrieval steps above. [Supported tracks and limits](USD.md#animated-scene-export) apply at preflight and delivery.
 

@@ -9,7 +9,7 @@ final class SceneExport: ObservableObject, Identifiable {
         var formats: [String] {
             switch self {
             case .gltf: return ["glb","gltf"]
-            case .usd: return ["usda","usdc"]
+            case .usd: return ["usda","usdc","usdz"]
             case .obj: return ["obj"]
             case .mesh: return ["ply","stl"]
             }
@@ -183,6 +183,9 @@ struct SceneExportSheet: View {
                 let mapsText = maps == 0 ? "" : " · \(maps) PNG maps"
                 return "Frames \(start)–\(end) · \(rate) fps" + mapsText
             }
+            if session.format == "usdz" {
+                return maps == 0 ? "Self-contained" : "\(maps) embedded PNG " + (maps == 1 ? "map" : "maps")
+            }
             return "\(maps) PNG maps"
         }
     }
@@ -222,6 +225,7 @@ struct SceneExportSheet: View {
                         } else {
                             Text("USDA · Text").tag("usda")
                             Text("USDC · Binary").tag("usdc")
+                            Text("USDZ · Package").tag("usdz")
                         }
                     }.pickerStyle(.segmented).labelsHidden().disabled(session.busy)
                 }

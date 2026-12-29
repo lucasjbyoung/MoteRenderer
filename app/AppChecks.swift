@@ -1394,6 +1394,33 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try require(maps.count == 3 && (copy["textures"] as? [Record])?.count == 3,"Moved Print maps")
         print("Print open, File menu, explicit export consent and moved PNGs PASS")
     }
+    func packagedPrint() async throws {
+        try await wait("dismiss Print export") { app.window.attachedSheet == nil }
+        let revision = model.shot.revision
+        model.exportUSD()
+        guard let session = model.stageExport else { throw AppError("Missing package sheet") }
+        try await wait("Print package") { !session.busy && app.window.attachedSheet?.isVisible == true }
+        session.allowLossy = true
+        session.select("usdz",in:model)
+        try await wait("USDZ preflight") { !session.busy }
+        try require(!session.ready && !session.allowLossy && session.report?["maps"] as? Int == 3 &&
+                    session.report?["files"] as? [String] == ["Scene.usdz"],session.issue ?? "Package approval reset")
+        try await settle()
+        try await mark("USDPackage")
+        session.allowLossy = true
+        let dir = folder.appendingPathComponent("Print package")
+        session.run(in:model,to:dir)
+        try await wait("USDZ export") { !session.busy }
+        try require(model.lastExport == dir && model.shot.revision == revision && !model.modified,
+                    session.issue ?? "Package changed the master")
+        let files = try FileManager.default.contentsOfDirectory(atPath:dir.path)
+        let moved = folder.appendingPathComponent("Moved Print.usdz")
+        try FileManager.default.moveItem(at:dir.appendingPathComponent("Scene.usdz"),to:moved)
+        let copy = try Workspace.read(moved)
+        try MREngine.validate(copy)
+        try require(files == ["Scene.usdz"] && (copy["textures"] as? [Record])?.count == 3,"Missing packaged maps")
+        print("USDZ single file, approval reset and relocated maps PASS")
+    }
     func modelRoundTrip() async throws {
         let original = try await finished("Print")
         guard let menu = NSApp.mainMenu?.item(withTitle:"File")?.submenu?.item(withTitle:"Export")?.submenu else { throw AppError("Missing File menu") }
@@ -1502,7 +1529,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             shot.scene["height"] = 360
         }
         let revision = model.shot.revision
-        for ext in ["usda","usdc"] {
+        for ext in ["usda","usdc","usdz"] {
             model.exportUSD()
             guard let session = model.stageExport else { throw AppError("Missing USD export sheet") }
             try await wait("USD preflight") { !session.busy && app.window.attachedSheet?.isVisible == true }
@@ -1664,6 +1691,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                                 "Expected an AppKit document event")
                 }
                 try await checkPrint()
+                if CommandLine.arguments.contains("--usd-export") { try await packagedPrint() }
                 print("Mote app PASS")
                 fflush(stdout)
                 NSApp.terminate(nil)

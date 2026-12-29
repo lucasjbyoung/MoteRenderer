@@ -359,11 +359,11 @@ inline NSDictionary *controls() {
         NSMutableDictionary *result=[@{@"version":@1,@"render":render,@"snapshot":schema,@"max_pixels":@33554432,@"max_scene_bytes":@(snapshotBytes)} mutableCopy];
         result[@"usd_export_options"]=@{
             @"animated":@{@"type":@"boolean",@"default":@NO,
-                @"description":@"Write the whole shot with time samples. USDA and USDC only. Omit time."}};
-        result[@"usd_export_formats"]=@[@"usda",@"usdc"];
+                @"description":@"Write the whole shot with time samples. USDA, USDC and USDZ only. Omit time."}};
+        result[@"usd_export_formats"]=@[@"usda",@"usdc",@"usdz"];
         result[@"export_scene"]=@{
             @"format":@{@"type":@"string",@"enum":@[@"glb",@"gltf",@"obj",@"ply",@"stl"],@"default":@"glb",
-                        @"description":@"GLB, glTF, OBJ with MTL, binary PLY or STL. USDA and USDC require a USD helper."},
+                        @"description":@"GLB, glTF, OBJ with MTL, binary PLY or STL. USDA, USDC and USDZ require a USD helper."},
             @"units":@{@"type":@"string",@"enum":@[@"m",@"cm",@"mm",@"in",@"ft"],
                        @"description":@"PLY and STL only. Default metres for PLY, millimetres for STL."},
             @"up_axis":@{@"type":@"string",@"enum":@[@"y",@"z"],

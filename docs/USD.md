@@ -19,7 +19,7 @@ The [fixture generator](../fixtures/mosaic.py) uses the headless SDK's `usdcat` 
 - One stored archive, up to 128 MiB. Start with a USD root layer. Include at most 512 regular entries, up to 64 USD layers, 64-byte member data alignment and matching names, offsets, sizes and checksums. No nested packages, ZIP64, compression, descriptors, encrypted entries or archive comments.
 - Include every relative sublayer, reference, payload and supported asset inside the package, even for inactive choices. Use matching case and forward slashes. Clips, expression variables, URI schemes, external lookups and ambiguous names are outside this subset. A sibling texture cannot repair a broken package.
 - Include opaque 8-bit RGB PNG or JPEG surface maps up to 32 MiB each and 4,194,304 decoded texels total across distinct path, role and wrap combinations. Colour, normal and roughness maps are covered. Exclude alpha cutouts, UDIM patterns, HDR and textured domes. The [reader design](DESIGN.md#packaged-usd-input) covers the trust boundary.
-- Save a `.mote` to keep the evaluated scene and its decoded maps independently. [Export USD Scene](#static-scene-export) produces loose files. It cannot write USDZ.
+- Save a `.mote` to keep the evaluated scene and its decoded maps independently. Choose [USDZ export](#usdz-export) to keep the stage and its maps in one file or [loose layers](#static-scene-export) to edit the PNGs separately.
 
 ## Portable stage reader
 
@@ -60,6 +60,14 @@ python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export
 ```
 
 The [regression](../tests/usd_export.py) also requires the headless SDK's `usdchecker`, development CLI and Metal. Only the optional `--blender` check requires Blender. [Results](RESULTS.md#static-usd-scene-export) distinguish strict pixel tests from independent geometry inspection. See [commands and MCP](INTERFACES.md#usd-scene-export).
+
+## USDZ export
+
+In Preview 35, choose **USDZ · Package** in **File → Export → USD Scene**. Move the resulting **Scene.usdz** on its own. The app, CLI and MCP use the same material conversion, [animation restrictions](#animated-scene-export) and explicit loss approval as a loose layer. The current frame is the default. **Full shot** stores time samples. Reopening in Mote reads a static pose. Use an animation-aware viewer to play the shot.
+
+The [OpenUSD package specification](https://openusd.org/release/spec_usdz.html) defines the layout. The [Sdf writer](https://openusd.org/release/api/class_sdf_zip_file_writer.html) stores an uncompressed, 64-byte aligned `Scene.usdc` first. The only other members are generated PNG maps with relative names. Mote applies its own [reader limits](#usdz-import-work), including 511 maps for one layer, 1,048,576 texture pixels total and 128 MiB for the complete archive. Preflight counts maps and pixels. Actual size is checked during writing, including the ZIP directory. Output stays in a temporary folder until the package alone passes normal dependency checks and translation. A failed write leaves an existing destination untouched.
+
+Run `python3 bench/usdz.py` to compare the loose and packaged Print exports after deleting all inputs in the temporary test directory. Repeat with `--reader` and the extracted helper. The [package tests](../tests/usd_export.py) compare USDC and PNG member bytes, offsets, CRCs, moved-stage snapshots and linear renders. ZIP timestamps may vary. The [animation benchmark](../bench/usd_animation.py) evaluates samples through the separate viewer SDK. These checks cover Mote’s interchange subset. Quick Look and AR playback are untested. See the [measurements](RESULTS.md#usdz-export).
 
 ## Animated scene export
 

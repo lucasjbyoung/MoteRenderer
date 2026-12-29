@@ -85,8 +85,8 @@ Defaults: metal, 32 spp, seed 42, images. Resolution overrides preserve the auth
 mote-render export-scene SHOT.mote [--format glb|gltf|obj|ply|stl] [--time FRAME]
     [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
     PLY and STL only: [--units m|cm|mm|in|ft] [--up-axis y|z]
-Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc|glb|gltf|obj|ply|stl] [--time FRAME | --animated]
-    --animated writes all supported shot keys to USDA or USDC.
+Optional USD build: mote-render-usd export-scene SHOT.mote [--format usda|usdc|usdz|glb|gltf|obj|ply|stl] [--time FRAME | --animated]
+    --animated writes supported shot keys to USDA, USDC or one USDZ package.
     [--allow-lossy] [--output NEW_DIRECTORY]. Omit --output for a dry run.
 Optional USD build: mote-render-usd snapshot STAGE.usd (write snapshot v1 JSON to stdout))";
 
@@ -352,7 +352,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         };
 #ifdef MOTE_USD
         delivery::Request request(argc,argv,"usda");
-        if (request.format=="usda" || request.format=="usdc") return finish(request,exportStage(request,argv[2]));
+        if (request.format=="usda" || request.format=="usdc" || request.format=="usdz") return finish(request,exportStage(request,argv[2]));
 #else
         delivery::Request request(argc,argv,"glb");
 #endif

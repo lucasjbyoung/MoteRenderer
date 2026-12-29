@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from usd_export import ROOT, USD, STUDIO, CLI, invoke, film, Client
+from usd_export import ROOT, USD, STUDIO, CLI, invoke, film, Client, package_files
 
 MOTION = ROOT/"fixtures/motion.mote"
 PENNANT = ROOT/"fixtures/pennant.mote"
@@ -73,7 +73,7 @@ def test(folder, reader):
     points = export(ROOT/"fixtures/particles.mote","--animated")
     assert any("Particle" in s for s in points["blocked"])
     for model in (MOTION,PENNANT,source):
-        for ext in ("usda","usdc"):
+        for ext in ("usda","usdc","usdz"):
             tag = model.stem+"-"+ext
             dest = folder/tag
             start = time.monotonic()
@@ -86,6 +86,8 @@ def test(folder, reader):
             export(model,"--animated","--format",ext,"--output",moved,fail=True)
             assert path.read_bytes()==before
             subprocess.run([ROOT/"build/sdk/local/bin/usdchecker",path],check=True,stdout=subprocess.PIPE)
+            if ext=="usdz":
+                assert package_files(path)["Scene.usdc"]==(folder/("Moved "+model.stem+"-usdc")/"Scene.usdc").read_bytes()
             if ext=="usda":
                 text = before.decode()
                 assert "timeSamples" in text and "startTimeCode" in text and "endTimeCode" in text
@@ -119,8 +121,9 @@ def test(folder, reader):
     key = collapsed["animation"]["tracks"][0]["keys"][1]
     key["value"] = [[0,0,0]]*4
     bad.write_text(json.dumps(collapsed))
-    export(bad,"--animated","--output",out,fail=True)
-    assert not out.exists() and not list(folder.glob(".mote-export-*"))
+    for fmt in ("usda","usdz"):
+        export(bad,"--animated","--format",fmt,"--output",out,fail=True)
+        assert not out.exists() and not list(folder.glob(".mote-export-*"))
     print("Time codes, animation preflight, sparse keys, default pose, relocation and no clobber PASS")
 
 
@@ -177,6 +180,21 @@ def agent(folder,reader=USD):
             expected = folder/"direct"
             invoke("export-scene",source,"--animated","--output",expected,program=reader)
             assert data==(expected/"Scene.usda").read_bytes()
+            packed = c.call("export_scene",**args,format="usdz",revision=rev,dry_run=False)
+            assert packed["revision"]==rev and packed["files"]==["Scene.usdz"]
+            content = bytearray()
+            while True:
+                page = c.call("export_file",export=packed["export"],file=0,offset=len(content))
+                content.extend(base64.b64decode(page["base64"],validate=True))
+                if page["next"] is None:
+                    break
+                assert page["next"]==len(content)
+            assert len(content)==packed["bytes"]
+            path = folder/"MCP shot.usdz"
+            path.write_bytes(content)
+            direct = folder/"binary"
+            invoke("export-scene",source,"--animated","--format","usdc","--output",direct,program=reader)
+            assert package_files(path)["Scene.usdc"]==(direct/"Scene.usdc").read_bytes()
             print("MCP animated discovery, immutable revision, paging and exact CLI replay PASS",pages,len(data))
         finally:
             proc.stdin.close()
@@ -188,7 +206,7 @@ def playback(folder):
     host = os.environ.get("BLENDER","/Applications/Blender.app/Contents/MacOS/Blender")
     work = folder/"player"
     work.mkdir()
-    for ext in ("usda","usdc"):
+    for ext in ("usda","usdc","usdz"):
         for model in (MOTION,PENNANT):
             path = folder/("Moved "+model.stem+"-"+ext)/("Scene."+ext)
             shutil.copyfile(path,work/(model.stem+"."+ext))
@@ -200,7 +218,7 @@ def playback(folder):
     data = json.loads((work/"playback.json").read_bytes())
     for model in (MOTION,PENNANT):
         result = data[model.stem+".usda"]
-        assert result==data[model.stem+".usdc"]
+        assert result==data[model.stem+".usdc"]==data[model.stem+".usdz"]
         assert len(result["times"])==(7 if model==MOTION else 5)
         worst = 0
         for t,actual in zip(result["times"],result["poses"],strict=True):

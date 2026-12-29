@@ -1271,7 +1271,7 @@ def mcp():
             assert expected["format"]["enum"] == ["glb","gltf","obj","ply","stl"] and expected["format"]["default"] == "glb"
             if available:
                 expected.update(json.loads(command("schema"))["usd_export_options"])
-                expected["format"].update(default="usda", enum=["usda","usdc","glb","gltf","obj","ply","stl"])
+                expected["format"].update(default="usda", enum=["usda","usdc","usdz","glb","gltf","obj","ply","stl"])
             assert export == expected
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)

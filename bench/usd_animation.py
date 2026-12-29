@@ -155,7 +155,7 @@ def limit_case(tmp,reader):
     del doc
     times = (1,50.125,128.5,255.75,256)
     refs = [invoke("evaluate",source,"--time",str(t),program=CLI) for t in times]
-    for kind in ("usda","usdc"):
+    for kind in ("usda","usdc","usdz"):
         dest = tmp/("limit-"+kind)
         started = time.perf_counter()
         report = invoke("export-scene",source,"--animated","--format",kind,"--output",dest,program=reader)
@@ -206,5 +206,5 @@ if __name__=="__main__":
                 snap = tmp/"reference.mote"
                 snap.write_text(json.dumps(pose))
                 refs.append((pose,film(tmp,source.stem+"-ref-"+str(i),snap)))
-            results = [check(tmp,args.reader,source,times,kind,refs) for kind in ("usda","usdc")]
-            assert results[0]==results[1]
+            results = [check(tmp,args.reader,source,times,kind,refs) for kind in ("usda","usdc","usdz")]
+            assert results[0]==results[1]==results[2]

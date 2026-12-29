@@ -2927,3 +2927,35 @@ On 29 December 2026 the 46-page guide uses all three original [large Metal rende
 On the M5 Max, `python3 bench/gallery.py` repeated the 320 × 180, 32 spp, seed 42 Stable colour and geometry buffers exactly. Median times were 315.34 ms for Sunbreak, 277.74 ms for Alpenglow and 205.59 ms for Drift. The [isolated guide run](MAC.md#guide-maintenance) reached the first forest drawable in 201.80 ms. The 1024 × 576 Fast 256 spp window renders took 2,314.62, 951.66 and 802.59 ms respectively. All three 64 spp Stable films matched the CLI and MCP. Peak child RSS was 735.8 MiB including the extra controls. Changing the forest colour or density preserved geometry and changed the linear film. The 160 × 160 lake region at 2× and 512 spp left the full film intact.
 
 The gallery run exercised selection, view history, saving an isolated preset, progress and output timing. `make scan-swift`, `make -j4 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide`, the licensing check and actionlint passed. Poppler rendered every page. PyMuPDF verified page titles, bookmark count, bounds and chapter links. The website importer checked 33 digests. All 28 site tests passed. In Chrome the guide fit at 1470 and 375 pixels. Slash focused search, “mainsail” found the selection chapter, Enter jumped there and Escape restored all 44 topics. The phone contents list opened and returned to the first chapter.
+
+## USDZ export
+
+Preview 35 adds [packaged delivery](USD.md#usdz-export) through the optional USD helper, the native sheet and MCP. The app reads back the default pose of a shot. Keep the .mote master to retain an editable timeline. These tests ran on an M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21, Swift 6.4.4, Python 3.13.12 and OpenUSD 26.05.
+
+### Moving the file
+
+`python3 bench/usdz.py` alternated six fresh processes each for USDC with three PNGs and the same stage as USDZ. Each export includes verification. The second through sixth times below are medians. The signed row uses the extracted private application’s helper with `--reader`. Other regression jobs were running. The timings describe the cost of these small examples and cannot establish a speed advantage.
+
+| Build | USDC first / median ms | USDZ first / median ms | USDZ peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| Development | 299.47 / 344.57 | 321.65 / 334.26 | 64.5 |
+| Portable | 355.88 / 290.62 | 330.96 / 295.97 | 57.5 |
+| Signed | 232.42 / 240.83 | 239.91 / 239.60 | 57.6 |
+
+Print produced a 5,056-byte package. After moving the package alone and removing all inputs, the binary snapshots, 160 × 120 Metal RGBA and geometry at 8 spp and seed 42 matched loose USDC plus the same converted PNGs exactly. The original float textures do change. Against the editable Print master at 32 spp the loose PNG conversion measured 0.000496 relative linear RGB L2 and preserved the geometry. The independent Mosaic package still matched its loose input. CPU and Metal RGB differed by 4.43e−6 relative L2 with zero ID mismatches.
+
+### Interchange and playback
+
+- `python3 tests/usd_export.py --blender` checked edited cameras, shared placements, mirrored transforms, PNG approval and relocation. The static suite also checks a material track alongside three maps. Python’s ZIP reader compared USDC and PNG payloads, offsets, storage and CRCs. A 511-map scene reached 512 members. A 512th map blocked preflight and delivery even with loss approval. MCP recovered all pages of the large package, and rejected an invalid file index. The complete 128 MiB output limit is checked on disk. The tests do not approach it with authored layers.
+- `python3 tests/usd_animation.py --blender` checked sparse keys, fractional timing, a frozen MCP revision and failed midpoint replay. Blender 5.3.1 returned the same poses for all three encodings. Worst world coordinate differences from the native evaluation were 3.02e−7 m for Motion and 7.63e−8 m for Pennant.
+- The [viewer SDK run](USD.md#animated-scene-export) compared 20 poses across four shots with `bench/usd_animation.py`. All three encodings matched one another. Worst relative linear RGB L2 against the native poses was 1.16e−7. Pennant retained up to ten shared-edge primitive ownership changes. The `--limit` run wrote 65,536 keys in 0.857 s to a 1,639,253-byte USDZ. The largest matrix error was 3.37e−14.
+- `make -j5 test`, `make test-cli-usd`, `make -j5 test-record`, `make test-viewer`, `make test-blender`, `python3 tests/licensing.py` and `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` passed. Both root PNGs and half EXRs were checked. The `--usd-export` window test verified that changing formats resets approval, the package contains all three maps and the unsaved edit survives. The test supplies a destination directly. A background launch twice missed the Edit menu key window. The isolated `python3 tests/mac_app.py --foreground` run passed the same native undo, redo, film and MCP comparisons.
+- Poppler and PyMuPDF checked all 46 guide pages and links. Reviewed the six changed pages against the gallery edition. The separate site passed 29 tests. The offline guide includes the Print package sheet and the current Finder badge.
+
+### Private Preview 35
+
+The arm64 app targets macOS 15.0. The extracted app passed signature and notarisation checks on 27.4. The minimum OS remains untested. The portable build uses the standalone USD reader, Alembic and Finder inspection. It omits OpenEXR, layered OpenPBR and the updater. The isolated Blender adapter retains its separate licence. No public download or update feed was published.
+
+The extracted helper passed the relocated reader, static and animated export suites with Blender playback. Independent USDZ packages reopened on the same Mac. For an [Air check](MAC.md#usd-export-check), use Print and Motion. Confirm the single file, PNG warning, reopening from a new location and the playhead after saving a full shot. No second-machine measurements yet.
+
+The extracted window also lost focus during the first two Edit menu runs. Opening its Window menu in the foreground run allowed native validation to proceed. The unedited Reeds orbit, Undo, Redo and exact 256 spp replay passed. Keep GUI checks separate from other active applications.

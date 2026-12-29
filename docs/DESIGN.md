@@ -1,5 +1,9 @@
 # Technical decisions · 2026-12-29
 
+## Single-file USD delivery
+
+[USDZ export](USD.md#usdz-export) reuses the USD helper, its pinned Sdf library and the existing scene conversion. The renderer and Metal kernels see ordinary snapshots. Assemble a package only from generated members in the private export directory. Clear the loose inputs before replay so no sibling file can mask a missing dependency. The existing exclusive directory rename publishes a checked archive. MCP reads the same file by index from the frozen export. Its cumulative session limit is independent of the per-package limit.
+
 ## Gallery construction
 
 [Sunbreak, Alpenglow and Drift](INTERFACES.md#gallery-scenes) use native editable scene data. [The authoring script](../fixtures/wild.py) consumes independent seeded random streams and packs positions, normals, UVs, indices and procedural textures into the existing snapshot format. Run it during the build. Users need neither Python nor an asset folder at launch. The app opens the actual scene, builds acceleration structures and accumulates a fresh image. The 512 × 288 PNGs serve only as shelf thumbnails. Explicit files from Finder and the command line take precedence. Cancelling the first model preview returns to Sunbreak.

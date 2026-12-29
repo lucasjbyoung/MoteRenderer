@@ -54,7 +54,7 @@ struct Request {
                 frame=@(value);
             } else throw std::runtime_error("Unknown export option");
         }
-        check(!animated || format=="usda" || format=="usdc","--animated requires USDA or USDC");
+        check(!animated || format=="usda" || format=="usdc" || format=="usdz","--animated requires USDA, USDC or USDZ");
         check(!animated || !frame,"Choose --animated or --time, not both");
         check((units.empty() && upAxis.empty()) || format=="ply" || format=="stl",
               "Units and up axis are only available for PLY and STL");
