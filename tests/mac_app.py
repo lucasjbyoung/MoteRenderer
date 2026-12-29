@@ -127,7 +127,7 @@ def window(work):
                     out = root / "build/app-captures"
                     out.mkdir(exist_ok=True)
                     path = out / (line.split()[1] + ".png")
-                    target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets","Inspect") else number
+                    target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets","Inspect","LakeSavePreset","LakePresets") else number
                     # AppKit can assign a sheet its window number before WindowServer
                     # exposes an image. Stay inside mark()'s 950 ms hold.
                     for attempt in range(4):
@@ -150,6 +150,8 @@ def window(work):
         assert "Mote app PASS" in text and "First drawable" in text
         if "--launch-model" in sys.argv:
             assert "Cancelled initial model preview" in text
+        if env.get("MOTE_GUIDE_GALLERY") == "1":
+            assert "Gallery guide controls PASS" in text
         cases = []
         for name in ("Sunbreak","Alpenglow","Drift"):
             path = bundle/"Contents/Resources/Examples"/(name+".mote")

@@ -8,6 +8,8 @@
 - **Alpenglow** uses an indexed wave field with analytic derivatives, a clear dielectric interface at IOR 1.333 and a shaded lake bed. Shadow visibility is off on the interface for direct connections. The waves and boat are static. A gradient sky, faceted granite, slope-dependent snow and instanced evergreens complete this view. Water depth, multiple scattering, caustics and dynamic surface simulation would need a different model.
 - **Drift** animates 40,000 analytically intersected spheres with stable IDs, six emissive prototypes and authored linear velocities. The two curving ribbons describe the arrangement at frame 24. The motion is ballistic over frames 1–48 at 24 fps. A finite lens creates the defocused lights. No composited glow, simulated fluid, or imported image is involved.
 
+The [guide builder](MAC.md#guide-maintenance) draws its two contents pages and the command line example from the large Metal frames. Capture each control in an actual app window. [The gallery check](../app/GuideChecks.swift) edits only the isolated test session after saving the reference films. The test presets use the temporary library. WebP and PDF encodings are for display. Compare the underlying linear films for renderer regressions.
+
 Keep the first display on Fast. Use [Stable replay](RESULTS.md#preview-32-gallery) for pixel and ID regression on dense overlapping details. The twelve smaller controls remain accessible through Studies. Bridge the thousands of gallery instance names once on the loading queue so outline labels do not repeatedly convert the instance array.
 
 ## Binary mesh delivery

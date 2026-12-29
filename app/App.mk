@@ -119,9 +119,19 @@ build/app/Mote.icns: app/art/Icon.swift
 test-app: app
 	python3 tests/mac_app.py
 
-.PHONY: guide guide-captures check-guide
+.PHONY: guide guide-frames guide-captures check-guide
+# Cache the full-resolution stills separately from the app window captures.
+guide-frames: build/mote-render
+	@set -e; mkdir -p build/guide-frames; for scene in Sunbreak Alpenglow Drift; do \
+		samples=1024; if [ "$$scene" = Sunbreak ]; then samples=2048; fi; \
+		python3 fixtures/wild.py "$$scene" >"build/guide-frames/$$scene.mote"; \
+		build/mote-render render "build/guide-frames/$$scene.mote" --width 2048 --height 1152 \
+			--spp "$$samples" --seed 42 --backend metal --output "build/guide-frames/$$scene"; \
+	done
+
 guide-captures:
 	MOTE_CAPTURE=1 $(MAKE) test-app
+	MOTE_CAPTURE=1 MOTE_GUIDE_GALLERY=1 python3 tests/mac_app.py --gallery
 	python3 fixtures/arcade.py build/Arcade.fbx
 	BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx
 	$(MAKE) alembic

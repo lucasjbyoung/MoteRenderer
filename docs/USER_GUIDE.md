@@ -1,6 +1,6 @@
 # Mote User Guide
 
-29 December 2026 | Preview 34 | Apple silicon
+29 December 2026 | Preview 34 | Gallery edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -25,9 +25,9 @@ Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. 
 > **Unknown field far_clip** after a double-click can mean Finder opened an older copy. Check **About Mote** in the Mote menu. Open the latest app and use **Command-O**. Keep the camera settings intact.
 
 ## Frame a shot in Explore
-<!-- explore | Camera | OrbitHistory | Undo Orbit is in the toolbar when the inspector is hidden. -->
+<!-- explore | Camera | LakeExplore | Alpenglow in Explore. Undo Orbit is in the toolbar when the inspector is hidden. -->
 
-Try a new angle while keeping the last completed camera render available.
+Open **Alpenglow**. Try a new angle on the lake while keeping the last completed camera render available.
 
 1. Press **Command-4**. Choose **Orbit**, **Pan** or **Dolly**, then drag the image. Pinch to dolly. Select an object and press **F** to frame it.
 2. Release the drag. **Command-Z** undoes one whole move. **Shift-Command-Z** redoes it. The buttons sit at the top of the inspector or in the toolbar. Explore remembers up to 32 moves.
@@ -36,9 +36,9 @@ Try a new angle while keeping the last completed camera render available.
 > Before you move, Undo applies to the scene. After a move, use the inspector’s Scene row for material edits. This keeps the current viewing angle.
 
 ## Select and light objects
-<!-- selection | Scene | Selection | A centre-ray pick selects an object and reveals its settings in the inspector. -->
+<!-- selection | Scene | LakeSelection | The Mainsail in Alpenglow is selected. Its material assignment appears in the inspector. -->
 
-Select from the outline or click a finished image with geometry passes enabled.
+In **Alpenglow**, choose **Mainsail** in the outline or click the red sail in a completed frame with geometry passes enabled.
 
 1. In **Render**, enable geometry passes and render again if clicking does nothing. Small objects near an edge may be easier to pick in the outline.
 2. Under **Selection**, inspect the material assignment before editing it. A shared material changes every object that uses it. Use **Command-Z** to undo a scene edit outside Explore.
@@ -58,51 +58,51 @@ The index of refraction (IOR) controls how much light bends. Absorption colours 
 > Leave gaps between surfaces. Use up to eight smooth spheres or closed convex solids with flat faces (128 glass triangles total). Check for an air warning. Glass excludes global fog.
 
 ## Shape light with local fog
-<!-- local-fog | Lighting | Solstice | Solstice uses slats to cast bands of sunlight through a fog box around a blue glass sphere. -->
+<!-- local-fog | Lighting | ForestFog | Sunbreak uses local mist to separate the distant trees from the ferns along the path. -->
 
-Local fog fills a box. Light scatters in the mist and casts visible shafts. The solid glass displaces the fog inside it.
+Low sunlight passes between the trunks in **Sunbreak**. A box of local fog makes the shafts of light visible.
 
-1. Open **Solstice**. Select **Fog** below Render camera. Set **Extinction** from 0.14 to 0 and press **Command-R**. Undo and render again to restore the shafts.
+1. Open **Sunbreak**. Select **Fog** below Render camera. Set **Extinction** from 0.033 to 0 and press **Command-R**. Undo and render again to restore the shafts.
 2. Change **Albedo** to 0 for absorption alone. With albedo above 0, positive **Anisotropy** favours forward scattering. Negative values favour backscatter.
 3. In another scene, choose **Fog** then **Local**. Move the **Centre** and set the full **Size** in metres. Save a scene copy to keep these settings.
 
 > Use one box with supported nested glass. Global fog fills all space and excludes glass and sky lighting. Use more samples to reduce grain in the shafts.
 
 ## Inspect a render region
-<!-- render-region | Rendering | Region | A 320 × 320 detail sits over the original Solstice frame. The two sample counts are independent. -->
+<!-- render-region | Rendering | LakeRegion | A 320 × 320 detail sits over the sail in Alpenglow. The two sample counts are independent. -->
 
 Use a small area to check glass edges, hair or grain. **Match Final** uses the current frame settings. **Custom** lets you spend more time on just that area.
 
-1. Render **Solstice**, press **Command-5** and drag around the blue sphere. Press **Command-R**. Drag inside to move the box or pull a corner to resize. Undo reverses a drag.
+1. Render **Alpenglow**, press **Command-5** and drag around the sails and waterline. Press **Command-R**. Drag inside to move the box or pull a corner to resize. Undo reverses a drag.
 2. Choose **Custom**, **2×** and **512** samples. Leave **Noise** at zero for a fixed count. Render again or enable **Live updates**. A 160 × 160 box now produces 320 × 320 pixels.
 3. In **Context**, click the eye to compare. Switch to **Detail** and choose **Actual Pixels** to inspect. Use **Export Region PNG** to save just the box.
 
 > **Done** returns to the original. **Shift-Command-R** renders the full frame. Higher resolution reveals finer detail. More samples reduce noise.
 
 ## Colour the fog
-<!-- fog-colour | Lighting | ColourFog | Solstice with cool scattering and warm emission. The Fog colour controls use linear red, green and blue values. -->
+<!-- fog-colour | Lighting | ForestTint | Sunbreak with cool scattering and warm emission. The Fog colour controls use linear red, green and blue values. -->
 
-Choose **Solstice** and select **Fog** in the scene list. Keep **Local** and the original grey mist. Each row under **Fog colour** adds a separate effect per metre.
+Choose **Sunbreak** and select **Fog** in the scene list. Keep **Local** and the original grey mist. Each row under **Fog colour** adds a separate effect per metre.
 
-1. Set **Absorption** to 0.24, 0.08, 0.02. Press Return after each value. Press **Command-R**. The mist absorbs more red light than blue.
-2. Set **Scattering** to 0.02, 0.05, 0.09. Render again to see cooler shafts. Adjust **Anisotropy** to change their brightness as the view turns towards the light.
-3. Set **Emission** to 0.11, 0.032, 0.008. Render to see a warm glow even in shadow. Save a scene copy to keep the look.
+1. Set **Absorption** to 0.022, 0.009, 0.002. Press Return after each value. Press **Command-R**. The mist absorbs more red light than blue.
+2. Set **Scattering** to 0.002, 0.005, 0.009. Render again to see cooler shafts. Adjust **Anisotropy** to change their brightness as the view turns towards the light.
+3. Set **Emission** to 0.002, 0.0006, 0.0002. Render to see a warm glow even in shadow. Save a scene copy to keep the look.
 
 > Setting **Extinction** to zero removes the grey component. The three RGB rows still work. Choose **Off** to remove all fog. Undo restores the previous values.
 
 ## Shape fog density
-<!-- density | Lighting | Density | Billows at a density scale of 1.5 gathers mist into pockets around the glass in Solstice. -->
+<!-- density | Lighting | ForestDensity | Billows at a density scale of 1.5 gathers mist into pockets between the trees in Sunbreak. -->
 
-Select **Fog** in **Solstice**. Keep the region **Local**. The **Density** profile controls where the mist gathers. Leave the colour rows at zero for this comparison.
+Select **Fog** in **Sunbreak**. Keep the region **Local**. The **Density** profile controls where the mist gathers. Leave the colour rows at zero for this comparison.
 
-1. Choose **Bank** and press **Command-R**. Look near the floor. The mist gets thinner as it rises.
+1. Choose **Bank** and press **Command-R**. Look near the forest floor. The mist gets thinner as it rises.
 2. Switch to **Billows**. Set **Density scale** to 1.5, press Return and render. Use **Command-5** to check a small region at **Match Final**.
 3. Choose **Uniform** to clear the profile. Undo to restore it. Save a scene copy to keep the shape and scale.
 
 > Scale multiplies absorption, scattering and emission together. A **Custom** grid comes from a scene file. You can adjust its scale. Changing the profile replaces its cells.
 
 ## Balance quality and time
-<!-- sampling | Rendering | Progress | The status bar reports progress while a new frame accumulates. -->
+<!-- sampling | Rendering | LakeProgress | The status bar shows samples accumulating on the lake in Alpenglow. -->
 
 Samples per pixel (spp) control how many camera samples contribute to the image. Dark reflections and indirect light often need more samples.
 
@@ -113,7 +113,7 @@ Samples per pixel (spp) control how many camera samples contribute to the image.
 > Keep seed and sampler fixed while comparing one setting. Change the seed to see which speckles move. A higher sample count cannot repair an incorrect material assignment.
 
 ## Save a render preset
-<!-- presets | Rendering | SavePreset | The save sheet summarises the current render job and offers a fixed resolution. -->
+<!-- presets | Rendering | LakeSavePreset | The save sheet summarises the current render job and offers a fixed resolution. -->
 
 Use a named preset for a review pass, a final image or a repeatable test.
 
@@ -124,7 +124,7 @@ Use a named preset for a review pass, a final image or a repeatable test.
 > Presets keep render settings. The camera, materials, animation and lights belong to the scene. Display zoom, window layout and temporary Explore moves stay out of the preset.
 
 ## Share and restore settings
-<!-- library | Rendering | Presets | The preset library separates built-in settings from presets saved on this Mac. -->
+<!-- library | Rendering | LakePresets | The preset library separates built-in settings from presets saved on this Mac. -->
 
 Use the library to compare settings or move a rendering recipe to another Mac.
 
@@ -157,22 +157,22 @@ Check a material in silhouette or against the light without changing your shot.
 > View changes disappear on Return. Scene edits survive. Use the scene Undo action before leaving if you only wanted to compare a change.
 
 ## Render an animation
-<!-- animation | Motion | Motion | Motion shows the timeline beneath the viewer and the active frame. -->
+<!-- animation | Motion | Drift | Drift at frame 24. The timeline beneath the viewer controls 40,000 moving particles. -->
 
 Check a few frames before committing a long sequence.
 
-1. Open **Motion**. Drag the slider for quick previews without shutter blur. Fast drags can skip frames. Release at frame 25 to render with your settings.
+1. Open **Drift**. Drag the slider through frames 1–48 for quick previews without shutter blur. Fast drags can skip frames. Release at frame 24 to render with your settings.
 2. To test motion blur, enable **Shutter** and use fixed sampling. Compare the same frame with the shutter off. Check that the sample budget is large enough for the requested time slices.
 3. Choose **File → Export → Render Range**. Start and end are inclusive. A step of 2 renders every other frame. Choose a destination for the new sequence folder.
 
 > Pause finishes the current frame. To resume, choose the sequence folder itself and keep the scene, endpoints and settings unchanged. Completed frames remain available after cancellation.
 
 ## Compare and export
-<!-- export | Output | Compare | Drag the split on two same-size beauty renders to compare them. -->
+<!-- export | Output | ForestCompare | The split in Sunbreak compares a bank of mist with a clear view between the trees. -->
 
 Separate display changes from the pixels you save.
 
-1. Render twice at the same dimensions, select **Beauty** and use the split comparison. Drag the divider. Use **Command-9** for actual pixels and **Command-0** to fit.
+1. Render **Sunbreak** with fog, switch **Fog** to **Off** and render again. Select **Beauty** and use the split comparison. Drag the divider. Use **Command-9** for actual pixels and **Command-0** to fit.
 2. Choose **Export**. PNG is the display preview. OpenEXR, when available, preserves linear RGB as half floats. A raw RGBA file stores linear 32-bit floats. Viewer exposure and the split stay out of these files.
 3. Use **Render Set** to keep the completed image, its render preset and selected passes together. Include the scene only if you want an editable copy in the folder.
 
@@ -245,7 +245,7 @@ Choose **File → Export → PLY or STL Mesh** for one static mesh. Materials, t
 > Ask an agent to preflight **mote_export_scene** with **format**, **units** and **up_axis**. Check **size_xyz** before accepting. Retrieve the file with **mote_export_file**.
 
 ## Find the export time
-<!-- export-time | Output | ExportTime | After the sheet closes, the folder button shows the last successful export time for this scene. -->
+<!-- export-time | Output | LakeExportTime | After the sheet closes, the folder button shows the last successful export time for this scene. -->
 
 Use **File → Export** for images, regions, render sets, frame ranges and 3D files. Look for **Export** beside the folder icon at the bottom of the window.
 
@@ -256,13 +256,13 @@ Use **File → Export** for images, regions, render sets, frame ranges and 3D fi
 > A cancelled or failed export keeps the previous result. A successful save or export replaces it. Opening another scene clears it.
 
 ## Reuse a preset in automation
-<!-- automation | Pipeline | Plume | Plume is an original Mote scene that can be rendered in the app or from a saved snapshot. -->
+<!-- automation | Pipeline | DriftRender | Drift at 2048 × 1152, 1,024 spp and seed 42. The preset you supply controls the output settings. -->
 
-A .motepreset file works in the app, the command-line renderer and the MCP server. These commands assume a source build and the project directory.
+A .motepreset file works in the app, CLI and MCP server. From the source tree, run **python3 fixtures/wild.py Drift > build/Drift.mote** after building Mote.
 
 1. Export a preset to **build/review.motepreset**. Check the file with **build/mote-render preset-check build/review.motepreset**. Use the same renderer features on both machines.
-2. Render with **build/mote-render render fixtures/studio.mote --preset build/review.motepreset --output build/proof**. Use a new output folder. Explicit command-line settings override preset values.
-3. Start **python3 tools/mote_mcp.py --scene fixtures/studio.mote --preset build/review.motepreset**. In your MCP client, list presets with **mote_preset** and submit the scene and preset labels with **mote_render**.
+2. Render with **build/mote-render render build/Drift.mote --preset build/review.motepreset --output build/proof**. Use a new output folder. Explicit command-line settings override preset values.
+3. Start **python3 tools/mote_mcp.py --scene build/Drift.mote --preset build/review.motepreset**. In your MCP client, list presets with **mote_preset** and submit the scene and preset labels with **mote_render**.
 
 > MCP runs its own authorised scene catalogue. Changes in the app are available to automation after you export the updated files and register them with the server.
 

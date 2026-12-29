@@ -26,6 +26,8 @@ With the file registered at startup under a valid scene name, ask for `mote_insp
 
 Launch without a document for **Sunbreak**. Select **Alpenglow** or **Drift** below the film or from the title menu. **Studies** in either location contains the twelve older examples. An explicit document takes priority. Each bundled gallery scene starts at 256 samples per pixel with Fast hit ordering. Choose [Stable](#hit-order) for regression work on overlapping needles. Opening a copy uses the normal document settings. All three are 1024 × 576. Each thumbnail is a smaller render of the same geometry.
 
+In the [illustrated guide](https://moterenderer.com/guide/#first-render), open any of the three renders at 2048 × 1152. Try [changing the forest mist](https://moterenderer.com/guide/#fog-colour), [inspecting the sail](https://moterenderer.com/guide/#render-region) or [scrubbing Drift](https://moterenderer.com/guide/#animation). Run `make guide-frames` to generate all three large PNG and EXR pairs locally. Sunbreak uses 2,048 samples per pixel. The other two use 1,024.
+
 Generate the individual snapshots in a source checkout with Python 3 and the standard library. The example below reproduces the [large forest render](RESULTS.md#preview-32-gallery) and registers all three scenes with the local MCP server.
 
 ```sh

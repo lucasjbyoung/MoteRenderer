@@ -764,7 +764,12 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                 model.live = live
             }
         }
-        if galleryCheck { return }
+        if galleryCheck {
+            if ProcessInfo.processInfo.environment["MOTE_GUIDE_GALLERY"] == "1" {
+                try await checkGuideScenes()
+            }
+            return
+        }
         model.open(Workspace.example("Atelier"))
         let demo = try await finished("Atelier")
         try require(model.exampleName == "Atelier" && model.firstPreview != nil,"Missing Atelier preview")

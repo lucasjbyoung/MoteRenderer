@@ -14,8 +14,10 @@ BUILD = ROOT / 'build/guide'
 OUTPUT = ROOT / 'output/pdf/Mote-User-Guide.pdf'
 LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
-SHOTS = {'Sunbreak','NativeFBX','Selection','OrbitHistory','FreeHair','SavePreset','Presets',
-         'Motion','Progress','Compare','USDExport','USDAnimation','GLTFExport','OBJExport','MeshExport','ExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','Plume','Tresses','Stillwater','Solstice','Region','ColourFog','Density'}
+# Original large Metal renders and real application windows have distinct sources.
+RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
+SHOTS = {'Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
+         'Drift','LakeProgress','ForestCompare','USDExport','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
 def chapter_fields(tag):
@@ -98,19 +100,22 @@ def render(book,folder):
     def link(name,x,y,w,h):
         c.linkRect('',name,(x,H-y-h,x+w,H-y),relative=0,thickness=0)
     def shot(key,y,maxh):
-        raw=ROOT/'build/app-captures'/f'{key}.png'
+        raw = (ROOT/'build/guide-frames'/RENDERS[key]/'frame.png' if key in RENDERS
+               else ROOT/'build/app-captures'/f'{key}.png')
         subprocess.run(['cwebp','-quiet','-q','91','-m','4','-sharp_yuv',str(raw),
                         '-o',str(folder/f'{key}.webp')],check=True)
         with Image.open(raw) as image:
             w,h=image.size
+            if key in RENDERS and (w,h)!=(2048,1152):
+                raise ValueError(f'Expected a 2048 × 1152 Mote render for {key}')
             scale=min(572/w,maxh/h)
             buf=BytesIO()
             image.convert('RGB').save(buf,'JPEG',subsampling=0,quality=90,optimize=True)
             c.drawImage(ImageReader(buf),(W-w*scale)/2,H-y-h*scale,w*scale,h*scale)
     # Split the directory into two illustrated spreads. The page numbers
     # in the footer include these pages. Topic numbers match the website.
-    pages=[('home','User Guide','RENDERING','Sunbreak','AI agents and 3D software  >'),
-           ('connections','Connections','AI AGENTS AND 3D SOFTWARE','Stillwater','<  Rendering')]
+    pages=[('home','User Guide','RENDERING','SunbreakRender','AI agents and 3D software  >'),
+           ('connections','Connections','AI AGENTS AND 3D SOFTWARE','AlpenglowRender','<  Rendering')]
     for side,(key,title,label,hero,switch) in enumerate(pages):
         c.bookmarkPage(key)
         c.addOutlineEntry(label.capitalize() if not side else 'AI agents and 3D software',key)
@@ -118,7 +123,11 @@ def render(book,folder):
         text(42,54,'M O T E     /     R E N D E R E R',12,lilac,'Helvetica-Bold')
         text(618,54,book['edition'],11,'#D6D4EE',right=True)
         text(40,135,title,63,'#FFFFFF','Helvetica-Bold')
-        shot(hero,171,365)
+        shot(hero,166,360)
+        label_text = ('Sunbreak   /   Forest light and local mist' if side==0
+                      else 'Alpenglow   /   A sail reflected in mountain water')
+        text(44,538,label_text,11,'#D6D4EE')
+        text(616,538,'Metal     2048 x 1152     '+('2048' if side==0 else '1024')+' spp',11,lilac,right=True)
         text(44,581,label,12,lilac,'Helvetica-Bold')
         text(616,581,switch,12,'#DAD3FF','Helvetica-Bold',True)
         link(pages[1-side][0],385,555,234,36)
