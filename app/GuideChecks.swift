@@ -11,6 +11,7 @@ extension AppChecks {
             $0.scene["width"] = 320; $0.scene["height"] = 180
             $0.options["spp"] = 64
         }
+        let direct = try await checkDirectSequence()
         let range = model.frameQueue
         let url = folder.appendingPathComponent("Drift review")
         model.showingRange = true
@@ -42,14 +43,67 @@ extension AppChecks {
         try await wait("Last page") { !range.busy }
         try require(range.page == 2 && range.sheet != nil && range.sheet != png,"Missing last page")
         range.back()
-        try await checkSequenceExport(range,from:url,window:window)
+        for index in 0..<13 {
+            let raw=try Data(contentsOf:url.appendingPathComponent("frame-\(1+index*3)/frame.png"))
+            let image=try Data(contentsOf:direct.appendingPathComponent("Drift.\(1001+index).png"))
+            try require(image == raw,"Direct image differs from verified range at \(index)")
+        }
+        print("Direct image sequence, 13 exact images, playhead, cancellation and collision PASS")
+        try await checkSequenceExport(range,from:url)
         try await checkMissingFrame(range)
         model.showingRange = false
         try await wait("Dismiss contact sheet") { app.window.attachedSheet == nil }
         print("Drift queue recovered \(partial) frames, 13 total, both review pages PASS")
     }
 
-    private func checkSequenceExport(_ range:FrameQueue,from url:URL,window:NSWindow) async throws {
+    private func checkDirectSequence() async throws -> URL {
+        let time=model.shot.time
+        app.exportSequence()
+        try await wait("Direct sequence sheet") { app.window.attachedSheet != nil }
+        guard let session=model.sequenceDelivery, let window=app.window.attachedSheet else {
+            throw AppError("Image Sequence did not open the current shot")
+        }
+        try require(session.direct && session.source == nil && session.ready && session.range == [1,48,1,48],
+                    "Expected Drift defaults without any saved range")
+        session.end="49"
+        try require(!session.ready && session.issue != nil,"Out-of-shot range accepted")
+        session.end="37"; session.step="0"
+        try require(!session.ready,"Zero step accepted")
+        session.step="3"; session.consecutive=true; session.firstNumber="1001"; session.pattern="Drift.{frame}"
+        let names=session.plan?["preview"] as? [Record]
+        try require(names?.last?["name"] as? String == "Drift.1013.png","Wrong direct preview")
+        try await Task.sleep(nanoseconds:500_000_000)
+        try await mark("ImageSequence \(window.windowNumber)")
+        let dest=folder.appendingPathComponent("Direct frames")
+        let fm=FileManager.default
+        session.run(model,to:dest)
+        try await wait("First image") { session.completed>0 || !session.busy }
+        try require(session.busy && !fm.fileExists(atPath:dest.path),session.issue ?? "Exposed partial sequence")
+        session.job?.cancel()
+        try await wait("Cancel direct sequence") { !session.busy }
+        try require(!fm.fileExists(atPath:dest.path) && session.issue != nil && !model.saving,"Partial output on cancel")
+        session.run(model,to:dest)
+        try await wait("Direct image sequence") { !session.busy }
+        guard let receipt=session.receipt else { throw AppError(session.issue ?? "Missing export receipt") }
+        let files=try fm.contentsOfDirectory(atPath:dest.path)
+        try require(files.count == 13 && model.lastExport == dest && session.completed == 13,"Unexpected sequence contents")
+        print(String(format:"Direct sequence 13 PNG %.2f ms",receipt.seconds*1000))
+        session.run(model,to:dest)
+        try await wait("Refuse direct collision") { !session.busy }
+        try require(session.issue != nil && model.lastExport == dest,"Existing images replaced")
+        session.end="1"; session.format="tiff"; session.consecutive=false
+        let linear=folder.appendingPathComponent("Direct linear")
+        session.run(model,to:linear)
+        try await wait("Direct TIFF") { !session.busy }
+        let tiff=try Data(contentsOf:linear.appendingPathComponent("Drift.0001.tiff"))
+        try require(NSBitmapImageRep(data:tiff)?.pixelsWide == 320 && time == model.shot.time,
+                    "Missing direct TIFF or playhead changed")
+        model.sequenceDelivery=nil
+        try await wait("Dismiss image sequence") { app.window.attachedSheet == nil }
+        return dest
+    }
+
+    private func checkSequenceExport(_ range:FrameQueue,from url:URL) async throws {
         range.exportSequence(model)
         guard let export=range.delivery else { throw AppError("Missing sequence export sheet") }
         defer { range.delivery=nil }
@@ -60,8 +114,6 @@ extension AppChecks {
         export.pattern="Drift.{frame}"; export.consecutive=true; export.firstNumber="1001"
         let names=export.plan?["preview"] as? [Record]
         try require(names?.last?["name"] as? String == "Drift.1013.png","Unexpected sequence preview")
-        try await Task.sleep(nanoseconds:500_000_000)
-        try await mark("ImageSequence \(window.windowNumber)")
         let dest=folder.appendingPathComponent("Drift frames")
         export.run(model,to:dest)
         try await wait("Publish image sequence") { !export.busy }
@@ -92,6 +144,13 @@ extension AppChecks {
         }
         defer { model.undo() }
         range.end = "3"; range.stride = "1"
+        let direct=SequenceDelivery(shot:model.shot,title:model.title)
+        direct.end="3"
+        let failed=folder.appendingPathComponent("Direct lens failure")
+        direct.run(model,to:failed)
+        try await wait("Reject failed direct render") { !direct.busy }
+        try require(direct.issue?.contains("Frame 2") == true && !FileManager.default.fileExists(atPath:failed.path),
+                    "Failed frame lost its reason or published a partial image sequence")
         let url = folder.appendingPathComponent("Lens failure")
         range.run(model,at:url,resume:false)
         try await wait("Failed frame") { !range.busy }

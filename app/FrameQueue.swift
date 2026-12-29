@@ -26,6 +26,9 @@ final class FrameQueue: ObservableObject {
     private var validFolder = false
     var busy:Bool { running || reviewing }
     var range:[Int]? {
+        Self.range(start,end,stride,first:first,last:last)
+    }
+    static func range(_ start:String,_ end:String,_ stride:String,first:Int,last:Int)->[Int]? {
         guard let a = Int(start), let b = Int(end), let s = Int(stride),
               first <= a, a <= b, b <= last, (1...2000000).contains(s),
               (b-a)/s < 100000 else { return nil }

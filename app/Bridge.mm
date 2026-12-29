@@ -261,6 +261,54 @@ static void report(NSError **error,const std::exception &e) {
     try { return shot::ImageNames(options).preview(info); }
     catch (const std::exception &e) { report(error,e); return nil; }
 }
++ (BOOL)renderImages:(NSDictionary *)scene settings:(NSDictionary *)settings range:(NSDictionary *)range
+           options:(NSDictionary *)options destination:(NSString *)destination job:(MRJob *)job
+           progress:(void (^)(NSInteger,NSInteger,NSInteger))progress error:(NSError **)error {
+    try {
+        // A direct export publishes one flat directory. Consume each completed
+        // frame inside staging so the resumable queue's files never accumulate.
+        auto root=[NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Shaders"];
+        fs::path target(destination.fileSystemRepresentation);
+        check(!fs::exists(fs::symlink_status(target)),"Choose a new folder. Existing files and folders cannot be replaced.");
+        shot::ImageNames names(options);
+        bool tiff=[names.format isEqual:@"tiff"],raw=tiff || [names.format isEqual:@"rgba"];
+        check([self hasEXR] || ![names.format isEqual:@"exr"],"This build cannot render EXRs.");
+        NSMutableDictionary *input=[settings mutableCopy];
+        input[@"format"]=raw ? @"raw" : @"images";
+        input[@"aovs"]=@"none";
+        Staging stage(target);
+        auto scratch=stage.dir/".range";
+        int written=0;
+        auto report=shot::sequence(scene,input,range,scratch,root.fileSystemRepresentation,false,false,
+            [&]{ return job.cancelled; },[]{ return false; },[&](NSDictionary *update) {
+                int frame=[update[@"frame"] intValue], count=[update[@"count"] intValue];
+                if ([update[@"event"] isEqual:@"published"]) {
+                    check(!job.cancelled,"Cancelled");
+                    auto frameDir=scratch/("frame-"+std::to_string(frame));
+                    auto file=stage.dir/names.filename(written,frame).UTF8String;
+                    if (tiff) {
+                        NSData *bytes=[NSData dataWithContentsOfFile:shot::name(frameDir/"frame.rgba")
+                                                            options:NSDataReadingMappedIfSafe error:nullptr];
+                        shot::linearTIFF(bytes,[input[@"width"] intValue],[input[@"height"] intValue],file);
+                    } else {
+                        fs::rename(frameDir/("frame."+std::string(names.format.UTF8String)),file);
+                    }
+                    fs::remove_all(frameDir);
+                    ++written;
+                }
+                progress(frame,written,count);
+            });
+        if (NSDictionary *failure=[report[@"failures"] firstObject]) {
+            NSString *reason=[NSString stringWithFormat:@"Frame %@ · %@",failure[@"frame"],failure[@"error"]];
+            throw std::runtime_error(reason.UTF8String);
+        }
+        check(written==[report[@"count"] intValue] && written>0,"Incomplete image sequence");
+        fs::remove_all(scratch);
+        check(!job.cancelled,"Cancelled");
+        stage.publish(target);
+        return YES;
+    } catch (const std::exception &e) { report(error,e); return NO; }
+}
 + (NSDictionary *)exportSequence:(NSString *)source options:(NSDictionary *)options destination:(NSString *)destination
     identity:(NSString *)identity job:(MRJob *)job progress:(void (^)(NSInteger,NSInteger))progress error:(NSError **)error {
     try {

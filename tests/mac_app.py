@@ -150,7 +150,7 @@ def window(work):
                             if attempt == 3:
                                 grab.check_returncode()
                             time.sleep(.1)
-                    if line.startswith(("Scrub ", "Slider ", "Full shot ", "Alembic ", "Mac scene drop", "External ", "USD ", "Repeat ", "Import time ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                    if line.startswith(("Direct sequence ", "Scrub ", "Slider ", "Full shot ", "Alembic ", "Mac scene drop", "External ", "USD ", "Repeat ", "Import time ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                         print(line.rstrip())
                 assert proc.wait(timeout=5) == 0, "".join(log[-20:])
             finally:
@@ -164,6 +164,7 @@ def window(work):
             assert "Cancelled initial model preview" in text
         assert "13 total, both review pages PASS" in text
         assert "Partial contact sheet, preserved diagnosis and retry PASS" in text
+        assert "Direct image sequence, 13 exact images, playhead, cancellation and collision PASS" in text
         assert "Sequence preview, renumber, collision and linear export PASS" in text
         if env.get("MOTE_GUIDE_GALLERY") == "1":
             assert "Gallery guide controls PASS" in text

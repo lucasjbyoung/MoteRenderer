@@ -1,9 +1,15 @@
 import SwiftUI
 
-// Review a saved range independently of the open document. Verify it once
-// before preview and again during publication, keeping name edits inexpensive.
+// Image Sequence opens on the current shot. A saved range has its own
+// session so returning to the shot preserves its frame and naming choices.
 final class SequenceDelivery: ObservableObject, Identifiable {
-    let source:URL
+    let source:URL?
+    let shot:Shot?
+    let title:String
+    @Published var start="" { didSet { refresh() } }
+    @Published var end="" { didSet { refresh() } }
+    @Published var step="1" { didSet { refresh() } }
+    @Published private(set) var frame:Int?
     @Published private(set) var info:Record?
     @Published private(set) var plan:Record?
     @Published private(set) var issue:String?
@@ -17,7 +23,26 @@ final class SequenceDelivery: ObservableObject, Identifiable {
     @Published var firstNumber = "1" { didSet { refresh() } }
     @Published var format = "png" { didSet { refresh() } }
 
-    init(_ source:URL) { self.source = source }
+    init(_ source:URL) {
+        self.source=source; title=source.lastPathComponent; shot=nil
+    }
+    init(shot:Shot,title:String) {
+        self.shot=shot; self.title=title; source=nil
+        guard let animation=shot.animation else { return }
+        start=String(animation["start"] as? Int ?? 0)
+        end=String(animation["end"] as? Int ?? 0)
+        step=String(animation["step"] as? Int ?? 1)
+        let formats = MREngine.hasEXR() ? ["png","tiff","exr","rgba"] : ["png","tiff","rgba"]
+        info=["width":shot.width,"height":shot.height,"formats":formats]
+        refresh()
+    }
+    var range:[Int]? {
+        guard let animation=shot?.animation, let first=animation["start"] as? Int,
+              let last=animation["end"] as? Int else { return nil }
+        return FrameQueue.range(start,end,step,first:first,last:last)
+    }
+    var direct:Bool { shot != nil }
+    var still:Bool { direct && shot?.animation == nil }
     var formats:[String] { info?["formats"] as? [String] ?? [] }
     var busy:Bool { job != nil }
     var ready:Bool { !busy && plan?["available"] as? Bool == true }
@@ -27,8 +52,16 @@ final class SequenceDelivery: ObservableObject, Identifiable {
         return result
     }
     private func refresh() {
-        guard let info, !busy else { return }
+        guard var info, !busy else { return }
         plan = nil; issue = nil; receipt = nil
+        if let animation=shot?.animation {
+            guard let range else {
+                let lo=animation["start"] as? Int ?? 0, hi=animation["end"] as? Int ?? 0
+                issue="Use frames \(lo)–\(hi) in order, a positive step and up to 100,000 images."
+                return
+            }
+            info["start"]=range[0]; info["end"]=range[1]; info["step"]=range[2]; info["count"]=range[3]
+        }
         if consecutive && !(-1_000_000...1_000_000).contains(Int(firstNumber) ?? Int.max) {
             issue = "Use a first number between −1,000,000 and 1,000,000."
             return
@@ -38,57 +71,79 @@ final class SequenceDelivery: ObservableObject, Identifiable {
     }
     func run(_ model:Workspace,to destination:URL? = nil) {
         guard !busy && (destination == nil || ready) else { return }
+        if direct && (destination == nil || !model.canRenderRange || range == nil) { return }
         if let destination, destination.resolvingSymlinksInPath().path.hasPrefix(Bundle.main.bundlePath + "/") {
             issue = "Choose a destination outside the Mote app."
             return
         }
-        let ticket=MRJob(), args=options, expected=info?["identity"] as? String
-        job=ticket; completed=0; total=0; issue=nil; receipt=nil
-        if destination != nil { model.setExportBusy(true) }
-        DispatchQueue.global(qos:.userInitiated).async { [self] in
-            let start=ExportReceipt.now
-            let result=Result {
-                try MREngine.exportSequence(source.path,options:args,destination:destination?.path,
-                                            identity:expected,job:ticket) { done,count in
-                    DispatchQueue.main.async { [self] in
-                        completed=done; total=count
-                    }
+        let ticket=MRJob(), begin=ExportReceipt.now
+        let bounds:Record?=range.map { ["start":$0[0],"end":$0[1],"step":$0[2]] }
+        job=ticket; completed=0; total=0; frame=nil; issue=nil; receipt=nil
+        model.exportImages(shot:shot,range:bounds,source:source,identity:info?["identity"] as? String,
+                           options:options,to:destination,job:ticket) { [self] current,done,count in
+            frame=current; completed=done; total=count
+        } completion: { [self] result in
+            job=nil
+            switch result {
+            case .success(let report):
+                if let destination {
+                    let output=ExportReceipt(destination,since:begin,action:"Sequence export")
+                    receipt=output
+                    model.lastOutput=output
+                } else {
+                    info=report
+                    format=formats.first ?? "png"
                 }
-            }
-            let output=destination.map { ExportReceipt($0,since:start,action:"Sequence export") }
-            DispatchQueue.main.async { [self] in
-                job=nil
-                if destination != nil { model.setExportBusy(false) }
-                switch result {
-                case .success(let report):
-                    if let output {
-                        receipt=output
-                        model.lastOutput=output
-                    } else {
-                        info=report
-                        format=formats.first ?? "png"
-                    }
-                case .failure(let problem):
-                    issue=problem.localizedDescription
-                }
+            case .failure(let problem):
+                issue=ticket.cancelled ? "Cancelled. No new folder was saved." : problem.localizedDescription
             }
         }
     }
     func chooseDestination(_ model:Workspace) {
         let panel=NSSavePanel()
         panel.title="Export Image Sequence"
-        panel.prompt="Export"
-        panel.message="Name a new folder outside the saved range. Existing folders are never replaced."
-        panel.nameFieldStringValue="Rendered frames"
-        panel.directoryURL=source.deletingLastPathComponent()
+        panel.prompt=direct ? "Render & Export" : "Export"
+        panel.message=direct ? "Name a new folder for your images. Mote will create it when rendering finishes." :
+            "Name a new folder outside the saved range. Existing folders are never replaced."
+        panel.nameFieldStringValue=direct ? "\(title) frames" : "Rendered frames"
+        if let source { panel.directoryURL=source.deletingLastPathComponent() }
         guard panel.runModal() == .OK, let url=panel.url else { return }
         run(model,to:url)
     }
 }
 
+struct SequenceExportSheet: View {
+    @ObservedObject var model:Workspace
+    let session:SequenceDelivery
+    @State private var saved:SequenceDelivery?
+    private func chooseSaved() {
+        let panel=NSOpenPanel()
+        panel.canChooseFiles=false; panel.canChooseDirectories=true
+        panel.prompt="Use Saved Range"
+        panel.message="Choose the folder Mote created with Render Range."
+        guard panel.runModal() == .OK, let url=panel.url else { return }
+        let delivery=SequenceDelivery(url)
+        saved=delivery
+        delivery.run(model)
+    }
+    var body:some View {
+        if let saved {
+            SequenceDeliverySheet(model:model,session:saved) {
+                if saved.receipt != nil { model.sequenceDelivery=nil }
+                else { self.saved=nil }
+            }
+        } else {
+            SequenceDeliverySheet(model:model,session:session,chooseSaved:chooseSaved) {
+                model.sequenceDelivery=nil
+            }
+        }
+    }
+}
+
 struct SequenceDeliverySheet: View {
-    let model:Workspace
+    @ObservedObject var model:Workspace
     @ObservedObject var session:SequenceDelivery
+    var chooseSaved:(()->Void)? = nil
     let close:()->Void
     private func label(_ format:String) -> String {
         switch format {
@@ -98,8 +153,21 @@ struct SequenceDeliverySheet: View {
         default: return "Raw · Linear RGBA 32-bit"
         }
     }
+    private func field(_ label:String,_ value:Binding<String>)->some View {
+        VStack(alignment:.leading,spacing:5) {
+            Text(label).font(Theme.label).foregroundStyle(Theme.subtle)
+            TextField(label,text:value).monospacedDigit().textFieldStyle(.roundedBorder).accessibilityLabel(label)
+        }
+    }
     private var controls:some View {
         VStack(alignment:.leading,spacing:14) {
+            if session.direct {
+                HStack(spacing:16) {
+                    field("First frame",$session.start)
+                    field("Last frame",$session.end)
+                    field("Step",$session.step)
+                }
+            }
             HStack {
                 Text("Image format")
                 Spacer()
@@ -132,7 +200,8 @@ struct SequenceDeliverySheet: View {
                     HStack {
                         Text("Filename preview").font(.headline)
                         Spacer()
-                        Text("\(plan["count"] as? Int ?? 0) files").foregroundStyle(Theme.accent)
+                        let count=plan["count"] as? Int ?? 0
+                        Text(count == 1 ? "1 file" : "\(count) files").foregroundStyle(Theme.accent)
                     }
                     ForEach(rows.indices,id:\.self) { i in
                         HStack {
@@ -145,7 +214,8 @@ struct SequenceDeliverySheet: View {
                     }
                 }.padding(16).background(Theme.canvas,in:RoundedRectangle(cornerRadius:12))
             }
-            Text("Use {frame} once. Mote adds the extension. Only formats available for every frame are shown.")
+            Text(session.direct ? "Mote adds the extension. For pause, resume and contact sheets, use Render Range." :
+                "Use {frame} once. Mote adds the extension. Only formats available for every frame are shown.")
                 .font(Theme.label).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
         }.disabled(session.busy)
     }
@@ -154,16 +224,27 @@ struct SequenceDeliverySheet: View {
             Label("Export Image Sequence",systemImage:"photo.stack")
                 .font(.system(size:19,weight:.semibold))
             HStack {
-                Label(session.source.lastPathComponent,systemImage:"folder").lineLimit(1).truncationMode(.middle)
+                Label(session.title,systemImage:session.direct ? "film" : "folder").lineLimit(1).truncationMode(.middle)
+                if let shot=session.shot, !session.still {
+                    Text("·  \(shot.spp) spp  ·  \(shot.backend.uppercased())")
+                }
                 Spacer()
                 if let info=session.info {
                     Text("\(info["width"] as? Int ?? 0) × \(info["height"] as? Int ?? 0) px")
                 }
             }.foregroundStyle(Theme.subtle)
             Rule()
-            if session.info != nil { controls }
+            if session.still {
+                Text("This scene has no animation.").font(.headline)
+                Text("Open an animated scene such as Drift to render a sequence. For a single image, choose File → Export → PNG.")
+                    .fixedSize(horizontal:false,vertical:true).foregroundStyle(Theme.subtle)
+            } else if session.info != nil { controls }
             if session.busy {
-                Text(session.info == nil ? "Verifying saved frames…" : "Exporting images…")
+                if let frame=session.frame {
+                    Text("Rendering frame \(frame)   ·   \(session.completed) of \(session.total) ready").monospacedDigit()
+                } else {
+                    Text(session.direct ? "Preparing render…" : session.info == nil ? "Verifying saved frames…" : "Exporting images…")
+                }
                 if session.total > 0 {
                     ProgressView(value:Double(session.completed),total:Double(session.total)).tint(Theme.accent)
                 } else { ProgressView().controlSize(.small) }
@@ -183,11 +264,16 @@ struct SequenceDeliverySheet: View {
                     Spacer()
                     Button("Cancel") { job.cancel() }.keyboardShortcut(.cancelAction)
                 } else {
-                    Button(session.receipt == nil ? "Back" : "Done",action:close).keyboardShortcut(.cancelAction)
+                    Button(session.receipt != nil || session.still ? "Done" : session.direct ? "Cancel" : "Back",action:close)
+                        .keyboardShortcut(.cancelAction)
                     Spacer()
-                    if session.info == nil {
+                    if let chooseSaved { Button("From Saved Range…",action:chooseSaved) }
+                    if session.direct && !session.still {
+                        Button(model.rendering ? "Rendering preview…" : "Render & Export…") { session.chooseDestination(model) }
+                            .keyboardShortcut(.defaultAction).disabled(!session.ready || !model.canRenderRange)
+                    } else if !session.direct && session.info == nil {
                         Button("Check Again") { session.run(model) }
-                    } else {
+                    } else if !session.direct {
                         Button("Export…") { session.chooseDestination(model) }
                             .keyboardShortcut(.defaultAction).disabled(!session.ready)
                     }

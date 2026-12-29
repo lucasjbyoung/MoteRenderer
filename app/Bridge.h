@@ -4,6 +4,7 @@ NS_ASSUME_NONNULL_BEGIN
 // One submission queue per engine. Cancellation is safe from the UI thread.
 @interface MRJob : NSObject
 - (void)cancel;
+@property(nonatomic,readonly) bool cancelled;
 @end
 
 // One scrub session per gesture. The engine compiles the tracks on first use.
@@ -40,6 +41,10 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 @interface MREngine : NSObject
 + (nullable NSDictionary<NSString *,id> *)imageNames:(NSDictionary<NSString *,id> *)info
     options:(NSDictionary<NSString *,id> *)options error:(NSError **)error;
++ (BOOL)renderImages:(NSDictionary<NSString *,id> *)scene
+           settings:(NSDictionary<NSString *,id> *)settings range:(NSDictionary<NSString *,id> *)range
+           options:(NSDictionary<NSString *,id> *)options destination:(NSString *)destination
+           job:(MRJob *)job progress:(void (^)(NSInteger,NSInteger,NSInteger))progress error:(NSError **)error;
 + (nullable NSDictionary<NSString *,id> *)exportSequence:(NSString *)source
     options:(NSDictionary<NSString *,id> *)options destination:(nullable NSString *)destination
     identity:(nullable NSString *)identity job:(MRJob *)job

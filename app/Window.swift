@@ -52,7 +52,7 @@ private struct Header: View {
                     Text("Export").font(.system(size:13,weight:.medium))
                     Image(systemName:"chevron.down").font(.system(size:9,weight:.semibold))
                 }.padding(.horizontal,12).frame(height:31).well(8)
-            }.flatMenu().disabled(model.saving).help("Export the last completed beauty image or save the current scene")
+            }.flatMenu().disabled(model.saving).help("Export an image, animation or scene")
             Button {
                 if model.rendering { model.cancel() } else { model.render() }
             } label: {
@@ -450,7 +450,7 @@ struct WorkspaceView: View {
         }
         .ignoresSafeArea()
         .sheet(item:$model.sequenceDelivery) { session in
-            SequenceDeliverySheet(model:model,session:session) { model.sequenceDelivery=nil }
+            SequenceExportSheet(model:model,session:session)
         }
         .sheet(item:$model.stageExport) { SceneExportSheet(model:model,session:$0) }
         .sheet(item:$model.finishing) { FinishSheet(session:$0,model:model) }

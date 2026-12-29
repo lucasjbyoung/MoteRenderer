@@ -162,15 +162,8 @@ final class Workspace: ObservableObject {
     @Published var stageExport: SceneExport?
     @Published var sequenceDelivery:SequenceDelivery?
     func chooseSequence() {
-        guard !saving && !loading else { return }
-        let panel=NSOpenPanel()
-        panel.canChooseFiles=false; panel.canChooseDirectories=true
-        panel.prompt="Check Sequence"
-        panel.message="Choose a completed Mote range folder containing sequence.json."
-        guard panel.runModal() == .OK, let url=panel.url else { return }
-        let delivery=SequenceDelivery(url)
-        sequenceDelivery=delivery
-        delivery.run(self)
+        guard !saving && !loading && sequenceDelivery == nil else { return }
+        sequenceDelivery=SequenceDelivery(shot:shot,title:title)
     }
     let frameQueue = FrameQueue()
     @Published var showingRange = false {
@@ -952,6 +945,37 @@ final class Workspace: ObservableObject {
                     phase = "Release to render"
                 }
                 if shot.time != request.time { submitScrub() }
+            }
+        }
+    }
+
+    // Pin the shot and options before submitting work. The same serial queue
+    // handles live previews, resumable ranges and direct animation exports.
+    func exportImages(shot request:Shot?,range:Record?,source:URL?,identity:String?,
+                      options:Record,to destination:URL?,job:MRJob,
+                      progress:@escaping (Int?,Int,Int)->Void,
+                      completion:@escaping (Result<Record,Error>)->Void) {
+        if request != nil { invalidate() }
+        if destination != nil { saving=true }
+        let worker = request == nil ? DispatchQueue.global(qos:.userInitiated) : queue
+        worker.async {
+            let result=Result { () throws -> Record in
+                if let request, let range, let destination {
+                    try MREngine.renderImages(request.scene,settings:request.settings,range:range,options:options,
+                                              destination:destination.path,job:job) { frame,done,count in
+                        DispatchQueue.main.async { progress(frame,done,count) }
+                    }
+                    return [:]
+                }
+                guard let source else { throw AppError("Missing sequence source") }
+                return try MREngine.exportSequence(source.path,options:options,destination:destination?.path,
+                                                   identity:identity,job:job) { done,count in
+                    DispatchQueue.main.async { progress(nil,done,count) }
+                }
+            }
+            DispatchQueue.main.async {
+                if destination != nil { self.saving=false }
+                completion(result)
             }
         }
     }

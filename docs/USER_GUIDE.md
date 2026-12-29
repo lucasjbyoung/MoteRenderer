@@ -1,6 +1,6 @@
 # Mote User Guide
 
-29 December 2026 | Preview 37 | Image sequence edition
+29 December 2026 | Preview 38 | Animation export edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -192,15 +192,15 @@ Check motion, lighting and missing frames together without rendering the shot ag
 ## Export an image sequence
 <!-- image-sequence | Motion | ImageSequence | Drift frames 1, 4 and 37 become Drift.1001.png, Drift.1002.png and Drift.1013.png. -->
 
-Turn a completed range into a folder of numbered images for an editor or compositor. You can reuse an earlier render without opening the original scene.
+Render the open animation straight to numbered images. Mote uses your current resolution, renderer and sample count.
 
-1. Click **Export Frames** when the queue finishes. Or choose **File → Export → Image Sequence** and select the folder containing **sequence.json**.
+1. Open **Drift** and choose **File → Export → Image Sequence**. Set **First frame** to 1, **Last frame** to 37 and **Step** to 3. You’ll get 13 images.
 
-2. Choose **PNG** for viewing or **TIFF** for 32-bit linear RGB. Enter **Drift.{frame}**. Keep **Source frames** for the original numbers or choose **Consecutive** and start at **1001** to close gaps in a stepped range.
+2. Choose **PNG** for viewing or **TIFF** for 32-bit linear RGB. Enter **Drift.{frame}** with padding 4. Keep **Source frames** or choose **Consecutive** and start at **1001**.
 
-3. Set **Padding** to 4 and check the names. Click **Export** and name a new folder outside the range. Click **Reveal** to see the files in Finder.
+3. Check the names, click **Render & Export** and name a new folder. Click **Reveal** when it finishes. For pause and resume, use **Render Range** instead.
 
-> Mote offers only formats available across the range. TIFF needs the raw film. EXR needs saved EXRs. For an AI session, ask for a **mote_export_sequence** preview, then retrieve the approved export with **mote_export_file**.
+> Already rendered the frames? Choose **From Saved Range** or click **Export Frames** in the queue. Agents can run **mote_sequence**, then **mote_export_sequence** and **mote_export_file**.
 
 ## Compare and export
 <!-- export | Output | ForestCompare | The split in Sunbreak compares a bank of mist with a clear view between the trees. -->
@@ -359,9 +359,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 37 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 38 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 37**. If missing, enable it in **Customise**. Check for **Preview 37** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 38**. If missing, enable it in **Customise**. Check for **Preview 38** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -681,7 +681,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 37. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 38. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 
