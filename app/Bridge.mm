@@ -112,6 +112,24 @@ static void report(NSError **error,const std::exception &e) {
     }
     return self;
 }
+// Return only the display image. No temporary files or auxiliary EXR writes.
+- (NSData *)previewPNGWithError:(NSError **)error {
+    try {
+        const float *samples=static_cast<const float *>(_rgba.bytes);
+        std::vector<unsigned char> rgb(_width*_height*3);
+        for (size_t i=0;i<_width*_height;++i) for (int c=0;c<3;++c)
+            rgb[3*i+c]=previewByte(samples[4*i+c]);
+        ImageObject provider(CGDataProviderCreateWithData(nullptr,rgb.data(),rgb.size(),nullptr));
+        ImageObject space(CGColorSpaceCreateWithName(kCGColorSpaceSRGB));
+        ImageObject image(CGImageCreate(_width,_height,8,24,_width*3,space,kCGImageAlphaNone,
+                                        provider,nullptr,false,kCGRenderingIntentDefault));
+        auto output=[NSMutableData data];
+        ImageObject writer(CGImageDestinationCreateWithData((__bridge CFMutableDataRef)output,CFSTR("public.png"),1,nullptr));
+        CGImageDestinationAddImage(writer,image,nullptr);
+        check(CGImageDestinationFinalize(writer),"Cannot encode frame preview");
+        return output;
+    } catch (const std::exception &e) { report(error,e); return nil; }
+}
 - (BOOL)encodeAt:(NSString *)stem error:(NSError **)error {
     try {
         Frame pixels(_width*_height);
@@ -391,7 +409,7 @@ static void report(NSError **error,const std::exception &e) {
     } catch (const std::exception &e) { report(error,e); return nil; }
 }
 - (MRImage *)render:(NSDictionary *)scene settings:(NSDictionary *)settings job:(MRJob *)job
-           progress:(MRProgress)progress error:(NSError **)error {
+               time:(NSNumber *)time previews:(BOOL)previews progress:(MRProgress)progress error:(NSError **)error {
     try {
         NSMutableDictionary *base=[settings mutableCopy];
         [base removeObjectsForKeys:@[@"region",@"region_scale"]];
@@ -400,7 +418,9 @@ static void report(NSError **error,const std::exception &e) {
         check(!job.cancelled,"Cancelled");
         std::unique_ptr<shot::Clip> clip;
         if (scene[@"animation"]) clip=std::make_unique<shot::Clip>(scene);
-        auto snapshot=clip ? clip->pose(clip->time) : decodeSnapshot(scene);
+        check(!time || clip,"Leave Frame empty for a still scene");
+        double frameTime=time ? time.doubleValue : (clip ? clip->time : 0);
+        auto snapshot=clip ? clip->pose(frameTime) : decodeSnapshot(scene);
         GlassAnalysis glass{};
         configureRender(snapshot,options,&glass);
         NSDictionary *interiors=interiorStats(snapshot,glass),*medium=mediumStats(snapshot,glass);
@@ -408,11 +428,11 @@ static void report(NSError **error,const std::exception &e) {
         uint w=filmWidth(snapshot.settings),h=filmHeight(snapshot.settings),spp=[options[@"spp"] unsignedIntValue];
         bool measured=snapshot.policy.ceiling!=0;
         bool all=[options[@"aovs"] isEqual:@"all"];
-        auto motion=motionMap(snapshot,clip.get(),clip?clip->time:0,options);
+        auto motion=motionMap(snapshot,clip.get(),frameTime,options);
         bool geometry=all || motion || [options[@"aovs"] isEqual:@"geometry"];
         MetalCache *cacheForFrame=[options[@"backend"] isEqual:@"metal"]?[self deviceCache]:nullptr;
         std::shared_ptr<Renderer> renderer=makeFrame(std::move(snapshot),options,clip.get(),
-            clip?clip->time:0,cacheForFrame,[&]{ return job.cancelled; });
+            frameTime,cacheForFrame,[&]{ return job.cancelled; });
         [job attach:renderer];
         auto last=Clock::now(),reported=last;
         for (uint n=0;n<spp;) { @autoreleasepool {
@@ -420,7 +440,7 @@ static void report(NSError **error,const std::exception &e) {
             check(renderer->pass(step) && !job.cancelled,"Cancelled");
             n+=step;
             MRImage *image=nil;
-            if (n<spp && (n==step || elapsed(last)>=.1)) {
+            if (previews && n<spp && (n==step || elapsed(last)>=.1)) {
                 image=[[MRImage alloc] initWithRenderer:*renderer width:w height:h samples:n geometry:false reuse:nil];
                 last=Clock::now();
             }

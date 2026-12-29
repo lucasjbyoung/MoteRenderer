@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,readonly) NSUInteger librariesCreated, pipelinesCreated;
 @property(nonatomic,readonly) BOOL accelerationReused, meshesReused;
 - (BOOL)writePassesAt:(NSString *)folder format:(NSString *)format error:(NSError **)error;
+- (nullable NSData *)previewPNGWithError:(NSError **)error;
 - (BOOL)encodeAt:(NSString *)stem error:(NSError **)error;
 @end
 
@@ -92,6 +93,7 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 - (nullable MRImage *)render:(NSDictionary<NSString *,id> *)scene
                    settings:(NSDictionary<NSString *,id> *)settings
                         job:(MRJob *)job
+                       time:(nullable NSNumber *)time previews:(BOOL)previews
                    progress:(MRProgress)progress
                       error:(NSError **)error;
 @end

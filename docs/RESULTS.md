@@ -3110,3 +3110,42 @@ Run `make test-blender-animation`, included in `make -j5 test-blender`. [The fix
 - `python3 bench/meridian.py --animation` exposed a stale assumption in the benchmark about the first JSON field. Reading the result by key restored the pause at 27 and resume to 96. At 320 × 192, 16 spp, native range wall 6.91 s, median render 26.29 ms, p95 50.76 ms, 94 mesh reuses. Frames 1 and 25 matched the Blender EXRs exactly. Relative linear RGB L2 from frame 1 was 0.607244 at 25 and zero at 97. MCP matched resumed colour and geometry on 41.
 - `python3 bench/blender_output.py --video` took 110.959 s for Blender to render and encode all 96 frames, 640 × 384, 64 spp, seed 42. The first worker submission took 781.195 ms, the warm median was 765.251 ms, and 95 frames reused mesh acceleration. This run overlapped other tests. FFprobe decoded one silent H.264 stream, 24 fps, 4.000 s, 1,912,525 bytes. Ran the added `compare_playback` check on this clip. FFmpeg decoded 96 distinct images. Each of 13 stepped PNGs matched its own frame more closely than the adjacent frames. Mean absolute difference 4.012 display levels out of 255. Inspected four quarter-turn poses. The 64 spp study still shows sampling noise, especially on glass and polished metal.
 - `make -j5 test` and `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` passed. Reviewed the control PNGs and checked RGB half headers using `exrheader`. Peak linear values were 3.48438 and 10. Verified the development bundle's PDF against the tracked copy, 51 pages, all bookmarks, title bounds, topic destinations and web links. Reviewed the Blender setup and animation pages. The refreshed searchable guide passed all 34 local website tests.
+
+## Shortcuts single frame
+
+29 December 2026 · Preview 40 · Apple M5 Max · arm64 macOS 27.4 (26D5036l) · Xcode 27.3 · Swift 6.4.4 · Python 3.13.12. The user confirmed the preceding [Blender animation](#blender-animation-output) desktop test.
+
+### Preset and queue baseline
+
+- `python3 tests/interfaces.py --presets` and `python3 tests/interfaces.py --queue` passed. Covered all 15 settings, read-only and durable presets, frozen MCP replay, verified gaps, retries, pause, resume and integrity failures.
+- `python3 bench/queue.py` on Drift, 320 × 180, Metal Stable, 64 spp, seed 42, frames 1–37 step 3. All 13 frames took 1113.28 ms including setup. With frame 22 removed, resume reused 12 and reconstructed that one in 273.49 ms. The linear RGBA and PNG matched exactly. Contact pages took 76.03 and 25.81 ms.
+
+### App Intent and direct render checks
+
+- `python3 tests/shortcuts.py` launched the actual app in the background with a disposable library. Verified the [action catalogue](../tools/app_intents.py), invoked `RenderMoteFrame.perform()` and repeated the render to capture the raw film before encoding. No gallery window or workspace render. Checked the default, four built-ins, two saved presets, file and memory inputs, a deleted preset, corrupt preset, wrong type, malformed scene, frame on a still and frame 49 on Drift. Cancelling through Progress after a batch prevented delivery.
+- Studio is a 160 × 120 still on Metal Draft, 8 spp, seed 42. Drift has 40,000 particles at 24 fps. The Small CPU preset gives 96 × 54, 8 spp, seed 42, raw format at the saved frame 24. Dailies uses 256 × 144, Metal Stable, tent radius 1.1, 64 spp, seed 765 with per-frame scrambling. Frames 22.5 and 31 changed the image. The PNG and linear RGBA agreed byte for byte with separately submitted CLI and MCP jobs in every case.
+- Development build, in that order, 32.80, 347.16, 123.26 and 123.21 ms inside the action. The first portable compilation caught a preset parameter initialiser requiring macOS 26. Switched to the provider's default result, rebuilt for macOS 15 and repeated the test with `--bundle`. Both runs used macOS 27.4.
+
+### Private Preview 40
+
+- Built the portable arm64 app with 33 relocated OpenUSD libraries, Alembic, Finder, the updated Blender adapter and the guide. Omits optional layered OpenPBR, new EXR encoding and automatic updates. Checked the metadata, minimum OS and Developer ID signatures. The signed reader passed `tests/portable_usd.py` and `tests/usd_export.py`. Apple accepted the private submission in 52.87 s, with zero reported issues. Verified the staple, ZIP extraction and Gatekeeper assessment.
+- Repeated `python3 tests/shortcuts.py --bundle "/path/to/Mote.app"` three times on the extracted build. Medians from entry to the action through PNG delivery, excluding process launch and all downstream Shortcuts actions, follow. The full test process including negative cases and replays took a median 1659.11 ms from launch to exit, excluding the separate CLI and MCP checks. These measurements overlapped other CLI regressions.
+
+| Scene | Preset | Frame | Median | Range |
+| --- | --- | ---: | ---: | ---: |
+| Studio | Draft | still | 27.05 ms | 26.17–30.42 ms |
+| Drift | Small CPU | 24 | 312.35 ms | 308.76–318.28 ms |
+| Drift | Dailies | 22.5 | 123.08 ms | 107.65–128.20 ms |
+| Drift | Dailies | 31 | 107.01 ms | 97.45–120.38 ms |
+
+- All three processes returned the same bytes per case. Inspected the two Metal particle frames. Peak linear values were 8.844388 and 9.871969 before the display transform.
+- `make -j5 test`, `make scan-swift`, `make -j5 test-app`, `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` and `python3 tests/licensing.py` passed. Checked both control PNGs and RGB half channels with `exrheader`. Peak linear values were 3.48438 and 10. The development gallery passed pause, recovery, both review pages, direct PNG and movie delivery and exact stable CLI and MCP replay.
+- `make guide` rebuilt the shared 50-topic edition with 35 illustrated tasks and 15 reference pages. Refreshed the Finder inspector, checked all 52 PDF pages with Poppler, verified the text bounds, bookmarks, contents links and web destinations, and compared the embedded PDF. All 35 website tests passed.
+- The upstream USD app replay passed with `python3 tests/mac_app.py`. The extracted preview passed Finder activation, handoff, inspection, Print document launch, gallery and USD export checks. Its gallery run reported 478.5 MiB peak child RSS.
+
+### Live Shortcuts checks
+
+- Created one temporary workflow in Apple Shortcuts on the development Mac. Found Render Mote Frame by name. Chose Drift.mote directly in Scene. The four built-ins appeared and Draft was selected by default. At frame 22.5 the editor displayed the rendered particles while Mote retained its completed 256 spp Sunbreak view.
+- Switched to Balanced and frame 31. The editor returned Drift-31. With **Save File** set to ask for a folder and overwriting disabled, the resulting 1024 × 576 PNG was 1,195,802 bytes. It matched a separate `build/mote-render render build/app/examples/Drift.mote --time 31 --preset Balanced --aovs none --output build/check31` byte for byte. Balanced used 128 spp, Metal, seed 42. CLI render 724.74 ms, total 811.84 ms.
+- Two initial `shortcuts run` checks waited after the action completed. Cancelled both, located the separate system Privacy panel and repeated with **Allow Once**. The cold and warm `--output-type public.png` results exactly matched Save File and the CLI. Verified Quick Look from the Privacy panel. Removed the temporary workflow and checked its identifier was absent.
+- Remaining manual coverage includes the standalone Quick Look step (stopped before visually verifying its panel), Select File as an input, replacing a saved preset while the editor is open, Stop in the editor, protected folders and the minimum macOS version. The action delivers a single preview. Persistent range jobs and Siri phrases remain on the roadmap.

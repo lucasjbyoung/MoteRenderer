@@ -13,6 +13,8 @@ The Swift job uses `make scan-swift` to compile the app and Finder sources to ob
 
 ## Active build
 
+[Render Mote Frame](INTERFACES.md#render-mote-frame) uses Apple's system [App Intents file type](https://developer.apple.com/documentation/appintents/intentfile) and [progress protocol](https://developer.apple.com/documentation/appintents/progressreportingintent). Mac app builds require the selected Xcode toolchain's Swift compiler, vtool and appintentsmetadataprocessor. Only the generated catalogue ships inside the app. Keep toolchain outputs in build/. The CLI, MCP server and Finder action have no App Intents dependency.
+
 Movie export uses the system AVFoundation, Core Media and Core Video frameworks on macOS. Mote passes timed images to [AVAssetWriterInput](https://developer.apple.com/documentation/avfoundation/avassetwriterinput/append%28_%3A%29?language=objc) and labels their [sRGB transfer](https://developer.apple.com/documentation/corevideo/kcvimagebuffertransferfunction_srgb). No encoder binaries or codec sources are bundled. Independent acceptance tests use an already installed ffprobe and ffmpeg outside the product. Keep codec availability and distribution review separate from a successful local encode.
 
 Image sequence export uses the same system Image I/O and Core Graphics frameworks to write 32-bit floating-point RGB TIFFs from linear films. Existing PNG, half EXR and raw frames can be copied without codecs or a new runtime dependency.

@@ -105,7 +105,7 @@ struct InspectionPreview {
                                       "height":max(1,Int((Double(height)*scale).rounded())),
                                       "spp":8,"seed":42,"backend":"metal","aovs":"none"]
         let engine = MREngine()
-        image = try engine.render(scene,settings:settings,job:job) { _,_ in }
+        image = try engine.render(scene,settings:settings,job:job,time:nil,previews:false) { _,_ in }
         try file.recheck()
         display = try Self.displayImage(image)
         seconds = ProcessInfo.processInfo.systemUptime - start

@@ -24,6 +24,14 @@ PLY keys include the local position, selected UV and normal indices. Split a sea
 
 Plan and write share the same conversion. Both enforce the [reader budgets](INTERFACES.md#mesh-export). Count bytes before writing. Reopen the staged copy and compare face and point counts, PLY channels, skipped faces and STL orientation before the exclusive folder rename. Validate with [independent record decoding](../tests/mesh_export.py) and the existing reference importers. These checks do not certify manifoldness or physical printability.
 
+## Single-frame automation on macOS
+
+The Mac target owns the [Shortcuts action](INTERFACES.md#render-mote-frame). It receives a user-selected file and returns an in-memory PNG. Keep App Intents types out of the CLI, MCP, host adapters, Finder extension and renderer. Compile the Swift constants with the actual application module, extract the catalogue into Resources before signing and validate the packaged parameters. AppKit defers window, menus and gallery work until activation or a document request. A later Finder open must still work in that process.
+
+Resolve the preset again by name on the serial automation queue. Read only a bounded native snapshot, even if a provider stages it under another extension. Keep security-scoped access within the read. No file in the scene can start a converter. Use a separate engine and cancellation token for each action, leaving the current workspace and undo history alone. Sample progress uses the existing batched callbacks without preview readbacks. Reserve the last unit for encoding. Reuse the same time for pose, seed and shutter. Preserve the linear film and convert once with the renderer's sRGB preview transform. Shortcuts handles the destination and overwrite decision.
+
+This is a synchronous handoff from the workflow's perspective. No persistent job, polling handle or automatic resume. Range work needs durable ownership of frozen inputs, output access, cancellation and completed frame verification across restarts.
+
 ## Output timing
 
 Store the URL and monotonic write duration together per workspace. Commit the pair only after a successful write for the same document. Opening another scene clears it. The [status bar](../app/Window.swift) owns the reveal and copy actions. The [timing report](../app/Timings.swift) may include the duration, never the path. Render time remains tied to the completed frame independently. The CLI keeps machine-readable output stable by logging the duration on stderr. MCP measures wall time through subprocess completion and output registration. File bytes stay deterministic.

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-29 December 2026 | Preview 39 | Blender animation edition
+29 December 2026 | Preview 40 | Shortcuts edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -372,13 +372,35 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 39 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 40 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 39**. If missing, enable it in **Customise**. Check for **Preview 39** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 40**. If missing, enable it in **Customise**. Check for **Preview 40** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
 > No badge? Use **File → Inspect Scene** in the current app. Preview .mote, PLY and STL up to 8 MiB. Other files show details and an open button.
+
+## Render with Shortcuts
+<!-- shortcuts | Automation | reference -->
+
+Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
+
+### Choose the scene
+Open Preview 40 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+
+Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
+
+### Set the look and time
+Choose **Draft** for an 8-sample preview or select a preset saved with **Render > Save Render Preset**. Include a resolution when you save it to make a smaller image. Otherwise the render uses the scene size.
+
+Expand the action to set **Frame**. Leave it blank for a still or the animation’s saved time. Try **22.5** and **31** on Drift to see the particles move. A frame outside the shot stops the shortcut.
+
+### See or save the result
+Add **Quick Look** after the render. Run the shortcut and choose one file. To keep the image, pass the rendered PNG to **Save File** and choose a destination there. Check before replacing an existing file.
+
+The output is an 8-bit sRGB preview. Use the app for linear files, extra passes and recoverable frame ranges. If a preset is missing, choose another in the action. Mote checks its name again on each run.
+
+> Save a preset at 256 × 144 for quick reviews. Run the shortcut again after changing the preset and check the new image size. A shortcut can take too long with a large scene or a high sample count.
 
 ## Connect an AI agent
 <!-- agent-setup | AI agents | reference -->
@@ -708,7 +730,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 39. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 40. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

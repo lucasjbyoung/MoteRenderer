@@ -9,7 +9,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var pending: URL?
     var inspection: SceneInspection?
 
+    private var launched = false
     func applicationDidFinishLaunching(_ notification:Notification) {
+        launched = true
+        // A background action must not show a window or auto-render the gallery.
+        let checkingAction = model.testing && CommandLine.arguments.contains("--shortcuts")
+        if pending != nil || NSApp.isActive || (model.testing && !checkingAction) || argumentScene != nil {
+            showWorkspace()
+        }
+        if checkingAction, let path = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"] {
+            Task { @MainActor in await AppChecks(app:self,folder:URL(fileURLWithPath:path)).run() }
+        }
+    }
+    private var argumentScene: URL? {
+        CommandLine.arguments.dropFirst().map { URL(fileURLWithPath:$0) }.first {
+            Workspace.sceneExtensions.contains($0.pathExtension.lowercased())
+        }
+    }
+    func applicationDidBecomeActive(_ notification:Notification) {
+        if launched { showWorkspace() }
+    }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows:Bool) -> Bool {
+        if launched { showWorkspace() }
+        return true
+    }
+    private func showWorkspace() {
+        guard window == nil else { return }
         NSApp.appearance = NSAppearance(named:.darkAqua)
         menus()
         let space = NSScreen.main?.visibleFrame.size ?? NSSize(width:1440,height:900)
@@ -54,8 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         #endif
         #endif
-        let path = CommandLine.arguments.dropFirst().first(where:{Workspace.sceneExtensions.contains(URL(fileURLWithPath:$0).pathExtension.lowercased())})
-        model.open(pending ?? path.map { URL(fileURLWithPath:$0) } ?? Workspace.example(Workspace.opening))
+        model.open(pending ?? argumentScene ?? Workspace.example(Workspace.opening))
+        pending = nil
         if model.testing, let path = ProcessInfo.processInfo.environment["MOTE_APP_CHECKS"] {
             Task { @MainActor in await AppChecks(app:self,folder:URL(fileURLWithPath:path)).run() }
         }
@@ -73,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func windowDidExitFullScreen(_ notification: Notification) { alignTitlebar() }
     func application(_ application:NSApplication,open urls:[URL]) {
         guard let url = urls.first else { return }
-        if window == nil { pending = url }
+        if window == nil { pending = url; if launched { showWorkspace() } }
         else { window.makeKeyAndOrderFront(nil); model.open(url) }
     }
     func windowShouldClose(_ sender:NSWindow) -> Bool {

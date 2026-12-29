@@ -64,9 +64,9 @@ def chapters():
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
     # Host walkthroughs can include screenshots on the Connections spread.
-    split = next(i for i, item in enumerate(entries) if item['id']=='agent-setup')
+    split = next(i for i, item in enumerate(entries) if item['id']=='shortcuts')
     assert 0 < split <= 34 and 0 < len(entries)-split <= 34
-    assert all((i >= split) == (item['group'] in {'AI clients','AI agents','3D software'})
+    assert all((i >= split) == (item['group'] in {'Automation','AI clients','AI agents','3D software'})
                for i,item in enumerate(entries))
     return dict(edition=header.strip().splitlines()[-1],chapters=entries,connections=split)
 
@@ -116,11 +116,11 @@ def render(book,folder):
             c.drawImage(ImageReader(buf),(W-w*scale)/2,H-y-h*scale,w*scale,h*scale)
     # Split the directory into two illustrated spreads. The page numbers
     # in the footer include these pages. Topic numbers match the website.
-    pages=[('home','User Guide','RENDERING','SunbreakRender','AI agents and 3D software  >'),
-           ('connections','Connections','AI AGENTS AND 3D SOFTWARE','AlpenglowRender','<  Rendering')]
+    pages=[('home','User Guide','RENDERING','SunbreakRender','Automation, AI and 3D software  >'),
+           ('connections','Connections','AUTOMATION, AI AND 3D SOFTWARE','AlpenglowRender','<  Rendering')]
     for side,(key,title,label,hero,switch) in enumerate(pages):
         c.bookmarkPage(key)
-        c.addOutlineEntry(label.capitalize() if not side else 'AI agents and 3D software',key)
+        c.addOutlineEntry(label.capitalize() if not side else 'Automation, AI and 3D software',key)
         box(0,0,W,H,'#111119')
         text(42,54,'M O T E     /     R E N D E R E R',12,lilac,'Helvetica-Bold')
         text(618,54,book['edition'],11,'#D6D4EE',right=True)

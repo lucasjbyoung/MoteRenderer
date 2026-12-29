@@ -1665,6 +1665,13 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
+            if CommandLine.arguments.contains("--shortcuts") {
+                try await shortcutFrames()
+                print("Mote shortcuts PASS")
+                fflush(stdout)
+                NSApp.terminate(nil)
+                return
+            }
             if CommandLine.arguments.contains("--alembic") || CommandLine.arguments.contains("--polygon")
                 || CommandLine.arguments.contains("--package") || CommandLine.arguments.contains("--inspect")
                 || CommandLine.arguments.contains("--finder-handoff") || CommandLine.arguments.contains("--gltf-export")

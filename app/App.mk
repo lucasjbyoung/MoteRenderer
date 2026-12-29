@@ -16,10 +16,14 @@ build/app/%.o: src/%.mm $(APP_HEADERS)
 	mkdir -p build/app
 	$(CXX) $(FLAGS) $(PBR_FLAGS) -c $< -o $@
 
-build/app/Mote: $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
+build/app/Mote: app/IntentProtocols.json $(APP_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 	@# swiftc can leave an executable even after diagnosing an input changed during the build.
 	mkdir -p build/app/link
-	swiftc $(APP_TARGET) -swift-version 5 -O -whole-module-optimization -import-objc-header app/Bridge.h $(UPDATE_FLAGS) $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) $(MOVIE_LIBS) -o build/app/link/Mote
+	swiftc $(APP_TARGET) -swift-version 5 -O -whole-module-optimization \
+		-Xfrontend -const-gather-protocols-file -Xfrontend app/IntentProtocols.json \
+		-emit-const-values-path build/app/link/Mote.swiftconstvalues \
+		-import-objc-header app/Bridge.h $(UPDATE_FLAGS) $(APP_SWIFT) $(APP_OBJ) -lc++ $(LIBS) $(MOVIE_LIBS) -o build/app/link/Mote
+	mv build/app/link/Mote.swiftconstvalues build/app/
 	mv build/app/link/Mote $@
 
 # Enable explicitly for Finder checks. Sparkle rehearsals use their own ID.
@@ -51,6 +55,7 @@ app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.met
 	mkdir -p $(APP_DIR)/MacOS $(APP_DIR)/Resources/Shaders $(APP_DIR)/Resources/Examples
 	cp app/Info.plist $(APP_DIR)/
 	cp build/app/Mote $(APP_DIR)/MacOS/
+	python3 tools/app_intents.py
 	cp build/app/Mote.icns LICENSE LICENSES/ufbx.txt $(APP_DIR)/Resources/
 	cp app/Display.metal $(APP_SHADERS) $(APP_DIR)/Resources/Shaders/
 	cp build/app/examples/*.mote build/app/examples/*.png $(APP_DIR)/Resources/Examples/

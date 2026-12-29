@@ -586,8 +586,10 @@ final class Workspace: ObservableObject {
         }
         let info = try file.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey])
         guard info.isRegularFile == true, (info.fileSize ?? 0) <= limit else { throw AppError("Choose a scene file up to 256 MiB.") }
-        let data = try Data(contentsOf:file)
-        guard data.count <= limit, let doc = try JSONSerialization.jsonObject(with:data) as? Record else {
+        return try snapshot(Data(contentsOf:file))
+    }
+    static func snapshot(_ data: Data) throws -> Record {
+        guard data.count <= Int(MREngine.snapshotLimit), let doc = try JSONSerialization.jsonObject(with:data) as? Record else {
             throw AppError("This file does not contain a Mote scene.")
         }
         return doc
@@ -1054,7 +1056,7 @@ final class Workspace: ObservableObject {
         let displaySlot = DispatchSemaphore(value:1)
         queue.async { [self] in
             do {
-                let result = try engine.render(request.scene,settings:settings,job:ticket) { n,frame in
+                let result = try engine.render(request.scene,settings:settings,job:ticket,time:nil,previews:true) { n,frame in
                     // A busy UI can skip previews without delaying the next batch.
                     if frame != nil && displaySlot.wait(timeout:.now()) != .success { return }
                     DispatchQueue.main.async { [self] in
