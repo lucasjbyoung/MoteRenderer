@@ -129,6 +129,11 @@ final class Workspace: ObservableObject {
     private var generation = 0
     private var job: MRJob?
     private var pending: DispatchWorkItem?
+    var testSlider: CGRect = .zero
+    private var scrubSession: MRScrub?
+    var scrubbing: Bool { scrubSession != nil }
+    // Display only. A scrub preview must never become an exportable film.
+    @Published private(set) var scrubImage: MRImage?
     private let surfaceQueue = DispatchQueue(label:"Mote.Surface",qos:.userInitiated)
     private var surfaceCheck: DispatchWorkItem?
     private var surfaceGeneration = 0
@@ -155,6 +160,8 @@ final class Workspace: ObservableObject {
     @Published private(set) var triangleCount = 0
     @Published private(set) var segmentCount = 0
     @Published var stageExport: SceneExport?
+    @Published var showingRange = false
+    var canRenderRange: Bool { shot.animation != nil && canExportScene && !rendering && !scrubbing }
     var canExportUSD: Bool { Self.hasUSD && canExportScene }
     var canExportScene: Bool {
         source != nil && !saving && !loading && !checkingFog && surfaceDraft == nil &&
@@ -307,7 +314,7 @@ final class Workspace: ObservableObject {
     var fogMode: String { fog == nil ? "Off" : (fog?["size"] == nil ? "Global" : "Local") }
     var frame: MRImage? {
         if region.active { return region.detail ? regionImage ?? region.context : region.context }
-        return viewImage ?? preview ?? completed?.image
+        return viewImage ?? preview ?? scrubImage ?? completed?.image
     }
     @Published private(set) var exploring = false
     @Published private(set) var viewImage: MRImage?
@@ -874,6 +881,7 @@ final class Workspace: ObservableObject {
         generation += 1; pending?.cancel(); pending = nil
         job?.cancel(); job = nil
         rendering = false; preview = nil
+        scrubSession = nil; scrubImage = nil
     }
     func cancel() {
         if exploring { leaveView(); return }
@@ -886,24 +894,51 @@ final class Workspace: ObservableObject {
         guard rendering, phase != "Cancelling" else { return }
         phase = "Cancelling"; job?.cancel()
     }
-    func seek(_ time:Double) {
+    func seek(_ time:Double,scrubbing drag:Bool = false) {
         guard var clip = shot.animation, !loading, !saving, !exploring, surfaceDraft == nil,
               let first = clip["start"] as? Int, let last = clip["end"] as? Int,
               time >= Double(first), time <= Double(last), time != shot.time else { return }
-        invalidate()
-        region = RegionSession()
+        if !scrubbing {
+            let image = preview ?? scrubImage ?? completed?.image
+            invalidate()
+            region = RegionSession()
+            previous = nil; completed = nil; comparing = false; pass = .beauty
+            scrubImage = image
+        }
         clip["frame"] = time
         shot.scene["animation"] = clip
-        // Scrubbing changes the view, not the edit history. Never export the old film at a new time.
-        previous = nil; completed = nil; comparing = false
-        phase = "Seeking"
-        let token = generation
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.generation == token else { return }
-            self.render()
+        if drag {
+            if scrubSession == nil { scrubSession = MRScrub() }
+            if job == nil { submitScrub() }
+        } else { render() }
+    }
+    func endScrub() {
+        if scrubbing { render() }
+    }
+    // Complete one pose even when input is faster than rendering. The playhead
+    // itself is the one pending request. Release invalidates all preview work.
+    private func submitScrub() {
+        guard let ticket = scrubSession else { return }
+        let token = generation, request = shot
+        job = ticket
+        phase = "Scrubbing"
+        queue.async { [self] in
+            let result = Result {
+                try engine.scrub(ticket,scene:request.scene,frame:request.time,settings:request.settings)
+            }
+            DispatchQueue.main.async { [self] in
+                guard generation == token, scrubbing else { return }
+                job = nil
+                switch result {
+                case .success(let image):
+                    scrubImage = image
+                    phase = String(format:"Preview · %.8g",request.time)
+                case .failure:
+                    phase = "Release to render"
+                }
+                if shot.time != request.time { submitScrub() }
+            }
         }
-        pending = work
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.09,execute:work)
     }
 
     func renderRange(_ range:Record,to url:URL,resume:Bool,job:MRJob,pause:MRJob,
@@ -938,7 +973,9 @@ final class Workspace: ObservableObject {
             guard viewport != nil else { pendingViewCommit = .render; return }
             leaveView(apply:true)
         }
+        let held = scrubImage
         invalidate()
+        scrubImage = held
         if region.active && region.box == nil { phase = "Draw a region"; return }
         if let problem = regionProblem { error = problem; return }
         let token = generation, request = regionRequest(), ticket = MRJob()
@@ -967,7 +1004,7 @@ final class Workspace: ObservableObject {
                         phase = samples == request.spp ? "Finishing" : "Rendering"
                         if let frame {
                             if preview == nil { firstPreview = Date().timeIntervalSince(begin) }
-                            preview = frame
+                            preview = frame; scrubImage = nil
                         }
                     }
                 }
@@ -982,21 +1019,21 @@ final class Workspace: ObservableObject {
                         previous = completed
                         completed = film
                     }
-                    rendering = false; job = nil; preview = nil
+                    rendering = false; job = nil; preview = nil; scrubImage = nil
                     phase = area == nil ? "Render complete" : "Region complete"
                 }
             } catch {
                 DispatchQueue.main.async { [self] in
                     guard generation == token else { return }
                     if phase == "Cancelling" { finishCancel(); return }
-                    rendering = false; job = nil; preview = nil; phase = "Render failed"
+                    rendering = false; job = nil; preview = nil; scrubImage = nil; phase = "Render failed"
                     self.error = error.localizedDescription
                 }
             }
         }
     }
     private func finishCancel() {
-        rendering = false; phase = "Cancelled"; job = nil; preview = nil
+        rendering = false; phase = "Cancelled"; job = nil; preview = nil; scrubImage = nil
     }
     func edit(scene: Bool = true, action:SceneEdit = .change, _ body: (inout Shot) -> Void) {
         guard !exploring && !loading && source != nil else { return }

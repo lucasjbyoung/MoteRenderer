@@ -37,6 +37,18 @@ static void report(NSError **error,const std::exception &e) {
 - (bool)cancelled { return stopped.load(); }
 @end
 
+@implementation MRScrub {
+    std::unique_ptr<shot::Clip> clip;
+    std::unique_ptr<Snapshot> prototype;
+}
+- (Snapshot)pose:(NSDictionary *)scene frame:(double)time {
+    if (!clip) clip=std::make_unique<shot::Clip>(scene);
+    if (!clip->instancesOnly) return clip->pose(time);
+    if (!prototype) prototype=std::make_unique<Snapshot>(clip->pose(time));
+    return clip->retime(*prototype,time);
+}
+@end
+
 @interface MRImage ()
 @property(nonatomic,readwrite,nullable,copy) NSDictionary<NSString *,id> *interiors;
 @property(nonatomic,readwrite,nullable,copy) NSDictionary<NSString *,id> *mediumStats;
@@ -269,6 +281,28 @@ static void report(NSError **error,const std::exception &e) {
             prepareCPU(std::move(snapshot)).validate();
         return YES;
     } catch (const std::exception &e) { report(error,e); return NO; }
+}
+- (MRImage *)scrub:(MRScrub *)session scene:(NSDictionary *)scene frame:(double)frame
+          settings:(NSDictionary *)settings error:(NSError **)error {
+    try {
+        check(!session.cancelled,"Cancelled");
+        auto snapshot=[session pose:scene frame:frame];
+        NSMutableDictionary *options=resolvedOptions(@"render",settings);
+        auto &r=snapshot.settings;
+        double scale=std::min(1.,480./std::max(r.width,r.height));
+        options[@"width"]=@(std::max(1u,uint(std::round(r.width*scale))));
+        options[@"height"]=@(std::max(1u,uint(std::round(r.height*scale))));
+        options[@"spp"]=@2;
+        options[@"aovs"]=@"none";
+        options[@"noise_permille"]=@0;
+        configureRender(snapshot,options);
+        uint width=r.width,height=r.height;
+        auto cacheForFrame=[options[@"backend"] isEqual:@"metal"]?[self deviceCache]:nullptr;
+        std::shared_ptr<Renderer> renderer=makeFrame(std::move(snapshot),options,nullptr,frame,cacheForFrame,[&]{return session.cancelled;});
+        [session attach:renderer];
+        check(renderer->pass(2) && !session.cancelled,"Cancelled");
+        return [[MRImage alloc] initWithRenderer:*renderer width:width height:height samples:2 geometry:false reuse:nil];
+    } catch (const std::exception &e) { report(error,e); return nil; }
 }
 - (MRImage *)render:(NSDictionary *)scene settings:(NSDictionary *)settings job:(MRJob *)job
            progress:(MRProgress)progress error:(NSError **)error {

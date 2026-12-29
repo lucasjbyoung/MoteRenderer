@@ -2852,3 +2852,44 @@ Ran `bench/usd_animation.py --limit` in the viewer environment with `--reader` s
 - A private 49-frame playback check sampled the exported Motion USDC through the separate viewer SDK and rendered the sampled poses in Mote with Metal, 640 × 480, 128 spp, seed 42. The local 24 fps H.264 copy is for visual inspection. The app still opens USD at the default pose. Full-shot output excludes particles, changing aperture radius and held changes. Meridian Motion explicitly blocked on particles, primitives and lighting. Shutter sampling and reconstructing a native shot from USD remain open.
 - Verified Developer ID and Apple notarisation in 38.60 s with zero issues. Verified stapling, the extracted arm64 app, bundled guide, CLI and MCP replay, independently evaluated Blender motion, native window and export sheets, Print opening, Finder inspection and sandbox handoff, Blender and FBX exchange, static USD, Alembic, PLY, STL, OBJ, USDZ and three gallery scenes. A local test script initially looked for the previous archive directory. Corrected the path and repeated the checks on the same signed bytes. Meridian frame 41 and Silk frame 17.5 matched the previous controls. A normal launch of the extracted app displayed the Motion scene and timeline.
 - The private archive has 57,416,393 bytes and SHA-256 `e3bdda644bc2d9e034ab70c380f2b2d1c24799ee87f9e70426197b4cbb888888`. The paired Air was offline at delivery. Retained the ZIP locally for retry. No Air measurements for this build.
+
+## Alembic motion and live scrubbing
+
+29 December 2026 · Preview 34 · Apple M5 Max, macOS 27.4 arm64, Apple clang 21.0.0, Swift 6.4.4, Python 3.13.12. Same pinned Alembic 1.8.13 and Imath libraries as the [single pose](#native-alembic-pose-import). No new renderer dependency. The Preview 33 user check completed the USD tasks and reported a blank view with “Seeking” during continuous movement. The old 90 ms delayed render was cancelled at every input.
+
+### Cache measurements
+
+Use `make alembic`, `make test-alembic`, `python3 tests/alembic_import.py --fixtures build/guide-cache` and `python3 bench/alembic_motion.py build/guide-cache/Sail.abc`. The fixture generator uses a separate factory Blender process for Sail and Flag and a [small SDK writer](../tests/alembic_motion.cpp) for the remaining controls. Imports and the benchmark run with Blender unavailable. Repeat `python3 tests/interfaces.py --alembic --existing build/guide-cache` on the portable build. The CLI and MCP controls are in [Native Alembic](INTERFACES.md#native-alembic).
+
+- Flag starts at 1/24 s and ends at 3/24 s. The animated playhead at 0.0625 s maps to frame 1.5. Translation and deformation at frames 1, 1.5, 2 and 3 agree with the source equations. At 96 × 60, 8 spp, seed 42 the still and independent mesh agree on each backend. CPU against Metal linear RGB relative L2 was 1.07e−7. A four-slice midpoint shutter from −0.5 to +0.5 frames matched the float32 sum of four independently posed 2 spp Metal renders byte for byte.
+- Fin has a negative start time, a mirrored nonuniform scale, a 90° turn and two transform keys across three shape samples. Checked 24, 25 and 30000/1001 fps, fractional holds, Z-up conversion and local 100 cm/s → 1 m/s at every rate. Velocities are diagnostics only. Topology and visibility changes both failed import. See [interpolation limits](DESIGN.md#alembic-cache-evaluation).
+- Sail has a reflected parent, 3,744 triangles, corner UVs and 25 samples at 24 fps. The CLI single pose took 70.71 ms on the first call and 75.80 ms median on five repeats including Python decoding. The full shot took 1,105.77 ms including decoding. In the separate benchmark, conversion to 15,754,600 native bytes took 1,156.2 ms initially and 1,166.7 ms median over the next three launches. The comparison below includes process startup and output. GPU time accounts for only part of that interval. Other verification was running on the same Mac.
+
+| Sail frame | CLI ms | RGB relative L2 vs baked pose | Object or material changes |
+| --- | ---: | ---: | ---: |
+| 1 | 512.5 | 6.73e−7 | 0 |
+| 7.5 | 443.0 | 0.022437 | 0 |
+| 13 | 504.7 | 3.54e−7 | 0 |
+| 25 | 483.4 | 0.000785 | 0 |
+
+These 320 × 200 Stable Metal films use a fixed camera, 16 spp and seed 42. Single poses bake world positions and use the nearest normals. Animation retains the mirrored instance and interpolates normals. At 7.5, independently interpolating the two neighbouring sets of world normals in the control reduced the error to 5.13e−7. Placement and baked vertices can round differently, including the small residual at frame 25. No visual parity claim for arbitrary caches.
+
+At frame 7.5, converting the CLI doubles to shorter Python decimals changed 963 bytes of colour and 1,320 bytes of geometry, despite equal Python values. Repeating with unchanged bytes produced zero differences. MCP 0.24.0 preserves the native Alembic snapshot bytes. With a 32 MiB session, conversion after deleting the original took 1,642.7 ms. Paged retrieval matched the full native file. All four MCP frames matched CLI colour and geometry exactly. This check covers import and replay of the frozen revision. Editing numeric arrays may still re-encode them.
+
+### Timeline and delivery
+
+`make test-app` sent mouse events to the Motion slider and observed 16 distinct preview images before release at frame 37. A separate burst of 80 playhead updates in 1,137.9 ms showed 44 distinct previews and 62 drawable presentations. A presentation can repeat an image. The development USD build observed 24 images during the mouse drag and 46 previews in its burst. The settled 160 × 120, 128 spp frame 25 matched the resumed film and geometry exactly. These counts are observations with no fixed playback-rate guarantee. The test checks image and sequence menu availability before and during the drag.
+
+`make -j6 test`, `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide`, `python3 tests/mac_app.py` and the USD export window test passed. Inspected the sphere and room PNGs and decoded both EXRs, RGB means 0.147267 and 0.333040. The development Alembic sheet imported the complete Sail clip in 701.95 ms. Frame 13 rendered at 960 × 600, 32 spp in 121.07 ms and frame 25 in 121.53 ms. The saved frame 13 matched the CLI exactly. The static check still passes.
+
+The guide has 44 topics, 30 original captures and 46 PDF pages. Checked all outlines, internal targets, text bounds and page renders. A separate local site build verified all 31 assets. Search, keyboard navigation, deep links and decoded images passed at 1,400, 390 and 320 CSS pixels. Reviewed the unchanged guide and refreshed the server fingerprint after preserving native decimals. No live website deployment.
+
+### Preview 34 extracted app
+
+The private arm64 macOS 15.0-targeted build passed Developer ID verification, Apple notarisation, stapling and extraction checks on 27.4. The minimum OS was not exercised. No public binary release. The first extracted window run lost focus in the existing Edit menu test. A rerun with the test window active passed including Reeds view and hair history. The signed Motion drag displayed 24 distinct previews before release. During 80 faster requests in 1,076.7 ms there were 46 distinct preview films and 98 drawable presentations. Frame 37 settled in 19.40 ms at 160 × 120, 128 spp. Workload and display refresh affect these counts.
+
+The extracted app imported Sail's full shot in 767.81 ms. At 960 × 600 with seed 42, 32 spp, published frames 13 and 25 took 113.54 and 103.85 ms including 30.73 and 19.75 ms GPU shading. The saved middle frame matched the CLI. In both builds, the Flag height control still reads 2, 2.25 and 2 metres.
+
+`make test-cli-usd` passed. The signed helper exported the generated gust.mote with `export-scene … --format usdc --animated` in 0.836 s. The result was 2,856,738 bytes. Used the separate viewer SDK and the [benchmark reader](../bench/usd_animation.py) to check 25 samples each on points, normals and the instance transform, 24 fps and frames 1–25. The maximum absolute component difference against `mote-render evaluate` across frames 1, 7.5, 13 and 25 was 4.46e−7 or less. Also ran `tests/usd_animation.py --blender` with the extracted helper on Motion and Pennant. Blender 5.3.1 world-coordinate errors were at most 3.02e−7 and 7.63e−8 respectively. Native USD reimport still reads one pose.
+
+The extracted export sheets, portable reader relocation, private Finder badge, document handoff, isolated external imports and image comparisons passed. Sunbreak, Alpenglow and Drift matched Stable CLI and MCP frames. All three packaged reader notices and the guide matched the checked files. Launched the verified app with the editable Sail shot locally and inspected the completed frame 13. Private delivery was attempted once. The paired Mac was offline and the ZIP was retained for retry.

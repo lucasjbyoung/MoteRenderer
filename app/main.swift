@@ -126,12 +126,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         file.addItem(withTitle:"Save Scene As…",action:#selector(saveScene),keyEquivalent:"S")
         file.addItem(.separator())
         file.addItem(withTitle:"Finish with Blender…",action:#selector(finish),keyEquivalent:"")
-        file.addItem(withTitle:"Export glTF Scene…",action:#selector(exportGLTF),keyEquivalent:"")
-        file.addItem(withTitle:"Export OBJ Scene…",action:#selector(exportOBJ),keyEquivalent:"")
-        file.addItem(withTitle:"Export PLY or STL Mesh…",action:#selector(exportMesh),keyEquivalent:"")
-        if Workspace.hasUSD { file.addItem(withTitle:"Export USD Scene…",action:#selector(exportUSD),keyEquivalent:"") }
-        file.addItem(withTitle:"Export PNG…",action:#selector(png),keyEquivalent:"s")
-        if MREngine.hasEXR() { file.addItem(withTitle:"Export OpenEXR…",action:#selector(exr),keyEquivalent:"e") }
+        let export = NSMenu(title:"Export")
+        file.addItem(withTitle:"Export",action:nil,keyEquivalent:"").submenu = export
+        export.addItem(withTitle:"PNG…",action:#selector(png),keyEquivalent:"s")
+        if MREngine.hasEXR() { export.addItem(withTitle:"OpenEXR…",action:#selector(exr),keyEquivalent:"e") }
+        export.addItem(withTitle:"Linear RGBA32F…",action:#selector(rgba),keyEquivalent:"")
+        export.addItem(withTitle:"Render Set…",action:#selector(exportSet),keyEquivalent:"")
+        export.addItem(withTitle:"Render Range…",action:#selector(exportRange),keyEquivalent:"")
+        let region = NSMenu(title:"Region")
+        export.addItem(withTitle:"Region",action:nil,keyEquivalent:"").submenu = region
+        for type in [Output.png,.exr,.rgba] where type != .exr || MREngine.hasEXR() {
+            let item = region.addItem(withTitle:type.label+"…",action:#selector(exportRegion(_:)),keyEquivalent:"")
+            item.representedObject = type.rawValue
+        }
+        export.addItem(.separator())
+        export.addItem(withTitle:"glTF Scene…",action:#selector(exportGLTF),keyEquivalent:"")
+        export.addItem(withTitle:"OBJ Scene…",action:#selector(exportOBJ),keyEquivalent:"")
+        if Workspace.hasUSD { export.addItem(withTitle:"USD Scene…",action:#selector(exportUSD),keyEquivalent:"") }
+        export.addItem(withTitle:"PLY or STL Mesh…",action:#selector(exportMesh),keyEquivalent:"")
         file.addItem(.separator())
         file.addItem(withTitle:"Close",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
         let edit = menu("Edit")
@@ -199,6 +211,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return model.region.active || model.canStartRegion
         }
         if item.action == #selector(fullFrame) { return !model.rendering && model.source != nil && !model.loading }
+        if item.action == #selector(exportRange) { return model.canRenderRange && window.attachedSheet == nil }
+        if item.action == #selector(exportRegion(_:)) {
+            return model.region.result != nil && !model.saving && window.attachedSheet == nil
+        }
+        if item.action == #selector(png) || item.action == #selector(exr) || item.action == #selector(rgba) ||
+           item.action == #selector(exportSet) {
+            return model.completed != nil && !model.saving && window.attachedSheet == nil
+        }
         if item.action == #selector(exportGLTF) || item.action == #selector(exportOBJ) || item.action == #selector(exportMesh) {
             return model.canExportScene && window.attachedSheet == nil
         }
@@ -225,6 +245,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func exportUSD() { model.exportUSD() }
     @objc func saveScene() { if model.source != nil { model.export(.mote) } }
     @objc func finish() { model.finishRender() }
+    @objc func rgba() { if model.completed != nil { model.export(.rgba) } }
+    @objc func exportSet() { if model.completed != nil { model.exportSet() } }
+    @objc func exportRange() { if model.canRenderRange { model.showingRange = true } }
+    @objc func exportRegion(_ sender:NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let type = Output(rawValue:raw),
+              type != .mote, model.region.result != nil else { return }
+        model.export(type,regionOnly:true)
+    }
     @objc func png() { if model.completed != nil { model.export(.png) } }
     @objc func exr() { if model.completed != nil { model.export(.exr) } }
     // NSWindow claims the standard undo: selector even with an empty

@@ -509,6 +509,9 @@ inline NSDictionary *controls() {
         };
         auto abc=commonImport();
         [abc removeObjectForKey:@"textures"];
+        abc[@"mode"]=option(@[@"pose",@"animation"],@"One static pose or an entire constant-topology polygon cache. Seconds select the initial playhead.");
+        abc[@"fps"]=option(@[@"24",@"25",@"30",@"48",@"50",@"60",@"24000/1001",@"30000/1001",@"60000/1001"],
+                           @"Timeline frames per second in animation mode. The first sample is frame 1. Cache times stay in seconds.");
         abc[@"seconds"]=@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000,
                          @"description":@"Cache time in seconds. Omit for the first animated sample. Static geometry has time zero."};
         abc[@"normals"]=option(@[@"authored",@"flat"],@"Use source normals where available or use face normals.");

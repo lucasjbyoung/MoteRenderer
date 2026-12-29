@@ -2,11 +2,17 @@
 
 Use the project root on an Apple Silicon Mac. The core works without Blender, USD or an MCP client. No installer, network listener or automatic DCC registration. The Mac app declares its document type to macOS and uses the standard recent files list. These are development interfaces with no distribution package or compatibility guarantee.
 
+## Export menu and timeline
+
+**File → Export** groups PNG (⌘S), OpenEXR (⌘E in EXR builds), linear RGBA32F, render sets, frame ranges, regions and 3D exports. USD appears when its helper is installed. Region images require a completed region. The toolbar keeps its shortcuts. **File → Save Scene As** (⇧⌘S) saves an editable .mote. Preset export stays in Manage Render Presets.
+
+Drag an animated shot for a 2 spp preview, up to 480 pixels on the long edge. It skips the shutter, adaptive sampling and auxiliary passes. The playhead can lead the display on a busy scene. Release for the exact frame using the selected settings. The arrow buttons step directly to a full render. A drag never publishes a film to the image exporters. Agents can use `mote_render` with fractional `time`, width, height and samples, or `mote_sequence` for a frame range.
+
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 33** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 34** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 33 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 33** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 34 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 34** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -267,7 +273,7 @@ python3 tools/mcp_config.py json --scene build/mesh-examples/Spiral.stl
 
 ### Native Alembic
 
-With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 22 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
+With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 34 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
 
 ```sh
 build/mote-render import-abc Sail.abc --report
@@ -276,11 +282,20 @@ build/mote-render render build/sail.mote --backend metal --spp 32 --output build
 python3 tools/mote_mcp.py --scene Sail.abc
 ```
 
+In Preview 34, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
+
+`build/mote-render import-abc Sail.abc --mode animation --seconds 0.5 --fps 24 > build/gust.mote`
+
+`python3 tools/mote_mcp.py --scene Sail.abc --max-scene-mib 32`
+
+- The MCP tool `mote_import_abc` accepts `mode` (`pose` by default or `animation`) and `fps` as a **string**. Choose 24 (default), 25, 30, 48, 50, 60, 24000/1001, 30000/1001 or 60000/1001. Non-default rates require animation. Try `{"scene":"Sail","mode":"animation","fps":"24","seconds":0.5,"dry_run":true}`. Inspect `report.motion`, then repeat without the dry run and use the returned revision with `mote_render` or `mote_sequence`. The standard 8 MiB session is too small for animated Sail with authored normals.
+- Frame 1 corresponds to the first cache sample. Fractional keys retain their time and the last sample holds to the next integer. Motion reports include the sample count, track count, exact rate, playhead, last key frame and peak local speed in m/s when supplied. The shutter samples transforms and deformation. Velocities are diagnostic only.
+- Full shots require stable visible objects, topology, handedness, normal indexing and UVs. Use Flat to discard normals. Varying transforms in the same chain must share sample times. No animated shear. Limits include 512 distinct times, one million keyed vectors, 262,144 object visits and the same worker limits as poses. Large caches may need a shorter export from the source app.
 - Default `validate` and `render` use the earliest sampled time. Static data uses zero. A time outside the overall interval is rejected apart from rounding at endpoints. Reports include `start`, `end` and effective `seconds`, settings, bounds, triangle and hidden counts, names and approximation warnings. Times are seconds, independent of Mote animation frame numbers.
-- Units are `m` (default), `cm`, `mm`, `in` or `ft`. Up is `y` (default) or `z`. Normals use `authored` where present or `flat`. Camera is `perspective` (default), `front` or `top`. The camera and lights are fitted anew to each pose. Expect one clay material.
-- Supported data includes fixed triangle and convex quad topology, transforms including mirrored parents, sampled visibility, the primary UV set and authored normals. Positions and translations interpolate linearly. A changing basis or inheritance holds the earlier transform. Normals and UVs use the nearest sample. No motion tracks, velocity blur, subdivision, lights, cameras, materials, particles, curves, HDF5 or layered archives are imported.
+- Units are `m` (default), `cm`, `mm`, `in` or `ft`. Up is `y` (default) or `z`. Normals use `authored` where present or `flat`. Camera is `perspective` (default), `front` or `top`. In single-pose mode the camera and lights are fitted anew to each pose. Expect one clay material.
+- Supported data includes fixed triangle and convex quad topology, transforms including mirrored parents, sampled visibility, the primary UV set and authored normals. In single-pose mode positions and translations interpolate linearly. A changing basis or inheritance holds the earlier transform. Normals and UVs use the nearest sample. Neither mode imports velocity-based blur, subdivision, lights, cameras, materials, particles, curves, HDF5 or layered archives are imported.
 - Read trusted files only. Limits include 32 MiB input, 64 MiB worker result, 16,384 objects, depth 64, 300,000 points and 250,000 triangles. The worker has a 20 second soft CPU limit and a 30 second wall timeout. These checks do not cap all library allocations. See [reader design](DESIGN.md#alembic-cache-evaluation).
-- The MCP origin is `abc_snapshot`. Call `mote_import_abc` with `{"scene":"Sail","dry_run":true}`. Then send `{"scene":"Sail","seconds":0.25,"view":"front"}` and pass the returned revision to `mote_render`. Each variant reads the frozen cache. Revision zero keeps the initial pose. Use `--max-scene-mib` for an expanded snapshot beyond the default 8 MiB.
+- The MCP origin is `abc_snapshot`. Import preserves native decimal spellings for [fractional-frame replay](RESULTS.md#alembic-motion-and-live-scrubbing). Call `mote_import_abc` with `{"scene":"Sail","dry_run":true}`. Then send `{"scene":"Sail","seconds":0.25,"view":"front"}` and pass the returned revision to `mote_render`. Each variant reads the frozen cache. Revision zero keeps the initial pose. Use `--max-scene-mib` for an expanded snapshot beyond the default 8 MiB.
 - For explicit Blender evaluation use **Use Blender instead**, `import-scene` or server `--blender-scene`. A build without the helper offers that route in the app. The native commands do not automatically launch Blender. Test with [Sail and Flag](MAC.md#native-alembic-check).
 
 ### Blender scene import
@@ -841,7 +856,7 @@ App scene export measures the worker from conversion through verification and pu
 
 ## Mesh export
 
-**File → Export PLY or STL Mesh** and **Export → PLY or STL mesh** open the [same sheet](MAC.md#mesh-export-and-timing-check). Review the triangle and vertex counts, dimensions in output axes and losses before accepting the changes. Changing units or up axis refreshes the report and clears approval. Switching format also resets units and up axis.
+**File → Export → PLY or STL Mesh** and **Export → PLY or STL mesh** open the [same sheet](MAC.md#mesh-export-and-timing-check). Review the triangle and vertex counts, dimensions in output axes and losses before accepting the changes. Changing units or up axis refreshes the report and clears approval. Switching format also resets units and up axis.
 
 ```sh
 make build/mote-render
@@ -864,7 +879,7 @@ For MCP, discover `mote_describe` section `export_scene`. Try `mote_export_scene
 
 ## OBJ scene export
 
-Use **File → Export OBJ Scene** or **Export → OBJ scene** for a static triangle mesh. Finish edits and commit the Explore camera before opening an export sheet. The [sheet](MAC.md#obj-export-check) freezes the scene, lists counts and names the changes. Approval applies to this copy. **Export Folder** needs an unused name in an existing folder. Mote leaves the original document and completed image intact.
+Use **File → Export → OBJ Scene** or **Export → OBJ scene** for a static triangle mesh. Finish edits and commit the Explore camera before opening an export sheet. The [sheet](MAC.md#obj-export-check) freezes the scene, lists counts and names the changes. Approval applies to this copy. **Export Folder** needs an unused name in an existing folder. Mote leaves the original document and completed image intact.
 
 ```sh
 make build/mote-render
@@ -883,7 +898,7 @@ See [measurements and independent reader checks](RESULTS.md#static-obj-export).
 
 ## glTF scene export
 
-**File → Export glTF Scene** and the toolbar export menu open the [same panel](MAC.md#gltf-export-check) on the current edit. Commit an Explore pose first. The output is a new folder. GLB contains a single `Scene.glb` with embedded images. For separate glTF keep `Scene.gltf`, `Scene.bin` and any `Map_N.png` files together. Changing format clears approval. No Blender, network, OpenUSD or GPU is required for this conversion.
+**File → Export → glTF Scene** and the toolbar export menu open the [same panel](MAC.md#gltf-export-check) on the current edit. Commit an Explore pose first. The output is a new folder. GLB contains a single `Scene.glb` with embedded images. For separate glTF keep `Scene.gltf`, `Scene.bin` and any `Map_N.png` files together. Changing format clears approval. No Blender, network, OpenUSD or GPU is required for this conversion.
 
 ```sh
 make build/mote-render
@@ -902,7 +917,7 @@ The baseline CLI defaults to GLB. The development USD CLI and MCP with a USD hel
 
 ## USD scene export
 
-Opening a .mote document retains its embedded texture data. **File → Export USD Scene** runs a separate loss check for the copy. For Print, the panel lists three PNGs and requires **Accept the listed changes for this USD copy** before **Export Folder** becomes available. Cancelling preserves the original. For unexpected `far_clip` errors from Finder, check the active build using the [document check](MAC.md#finder-document-check).
+Opening a .mote document retains its embedded texture data. **File → Export → USD Scene** runs a separate loss check for the copy. For Print, the panel lists three PNGs and requires **Accept the listed changes for this USD copy** before **Export Folder** becomes available. Cancelling preserves the original. For unexpected `far_clip` errors from Finder, check the active build using the [document check](MAC.md#finder-document-check).
 
 Use the optional development CLI or the [portable helper](USD.md#portable-stage-reader). Both accept a .mote snapshot. Run once without `--output` for a version 1 JSON plan. Choose a **new** directory in an existing parent to write the files. Existing destinations are refused.
 
@@ -924,7 +939,7 @@ With either helper available, call `mote_describe` with `{"section":"export_scen
 3. Repeat with the same scene, revision and options plus `"dry_run":false`. On success the result adds a numeric `export` ID and total `bytes`. The client cannot choose a server destination.
 4. For each index in `files`, call `mote_export_file`. For the first file of export 1 use `{"export":1,"file":0,"offset":0}`. Decode `base64`, append bytes and pass `next` as the next byte offset until null. Check `size`, preserve each `name` in a new client folder and move the entire folder together. Each page carries at most 48 KiB before encoding. Session storage expires at shutdown and is capped at 32 exports and 256 MiB in aggregate.
 
-**Full shot.** In Preview 33 choose **Studies → Motion**, then **File → Export USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
+**Full shot.** In Preview 34 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
 
 With a USD helper, `mote_describe` and tool discovery expose the boolean `animated` (default false). Start the server with `--scene fixtures/motion.mote`. Try `{"scene":"motion","format":"usdc","animated":true}` and check `animation.start`, `end`, `step`, the `fps` numerator and denominator, `tracks`, `keys` and `vectors`. A full shot has `time: null`. The `time` override and `animated: true` are exclusive. A single-frame USD report has `animation: null`. Keep the same revision and use the retrieval steps above. [Supported tracks and limits](USD.md#animated-scene-export) apply at preflight and delivery.
 
@@ -949,7 +964,7 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.23.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.24.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|
@@ -962,7 +977,7 @@ Server 0.23.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_
 | mote_finish | Optional. job, view, exposure, denoise and mix. Start a separate [processing job](#finish-a-render) |
 | mote_import_scene | Optional. scene, camera, view, lighting, shading, normals and dry_run. Returns [frozen Blender conversion](#blender-scene-import) metadata and optional revision |
 | mote_import_ply, mote_import_stl | Optional. scene, units, up_axis, normals, view and dry_run. Returns a [mesh report](#native-ply-and-stl) with dimensions in metres and optional revision |
-| mote_import_abc | Optional. scene, seconds, units, up_axis, normals, view and dry_run. Returns a [polygon pose report](#native-alembic) and optional revision |
+| mote_import_abc | Optional. scene, mode, fps, seconds, units, up_axis, normals, view and dry_run. Returns a [pose or motion report](#native-alembic) and optional revision |
 | mote_import_3ds | Optional. scene, units, scale_mode, up_axis, coordinates, view, textures, relink and dry_run. Returns a [conversion report](#3d-studio-import) and optional revision |
 | mote_export_scene | [PLY or STL](#mesh-export) with optional units and up_axis, [OBJ and MTL](#obj-scene-export), [glTF and GLB](#gltf-scene-export) or [USD](#usd-scene-export) from scene, optional revision, format, time, dry_run and allow_lossy. USD formats need a helper |
 | mote_export_file | Read a published file by export, file index and optional byte offset. Returns name, size, base64 and next |

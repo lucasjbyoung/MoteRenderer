@@ -180,7 +180,7 @@ struct Model {
         check(instances.count<16384,"Too many model instances");
         [instances addObject:item]; [objects addObject:name];
     }
-    NSDictionary *finish(unsigned sourceMeshes,NSDictionary *camera=nil) {
+    NSDictionary *finish(unsigned sourceMeshes,NSDictionary *camera=nil,NSDictionary *animation=nil) {
         check(consumed.size()==links.count,"Relink requires an existing texture slot");
         check(instances.count,"No triangle meshes in the selected scene");
         auto doc=studio::fittedRig(bounds,options[@"view"]);
@@ -194,6 +194,7 @@ struct Model {
         }
         [doc addEntriesFromDictionary:@{@"meshes":meshes,@"instances":instances,@"materials":materials}];
         if (images.count) doc[@"textures"]=images;
+        if (animation) doc[@"animation"]=animation;
         auto snapshot=decodeSnapshot(doc);
         configureRender(snapshot,resolvedOptions(@"render",@{}));
         double3 size=bounds.hi-bounds.lo;

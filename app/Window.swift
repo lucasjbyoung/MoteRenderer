@@ -29,6 +29,9 @@ private struct Header: View {
                 }
                 Button("Finish with Blender…") { model.finishRender() }.disabled(!model.canFinish)
                 Button("Render Set…") { model.exportSet() }.disabled(model.completed == nil)
+                if model.shot.animation != nil {
+                    Button("Render Range…") { model.showingRange = true }.disabled(!model.canRenderRange)
+                }
                 Divider()
                 ForEach([Output.png,.exr,.rgba,.mote],id:\.self) { type in
                     if type == .mote { Divider() }

@@ -51,7 +51,8 @@ mote-render import-stl MESH.stl [--units mm|m|cm|in|ft] [--up-axis z|y]
     Native static meshes with studio lighting. import-scene explicitly uses Blender for PLY and STL.
 mote-render import-abc CACHE.abc [--seconds TIME] [--units m|cm|mm|in|ft] [--up-axis y|z]
     [--normals authored|flat] [--view perspective|front|top] [--report]
-    Native Ogawa polygon pose. Requires mote-abc beside the CLI. import-scene uses Blender for ABC.
+    [--mode pose|animation] [--fps 24|25|30|48|50|60|24000/1001|30000/1001|60000/1001]
+    Native Ogawa polygons. Seconds select a pose or the starting playhead. Requires mote-abc.
 mote-render import-obj MODEL.obj [--units m|cm|mm|in|ft] [--up-axis y|z] [--normals authored|smooth|flat]
     [--colour-space linear|srgb] [--view perspective|front|top] [--textures relative|ignore] [--relink INDEX FILE.png]... [--report]
 mote-render import-gltf MODEL.gltf|MODEL.glb [--units m|cm|mm|in|ft] [--up-axis y|z] [--view perspective|front|top|camera] [--camera N]

@@ -138,7 +138,7 @@ def window(work):
                         if attempt == 3:
                             grab.check_returncode()
                         time.sleep(.1)
-                if line.startswith(("Mac scene drop", "External ", "USD ", "Repeat ", "Import time ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
+                if line.startswith(("Scrub ", "Slider ", "Full shot ", "Alembic ", "Mac scene drop", "External ", "USD ", "Repeat ", "Import time ", "Surface ", "Field ", "Preset ", "RENDER ", "TIMINGS ", "Free view", "Settled Metal", "3DS ", "MODEL ", "First drawable", "Cancelled after", "Edit through", "Mote app")):
                     print(line.rstrip())
             assert proc.wait(timeout=5) == 0, "".join(log[-20:])
         finally:
@@ -197,6 +197,11 @@ def window(work):
         expected = json.loads(subprocess.check_output([cli,"import-abc",args[-1],"--seconds",".5"]))
         assert json.loads((work/"sail.mote").read_bytes())["meshes"] == expected["meshes"]
         direct(work,"sail",work/"sail.mote",backend="metal",spp=32,seed=42,aovs="geometry")
+        assert "Alembic full shot and scrub PASS" in text
+        expected=json.loads(subprocess.check_output([cli,"import-abc",args[-1],"--mode","animation","--seconds",".5"]))
+        actual=json.loads((work/"sail-motion.mote").read_bytes())
+        assert actual["animation"] == expected["animation"] and actual["instances"] == expected["instances"]
+        direct(work,"sail-motion",work/"sail-motion.mote",backend="metal",spp=32,seed=42,aovs="geometry")
         return
     if "--gltf-export" in sys.argv:
         assert "Print glTF, GLB, OBJ, PLY, STL, consent reset, timing and unchanged original PASS" in text

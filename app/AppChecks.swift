@@ -544,6 +544,14 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     func checkPresets() async throws {
         guard let menu = NSApp.mainMenu, let render = menu.item(withTitle:"Render")?.submenu,
               let help = menu.item(withTitle:"Help")?.submenu else { throw AppError("Missing menus") }
+        guard let export = menu.item(withTitle:"File")?.submenu?.item(withTitle:"Export")?.submenu else {
+            throw AppError("Missing File → Export")
+        }
+        export.update()
+        try require(export.item(withTitle:"PNG…")?.keyEquivalent == "s" &&
+                    (MREngine.hasEXR() ? export.item(withTitle:"OpenEXR…")?.keyEquivalent == "e" :
+                                         export.item(withTitle:"OpenEXR…") == nil) &&
+                    (export.item(withTitle:"USD Scene…") != nil) == Workspace.hasUSD,"Export shortcuts or availability")
         try require(help.item(withTitle:"Mote User Guide") != nil && help.item(withTitle:"Search Guide Online…") != nil,
                     "Missing guide actions")
         if AppDelegate.guideURL.isFileURL {
@@ -925,9 +933,65 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         }
         model.open(Workspace.example("Motion"))
         let start = try await finished("Motion")
-        model.seek(11)
-        model.seek(25)
-        try require(model.completed == nil,"Stale film on scrub")
+        guard let exports = NSApp.mainMenu?.item(withTitle:"File")?.submenu?.item(withTitle:"Export")?.submenu,
+              let regionMenu = exports.item(withTitle:"Region")?.submenu else { throw AppError("Missing export groups") }
+        exports.update()
+        regionMenu.update()
+        try require(["PNG…","Linear RGBA32F…","Render Range…","Render Set…"].allSatisfy {
+            exports.item(withTitle:$0)?.isEnabled == true
+        } && regionMenu.items.count == (MREngine.hasEXR() ? 3 : 2) && regionMenu.items.allSatisfy { !$0.isEnabled },
+                    "Full-frame export readiness")
+        try await settle()
+        let slider = model.testSlider
+        try require(slider.width > 50,"Missing slider")
+        let window = app.window!
+        func point(_ kind:NSEvent.EventType,_ x:Double) {
+            let location = NSPoint(x:slider.minX+x,y:window.frame.height-slider.midY)
+            let event = NSEvent.mouseEvent(with:kind,location:location,modifierFlags:[],
+                timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,
+                context:nil,eventNumber:0,clickCount:1,pressure:1)!
+            NSApp.postEvent(event,atStart:false)
+        }
+        point(.leftMouseDown,9)
+        var live = Set<Data>()
+        for i in 1...24 {
+            point(.leftMouseDragged,9+(slider.width-18)*Double(i)/32)
+            try await Task.sleep(nanoseconds:20_000_000)
+            if model.scrubbing, let image = model.scrubImage, image.samples == 2 { live.insert(image.rgba) }
+        }
+        point(.leftMouseUp,9+(slider.width-18)*0.75)
+        try await wait("slider release") { !model.scrubbing && self.model.shot.time > 1 }
+        _ = try await finished("Slider release")
+        try require(live.count>1 && model.shot.time>30,"No live images during slider drag")
+        print("Slider changed on drag",live.count,"images before release at",model.shot.time)
+        let beginScrub = Date()
+        var previews = Set<Data>()
+        var presented = 0
+        let original = model.presented
+        model.presented = { samples,pass in
+            original?(samples,pass)
+            if samples == 2 && pass == 0 { presented += 1 }
+        }
+        for i in 1...80 {
+            model.seek(Double(2+i%46),scrubbing:true)
+            try require(model.completed == nil && model.frame != nil && model.scrubbing,"Blank or stale film during drag")
+            try await Task.sleep(nanoseconds:8_000_000)
+            if let image = model.scrubImage, image.samples == 2 {
+                try require(image.width <= 480 && image.height <= 480 && image.geometry == nil,"Scrub budget")
+                previews.insert(image.rgba)
+            }
+        }
+        exports.update()
+        try require(exports.item(withTitle:"PNG…")?.isEnabled == false &&
+                    exports.item(withTitle:"Render Range…")?.isEnabled == false,"Stale export during drag")
+        model.presented = original
+        try require(previews.count >= 2 && presented >= 2,"No live scrub on the Metal drawable")
+        print(String(format:"Scrub 80 updates in %.1f ms, %d distinct previews, %d presentations PASS",
+                     -beginScrub.timeIntervalSinceNow*1000,previews.count,presented))
+        model.seek(11,scrubbing:true)
+        model.seek(25,scrubbing:true)
+        model.endScrub()
+        try require(model.completed == nil && !model.scrubbing,"Stale film on scrub")
         let quarter = try await finished("Motion 25")
         try require(start.rgba != quarter.rgba && model.completed?.shot.time == 25,"Playhead and frame drift")
         try await mark("Motion")
@@ -1297,8 +1361,8 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                     (scene["textures"] as? [Record])?.count == 3 && model.stageExport == nil &&
                     !model.modified && !model.loading && app.window.attachedSheet == nil,
                     "Opening Print must preserve clipping and three textures without conversion")
-        guard let menu = NSApp.mainMenu?.item(withTitle:"File")?.submenu,
-              let item = menu.item(withTitle:"Export USD Scene…") else { throw AppError("Missing USD menu") }
+        guard let menu = NSApp.mainMenu?.item(withTitle:"File")?.submenu?.item(withTitle:"Export")?.submenu,
+              let item = menu.item(withTitle:"USD Scene…") else { throw AppError("Missing USD menu") }
         menu.update()
         try require(item.isEnabled && app.validateMenuItem(item),"USD menu disabled")
         menu.performActionForItem(at:menu.index(of:item))
@@ -1327,10 +1391,10 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     }
     func modelRoundTrip() async throws {
         let original = try await finished("Print")
-        guard let menu = NSApp.mainMenu?.item(withTitle:"File")?.submenu else { throw AppError("Missing File menu") }
+        guard let menu = NSApp.mainMenu?.item(withTitle:"File")?.submenu?.item(withTitle:"Export")?.submenu else { throw AppError("Missing File menu") }
         for ext in ["glb","gltf","obj","ply","stl"] {
             let obj = ext == "obj", mesh = ext == "ply" || ext == "stl"
-            let label = mesh ? "Export PLY or STL Mesh…" : (obj ? "Export OBJ Scene…" : "Export glTF Scene…")
+            let label = mesh ? "PLY or STL Mesh…" : (obj ? "OBJ Scene…" : "glTF Scene…")
             let prior = model.lastOutput
             guard let item = menu.item(withTitle:label) else { throw AppError("Missing " + label) }
             menu.update()
@@ -1541,6 +1605,29 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try await save("sail",.mote)
         try await save("sail",.rgba)
         print("Alembic sampled preview and render PASS")
+        model.open(session.url)
+        guard let full = model.importer else { throw AppError("Missing second Alembic sheet") }
+        try await wait("Sail pose") { !full.busy }
+        full.sample(0.5)
+        try await wait("Sail midpoint") { !full.busy }
+        full.set("mode","animation")
+        try await wait("Sail full shot") { !full.busy }
+        try require(full.error == nil && full.converted?.scene["animation"] != nil,full.error ?? "Missing animation")
+        print(String(format:"Full shot conversion %.2f ms",(full.converted?.elapsed ?? 0)*1000))
+        try await settle()
+        try await mark("SailMotion")
+        model.accept(full)
+        let mid = try await finished("Sail 13")
+        try require(model.shot.time == 13,"Cache seconds did not map to playhead")
+        try await save("sail-motion",.mote)
+        try await save("sail-motion",.rgba)
+        model.seek(8,scrubbing:true)
+        try await wait("Live Sail") { self.model.scrubImage?.samples == 2 }
+        model.seek(25,scrubbing:true)
+        model.endScrub()
+        let end = try await finished("Sail 25")
+        try require(end.rgba != mid.rgba && model.shot.time == 25,"Sail did not advance")
+        print("Alembic full shot and scrub PASS")
     }
     func run() async {
         do {

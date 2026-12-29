@@ -22,7 +22,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.23.0"
+SERVER_VERSION = "0.24.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -162,6 +162,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                 parameters[key] = dict(type="array", minItems=1, maxItems=128, items=item,
                     description=f"Replace a {role} map by zero-based material index using an operator-selected PNG.")
         specs["mote_import_"+kind] = (
+            ("For Ogawa use mode=animation and fps to import a shot. Seconds select its playhead. " if kind=="abc" else "") +
             f"Convert a frozen {kind.upper()} model. Use dry_run to preview settings, bounds, "
             "map status, approximations and skipped data. Each conversion starts from the original.",
             parameters, ["scene"])
@@ -239,6 +240,20 @@ def validate(schema, value, name="arguments"):
 
 
 def read_model(kind, source, *flags):
+    if kind == "abc":
+        # Preserve the native number spellings. Re-encoding doubles as short
+        # decimals can change which side of a float32 midpoint a subframe
+        # lands on. The CLI writes a compact, sorted report/snapshot pair.
+        wire = cli("import-abc", source, *flags)
+        if "--report" not in flags:
+            return wire.encode()
+        prefix, separator = '{"report":', ',"snapshot":'
+        if not wire.startswith(prefix) or not wire.endswith("}"):
+            raise ValueError("Unexpected Alembic report")
+        report, end = json.JSONDecoder().raw_decode(wire, len(prefix))
+        if not wire.startswith(separator, end):
+            raise ValueError("Missing Alembic snapshot")
+        return {"report":report, "snapshot":wire[end+len(separator):-1].encode()}
     if kind != "obj":
         return json.loads(cli("import-"+kind, source, *flags))
     # Keep the compact JSON off the text pipe for dense OBJ meshes. The CLI
@@ -515,7 +530,7 @@ class Server:
         self.state = "new"
 
     def write_conversion(self, path, doc, checked=False):
-        data = json.dumps(doc, separators=(",", ":"), allow_nan=False).encode()
+        data = doc if isinstance(doc, bytes) else json.dumps(doc, separators=(",", ":"), allow_nan=False).encode()
         if len(data) > self.scene_bytes:
             raise ValueError("Converted snapshot exceeds the session limit. Set --max-scene-mib at startup.")
         path.write_bytes(data)

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-28 December 2026 | Preview 33 | Apple silicon
+29 December 2026 | Preview 34 | Apple silicon
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -161,9 +161,9 @@ Check a material in silhouette or against the light without changing your shot.
 
 Check a few frames before committing a long sequence.
 
-1. Open **Motion**. Step or scrub the timeline. Try frame 25 and compare it with the first frame. Animated tracks take precedence over the edited base values.
+1. Open **Motion**. Drag the slider for quick previews without shutter blur. Fast drags can skip frames. Release at frame 25 to render with your settings.
 2. To test motion blur, enable **Shutter** and use fixed sampling. Compare the same frame with the shutter off. Check that the sample budget is large enough for the requested time slices.
-3. Choose **Render Range**. Start and end are inclusive. A step of 2 renders every other frame. Choose a destination for the new sequence folder.
+3. Choose **File → Export → Render Range**. Start and end are inclusive. A step of 2 renders every other frame. Choose a destination for the new sequence folder.
 
 > Pause finishes the current frame. To resume, choose the sequence folder itself and keep the scene, endpoints and settings unchanged. Completed frames remain available after cancellation.
 
@@ -192,7 +192,7 @@ When comparing performance, keep the scene, device, resolution and render settin
 ## Export a USD scene
 <!-- usd-export | Output | USDExport | Print needs permission to round three texture maps to 8-bit PNG when exporting a USD copy. -->
 
-Choose **File → Export USD Scene** in a USD build. The copy includes current edits before rendering. In Explore, choose **Use View** first.
+Choose **File → Export → USD Scene** in a USD build. The copy includes current edits before rendering. In Explore, choose **Use View** first.
 
 1. Choose **USDA** for text or **USDC** for binary. Both default to the current frame. Check the counts and warnings. Fog and hair block export.
 2. Opening **Print.mote** keeps its textures intact. USD export asks to round them to 8-bit PNG. Tick **Accept the listed changes for this USD copy** to enable **Export Folder**.
@@ -205,7 +205,7 @@ Choose **File → Export USD Scene** in a USD build. The copy includes current e
 
 Give another artist one scene they can scrub. To save rendered pictures instead, use **Render Range**.
 
-1. Choose **Studies → Motion**. Scrub to a frame and open **File → Export USD Scene**. Choose **USDA** for readable text or **USDC** for a smaller file.
+1. Choose **Studies → Motion**. Scrub to a frame and open **File → Export → USD Scene**. Choose **USDA** for readable text or **USDC** for a smaller file.
 2. Switch from **Current frame** to **Full shot**. Look for **Frames 1–49** and **24 fps**. Review any warnings, then choose **Export Folder**. Keep the layer and any maps together.
 3. In an animation-aware USD viewer, compare frames 1, 13 and 25. The object turns as the light changes. Reopening in Mote shows the start pose. Edit the original **.mote** to keep the timeline.
 
@@ -214,7 +214,7 @@ Give another artist one scene they can scrub. To save rendered pictures instead,
 ## Export GLB or glTF
 <!-- gltf-export | Output | GLTFExport | Print has two meshes and three maps. Review the lighting and UV changes before exporting. -->
 
-Choose **File → Export glTF Scene** to share the current frame. Save a .mote master first if you want to keep editing.
+Choose **File → Export → glTF Scene** to share the current frame. Save a .mote master first if you want to keep editing.
 
 1. Choose **GLB** for one file with embedded maps. Choose **glTF** for editable JSON, a binary buffer and separate PNG maps. Both use metres.
 2. Review the warnings. Lights and sky stay in Mote. Only one UV set travels with each mesh. Tick **Accept the listed changes** and choose **Export Folder**. Give it a new name.
@@ -225,7 +225,7 @@ Choose **File → Export glTF Scene** to share the current frame. Save a .mote m
 ## Export OBJ and MTL
 <!-- obj-export | Output | OBJExport | Print exports eight triangles, two materials and a colour map. The original scene stays open. -->
 
-Use **File → Export OBJ Scene** to move a static mesh into another app. Save a .mote master to keep your camera, lighting and animation.
+Use **File → Export → OBJ Scene** to move a static mesh into another app. Save a .mote master to keep your camera, lighting and animation.
 
 1. Check the triangle count. Each visible placement becomes a separate object. Mote writes one UV set per mesh. Metal and glass become opaque diffuse colours.
 2. Review the changes, tick **Accept the listed changes** and choose **Export Folder**. Pick a new name. Strands and volumes need conversion before export.
@@ -236,7 +236,7 @@ Use **File → Export OBJ Scene** to move a static mesh into another app. Save a
 ## Export PLY or STL
 <!-- mesh-export | Output | MeshExport | STL uses millimetres and Z up by default. The dimensions show the axes in the exported file. -->
 
-Choose **File → Export PLY or STL Mesh** for one static mesh. Materials, textures, cameras and lights stay in Mote.
+Choose **File → Export → PLY or STL Mesh** for one static mesh. Materials, textures, cameras and lights stay in Mote.
 
 1. Choose **PLY** for indexed triangles, vertex normals and one UV set. Choose **STL** for triangle facets. Check that the mesh is watertight in your slicer before printing.
 2. Set **Units** and **Up axis** for the receiving app. Check X × Y × Z. Spiral is 0.12 m tall along Y in the default PLY and 120 mm along Z in the default STL.
@@ -247,7 +247,7 @@ Choose **File → Export PLY or STL Mesh** for one static mesh. Materials, textu
 ## Find the export time
 <!-- export-time | Output | ExportTime | After the sheet closes, the folder button shows the last successful export time for this scene. -->
 
-Look for **Export** beside the folder icon at the bottom of the window. The render timer beside the stopwatch measures a separate task.
+Use **File → Export** for images, regions, render sets, frame ranges and 3D files. Look for **Export** beside the folder icon at the bottom of the window.
 
 1. Export a scene, mesh or image. The timer starts after you confirm the destination. Scene export includes writing and reopening the copy for verification.
 2. Click the folder button to reveal the result in Finder. Control-click it and choose **Copy Export Time** for the duration alone. Saving a .mote master shows **Save**.
@@ -272,10 +272,21 @@ A .motepreset file works in the app, the command-line renderer and the MCP serve
 Mote reads trusted **Ogawa .abc** polygon caches without Blender. Import a single pose to check a cloth fold or a moving shape.
 
 1. Drop **Flag.abc** onto Mote. Enter **0.0625** in **Seconds** and press Return. Below the preview, **Height Y** should read **2.25 m**. Click **Reset** to return to 2 m.
-2. With **Sail.abc**, try **Start**, **Middle** and **End**. Choose **Import Scene** and save a .mote copy. It keeps the pose and fitted camera. Animation and original materials stay in the cache.
+2. With **Sail.abc**, try **Start**, **Middle** and **End**. Choose **Import Scene** and save a .mote copy. It keeps the pose and fitted camera. For motion, use **Full shot** instead.
 3. For an agent, build with **make alembic** and **make build/mote-render**. Register **--scene Sail.abc** on the MCP server. Ask it to call **mote_import_abc** with **seconds** set to 0.25 and render the returned revision.
 
 > Use fixed triangle or convex quad meshes up to 32 MiB. If a file needs another reader, choose **Use Blender instead** and review the separate preview before importing.
+
+## Animate an Alembic cache
+<!-- alembic-motion | Motion | SailMotion | Sail at half a second. The playhead starts at frame 13 of 25 at 24 fps. -->
+
+Bring the whole movement into one .mote file. The camera stays fixed as the cloth moves. Mote applies clay shading.
+
+1. Drop **Sail.abc** onto Mote. Set **Import** to **Full shot**, choose **24 fps** and click **Middle**. **Seconds** sets the starting view. It keeps the full range.
+2. Choose **Import Scene**. Drag the timeline, then release to render. Use **File → Save Scene As** to keep the shot or **File → Export → Render Range** for images.
+3. For MCP, start with **--scene Sail.abc --max-scene-mib 32**. Ask for **mote_import_abc** with mode **animation**, fps **"24"** and seconds **0.5**. Render the new revision.
+
+> Frame 1 is the first sample. A fractional last sample holds to the next frame. Use fixed topology and UVs. Choose **Flat** if normal indices change.
 
 ## Open PLY and STL models
 <!-- polygon-import | Pipeline | MeshPLY | Spiral.ply with Smooth normals. Width, Height and Depth appear beneath the image, in metres. -->
@@ -313,9 +324,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 33 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 34 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 33**. If missing, enable it in **Customise**. Check for **Preview 33** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 34**. If missing, enable it in **Customise**. Check for **Preview 34** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -635,7 +646,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 33. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 34. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

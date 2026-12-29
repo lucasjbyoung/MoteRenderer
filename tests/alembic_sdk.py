@@ -10,7 +10,18 @@ ROOT = Path(__file__).resolve().parents[1]
 PREFIX = ROOT / "build/sdk/alembic/install"
 
 
+def motion_fixtures(work):
+    writer = work / "write-motion"
+    subprocess.run(["clang++", "-std=c++17", "-arch", "arm64", "-mmacosx-version-min=15.0",
+                    "-isystem", PREFIX / "include", "-isystem", PREFIX / "include/Imath",
+                    ROOT / "tests/alembic_motion.cpp", PREFIX / "lib/libAlembic.a",
+                    PREFIX / "lib/libImath-3_2.a", "-o", writer], check=True)
+    subprocess.run([writer, work], check=True, timeout=15)
+    writer.unlink()
+
+
 def generate(work):
+    motion_fixtures(work)
     # Only the fixture writer gets Blender's environment. Never attach to an artist session.
     host = os.environ.get("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
     writer = dict(os.environ, MOTE_BLENDER_OUT=str(work), TMPDIR=str(work),

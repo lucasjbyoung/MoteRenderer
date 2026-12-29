@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ShotTimeline: View {
     @ObservedObject var model: Workspace
-    @State private var showing = false
+    @State private var dragging = false
     var body: some View {
         let clip = model.shot.animation ?? [:]
         let first = clip["start"] as? Int ?? 0
@@ -21,19 +21,26 @@ struct ShotTimeline: View {
             VerticalRule().frame(height:16)
             Text(String(first))
             if first < last {
-                Slider(value:Binding(get:{time},set:{model.seek($0)}),in:Double(first)...Double(last),step:1)
+                Slider(value:Binding(get:{model.shot.time},set:{model.seek($0,scrubbing:dragging)}),
+                       in:Double(first)...Double(last),step:1) { editing in
+                    dragging = editing
+                    if !editing { model.endScrub() }
+                }
                     .accessibilityLabel("Current frame")
+                    .onGeometryChange(for:CGRect.self) { $0.frame(in:.global) } action: { rect in
+                        if model.testing { model.testSlider = rect }
+                    }
             } else { Spacer() }
             Text(String(last))
             Text(String(format:"%.6g fps",Double(rate[0])/Double(rate[1]))).foregroundStyle(Theme.muted)
-            Button { showing = true } label: {
+            Button { model.showingRange = true } label: {
                 Label("Render Range…",systemImage:"film.stack")
-            }.disabled(model.rendering || model.phase == "Seeking")
+            }.disabled(!model.canRenderRange)
         }
         .disabled(model.saving || model.loading || model.surfaceDraft != nil)
         .font(Theme.label.monospacedDigit()).foregroundStyle(Theme.subtle)
         .padding(.horizontal,17).frame(height:44).background(Theme.bar)
-        .sheet(isPresented:$showing) { FrameRangeSheet(model:model,first:first,last:last) }
+        .sheet(isPresented:$model.showingRange) { FrameRangeSheet(model:model,first:first,last:last) }
     }
 }
 

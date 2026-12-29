@@ -80,6 +80,7 @@ final class ModelImport: ObservableObject, Identifiable {
 
     func set(_ key: String,_ value:String) {
         if key == "view" { camera = 0 }
+        if key == "mode" && value == "pose" { settings["fps"] = "24" }
         settings[key] = value
         refresh()
     }
@@ -252,7 +253,7 @@ struct ImportSheet: View {
                     Spacer(minLength:0)
                 }.padding(19)
                 VerticalRule()
-                VStack(alignment:.leading,spacing:14) {
+                VStack(alignment:.leading,spacing:session.nativeABC ? 10 : 14) {
                     if session.nativePolygon {
                         polygonOptions
                     } else if session.nativeABC {
@@ -373,6 +374,11 @@ struct ImportSheet: View {
     @ViewBuilder var alembicOptions: some View {
         Label("Native Alembic",systemImage:"waveform.path").font(.headline)
         if let lo = report["start"] as? Double, let hi = report["end"] as? Double, hi > lo {
+            choice("mode","Import",["Single pose","Full shot"])
+            if session.settings["mode"] == "animation" {
+                choice("fps","Frame rate",["24 fps","25 fps","30 fps","48 fps","50 fps","60 fps",
+                                           "23.976 fps","29.97 fps","59.94 fps"])
+            }
             let t = session.seconds ?? lo
             SettingRow(title:"Seconds") {
                 ValueField(title:"Cache time",value:t,digits:7,range:lo...hi) { session.sample($0) }
@@ -387,7 +393,13 @@ struct ImportSheet: View {
                     }.buttonStyle(.plain).disabled(session.busy)
                 }
             }
-            Text(String(format:"%.7g – %.7g seconds",lo,hi)).font(Theme.label).foregroundStyle(Theme.muted)
+            if let clip = session.converted?.scene["animation"] as? Record, let end = clip["end"] as? Int,
+               let frame = clip["frame"] as? Double {
+                Text(String(format:"Frame %.7g of %d · %.7g s",frame,end,hi-lo))
+                    .font(Theme.label.monospacedDigit()).foregroundStyle(Theme.accent)
+            } else {
+                Text(String(format:"%.7g – %.7g seconds",lo,hi)).font(Theme.label).foregroundStyle(Theme.muted)
+            }
         } else if session.converted != nil {
             Text("Single sample").foregroundStyle(Theme.muted)
         }

@@ -6,6 +6,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)cancel;
 @end
 
+// One scrub session per gesture. The engine compiles the tracks on first use.
+@interface MRScrub : MRJob
+@end
+
 @interface MRImage : NSObject
 @property(nonatomic,readonly,nullable) NSDictionary<NSString *,id> *interiors;
 @property(nonatomic,readonly,nullable) NSDictionary<NSString *,id> *mediumStats;
@@ -51,6 +55,8 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
                                              settings:(NSDictionary<NSString *,id> *)settings
                                                 links:(NSDictionary<NSNumber *,NSString *> *)links job:(MRJob *)job
                                                 error:(NSError **)error;
+- (nullable MRImage *)scrub:(MRScrub *)session scene:(NSDictionary<NSString *,id> *)scene
+                      frame:(double)frame settings:(NSDictionary<NSString *,id> *)settings error:(NSError **)error;
 - (nullable MRImage *)preview:(MRViewport *)viewport pose:(MRPose *)pose
                       samples:(NSUInteger)samples error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)options;
