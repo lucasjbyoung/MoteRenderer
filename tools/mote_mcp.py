@@ -77,7 +77,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                       "USD imports are frozen evaluated snapshots, without live stage access.", {}, []),
         "mote_describe": ("Discover performance metrics, versioned render controls and snapshot fields with types, units, defaults "
                           "and constraints. Native validation checks combinations and topology.",
-                          {"section": choice("all", "render", "render_region", "sequence", "contact_sheet", "preset", "snapshot", "performance", "comparison", "import_abc", "import_ply", "import_stl", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand", "export_scene")}, []),
+                          {"section": choice("all", "render", "render_region", "sequence", "contact_sheet", "export_sequence", "preset", "snapshot", "performance", "comparison", "import_abc", "import_ply", "import_stl", "import_3ds", "import_obj", "import_gltf", "import_scene", "navigate", "strand", "export_scene")}, []),
         "mote_inspect": ("Read a scene revision. Use resolved to include optional defaults. Omit path for the root. "
                          "Follow next for arrays. Use snapshot without path or limit for exact .mote file bytes, "
                          "including bound textures and graph edits. Decode each base64 chunk and follow next as byte offset.",
@@ -110,6 +110,11 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         "Defaults to strict dry_run. Set dry_run false to receive export_ms and stage files for mote_export_file. "
         "Only accept listed losses after user approval. No client filesystem paths.",
         {**source, **schema["export_scene"]}, ["scene"])
+    specs["mote_export_sequence"] = (
+        "Verify a completed sequence job and preview numbered beauty filenames. Check available and formats. "
+        "Set dry_run false to export into the session and retrieve with mote_export_file, file 0 through count-1. "
+        "First, second and final names are previewed. No input or destination paths.",
+        {"job":job, **schema["export_sequence"]}, ["job"])
     specs["mote_export_file"] = ("Read an immutable export file by zero-based manifest index. "
         "Decode base64, follow next until null and keep all files together.",
         {"export":integer(1,32), "file":integer(0,2**31-1), "offset":integer(0,2**31-1)}, ["export","file"])
@@ -588,12 +593,31 @@ class Server:
             command.extend(["--time", str(args["time"])])
         if args.get("allow_lossy"):
             command.append("--allow-lossy")
+        env = None if reader != PORTABLE_USD else {"PATH":"/usr/bin:/bin", "HOME":str(self.folder), "TMPDIR":str(self.folder)}
+        return self.stage_export(command, dry, dict(scene=args["scene"],revision=args.get("revision",0)), env)
+
+    def export_sequence(self, job, args):
+        if not job.sequence or job.status()["state"] != "complete":
+            raise ValueError("Finish or resume the entire sequence before exporting")
+        command = [CLI,"export-sequence",job.out]
+        for key in ("template","format","padding","first_number"):
+            if key in args:
+                command.extend(["--"+key.replace("_","-"),str(args[key])])
+        dry = args.get("dry_run",True)
+        if not dry:
+            settings = job.data["sequence"]["settings"]
+            pixels = settings["width"] * settings["height"] * job.data["sequence"]["count"]
+            minimum = {"rgba":16, "tiff":12}.get(args.get("format"),0)
+            if self.export_bytes + pixels * minimum > 256*1024*1024:
+                raise ValueError("Session export limit is 256 MiB")
+        return self.stage_export(command, dry, dict(job=args["job"],revision=job.data["revision"]))
+
+    def stage_export(self, command, dry, metadata, env=None):
         folder = self.folder / f"export-{len(self.exports)+1}"
         if not dry:
             if len(self.exports) >= 32:
                 raise ValueError("32 exports per session")
             command.extend(["--output", folder])
-        env = None if reader != PORTABLE_USD else {"PATH":"/usr/bin:/bin", "HOME":str(self.folder), "TMPDIR":str(self.folder)}
         keep = False
         started = time.monotonic()
         try:
@@ -602,7 +626,7 @@ class Server:
             if result.returncode:
                 raise ValueError(result.stderr.strip()[-512:] or "Scene export failed")
             report = json.loads(result.stdout)
-            report.update(scene=args["scene"], revision=args.get("revision",0))
+            report.update(metadata)
             if not dry:
                 files = [folder / name for name in report["files"]]
                 if not files or any(p.parent != folder or p.is_symlink() or not p.is_file() for p in files):
@@ -610,6 +634,10 @@ class Server:
                 size = sum(p.stat().st_size for p in files)
                 if self.export_bytes + size > 256*1024*1024:
                     raise ValueError("Session export limit is 256 MiB")
+                # Long ranges can exceed a client's message limit. The indexed
+                # retrieval tool also returns the exact filename for every page.
+                if "job" in metadata and len(files)>100:
+                    del report["files"]
                 self.exports.append(files)
                 self.export_bytes += size
                 report.update(export=len(self.exports), bytes=size, export_ms=(time.monotonic()-started)*1000)
@@ -659,7 +687,7 @@ class Server:
         if name == "mote_describe":
             section = args.get("section", "all")
             result = {"version": self.schema["version"], "limits": self.limits}
-            for key in ("render","render_region","sequence","contact_sheet","preset","snapshot","performance","comparison","openpbr","import_abc","import_ply","import_stl","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
+            for key in ("render","render_region","sequence","contact_sheet","export_sequence","preset","snapshot","performance","comparison","openpbr","import_abc","import_ply","import_stl","import_3ds","import_obj","import_gltf","import_scene","navigate","strand"):
                 if key in self.schema and section in (key, "all"):
                     result[key] = self.schema[key]
             if "mote_export_scene" in self.tools and section in ("all","export_scene"):
@@ -880,6 +908,8 @@ class Server:
             return content(job.cancel())
         if name == "mote_output":
             return job.output(args["format"], args.get("offset", 0),args.get("frame"))
+        if name=="mote_export_sequence":
+            return self.export_sequence(job,args)
         if name=="mote_contact_sheet":
             return job.contact_sheet(args.get("page",1))
         if name=="mote_pause":

@@ -7,6 +7,7 @@
 #include "preset.h"
 #include "geometry_output.h"
 #include "contact_sheet.h"
+#include "image_sequence.h"
 
 using namespace mote;
 
@@ -254,6 +255,18 @@ static void report(NSError **error,const std::exception &e) {
     try {
         check(samples==2 || (samples>=32 && samples<=256 && samples%32==0),"Invalid viewport sampling budget");
         return [viewport previewWith:[self deviceCache] pose:pose samples:uint(samples)];
+    } catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSDictionary *)imageNames:(NSDictionary *)info options:(NSDictionary *)options error:(NSError **)error {
+    try { return shot::ImageNames(options).preview(info); }
+    catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSDictionary *)exportSequence:(NSString *)source options:(NSDictionary *)options destination:(NSString *)destination
+    identity:(NSString *)identity job:(MRJob *)job progress:(void (^)(NSInteger,NSInteger))progress error:(NSError **)error {
+    try {
+        return shot::exportSequence(source.fileSystemRepresentation,options,
+            destination ? destination.fileSystemRepresentation : "",!destination,identity,
+            [&]{ return job.cancelled; },[&](int done,int count){ progress(done,count); });
     } catch (const std::exception &e) { report(error,e); return nil; }
 }
 + (NSData *)contactSheet:(NSString *)folder page:(NSInteger)page error:(NSError **)error {

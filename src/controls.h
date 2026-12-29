@@ -376,6 +376,14 @@ inline NSDictionary *controls() {
             @"keep_going":@{@"type":@"boolean",@"default":@NO,
                 @"description":@"Continue past failed frames until 32 fail. Integrity failures always stop the run."},
             @"limit":integer(1,100000,nil,@"Pause after this many newly completed frames. Omit for the full range.")};
+        result[@"export_sequence"]=@{
+            @"template":@{@"type":@"string",@"maxLength":@96,@"default":@"frame.{frame}",
+                          @"description":@"One {frame} token. Use ASCII letters, numbers, dot, dash, spaces and underscores. Extension is appended."},
+            @"padding":integer(1,8,@4,@"Minimum digits, excluding the sign."),
+            @"first_number":@{@"type":@"integer",@"minimum":@(-1000000),@"maximum":@1000000,
+                              @"description":@"Omit to preserve source frames. Set the first output number for consecutive numbering."},
+            @"format":option(@[@"png",@"tiff",@"exr",@"rgba"],@"Copy saved PNG, EXR or raw RGBA. TIFF encodes stored linear RGBA as float32 RGB."),
+            @"dry_run":@{@"type":@"boolean",@"default":@YES,@"description":@"Verify the complete range and preview filenames without writing."}};
         result[@"contact_sheet"]=@{@"page":integer(1,8334,@1,@"One-based page of 12 frames in sequence order. Missing frames are marked.")};
         result[@"comparison"]=@{
             @"region":@{@"type":@"array",@"items":integer(0,16384,nil,@"Pixel coordinate or extent"),

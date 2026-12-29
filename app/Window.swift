@@ -28,6 +28,7 @@ private struct Header: View {
                     Text("Full frame")
                 }
                 Button("Finish with Blender…") { model.finishRender() }.disabled(!model.canFinish)
+                Button("Image Sequence…") { model.chooseSequence() }.disabled(model.loading)
                 Button("Render Set…") { model.exportSet() }.disabled(model.completed == nil)
                 if model.shot.animation != nil {
                     Button("Render Range…") { model.showingRange = true }.disabled(!model.canRenderRange)
@@ -448,6 +449,9 @@ struct WorkspaceView: View {
             }
         }
         .ignoresSafeArea()
+        .sheet(item:$model.sequenceDelivery) { session in
+            SequenceDeliverySheet(model:model,session:session) { model.sequenceDelivery=nil }
+        }
         .sheet(item:$model.stageExport) { SceneExportSheet(model:model,session:$0) }
         .sheet(item:$model.finishing) { FinishSheet(session:$0,model:model) }
         .sheet(isPresented:$model.presetSheet) { PresetSheet(model:model) }

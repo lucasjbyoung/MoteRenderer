@@ -164,6 +164,7 @@ def window(work):
             assert "Cancelled initial model preview" in text
         assert "13 total, both review pages PASS" in text
         assert "Partial contact sheet, preserved diagnosis and retry PASS" in text
+        assert "Sequence preview, renumber, collision and linear export PASS" in text
         if env.get("MOTE_GUIDE_GALLERY") == "1":
             assert "Gallery guide controls PASS" in text
         cases = []

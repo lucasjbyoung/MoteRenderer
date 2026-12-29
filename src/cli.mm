@@ -9,6 +9,7 @@
 #include "image.h"
 #include "sky_input.h"
 #include "contact_sheet.h"
+#include "image_sequence.h"
 #include <sstream>
 #include <charconv>
 #include <filesystem>
@@ -31,6 +32,10 @@ using namespace mote;
 static const char *usage=R"(mote-render info
 mote-render schema
 mote-render evaluate SHOT.mote --time FRAME
+mote-render export-sequence SEQUENCE_DIRECTORY [--template 'frame.{frame}'] [--padding 1..8]
+    [--first-number N] [--format png|tiff|exr|rgba] [--output NEW_DIRECTORY] [--plan]
+    Verify all frames. Omit --output or use --plan to preview. Keep source numbers by default.
+    TIFF requires linear RGBA. Other formats copy the original saved image.
 mote-render contact-sheet SEQUENCE_DIRECTORY --output NEW_DIRECTORY [--page N]
     Verify up to 12 frames per page (one-based) and write contact.png.
 mote-render sequence SHOT.mote [--start N --end N --step N] [--limit COUNT]
@@ -120,6 +125,35 @@ static double frameNumber(const char *text) {
 
 static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
     std::string action=argc>1?argv[1]:"";
+    if (action=="export-sequence") {
+        check(argc>=3,usage);
+        fs::path target;
+        bool plan=false;
+        auto options=[NSMutableDictionary dictionary];
+        std::set<std::string> seen;
+        for (int i=3;i<argc;i++) {
+            std::string key=argv[i];
+            check(seen.insert(key).second,"Repeated option");
+            if (key=="--plan") { plan=true; continue; }
+            check(++i<argc,usage);
+            if (key=="--output") {
+                check(*argv[i],"Empty destination");
+                target=argv[i];
+            } else if (key=="--template" || key=="--format") {
+                NSString *value=[NSString stringWithUTF8String:argv[i]];
+                check(value,"Invalid text");
+                options[key=="--format" ? @"format" : @"template"]=value;
+            } else if (key=="--padding") options[@"padding"]=@(number(argv[i]));
+            else if (key=="--first-number") options[@"first_number"]=@(frameNumber(argv[i]));
+            else check(false,usage);
+        }
+        std::signal(SIGINT,stop);
+        std::signal(SIGTERM,stop);
+        auto report=shot::exportSequence(argv[2],options,target,plan || target.empty(),nil,
+            []{ return interrupted!=0; },[](int,int){});
+        puts([[NSString alloc] initWithData:shot::json(report) encoding:NSUTF8StringEncoding].UTF8String);
+        return 0;
+    }
     if (action=="contact-sheet") {
         check(argc==5 || argc==7,usage);
         fs::path target;

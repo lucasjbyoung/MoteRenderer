@@ -160,6 +160,18 @@ final class Workspace: ObservableObject {
     @Published private(set) var triangleCount = 0
     @Published private(set) var segmentCount = 0
     @Published var stageExport: SceneExport?
+    @Published var sequenceDelivery:SequenceDelivery?
+    func chooseSequence() {
+        guard !saving && !loading else { return }
+        let panel=NSOpenPanel()
+        panel.canChooseFiles=false; panel.canChooseDirectories=true
+        panel.prompt="Check Sequence"
+        panel.message="Choose a completed Mote range folder containing sequence.json."
+        guard panel.runModal() == .OK, let url=panel.url else { return }
+        let delivery=SequenceDelivery(url)
+        sequenceDelivery=delivery
+        delivery.run(self)
+    }
     let frameQueue = FrameQueue()
     @Published var showingRange = false {
         willSet { if newValue && !showingRange { frameQueue.prepare(shot) } }

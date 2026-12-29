@@ -20,6 +20,8 @@ def test(work, command):
     queue = work/"animation-queue"
     queue.mkdir()
     queue_test(queue, command, schema)
+    import image_sequence
+    image_sequence.test(work,command)
     seq = work/"range"
     plan = json.loads(command("sequence",MOTION,"--plan"))
     assert [plan[k] for k in ("start","end","step","count","fps")]==[1,49,1,49,[24,1]]

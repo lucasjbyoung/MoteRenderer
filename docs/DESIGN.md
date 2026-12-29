@@ -163,6 +163,12 @@ For a render started in a host, honour its frame range, step, frame rate, resolu
 
 For a standalone job, share the output plan across the app, CLI and MCP. When a host supplies settings, show inherited values and explicit overrides. Keep the [resumable frame folders](INTERFACES.md#animated-shots) intact. Export named images from verified frames and preview the resolved names before writing. Retain MCP's private storage boundary. A failed movie encode should be retryable at the chosen frame rate without tracing the scene again.
 
+### Image sequence export
+
+The render identity describes the original shot, build and settings. A [delivery](INTERFACES.md#image-sequence-export) only reads it. The queue and File menu open the same sheet. The first pass checks each frame, intersects supported formats and pins the sequence digest. The sheet resolves names in memory. The second pass checks the digest, verifies every frame again and stages a flat folder beside its destination. Rename exclusively after all files pass. Copies retain original bytes. TIFF uses stored linear film and discards the unused fourth component. Names have exactly one varying numeric field and a fixed extension, so distinct indices stay distinct on a case-insensitive volume.
+
+The [contact sheet](INTERFACES.md#animation-queue) and image exporter share the saved range reader. Review permits holes. Export requires a complete range. The app can reopen a previous build’s verified files for delivery without granting permission to mix builds on resume. Checksums detect damage. Use trusted input because the manifest cannot prove authorship. CLI and MCP plans are advisory and rechecked on publication. MCP uses its existing immutable, session-local file handles.
+
 ### Animation queue
 
 The [queue](INTERFACES.md#animation-queue) is a serial walk over one pinned shot. Verify every existing frame first, including those beyond a gap. Record retries, continuation policy, time and failures per invocation outside the range identity. Count a success only after the staging folder has been published. Retry a failed render with a fresh Metal cache and the original sample stream. Never retry cancellation, failed verification or a destination collision. Stop at 32 failed frames even when continuation is requested.

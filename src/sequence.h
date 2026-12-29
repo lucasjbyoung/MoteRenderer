@@ -73,6 +73,39 @@ inline bool matches(const fs::path &file,NSDictionary *doc) {
         [expected isEqualToData:[NSData dataWithContentsOfFile:name(file)]];
 }
 
+// Sequence review and image export read the published range, independent of
+// the current scene and executable. Only the original build may resume tracing.
+struct StoredRange {
+    int first,end,step,count,w,h;
+    NSArray *fps;
+    NSString *identity;
+    explicit StoredRange(const fs::path &target) {
+        auto path=target/"sequence.json";
+        check(fs::is_directory(fs::symlink_status(target)) && fs::is_regular_file(fs::symlink_status(path)) &&
+              fs::file_size(path)<=1024*1024,"Expected a Mote sequence directory");
+        NSData *bytes=[NSData dataWithContentsOfFile:name(path)];
+        check(bytes!=nil,"Cannot read sequence");
+        NSDictionary *doc=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
+        fields(doc,@[@"version",@"build",@"scene",@"range"]);
+        check([doc[@"version"] isEqual:@1] && [doc[@"range"] isKindOfClass:NSDictionary.class],"Unknown sequence");
+        NSDictionary *range=doc[@"range"],*settings=range[@"settings"];
+        check([settings isKindOfClass:NSDictionary.class],"Invalid sequence settings");
+        w=integer(settings[@"width"],1,16384); h=integer(settings[@"height"],1,16384);
+        first=integer(range[@"start"]); end=integer(range[@"end"],first); step=integer(range[@"step"],1,2000000);
+        count=integer(range[@"count"],1,100000);
+        check(int64_t(w)*h<=33554432 && count==(end-first)/step+1,"Invalid sequence bounds");
+        fps=items(range[@"fps"],2);
+        for (id n in fps) integer(n,1,1000000);
+        identity=digest(bytes);
+    }
+    NSDictionary *verify(const fs::path &folder,int frame) const {
+        check(fs::is_directory(fs::symlink_status(folder)),"Invalid sequence frame");
+        auto expected=contents(folder,frame,identity);
+        check(matches(folder/"manifest.json",expected),"Frame verification failed");
+        return expected[@"files"];
+    }
+};
+
 // Statistics belong to one invocation. Queue policy and timings must never
 // affect frame identity, sample dimensions, or a resumed job's estimates.
 struct FrameTimes {

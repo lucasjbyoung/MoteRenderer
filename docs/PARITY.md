@@ -58,7 +58,7 @@ The [mesh and sphere tests](RESULTS.md#convex-glass-meshes) establish attenuatio
 
 ## Suggested build order
 
-1. Start with the [Meridian frame range](MERIDIAN.md). Keep native time evaluation, resumable range rendering, frame-level diagnostics and MCP job control under test. Extend persistent paths and image sequence delivery.
+1. Start with the [Meridian frame range](MERIDIAN.md). Keep native time evaluation, resumable range rendering, frame-level diagnostics and MCP job control under test. Keep [named image delivery](INTERFACES.md#image-sequence-export) separate from resume identity. Next test rational playback, decoded movie frames and host-owned paths.
 2. Extend [grouped shutter samples, filters, per-frame seeds and motion vectors](INTERFACES.md#shutter-and-reconstruction) with deformation, disocclusion and coverage. Keep reference, texture footprint, colour and memory tests alongside moving images.
 3. Add points and instancers, then grooms and fabric. In the transport work, solve interior boundaries before combining glass and fog. Test focused light separately before enabling any new caustics estimator.
 4. Deliver light separation, deep output, temporal denoising, interactive relighting, recovery and scale tests. Continue the surface and host backlog in parallel where independent. See the [shot specification](SHOTS.md) for acceptance criteria.

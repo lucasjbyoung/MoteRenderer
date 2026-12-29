@@ -13,6 +13,8 @@ The Swift job uses `make scan-swift` to compile the app and Finder sources to ob
 
 ## Active build
 
+Image sequence export uses the same system Image I/O and Core Graphics frameworks to write 32-bit floating-point RGB TIFFs from linear films. Existing PNG, half EXR and raw frames can be copied without codecs or a new runtime dependency.
+
 Contact sheets use the macOS Core Text system framework for frame numbers, with Core Graphics and Image I/O for PNGs. They use the installed system font and bundle no font files or additional packages.
 
 The optional Finder viewer is original Swift code using system AppKit, SwiftUI, Foundation and Uniform Type Identifiers. It links the existing renderer and native model objects. Keep the same core and ufbx notices in the containing app. [Apple’s action extension metadata](https://developer.apple.com/documentation/bundleresources/information-property-list/nsextension/nsextensionattributes/nsextensionserviceallowsfinderpreviewitem) and the local Xcode SDK determine the Finder activation keys. No third-party service, binary or new library is bundled for this feature.

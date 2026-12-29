@@ -8,6 +8,7 @@ final class FrameQueue: ObservableObject {
     @Published var stride = "" { didSet { if stride != oldValue { clear() } } }
     @Published var retries = 0
     @Published var keepGoing = false
+    @Published var delivery:SequenceDelivery?
     @Published private(set) var folder:URL?
     @Published private(set) var status = ""
     @Published private(set) var record:Record = [:]
@@ -51,11 +52,18 @@ final class FrameQueue: ObservableObject {
     }
     func prepare(_ shot:Shot) {
         guard !busy else { return }
+        delivery=nil
         first = shot.animation?["start"] as? Int ?? 0
         last = shot.animation?["end"] as? Int ?? first
         start = String(first); end = String(last)
         stride = String(shot.animation?["step"] as? Int ?? 1)
         clear()
+    }
+    func exportSequence(_ model:Workspace) {
+        guard canReview, done == count, let folder else { return }
+        let next=SequenceDelivery(folder)
+        delivery=next
+        next.run(model)
     }
     func stop(afterFrame:Bool) {
         stopping = true
@@ -201,6 +209,9 @@ struct FrameRangeSheet: View {
                 }.buttonStyle(.link).help("Reveal in Finder")
                 Spacer()
                 Button("Contact Sheet") { queue.review(1) }.disabled(!queue.canReview)
+                if queue.done == queue.count && queue.count > 0 {
+                    Button("Export Frames…") { queue.exportSequence(model) }.disabled(!queue.canReview)
+                }
             }
         }
     }
@@ -241,6 +252,11 @@ struct FrameRangeSheet: View {
         }
     }
     var body:some View {
+        if let delivery=queue.delivery {
+            SequenceDeliverySheet(model:model,session:delivery) { queue.delivery=nil }
+        } else { rangeControls }
+    }
+    private var rangeControls:some View {
         VStack(alignment:.leading,spacing:16) {
             Label(queue.sheet == nil ? "Render Range" : "Contact Sheet",systemImage:"film.stack")
                 .font(.system(size:19,weight:.semibold))

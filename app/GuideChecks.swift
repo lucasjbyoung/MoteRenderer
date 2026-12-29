@@ -42,10 +42,44 @@ extension AppChecks {
         try await wait("Last page") { !range.busy }
         try require(range.page == 2 && range.sheet != nil && range.sheet != png,"Missing last page")
         range.back()
+        try await checkSequenceExport(range,from:url,window:window)
         try await checkMissingFrame(range)
         model.showingRange = false
         try await wait("Dismiss contact sheet") { app.window.attachedSheet == nil }
         print("Drift queue recovered \(partial) frames, 13 total, both review pages PASS")
+    }
+
+    private func checkSequenceExport(_ range:FrameQueue,from url:URL,window:NSWindow) async throws {
+        range.exportSequence(model)
+        guard let export=range.delivery else { throw AppError("Missing sequence export sheet") }
+        defer { range.delivery=nil }
+        try await wait("Verify image sequence") { !export.busy }
+        try require(export.ready && export.formats.contains("tiff"),export.issue ?? "Missing linear export")
+        export.pattern="../{frame}"
+        try require(!export.ready && export.issue != nil,"Unsafe template accepted")
+        export.pattern="Drift.{frame}"; export.consecutive=true; export.firstNumber="1001"
+        let names=export.plan?["preview"] as? [Record]
+        try require(names?.last?["name"] as? String == "Drift.1013.png","Unexpected sequence preview")
+        try await Task.sleep(nanoseconds:500_000_000)
+        try await mark("ImageSequence \(window.windowNumber)")
+        let dest=folder.appendingPathComponent("Drift frames")
+        export.run(model,to:dest)
+        try await wait("Publish image sequence") { !export.busy }
+        let original=try Data(contentsOf:url.appendingPathComponent("frame-37/frame.png"))
+        let saved=try Data(contentsOf:dest.appendingPathComponent("Drift.1013.png"))
+        try require(saved == original && model.lastExport == dest && (export.receipt?.seconds ?? 0)>0,
+                    "Frame mapping or export receipt")
+        export.run(model,to:dest)
+        try await wait("Refuse existing folder") { !export.busy }
+        try require(export.issue != nil && model.lastExport == dest,"Existing sequence replaced")
+        export.format="tiff"; export.consecutive=false
+        let linear=folder.appendingPathComponent("Linear frames")
+        export.run(model,to:linear)
+        try await wait("Publish linear sequence") { !export.busy }
+        let image=try Data(contentsOf:linear.appendingPathComponent("Drift.0037.tiff"))
+        try require(NSBitmapImageRep(data:image)?.pixelsWide == 320 && model.lastExport == linear,
+                    export.issue ?? "Missing linear file")
+        print("Sequence preview, renumber, collision and linear export PASS")
     }
 
     private func checkMissingFrame(_ range:FrameQueue) async throws {

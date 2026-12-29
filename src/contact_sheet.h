@@ -42,22 +42,10 @@ inline void drawTile(CGContextRef dst,CGRect rect,const fs::path &folder,NSDicti
 }
 
 inline NSData *contactSheet(const fs::path &target,int page) {
-    auto path=target/"sequence.json";
-    check(fs::is_directory(fs::symlink_status(target)) && fs::is_regular_file(fs::symlink_status(path)) &&
-          fs::file_size(path)<=1024*1024,"Expected a Mote sequence directory");
-    NSData *bytes=[NSData dataWithContentsOfFile:name(path)];
-    check(bytes!=nil,"Cannot read sequence");
-    NSDictionary *doc=[NSJSONSerialization JSONObjectWithData:bytes options:0 error:nullptr];
-    fields(doc,@[@"version",@"build",@"scene",@"range"]);
-    check([doc[@"version"] isEqual:@1] && [doc[@"range"] isKindOfClass:NSDictionary.class],"Unknown sequence");
-    NSDictionary *range=doc[@"range"],*settings=range[@"settings"];
-    check([settings isKindOfClass:NSDictionary.class],"Invalid sequence settings");
-    int w=integer(settings[@"width"],1,16384), h=integer(settings[@"height"],1,16384);
-    int first=integer(range[@"start"]),end=integer(range[@"end"],first),step=integer(range[@"step"],1,2000000);
-    int count=integer(range[@"count"],1,100000),pages=(count+sheetFrames-1)/sheetFrames;
-    check(int64_t(w)*h<=33554432 && count==(end-first)/step+1,"Invalid sequence bounds");
+    StoredRange range(target);
+    int w=range.w,h=range.h,first=range.first,step=range.step,count=range.count;
+    int pages=(count+sheetFrames-1)/sheetFrames;
     check(page>=1 && page<=pages,"Contact sheet page outside the range");
-    auto identity=digest(bytes);
     int start=(page-1)*sheetFrames,n=std::min(sheetFrames,count-start);
     constexpr int gap=16,tw=288,th=184,strip=34;
     int cols=std::min(4,n),rows=(n+cols-1)/cols;
@@ -93,12 +81,10 @@ inline NSData *contactSheet(const fs::path &target,int page) {
             label(x+tw/2-50,y+strip+th/2-5,@"Not rendered",true);
             continue;
         }
-        check(fs::is_directory(state),"Invalid sequence frame");
-        auto expected=contents(folder,frame,identity);
-        check(matches(folder/"manifest.json",expected),"Frame verification failed during review");
+        auto files=range.verify(folder,frame);
         double scale=std::min(double(tw)/w,double(th)/h);
         int dx=std::max(1,int(round(w*scale))),dy=std::max(1,int(round(h*scale)));
-        drawTile(ctx,CGRectMake(x+(tw-dx)/2,y+strip+(th-dy)/2,dx,dy),folder,expected[@"files"],w,h,space);
+        drawTile(ctx,CGRectMake(x+(tw-dx)/2,y+strip+(th-dy)/2,dx,dy),folder,files,w,h,space);
     }}
     ImageObject sheet(CGBitmapContextCreateImage(ctx));
     auto output=[NSMutableData data];
