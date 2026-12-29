@@ -2,7 +2,10 @@
 
 **An open-source, physically based renderer for Apple silicon Macs.**
 
-[Website](https://moterenderer.com/) · [Build the Mac app](#standalone-macos-app) · [User Guide (PDF)](output/pdf/Mote-User-Guide.pdf) · [CLI](#render-a-scene) · [MCP](#use-mote-with-an-ai-agent) · [Roadmap](ROADMAP.md)
+[Website](https://moterenderer.com/) · [Build the Mac app](#standalone-macos-app) · [Search the guide](https://moterenderer.com/guide/) · [PDF](output/pdf/Mote-User-Guide.pdf) · [CLI](#render-a-scene) · [MCP](#use-mote-with-an-ai-agent) · [Roadmap](ROADMAP.md)
+
+[![Sunbreak. Low sunlight catches the mist between cedars and ferns beside a forest path.](https://moterenderer.com/guide/SunbreakRender.webp)](https://moterenderer.com/guide/SunbreakRender.webp)
+*Sunbreak · Rendered in Mote on Metal · 2048 × 1152 · 2,048 samples per pixel*
 
 I’m [Lucas Young](https://lucasyoung.com/). I grew up in New Zealand and worked as a data wrangler and rotoscope artist at Weta Digital. These days I make films and write software.
 
@@ -10,7 +13,7 @@ I started Mote as a hobby project because I wanted to see if I could build a pro
 
 Say you’re lighting a shot and want to check a reflection as the camera moves. In Mote you can scrub through the shot, stop on a frame and draw a box around the reflection to render just that detail at higher quality.
 
-[![The Atelier still life in Mote on macOS, with a fluted clay vase, a glass bowl and brass spheres beside the render controls](https://moterenderer.com/images/app-atelier.webp)](https://moterenderer.com/)
+[![Sunbreak open in Mote for macOS, with the scene outline, Metal controls and example strip visible.](https://moterenderer.com/guide/Sunbreak.webp)](https://moterenderer.com/guide/#first-render)
 
 ## Where things stand
 
@@ -30,6 +33,12 @@ The standalone app, command line and [MCP server](#use-mote-with-an-ai-agent) sh
 [Report a bug or suggest a feature](https://github.com/lucasjbyoung/MoteRenderer/issues/new/choose). A small example that shows what went wrong is especially useful for rendering issues. I handle code changes and fixes here, so pull requests are disabled. See [how to help](CONTRIBUTING.md) and [how to report a security issue privately](SECURITY.md).
 
 ## Scenes to try
+
+| [![A red sail and the mountains reflected in the lake at sunset](https://moterenderer.com/guide/AlpenglowRender.webp)](https://moterenderer.com/guide/AlpenglowRender.webp) | [![Copper and cyan trails of moving particles in shallow focus](https://moterenderer.com/guide/DriftRender.webp)](https://moterenderer.com/guide/DriftRender.webp) |
+| --- | --- |
+| **Alpenglow** · [Inspect the sail and reflection](https://moterenderer.com/guide/#render-region) | **Drift** · [Explore particle motion](https://moterenderer.com/guide/#animation) |
+
+All three full-size images are original Mote renders. [See the render settings, timings and known limitations](docs/RESULTS.md#window-and-large-frames).
 
 **[Render the examples](docs/INTERFACES.md#gallery-scenes)** · Sunbreak opens on a forest trail in morning mist. Alpenglow puts a red sail on a rippled mountain lake. Drift follows 40,000 animated particles. [Build the app](#standalone-macos-app) or generate the same three editable scenes with Python. All run locally without a host app, an asset download or an account.
 
