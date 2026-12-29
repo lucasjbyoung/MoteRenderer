@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Explore the public roadmap
+    url: https://theroadmapai.com/r/moterenderer
+    about: See planned features, suggest an idea or vote on an existing request.
   - name: Search the Mote User Guide
     url: https://moterenderer.com/guide/
     about: Look up imports, rendering controls, 3D applications and AI agent setup.

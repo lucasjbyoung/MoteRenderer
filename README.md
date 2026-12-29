@@ -2,7 +2,7 @@
 
 **An open-source, physically based renderer for Apple silicon Macs.**
 
-[Website](https://moterenderer.com/) · [Build the Mac app](#standalone-macos-app) · [Search the guide](https://moterenderer.com/guide/) · [PDF](output/pdf/Mote-User-Guide.pdf) · [CLI](#render-a-scene) · [MCP](#use-mote-with-an-ai-agent) · [Roadmap](ROADMAP.md)
+[Website](https://moterenderer.com/) · [Build the Mac app](#standalone-macos-app) · [Search the guide](https://moterenderer.com/guide/) · [PDF](output/pdf/Mote-User-Guide.pdf) · [CLI](#render-a-scene) · [MCP](#use-mote-with-an-ai-agent) · [Public roadmap](https://theroadmapai.com/r/moterenderer)
 
 [![Sunbreak. Low sunlight catches the mist between cedars and ferns beside a forest path.](https://moterenderer.com/guide/SunbreakRender.webp)](https://moterenderer.com/guide/SunbreakRender.webp)
 *Sunbreak · Rendered in Mote on Metal · 2048 × 1152 · 2,048 samples per pixel*
@@ -30,7 +30,9 @@ The standalone app, command line and [MCP server](#use-mote-with-an-ai-agent) sh
 
 ## Feedback
 
-[Report a bug or suggest a feature](https://github.com/lucasjbyoung/MoteRenderer/issues/new/choose). A small example that shows what went wrong is especially useful for rendering issues. I handle code changes and fixes here, so pull requests are disabled. See [how to help](CONTRIBUTING.md) and [how to report a security issue privately](SECURITY.md).
+What would make your next shot easier? [Suggest an idea or vote on the public roadmap](https://theroadmapai.com/r/moterenderer). The [engineering roadmap](ROADMAP.md) covers implementation details, tests and known limits.
+
+[Report a bug on GitHub](https://github.com/lucasjbyoung/MoteRenderer/issues/new/choose). A small example that shows what went wrong is especially useful for rendering issues. I handle code changes and fixes here, so pull requests are disabled. See [how to help](CONTRIBUTING.md) and [how to report a security issue privately](SECURITY.md).
 
 ## Scenes to try
 

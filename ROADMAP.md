@@ -1,5 +1,7 @@
 # Mote roadmap
 
+The [public roadmap](https://theroadmapai.com/r/moterenderer) highlights selected work for community feedback and voting. Keep reproducible defects in [GitHub Issues](https://github.com/lucasjbyoung/MoteRenderer/issues). Review incoming reports before publishing and remove private details. Mark an item **Completed** only when users can get the change and every linked issue is resolved. This sends notifications and can close those issues automatically.
+
 Updated 2026-12-29. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
 
 ## Standalone import order
