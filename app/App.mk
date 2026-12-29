@@ -27,10 +27,12 @@ INSPECT_SWIFT = app/SceneInspection.swift app/InspectionIdentity.swift app/actio
 
 # CodeQL traces Swift compilation. Skip linking, external readers and app packaging.
 .PHONY: scan-swift
+# Give the extractor a primary file per object and the original header, not a cached PCH.
+SCAN_SWIFT_FLAGS = $(APP_TARGET) -swift-version 5 -Onone -emit-object -enable-batch-mode -driver-batch-count 1 -disable-bridging-pch -import-objc-header "$(CURDIR)/app/Bridge.h"
 scan-swift:
-	mkdir -p build/scan
-	swiftc $(APP_TARGET) -swift-version 5 -Onone -whole-module-optimization -import-objc-header app/Bridge.h -module-name Mote -emit-object $(APP_SWIFT) -o build/scan/Mote.o
-	swiftc $(APP_TARGET) -swift-version 5 -Onone -application-extension -parse-as-library -whole-module-optimization -import-objc-header app/Bridge.h -module-name Inspect -emit-object $(INSPECT_SWIFT) -o build/scan/Inspect.o
+	mkdir -p build/scan/Mote build/scan/Inspect
+	cd build/scan/Mote && swiftc $(SCAN_SWIFT_FLAGS) -module-name Mote $(foreach f,$(APP_SWIFT),"$(CURDIR)/$(f)")
+	cd build/scan/Inspect && swiftc $(SCAN_SWIFT_FLAGS) -module-name Inspect -application-extension -parse-as-library $(foreach f,$(INSPECT_SWIFT),"$(CURDIR)/$(f)")
 
 build/app/Inspect: $(INSPECT_SWIFT) $(APP_OBJ) app/Bridge.h app/App.mk
 	mkdir -p build/app/link

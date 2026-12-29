@@ -49,7 +49,14 @@ jobs:
           queries: security-extended
       - name: Compile the Swift app and Finder extension
         if: matrix.language == 'swift'
-        run: make scan-swift
+        run: |
+          swiftc --version
+          make scan-swift
+          find build/scan -name '*.o' | wc -l
+          # A compiler exit status alone does not establish Swift coverage.
+          if [[ -d "$CODEQL_EXTRACTOR_SWIFT_LOG_DIR" ]]; then
+            grep -hiE 'error:|fatal error|unsupported (option|argument)' "$CODEQL_EXTRACTOR_SWIFT_LOG_DIR"/*.log | head -20 || true
+          fi
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
