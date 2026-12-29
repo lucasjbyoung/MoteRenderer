@@ -1,6 +1,6 @@
 # Mote
 
-Follow [AGENTS.md](AGENTS.md) as the shared contributor guide. Update the same roadmap and test record. Follow the [feature, quality and MCP coverage requirements](docs/PARITY.md) for every new artist control.
+Follow [AGENTS.md](AGENTS.md) for development. Public feedback goes through [Issues](CONTRIBUTING.md) or the [private security channel](SECURITY.md). Maintainers handle all fixes and do not accept pull requests. Update the same roadmap and test record. Follow the [feature, quality and MCP coverage requirements](docs/PARITY.md) for every new artist control.
 
 For PLY and STL run the [native mesh checks](docs/MAC.md#native-mesh-checks). Import dimensions are in metres after axis conversion. Retain the [Air feedback](docs/RESULTS.md#preview-22-air-feedback) separately from local measurements.
 

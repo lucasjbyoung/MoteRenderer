@@ -1,6 +1,6 @@
 # Mote roadmap
 
-Updated 2026-12-28. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
+Updated 2026-12-29. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
 
 ## Standalone import order
 
@@ -151,6 +151,12 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 - [ ] Test later scheduled checks over time and migration between renderer versions. Verify the release build on a separate Mac without network access. See the [build matrix and checks](docs/MAC.md).
 - [ ] With separate publication approval, publish the verified asset on a tagged GitHub release or prerelease. Test the uploaded asset before advertising it in the update feed. Confirm a real upgrade, relaunch and reference render before claiming automatic updates work.
 
+### First public release
+
+- [ ] Choose a release candidate only after the [first Mac beta checks](#scope-for-a-first-mac-beta), licence review and Mac checks above. Publish a tested feature and host matrix, minimum OS, known limitations and clear instructions for reporting regressions. Private previews stay out of Releases.
+- [ ] Prepare the tagged source as ZIP and tar.gz, a compressed ZIP of the signed Mac app and a notarised DMG with installation instructions. Include the matching PDF, licence notices, supported adapter sources and MCP bundles. List SHA-256 checksums for the downloadable assets. Test building the extracted source, mounting the disk image, installing both app packages, rendering offline and updating from the supported channel.
+- [ ] After approval, verify the public downloads and guide links from a clean Mac. Refresh the X draft using screenshots and renders from that release, link to the downloads and source, and separate available features from planned work. Lucas reviews and posts it himself.
+
 ### Acceptance checks
 
 - [x] Open [Studio](fixtures/studio.mote) through macOS document services. Match the [Metal CLI baseline](docs/RESULTS.md#standalone-app-progress-baseline) in the native app. Cancel mid-render, supersede an active job with a camera edit, restart and reopen a saved scene. Verify [linear CLI and MCP replay](docs/RESULTS.md#native-macos-workspace) with matching settings.
@@ -215,6 +221,8 @@ Target a dependable static still-image workflow. Judge it on three tasks.
 - [ ] **Release.** Exercise installation and removal in bundle-capable clients. Test the offline PDF on a disconnected Mac. Version both guide editions with each app release, verify external links and include a short guide to changes with updates.
 
 ## Next handover
+
+- [x] Preview 34 user checks passed for live scrubbing, the settled frame, **File → Export** and full-shot Alembic import. The [repository policy](CONTRIBUTING.md) welcomes issues. Maintainers handle fixes directly. Keep the [first release and announcement](#first-public-release) separate from development previews.
 
 - [x] **[Portable OpenUSD and import time](docs/RESULTS.md#portable-openusd-and-import-time).** Preview 19 adds a relocatable reader, layered USD fixtures and a persistent session timing report. The 8 GiB Air passed all four Preview 19 checks.
 - [x] **[Static USD scene export](docs/RESULTS.md#static-usd-scene-export).** Preview 20 adds USDA and USDC in the app, CLI and MCP for a [defined subset](docs/USD.md#static-scene-export).

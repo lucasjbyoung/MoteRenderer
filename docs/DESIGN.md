@@ -1,4 +1,4 @@
-# Technical decisions · 2026-12-28
+# Technical decisions · 2026-12-29
 
 ## Gallery construction
 
@@ -241,6 +241,14 @@ Translate each import into a validated snapshot plus a report of resolved assets
 Pass an immutable copy of the final linear beauty to [finish](../src/finish.h), with validated settings and dimensions. Use the [isolated Blender process](../src/scene_import.h) with a fixed entry point and a new private directory. No artist file or startup scene is passed to this operation. Only the [adapter](../blender/mote_engine.py) loads the optional dependencies. Request an explicit OIDN device with separate RGB float buffers and the RT HDR filter. Preserve alpha, mix in scene-linear space and write that film before applying the exposure multiplier and OCIO display processor to an independent RGB buffer. Clip and round once for the tagged sRGB PNG. Keep the original beauty available for raw comparisons, render replay and later edits.
 
 The [Mac sheet](../app/Finish.swift) pins the completed frame and disables stale exports. Cancellation invalidates the job identity. CLI output uses a fresh staging directory and atomic publication. In MCP the operator explicitly enables the fixed processing job. It shares the single-job queue, session limits, cancellation and output access. Inputs can only be completed source renders in the session. This path cannot select a file, command, executable or configuration.
+
+### Repository security
+
+Use public [issues](../CONTRIBUTING.md) for feedback and [private reporting](../SECURITY.md) for sensitive findings. Maintainers reproduce reports with original fixtures and push verified changes directly to `main`. Pull requests are disabled. GitHub rules prevent deleting or force-pushing `main` and moving or deleting existing `v*` tags. Create a new version for corrections.
+
+The [CodeQL workflow](../.github/workflows/codeql.yml) runs on pushes to `main`, weekly and on manual dispatch from `main`. It never runs on issue events. Pin GitHub-owned actions by full commit. Limit job access to reading contents and writing scan results. Keep signing identities, notarisation credentials and private scenes off these runners.
+
+The C/C++ and Python jobs analyse source without building. The Swift job builds the app and Finder executables on macOS. These checks cover only the code the scanner can extract. Retain local Metal execution, host tests, dependency checks and release verification.
 
 ### Mac update delivery
 

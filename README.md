@@ -1,8 +1,37 @@
 # Mote Renderer
 
-Apple Silicon renderer for macOS. The CPU reference and Metal ray tracer share a host-independent scene and transport implementation. Tested locally in Blender 5.3.1 and upstream OpenUSD 26.05 including usdview and usdrecord. An earlier delegate revision compiled and linked against Houdini 22.0.508’s bundled USD. Running it in Solaris requires an eligible licence. Maya requires a matching installation and devkit. This is a development build. Binary releases are still under review.
+**An open-source, physically based renderer for Apple silicon Macs.**
 
-**[Render the new examples](docs/INTERFACES.md#gallery-scenes)** · Sunbreak opens on a forest trail in morning mist. Alpenglow puts a red sail on a rippled mountain lake. Drift follows 40,000 animated particles. [Build the app](#standalone-macos-app) or generate the same three editable scenes with Python. All run locally without a host app, an asset download or an account.
+[Website](https://moterenderer.com/) · [Build the Mac app](#standalone-macos-app) · [User Guide (PDF)](output/pdf/Mote-User-Guide.pdf) · [CLI](#render-a-scene) · [MCP](#use-mote-with-an-ai-agent) · [Roadmap](ROADMAP.md)
+
+I’m [Lucas Young](https://lucasyoung.com/). I grew up in New Zealand and worked as a data wrangler and rotoscope artist at Weta Digital. These days I make films and write software.
+
+I started Mote as a hobby project because I wanted to see if I could build a production-quality render plug-in for professional 3D applications without the cost of another renderer licence. I wanted it to feel at home on the Mac and make full use of the GPU already inside it.
+
+Say you’re lighting a shot and want to check a reflection as the camera moves. In Mote you can scrub through the shot, stop on a frame and draw a box around the reflection to render just that detail at higher quality.
+
+[![The Atelier still life in Mote on macOS, with a fluted clay vase, a glass bowl and brass spheres beside the render controls](https://moterenderer.com/images/app-atelier.webp)](https://moterenderer.com/)
+
+## Where things stand
+
+**Mote is in development.** You can build it from source today. The first public Mac release is still ahead. Production quality is the goal, and the [test results](docs/RESULTS.md) show what I’ve verified so far.
+
+The standalone app, command line and [MCP server](#use-mote-with-an-ai-agent) share a host-independent rendering core. The Metal path tracer and CPU reference use the same scene data and light transport code.
+
+| Integration | Current status |
+| --- | --- |
+| [Blender](docs/INTERFACES.md#blender) | The render engine has been tested locally in Blender 5.3.1. |
+| [OpenUSD / Hydra](docs/USD.md) | Tested with upstream OpenUSD 26.05, including `usdview` and `usdrecord`. |
+| [Houdini / Solaris](docs/USER_GUIDE.md#houdini-and-solaris) | An earlier delegate compiled against Houdini 22.0.508. In-host rendering still needs testing with an eligible licence. |
+| [Maya](docs/USER_GUIDE.md#bring-a-shot-from-maya) | Scene exchange is documented. Native integration needs a matching installation and devkit. |
+
+## Feedback
+
+[Report a bug or suggest a feature](https://github.com/lucasjbyoung/MoteRenderer/issues/new/choose). A small example that shows what went wrong is especially useful for rendering issues. I handle code changes and fixes here, so pull requests are disabled. See [how to help](CONTRIBUTING.md) and [how to report a security issue privately](SECURITY.md).
+
+## Scenes to try
+
+**[Render the examples](docs/INTERFACES.md#gallery-scenes)** · Sunbreak opens on a forest trail in morning mist. Alpenglow puts a red sail on a rippled mountain lake. Drift follows 40,000 animated particles. [Build the app](#standalone-macos-app) or generate the same three editable scenes with Python. All run locally without a host app, an asset download or an account.
 
 The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift, RenderMan, V-Ray, Arnold and OctaneRender capabilities from Mote measurements. See the [animation and production shot specification](docs/SHOTS.md) for the proposed build order.
 
@@ -67,7 +96,7 @@ See [Blender setup](https://moterenderer.com/guide/#blender), [Maya exchange](ht
 
 ## Standalone macOS app
 
-[Search the illustrated User Guide](https://moterenderer.com/guide/) · [Download PDF](https://moterenderer.com/guide/Mote-User-Guide.pdf) · [Read the source](docs/USER_GUIDE.md)
+[Search the illustrated User Guide](https://moterenderer.com/guide/) · [Download the PDF for this checkout](output/pdf/Mote-User-Guide.pdf) · [Read the source](docs/USER_GUIDE.md)
 
 Choose **Help → Mote User Guide** for the PDF. **Render → Save Render Preset** (⇧⌘P) saves current render settings with optional resolution. Use **Manage Render Presets** to apply, import, export or replace them. Save camera, light and material edits with the scene. See [guide maintenance](docs/MAC.md#guide-maintenance) to build an offline copy.
 

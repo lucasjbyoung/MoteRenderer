@@ -1,6 +1,15 @@
-# Provenance and release gates · 2026-12-25
+# Provenance and release gates · 2026-12-29
 
 Engineering inventory for the public source tree. [Original source licences](../README.md#licensing) were selected on 2026-12-24. Third-party distribution review remains open. No vendoring. Links below pin the GitHub default HEAD observed on this date and the actual license path inspected at that commit. These are research snapshots, not a dependency lockfile. Only license headers/text and selected project documentation were reviewed, no full-tree audit. A permissive root file cannot clear individual assets or linked libraries.
+
+## Repository checks
+
+The [security workflow](../.github/workflows/codeql.yml) uses two GitHub Actions on standard hosted runners. Both action repositories use the MIT licence. The workflow pins the verified release commits below. Review updates and change the commit and version comment together.
+
+- [actions/checkout v7.0.1](https://github.com/actions/checkout/tree/3d3c42e5aac5ba805825da76410c181273ba90b1) reads the public tree without retaining Git credentials.
+- [github/codeql-action v4.39.7](https://github.com/github/codeql-action/tree/536ab0cf61cdc964bbc218ac93b5274e7c297b2c) runs GitHub code scanning. The action obtains its own CodeQL tooling under [GitHub's CodeQL terms](https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md). The tools stay on the runner. They are absent from Mote builds and release files.
+
+The Swift job builds the app and Finder executables with the same pinned ufbx inputs as a local build. These checks require no signing credentials, DCC installations or uploaded scenes.
 
 ## Active build
 

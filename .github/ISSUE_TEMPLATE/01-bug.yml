@@ -1,0 +1,47 @@
+name: Bug report
+description: Report a crash, incorrect image, import problem or slowdown.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report will be public. Please remove personal details, private paths and client assets.
+        [Report security issues privately](https://github.com/lucasjbyoung/MoteRenderer/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: Mote version
+      description: Check About Mote or give the source commit.
+      placeholder: Preview 34
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Mac and software
+      description: Include macOS, chip, memory, and any host or AI client version. Omit serial numbers.
+      placeholder: macOS 27.4, M2, 8 GB, standalone app
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Name a bundled example or file format and list the smallest set of steps.
+      placeholder: |
+        1. Open Studies → Motion.
+        2. Drag the playhead to frame 25.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual result
+      description: Describe what changed and how often it happens. Include only screenshots you can publish.
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Render settings and timings
+      description: If relevant, include Metal or CPU, frame, resolution, samples, seed, and first and repeat times.

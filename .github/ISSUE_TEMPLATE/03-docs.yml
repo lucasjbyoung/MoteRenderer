@@ -1,0 +1,18 @@
+name: Documentation feedback
+description: Flag an unclear step, missing example or outdated screenshot.
+labels: [documentation]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Where did you see it?
+      description: Give the public page link, PDF page or heading, and the guide edition if known.
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: What needs changing?
+      description: Include the Mote version and the step that was confusing. Remove personal details and local paths.
+    validations:
+      required: true
