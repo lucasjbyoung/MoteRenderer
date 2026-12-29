@@ -72,11 +72,13 @@ Run the last two checks on a notarised candidate. The development app is signed 
 
 ## Private preview delivery
 
+Test locally by default. Keep the checked app and sample scenes together under `build/`. If `git config --local --get mote.taildropNode >/dev/null` finds no pairing, finish with the local app path. When switching back to local testing, stop any active retry and remove the pairing. Leave any unsent archives local.
+
 The [delivery helper](../tools/deliver_preview.py) uses the installed Tailscale CLI on the packaging Mac. It is independent of the renderer and Sparkle. Use it for finished private app previews only. Regular compiles, test runs and public builds never start a transfer.
 
 With the owner's authorisation, run `python3 tools/deliver_preview.py --pair "$MACHINE"` once using the exact Tailscale machine name. The helper saves the device ID in this checkout's local Git configuration. To remove the pairing, run `git config --local --unset mote.taildropNode`.
 
-For each subsequent private build, set `ZIP` to the finished preview archive. After checking the extracted app, run
+Only in a paired checkout, set `ZIP` to the finished preview archive. After checking the extracted app, run
 
 ```sh
 python3 tools/deliver_preview.py --send "$ZIP"
@@ -137,19 +139,19 @@ A targeted launch cannot establish the user's default. On the test Mac, launch t
 
 Run the [combined export check](#obj-export-check) and capture `MOTE_CAPTURE=MeshExport` and `MOTE_CAPTURE=ExportTime` separately with `python3 tests/mac_app.py --gltf-export`. The test changes both mesh scale and format, verifies approval resets and deliberately tries an existing folder. Check the last successful time after the sheet closes, its presence in diagnostics and the absence of filenames in copied text. Test USD independently with `--usd-export`.
 
-On the Air, [export Ripple as OBJ](USER_GUIDE.md#export-obj-and-mtl) and use **Copy Export Time** on the folder button. Import Spiral.ply and [export binary PLY and STL](USER_GUIDE.md#export-ply-or-stl). Verify 15,360 triangles, 7,682 vertices, Y size 0.12 m for PLY and Z size 120 mm for STL. Move and open the copies. Check the height, consent reset and cancellation. Verify the actual folder picker and context menu on the desktop.
+On the test Mac, [export Ripple as OBJ](USER_GUIDE.md#export-obj-and-mtl) and use **Copy Export Time** on the folder button. Import Spiral.ply and [export binary PLY and STL](USER_GUIDE.md#export-ply-or-stl). Verify 15,360 triangles, 7,682 vertices, Y size 0.12 m for PLY and Z size 120 mm for STL. Move and open the copies. Check the height, consent reset and cancellation. Verify the actual folder picker and context menu on the desktop.
 
 ## OBJ export check
 
 Run `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` in one invocation. A separate `make check-release-guide` stages the base app again, removing the optional USD helper. Run `MOTE_CAPTURE=OBJExport python3 tests/mac_app.py --gltf-export`. The combined native export test opens three File menu entries, blocks writes until approval and byte-compares all five formats with the CLI after moving the copies. Use `--bundle /path/to/Mote.app --print-file /path/to/Print.mote` to check the extracted preview without generating the fixture.
 
-On the Air open Print and use **File → Export → OBJ Scene**. Expect 8 triangles, 2 instances, 2 materials and 1 map. Accept the changes, choose a new folder and move all three files. Reopen Scene.obj with relative textures. Check the patterned floor, pyramid, and ability to cancel. Export Ripple and time the save, then check the gold bands and 655,360 triangles on reimport. Confirm Reeds blocks export. See the [illustrated steps](USER_GUIDE.md#export-obj-and-mtl).
+On the test Mac open Print and use **File → Export → OBJ Scene**. Expect 8 triangles, 2 instances, 2 materials and 1 map. Accept the changes, choose a new folder and move all three files. Reopen Scene.obj with relative textures. Check the patterned floor, pyramid, and ability to cancel. Export Ripple and time the save, then check the gold bands and 655,360 triangles on reimport. Confirm Reeds blocks export. See the [illustrated steps](USER_GUIDE.md#export-obj-and-mtl).
 
 ## glTF export check
 
 Run `MOTE_CAPTURE=GLTFExport python3 tests/mac_app.py --gltf-export` on a visible desktop with a USD-enabled build to prepare Print. With a saved Print fixture, add `--print-file /path/to/Print.mote` and use any app build. Repeat with `--bundle /path/to/Mote.app`. The test opens the actual File menu and sheet, switches encodings, checks approval reset, writes GLB, glTF, OBJ, PLY and STL, moves the folders and compares every file to the CLI. The native save panel still needs a manual check.
 
-On the Air open Print, inspect the counts and choose **Export Folder** after accepting the changes. Move the glTF folder. Open its Scene.gltf and the single Scene.glb separately using the same camera and shading. Check that Reeds blocks export. See the [illustrated steps](USER_GUIDE.md#export-glb-or-gltf).
+On the test Mac open Print, inspect the counts and choose **Export Folder** after accepting the changes. Move the glTF folder. Open its Scene.gltf and the single Scene.glb separately using the same camera and shading. Check that Reeds blocks export. See the [illustrated steps](USER_GUIDE.md#export-glb-or-gltf).
 
 ## USD export check
 

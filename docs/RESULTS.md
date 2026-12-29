@@ -2956,6 +2956,6 @@ Print produced a 5,056-byte package. After moving the package alone and removing
 
 The arm64 app targets macOS 15.0. The extracted app passed signature and notarisation checks on 27.4. The minimum OS remains untested. The portable build uses the standalone USD reader, Alembic and Finder inspection. It omits OpenEXR, layered OpenPBR and the updater. The isolated Blender adapter retains its separate licence. No public download or update feed was published.
 
-The extracted helper passed the relocated reader, static and animated export suites with Blender playback. Independent USDZ packages reopened on the same Mac. For an [Air check](MAC.md#usd-export-check), use Print and Motion. Confirm the single file, PNG warning, reopening from a new location and the playhead after saving a full shot. No second-machine measurements yet.
+The extracted helper passed the relocated reader, static and animated export suites with Blender playback. Independent USDZ packages reopened on the same Mac. For the [local manual check](MAC.md#usd-export-check), use Print and Motion. Confirm the single file, PNG warning, reopening from a new location and the playhead after saving a full shot. The verified archive stayed local. No second-machine measurements were taken.
 
 The extracted window also lost focus during the first two Edit menu runs. Opening its Window menu in the foreground run allowed native validation to proceed. The unedited Reeds orbit, Undo, Redo and exact 256 spp replay passed. Keep GUI checks separate from other active applications.
