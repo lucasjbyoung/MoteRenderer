@@ -177,6 +177,8 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                     description=f"Replace a {role} map by zero-based material index using an operator-selected PNG.")
         specs["mote_import_"+kind] = (
             ("For Ogawa use mode=animation and fps to import a shot. Seconds select its playhead. " if kind=="abc" else "") +
+            ("For BLEND read report.blender_output for saved animation settings. Only the saved pose is imported. "
+             if kind=="scene" else "") +
             f"Convert a frozen {kind.upper()} model. Use dry_run to preview settings, bounds, "
             "map status, approximations and skipped data. Each conversion starts from the original.",
             parameters, ["scene"])

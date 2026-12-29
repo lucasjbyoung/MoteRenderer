@@ -35,7 +35,7 @@ def blender(out,step,*options,size=SIZE,samples=SAMPLES):
     log = out/f"{step}.log"
     with log.open("x") as stream:
         result = subprocess.run(args,cwd=ROOT,stdout=stream,stderr=subprocess.STDOUT,env=env,
-                                timeout=3600 if step=="movie" else 180)
+                                timeout=3600 if step in ("movie","playback") else 180)
     text = log.read_text()
     if result.returncode or "Traceback" in text:
         raise RuntimeError(f"Blender {step} failed. See {log}\n{text[-1100:]}")
@@ -110,9 +110,12 @@ def sequence(out):
         with (out/f"{phase}.log").open("x") as log:
             subprocess.run(["/usr/bin/time","-l",*args,*flags],stdout=log,stderr=subprocess.STDOUT,
                            cwd=ROOT,check=True,timeout=600)
-        result = next(json.loads(line) for line in (out/f"{phase}.log").read_text().splitlines()
-                      if line.startswith('{"completed"'))
-        assert (result["completed"],result["reused"])==((27,0) if phase=="pause" else (96,27))
+        # Queue fields can precede "completed". Ignore /usr/bin/time diagnostics.
+        records = (json.loads(line) for line in (out/f"{phase}.log").read_text().splitlines()
+                   if line.startswith("{"))
+        result, = (r for r in records if "completed" in r and "state" in r)
+        expected = ("paused",27,0) if phase=="pause" else ("complete",96,27)
+        assert (result["state"],result["completed"],result["reused"]) == expected, result
     records = [json.loads((dest/f"frame-{i}/result.json").read_bytes()) for i in range(1,97)]
     assert [r["time"] for r in records]==list(range(1,97))
     times = [r["render_ms"] for r in records]

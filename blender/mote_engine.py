@@ -516,6 +516,17 @@ class Worker:
     def ready(self):
         return self.output.exists() or self.child.poll() is not None
 
+    def sample_progress(self):
+        # Read a small tail of this submission only, without consuming finish()'s log.
+        with self.log.open("rb") as stream:
+            stream.seek(max(self.log_offset, stream.seek(0, 2)-2048))
+            lines = stream.read(2048).split(b"\n")[:-1]
+        for line in reversed(lines):
+            if line.startswith(b"progress "):
+                _, done, total = line.split()
+                return int(done), int(total)
+        return None
+
     def finish(self, discard=False):
         with self.log.open("rb") as stream:
             stream.seek(self.log_offset)
@@ -604,6 +615,44 @@ def pass_names(scene):
             (SAMPLING_PASSES if scene.mote_sampling_passes else ()))
 
 
+# Blender can construct a new engine for each frame. Lend an idle worker only
+# within the same render operation. Never put a running job in this cache.
+_sessions = {}
+
+
+@bpy.app.handlers.persistent
+def end_render(scene, *_):
+    idle = _sessions.pop(scene.session_uid, None)
+    if idle:
+        idle.pop().close()
+
+
+@bpy.app.handlers.persistent
+def begin_render(scene, *_):
+    end_render(scene)
+    if scene.render.engine == 'MOTE':
+        _sessions[scene.session_uid] = []
+
+
+@bpy.app.handlers.persistent
+def clear_renders(*_):
+    for idle in _sessions.values():
+        if idle:
+            idle.pop().close()
+    _sessions.clear()
+
+
+def frame_problem(settings):
+    if settings.use_border:
+        return "Disable Render Region for Mote"
+    if settings.use_multiview:
+        return "Disable Stereoscopy for Mote"
+    if settings.film_transparent:
+        return "Use an opaque film for Mote"
+    if settings.use_motion_blur:
+        return "Disable Blender motion blur for Mote"
+
+
 class MoteEngine(bpy.types.RenderEngine):
     bl_idname = "MOTE"
     bl_label = "Mote"
@@ -625,26 +674,43 @@ class MoteEngine(bpy.types.RenderEngine):
         w, h = self.resolution_x, self.resolution_y
         job = None
         try:
-            require(not settings.use_border and not settings.use_multiview and
-                    not settings.film_transparent and not settings.use_motion_blur,
-                    "Use a single opaque full frame without motion blur")
+            problem = frame_problem(settings)
+            require(not problem, problem)
             obj = self.camera_override or scene.camera
             require(obj and obj.data.type == 'PERSP', "Select a perspective camera")
             projection = obj.calc_matrix_camera(depsgraph, x=w, y=h,
                                                 scale_x=settings.pixel_aspect_x,
                                                 scale_y=settings.pixel_aspect_y)
             camera = camera_frame(obj.matrix_world, projection, scene.unit_settings.scale_length, obj.data)
-            self.update_stats("Mote", "Rendering on Metal")
-            job = Worker()
+            frame = scene.frame_current
+            self.update_stats("Mote", f"Rendering frame {frame} on Metal")
+            key = depsgraph.scene.session_uid
+            idle = _sessions.get(key)
+            job = idle.pop() if idle else Worker()
             auxiliary = pass_names(scene)
             require(not scene.mote_noise_permille or scene.mote_min_spp <= scene.mote_samples,
                     "Minimum samples must not exceed final samples")
-            job.submit(snapshot(depsgraph), w, h, camera, scene.mote_samples, scene.mote_seed,
+            data = snapshot(depsgraph)
+            if self.test_break():
+                return
+            job.submit(data, w, h, camera, scene.mote_samples, scene.mote_seed,
                        scene.mote_geometry_passes, scene.mote_sampling_passes,
                        scene.mote_noise_permille, scene.mote_min_spp, scene.mote_pilot_spp)
+            del data
+            print(f"Mote Blender submitted frame {frame}", flush=True)
+            last_progress = None
+            next_poll = time.monotonic() + .1
             while not job.ready():
                 if self.test_break():
                     return
+                if time.monotonic() >= next_poll:
+                    progress = job.sample_progress()
+                    if progress and progress != last_progress:
+                        done, total = progress
+                        self.update_progress(done / total)
+                        self.update_stats("Mote", f"Frame {frame}   ·   {done} / {total} samples")
+                        last_progress = progress
+                    next_poll = time.monotonic() + .1
                 time.sleep(.005)
             rgba = job.finish()
             if self.test_break():
@@ -669,7 +735,11 @@ class MoteEngine(bpy.types.RenderEngine):
                 raise
             self.end_result(result)
             self.update_progress(1)
-            print(f"Mote Blender published Combined {w}x{h} {scene.mote_samples} spp", flush=True)
+            print(f"Mote Blender published Combined {w}x{h} {scene.mote_samples} spp frame {frame}", flush=True)
+            if idle is not None and _sessions.get(key) is idle and not idle and job.child.poll() is None:
+                job.passes = []
+                idle.append(job)
+                job = None
         except Exception as error:
             self.error_set(str(error))
             self.report({'ERROR'}, str(error))
@@ -960,6 +1030,77 @@ def refresh_passes(scene, context):
         layer.update_render_passes()
 
 
+def animation_output(scene):
+    """Describe Blender's output settings without disclosing a destination to an agent."""
+    rd = scene.render
+    image = rd.image_settings
+    start, end, step = scene.frame_start, scene.frame_end, scene.frame_step
+    frames = range(start, end+1, step)
+    owner = image if image.color_management == 'OVERRIDE' else scene
+    plan = dict(frame=scene.frame_current, subframe=scene.frame_subframe,
+                start=start, end=end, step=step, count=len(frames), last=frames[-1] if frames else None,
+                fps=rd.fps, fps_base=rd.fps_base, width=rd.resolution_x*rd.resolution_percentage//100,
+                height=rd.resolution_y*rd.resolution_percentage//100, percentage=rd.resolution_percentage,
+                save_output=rd.save_output, file_extension=rd.use_file_extension, format=image.file_format,
+                media=image.media_type, color_management=image.color_management)
+    if image.has_linear_colorspace:
+        plan["color_space"] = (image.linear_colorspace_settings.name if owner == image
+                               else "Scene Linear")
+    else:
+        plan.update(view=owner.view_settings.view_transform, exposure=owner.view_settings.exposure)
+    if rd.is_movie_format:
+        plan.update(container=rd.ffmpeg.format, codec=rd.ffmpeg.codec)
+    else:
+        plan.update(depth=image.color_depth, overwrite=rd.use_overwrite, placeholder=rd.use_placeholder)
+    return plan
+
+
+def draw_animation(panel, context):
+    if context.engine != 'MOTE':
+        return
+    scene = context.scene
+    rd = scene.render
+    plan = animation_output(scene)
+    box = panel.layout.box()
+    col = box.column(align=True)
+    count = plan["count"]
+    fps = rd.fps / rd.fps_base
+    col.label(text=f"{count:,} frame{'s' if count != 1 else ''}   ·   {fps:.6g} fps", icon='TIME')
+    kind = plan.get("codec", plan["format"])
+    col.label(text=f"{plan['width']} × {plan['height']}   ·   {kind}", icon='IMAGE_DATA')
+    if not plan["save_output"]:
+        col.label(text="Output disabled in Blender", icon='INFO')
+    elif count:
+        # Blender resolves relative paths, extension switches and movie ranges.
+        first = Path(rd.frame_path(frame=plan["start"]))
+        col.label(text=first.name, icon='FILE_MOVIE' if rd.is_movie_format else 'FILE_IMAGE')
+        if not rd.is_movie_format and count > 1:
+            col.label(text=Path(rd.frame_path(frame=plan["last"])).name, icon='FORWARD')
+        if not rd.is_movie_format and not rd.use_overwrite:
+            col.label(text="Skip existing files", icon='INFO')
+    warning = frame_problem(rd)
+    if warning:
+        col.label(text=warning, icon='ERROR')
+    row = box.row()
+    row.enabled = not warning and count > 0 and rd.save_output
+    row.operator("render.render", text="Render Animation", icon='RENDER_ANIMATION').animation = True
+
+
+# Only add Mote to the relevant built-in panels. Preserve compatibility
+# entries from other engines and undo our own additions on unregister.
+_OUTPUT_PANELS = {
+    "format", "frame_range", "time_stretching", "output", "output_color_management",
+    "output_pixel_density", "encoding", "encoding_video", "encoding_audio",
+    "post_processing", "stamp", "stamp_note", "stamp_burn", "color_management",
+    "color_management_advanced", "color_management_curves", "color_management_white_balance",
+}
+_enabled_panels = []
+_callbacks = ((bpy.app.handlers.render_init, begin_render),
+              (bpy.app.handlers.render_complete, end_render),
+              (bpy.app.handlers.render_cancel, end_render),
+              (bpy.app.handlers.load_pre, clear_renders))
+
+
 def register():
     bpy.types.Scene.mote_geometry_passes = bpy.props.BoolProperty(
         name="Geometry Passes", description="Depth, world normals and IDs for multilayer EXR",
@@ -978,9 +1119,24 @@ def register():
     bpy.utils.register_class(MoteEngine)
     bpy.utils.register_class(MOTE_PT_sampling)
     register_surface()
+    for name in sorted(_OUTPUT_PANELS):
+        panel = getattr(bpy.types, "RENDER_PT_" + name, None)
+        if panel and 'MOTE' not in panel.COMPAT_ENGINES:
+            panel.COMPAT_ENGINES.add('MOTE')
+            _enabled_panels.append(panel)
+    bpy.types.RENDER_PT_frame_range.append(draw_animation)
+    for handlers, callback in _callbacks:
+        handlers.append(callback)
 
 
 def unregister():
+    for handlers, callback in _callbacks:
+        handlers.remove(callback)
+    clear_renders()
+    bpy.types.RENDER_PT_frame_range.remove(draw_animation)
+    for panel in _enabled_panels:
+        panel.COMPAT_ENGINES.discard('MOTE')
+    _enabled_panels.clear()
     bpy.utils.unregister_class(MOTE_PT_visibility)
     del bpy.types.Object.mote_visibility
     bpy.utils.unregister_class(MoteVisibility)
@@ -1618,6 +1774,8 @@ def exchange_file(source, destination):
                   emission_maps=sum(t["space"]=="hdr" for t in textures),
                   glass_parts=sum(materials[i["material"]]["kind"]=="dielectric" for i in instances),
                   shadow_bypasses=sum("visibility" in i for i in instances))
+    if source.suffix.lower() == ".blend":
+        report["blender_output"] = animation_output(bpy.context.scene)
     if sky:
         report["source_environment"] = sky
     with destination.open("x") as stream:

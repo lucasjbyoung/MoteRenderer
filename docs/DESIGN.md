@@ -163,6 +163,14 @@ For a render started in a host, honour its frame range, step, frame rate, resolu
 
 For a standalone job, share the output plan across the app, CLI and MCP. When a host supplies settings, show inherited values and explicit overrides. Keep the [resumable frame folders](INTERFACES.md#animated-shots) intact. Export named images from verified frames and preview the resolved names before writing. Retain MCP's private storage boundary. A failed movie encode should be retryable at the chosen frame rate without tracing the scene again.
 
+### Blender animation output
+
+Blender owns the frame loop and all writes to the selected destination. Enable a small set of existing Properties panels for Mote, adding a preview under Frame Range. Use `RenderSettings.frame_path` for the first and last sampled names. Let Blender handle `//`, padding, extension policy, view transform, encoding, cancellation and skipping. The preview uses the last sampled frame, which can precede the specified end. The action invokes the built-in animation operator. Continue reading the actual render dimensions and evaluated dependency graph for each call. CLI and MCP imports expose a separate path-free copy of the saved output settings. They never submit host renders or pass host destinations into the standalone queue.
+
+A [render session](../blender/mote_engine.py) starts on Blender's render-init callback and belongs to one original scene. An engine checks out an idle Metal worker, submits a fresh immutable pose and returns it only after publishing Combined and all requested passes. The renderer revalidates geometry before reusing its acceleration structures. A new frame can change transforms, geometry or sampling without inheriting any previous film. On error or interruption close the active worker. On completion, cancellation, load or unregister close the idle worker. A render without a matching session runs its own worker. Keep the viewport worker separate.
+
+Progress reads at most the last 2 KiB of the current worker submission every 100 ms. Worker files are private. The final RGBA is scene-linear, with a row reversal into Blender. The host alone applies display colour and writes EXRs or video. Blender's overwrite switch uses existing files as a skip signal. The standalone manifest [verifies frame contents](INTERFACES.md#animated-shots) before resume. [Measured differences and tests](RESULTS.md#blender-animation-output).
+
 ### Movie export
 
 [MoviePlan](../src/movie.h) derives integer presentation times from the inclusive range. With rate N/D, image i starts at i × stride × D units on a time scale of N. Stride is the source step for timeline playback or one for consecutive playback. Clamp the last hold to the exact end of the movie. Supply each duration explicitly to Core Media. Set both movie and track time scales, disable H.264 reordering and finish at the exact exclusive end. No frame interpolation or repeated rendering for holds.

@@ -301,7 +301,7 @@ build/mote-abc: src/alembic_reader.mm $(ABC_ROOT)/lib/libAlembic.a $(ABC_ROOT)/l
 test-alembic: build/mote-render build/mote-abc
 	BLENDER="$(BLENDER)" python3 tests/interfaces.py --alembic
 
-.PHONY: test-blender test-blender-ui test-exchange test-finish
+.PHONY: test-blender test-blender-animation test-blender-ui test-exchange test-finish
 test-finish: build/mote-render
 	BLENDER="$(BLENDER)" python3 tests/interfaces.py --finish
 
@@ -312,10 +312,13 @@ ifeq ($(HAVE_EXR),yes)
 build/pass-test: tests/passes.cpp Makefile
 	mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@ $(shell pkg-config --libs OpenEXR)
-test-blender: build/pass-test
+test-blender test-blender-animation: build/pass-test
 endif
-test-blender: build/mote-render
+test-blender: build/mote-render test-blender-animation
 	BLENDER="$(BLENDER)" MOTE_VERIFY_EXR="$(HAVE_EXR)" python3 tests/run_blender.py
+
+test-blender-animation: build/mote-render
+	BLENDER="$(BLENDER)" MOTE_VERIFY_EXR="$(HAVE_EXR)" python3 tests/blender_animation.py
 
 test-blender-ui: build/mote-render
 	BLENDER="$(BLENDER)" python3 tests/run_blender.py --gui

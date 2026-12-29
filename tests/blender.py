@@ -208,7 +208,154 @@ def reeds():
     return obj
 
 
-if MODE == "reeds":
+def animation_fixture():
+    # Keep Blender's buffers at 160 x 120 but force percentage scaling.
+    panels = [getattr(bpy.types, "RENDER_PT_"+key) for key in mote_engine._OUTPUT_PANELS]
+    initial = [p.COMPAT_ENGINES.copy() for p in panels]
+    mote_engine.register()
+    assert all("MOTE" in panel.COMPAT_ENGINES for panel in panels)
+    mote_engine.unregister()
+    assert [p.COMPAT_ENGINES for p in panels] == initial
+    assert all(callback not in handlers for handlers, callback in mote_engine._callbacks)
+    mote_engine.register()
+    make_scene()
+    settings.resolution_x, settings.resolution_y, settings.resolution_percentage = 320, 240, 50
+    settings.fps, settings.fps_base = 24, 1.001
+    settings.dither_intensity = 0
+    settings.filepath = "//Linear plates/Move_#####_main"
+    settings.use_overwrite = False
+    settings.use_placeholder = True
+    settings.image_settings.exr_codec = 'ZIP'
+    scene.frame_start, scene.frame_end, scene.frame_step = 3, 13, 3
+    scene.view_settings.view_transform = 'AgX'
+    clay = bpy.data.objects["Clay"]
+    for frame, x in ((3, -.75), (6, -.25), (9, .25), (12, .75)):
+        clay.location.x = x
+        clay.keyframe_insert(data_path="location", index=0, frame=frame)
+    scene.frame_set(6)
+    plan = mote_engine.animation_output(scene)
+    assert plan["last"] == 12 and plan["count"] == 4
+    assert plan["format"] == "OPEN_EXR" and plan["color_space"] == "Scene Linear"
+    (OUT/"plan.json").write_text(json.dumps(plan))
+    # Capture one base pose. The driver builds its own animated transform track.
+    graph = bpy.context.evaluated_depsgraph_get()
+    shot = mote_engine.snapshot(graph)
+    cam = graph.scene_eval.camera
+    shot.update(width=160, height=120, camera=mote_engine.camera_frame(
+        cam.matrix_world, cam.calc_matrix_camera(graph, x=160, y=120), 1, cam.data))
+    (OUT/"pose.json").write_text(json.dumps(shot))
+    bpy.ops.wm.save_as_mainfile(filepath=str(OUT/"Study.blend"))
+    print("Animation output panels and fixture PASS")
+
+
+def animation_formats():
+    # The launcher registers the adapter before loading the saved file.
+    assert scene.frame_current == 6 and settings.engine == "MOTE"
+    image = settings.image_settings
+    def write(folder):
+        settings.filepath = "//" + folder + "/Shot_##"
+        assert bpy.ops.render.render(animation=True) == {'FINISHED'}
+        assert scene.frame_current == 6 and settings.filepath == "//" + folder + "/Shot_##"
+    if MODE == "output-cancel":
+        def heavier(s, *_):
+            if s.frame_current == 6:
+                s.mote_samples = 65536
+        bpy.app.handlers.render_pre.append(heavier)
+        settings.filepath = "//Interrupted/Shot_##"
+        return  # The launcher interrupts the subsequent -a.
+    image.file_format = 'PNG'
+    image.color_depth, image.color_mode = '8', 'RGB'
+    write("AgX")
+    image.color_management = 'OVERRIDE'
+    image.view_settings.view_transform = 'Standard'
+    image.view_settings.exposure = 1
+    write("Standard")
+    assert scene.view_settings.view_transform == 'AgX' and scene.view_settings.exposure == 0
+    settings.use_file_extension = False
+    write("NoExtension")
+    settings.use_file_extension = True
+    image.color_management = 'FOLLOW_SCENE'
+    image.media_type, image.color_depth = 'MULTI_LAYER_IMAGE', '32'
+    image.exr_codec = 'ZIP'
+    scene.mote_geometry_passes = scene.mote_sampling_passes = True
+    write("Layers")
+    scene.mote_geometry_passes = scene.mote_sampling_passes = False
+    image.media_type = 'VIDEO'
+    settings.ffmpeg.format, settings.ffmpeg.codec = 'MPEG4', 'H264'
+    settings.ffmpeg.audio_codec = 'NONE'
+    settings.filepath = "//Playback/Move"
+    movie = Path(settings.frame_path(frame=3))
+    assert bpy.ops.render.render(animation=True) == {'FINISHED'}
+    assert movie.is_file() and movie.suffix == ".mp4", movie
+    print("Blender animation formats PASS", movie.name)
+
+
+def verify_animation():
+    for frame in (3, 6, 9, 12):
+        def load(filename, encoded=False):
+            image = bpy.data.images.load(str(OUT/filename), check_existing=False)
+            if encoded:
+                image.colorspace_settings.name = "Non-Color"
+            assert tuple(image.size) == (160, 120)
+            buf = np.asarray(image.pixels[:], dtype=np.float32).reshape(120, 160, 4)[::-1].copy()
+            bpy.data.images.remove(image)
+            return buf
+        film = load(f"Linear plates/Move_{frame:05}_main.exr")
+        ref = np.fromfile(OUT/f"native/frame-{frame}/frame.rgba", dtype="<f4").reshape(film.shape)
+        assert np.array_equal(film, ref), (frame, np.max(np.abs(film-ref)))
+        assert np.array_equal(load(f"Interrupted/Shot_{frame:02}.exr"), ref)
+        if frame in (6, 12):
+            assert np.array_equal(load(f"Override/Alt-{frame:03}.exr"), ref)
+        rgb = ref[:, :, :3]*2
+        expected = np.clip(np.where(rgb <= .0031308, 12.92*rgb, 1.055*rgb**(1/2.4)-.055), 0, 1)
+        standard = load(f"Standard/Shot_{frame:02}.png", True)[:, :, :3]
+        agx = load(f"AgX/Shot_{frame:02}.png", True)[:, :, :3]
+        error = np.max(np.abs(np.rint(expected*255) - np.rint(standard*255)))
+        assert error <= 1 and np.max(np.abs(standard-agx)) > .1, (frame, error)
+        assert np.array_equal(standard, load(f"NoExtension/Shot_{frame:02}", True)[:, :, :3])
+        print("Animation EXR exact", frame, "Standard max byte error", error, flush=True)
+
+
+def output_window():
+    import traceback
+    assert not bpy.app.background and scene.render.engine == 'MOTE'
+    panel = next(a for a in bpy.context.screen.areas if a.type == 'PROPERTIES')
+    area = next(a for a in bpy.context.screen.areas if a.type == 'VIEW_3D')
+    assert area.spaces.active.shading.type == 'RENDERED'
+    path = OUT/"BlenderOutput.png"
+    started = time.monotonic()
+
+    def capture():
+        try:
+            assert panel.spaces.active.context == 'OUTPUT' and bpy.types.RENDER_PT_frame_range.poll(bpy.context)
+            assert Path(settings.frame_path(frame=37)) == OUT/"Frames/Meridian-0037.png"
+            assert bpy.ops.screen.screenshot(filepath=str(path)) == {'FINISHED'}
+            image = bpy.data.images.load(str(path), check_existing=False)
+            w, h = image.size
+            data = np.empty(w*h*4, dtype=np.float32)
+            image.pixels.foreach_get(data)
+            bpy.data.images.remove(image)
+            center = data.reshape(h,w,4)[h//3:2*h//3,w//4:w//2,:3]
+            if center.std() < .1 or time.monotonic()-started < 3:
+                assert time.monotonic()-started < 25, "Missing rendered viewport"
+                return .3
+            print("Blender animation panel PASS", w, h, flush=True)
+        except Exception:
+            traceback.print_exc()
+        bpy.ops.wm.quit_blender()
+
+    bpy.app.timers.register(capture, first_interval=1.5)
+
+
+if MODE == "output-ui":
+    output_window()
+elif MODE == "output-fixture":
+    animation_fixture()
+elif MODE in {"output-formats", "output-cancel"}:
+    animation_formats()
+elif MODE == "output-verify":
+    verify_animation()
+elif MODE == "reeds":
     mote_engine.register()
     make_scene()
     obj = reeds()
@@ -704,10 +851,13 @@ else:
             while not worker.ready():
                 time.sleep(.005)
             assert worker.finish(discard=True) is None and not worker.output.exists()
+            assert worker.sample_progress() is None
             worker.submit(data, 160, 120, frame, 65536, 42)
             while 'progress 32 65536' not in worker.log.read_text():
                 assert not worker.ready()
                 time.sleep(.005)
+            done, total = worker.sample_progress()
+            assert total == 65536 and 32 <= done < total
             child = worker.child
         finally:
             worker.close()

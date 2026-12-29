@@ -19,6 +19,16 @@ The [driver](../bench/meridian.py) creates a new folder under `build/` and print
 
 To reproduce the two finished stills and a silent four-second movie, run `python3 bench/meridian.py --stills --movie`. Each flag also works alone. The stills use 1920 × 1152 at 1,024 samples. Each `-full` directory retains unfiltered scene-linear RGBA, pinhole geometry, a preview and optional EXRs. Each `-display` directory contains the AgX PNG with the optional Metal HDR denoiser at 85% for Meridian and 90% for Dawn. Normal app previews use a different display transform. The movie uses Blender's animation command, Mote Metal, 960 × 576 at 128 samples and Blender AgX. Its 96 PNGs are preserved alongside the H.264 playback copy. The optional encoder needs a separate local FFmpeg with libx264. No frame interpolation or post-render motion blur.
 
+## Blender output demo
+
+Run `make build/mote-render` and `python3 bench/blender_output.py`. The [driver](../bench/blender_output.py) creates a new **Meridian Output.blend** and an **Open Meridian Output.command** launcher. Use the launcher so Mote is registered before loading the scene. It shows frame 13 with the rendered camera and Output Properties in an isolated factory session. Choose **Render Animation** in Frame Range or from the Render menu. Look in **Frames** beside the project for 13 AgX PNGs. The setup benchmark uses **Check** instead and leaves **Frames** free.
+
+Settings are 640 × 384, 64 final spp, seed 42, 24 fps, start 1, end 37, step 3. The viewport uses its own 128 spp preview. To compare formats use a new destination and choose Multi-Layer Image for float passes, or Video for a playback copy. Read the [Blender output notes](INTERFACES.md#blender-animation-output) before restarting an interrupted job.
+
+Use `python3 bench/blender_output.py --capture` for the desktop regression. Review the generated BlenderOutput.png, including the viewport and both resolved names. Keep the launcher, project and images under ignored build storage.
+
+Add `--video` to render all 96 frames from the original project through Blender's H.264 encoder at 640 × 384, 64 spp and 24 fps. This writes a four-second silent MP4 in **Playback**. The optional check uses the existing local ffprobe, FFmpeg, NumPy and Pillow to compare 13 matching times against the stepped PNGs. The demo project keeps its own PNG output settings.
+
 ## Native shutter study
 
 `python3 bench/meridian.py --native-movie` runs the sharp comparison first, then bakes `Meridian-shutter.mote` with an extra loop handle at time 0. Its `animation.shutter` spans −0.25 to +0.25 frames. Open it in Mote to scrub or render. Set 256 spp, Gaussian with automatic radius, locked seed 42, fixed sampling and Metal to repeat the native film. The script renders to `shutter-film` and encodes `Meridian-shutter.mp4` with local FFmpeg at 24 fps. It uses Mote's PNG preview transform. The Blender movie has its own display settings. Compare linear data before drawing conclusions from a playback copy.

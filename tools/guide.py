@@ -16,7 +16,7 @@ LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 # Original large Metal renders and real application windows have distinct sources.
 RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
-SHOTS = {'Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
+SHOTS = {'BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
          'Drift','RangeQueue','ContactSheet','ImageSequence','Movie','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
@@ -63,10 +63,12 @@ def chapters():
         entries.append(dict(id=key,group=group,title=title,shot=shot,caption=caption,
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
-    # Two contents pages, up to seventeen illustrated links per column.
-    assert 0<len(SHOTS)<=34 and 0<len(entries)-len(SHOTS)<=16
-    assert all(('shot' in item)==(i<len(SHOTS)) for i,item in enumerate(entries))
-    return dict(edition=header.strip().splitlines()[-1],chapters=entries)
+    # Host walkthroughs can include screenshots on the Connections spread.
+    split = next(i for i, item in enumerate(entries) if item['id']=='agent-setup')
+    assert 0 < split <= 34 and 0 < len(entries)-split <= 34
+    assert all((i >= split) == (item['group'] in {'AI clients','AI agents','3D software'})
+               for i,item in enumerate(entries))
+    return dict(edition=header.strip().splitlines()[-1],chapters=entries,connections=split)
 
 
 def render(book,folder):
@@ -131,7 +133,7 @@ def render(book,folder):
         text(44,581,label,12,lilac,'Helvetica-Bold')
         text(616,581,switch,12,'#DAD3FF','Helvetica-Bold',True)
         link(pages[1-side][0],385,555,234,36)
-        start,stop=(0,len(SHOTS)) if side==0 else (len(SHOTS),len(book['chapters']))
+        start,stop=(0,book['connections']) if side==0 else (book['connections'],len(book['chapters']))
         rows=(stop-start+1)//2
         spacing = 15 if rows>16 else 16 if rows>15 else 17 if rows>14 else 18 if rows>13 else 19 if rows>12 else 21 if rows>11 else 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
         for j,a in enumerate(book['chapters'][start:stop]):
@@ -192,7 +194,7 @@ def render(book,folder):
             box(44,790,4,67,accent,2)
             if para(61,801,539,a['tip'],12.5,16,ink)>854: raise ValueError(a['id'])
         text(44,893,'<  Contents',11,accent,'Helvetica-Bold')
-        link('home' if i<=len(SHOTS) else 'connections',42,877,110,23)
+        link('home' if i<=book['connections'] else 'connections',42,877,110,23)
         text(263,893,'Open this topic online',11,accent)
         c.linkURL(SITE+'#'+a['id'],(260,25,394,45))
         text(616,893,f'{i+2}    /    {len(book["chapters"])+2}',11,grey,right=True)

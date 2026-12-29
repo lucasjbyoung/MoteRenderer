@@ -907,6 +907,27 @@ The tests create their own scenes. The UI test needs a desktop and exits its own
 - Enable **Geometry Passes** for the final or batch result. In Blender 5.3 choose Multi-Layer Image and 32-bit OpenEXR to preserve all six extra passes. Mote Depth uses metres, Mote Normal is in Blender XYZ, and Mote Instance, Material, Primitive and Light are scalar indices. Blender stores these channels as floats. Values above 2²⁴ are rejected. IDs refer to exported tables and material groups, independent of Blender pass indices. Viewport remains beauty-only.
 - Final and batch return full linear float RGBA to Combined, flipped to Blender row order. Final checks for cancellation while waiting. Blender controls the saved image. Viewport previews are pinhole, capped at 640 pixels on the long edge, with Reinhard followed by Blender viewport display conversion. No matched AgX preview. The adapter writes a full snapshot per submission, reuses a Metal worker across viewport edits and skips superseded results. [Window redraws](RESULTS.md#blender-viewport-presentation) can continue briefly after the worker completes. They reuse the display texture without rendering additional samples. New geometry rebuilds acceleration structures. Preview data crosses disk and CPU memory. No progressive viewport refinement or zero-copy texture sharing.
 
+### Blender animation output
+
+With the [session adapter](#blender) selected, use **Output Properties** for the frame range, step, frame rate, resolution, percentage, path, format, colour and encoding. **Frame Range** shows the count, resulting size, rate and first and last filenames. Blender resolves the names. For frames 3–13 with step 3 the final sampled frame is 12. The preview shows planned names, including ones Blender might skip. A disabled Output checkbox or unsupported border, multiview, transparency or host motion blur disables the panel shortcut. Set the project up for an opaque, single perspective view. See the [illustrated example](USER_GUIDE.md#render-animation-in-blender).
+
+Use **Render Animation** in the panel or the Render menu. Mote reports frame and sample progress during tracing and returns linear buffers to Blender. Use **Mote Metal → Geometry Passes** or **Sampling Passes** and a 32-bit Multi-Layer Image for the extra channels. Blender's view settings or output override control a display PNG. Blender handles a Video output, including its container and codec. For a continuous movie use step 1. In our stepped H.264 test Blender encoded one image per tick. It did not hold skipped frames.
+
+**Batch example.** Run from the checkout with a trusted, saved project configured for PNG. Flags after the project override the saved properties for this run. Place `-a` last. The [Blender output manual](https://docs.blender.org/manual/en/5.2/render/output/properties/output.html) describes naming and saving. Our [local evidence](RESULTS.md#blender-animation-output) is for 5.3.1.
+
+```sh
+B=/Applications/Blender.app/Contents/MacOS/Blender
+"$B" --background --factory-startup --offline-mode --disable-autoexec \
+  --python-exit-code 1 --python blender/mote_engine.py "/path/to/scene.blend" \
+  -E MOTE -o '//Frames/Shot_####' -s 3 -e 13 -j 3 -a
+```
+
+For image sequences use a fresh folder. Disable Overwrite to skip existing files and enable Placeholders if needed. After cancelling, inspect earlier files before retrying. Remove or move empty and incomplete frames first. Change the destination after changing settings. Use Mote's [native queue](#animation-queue) for content-verified resume. A Blender movie is a single encode and has no per-frame restart.
+
+**Inspect saved settings with an agent.** Run `build/mote-render import-scene /path/to/scene.blend --report` or start the MCP server with `--blender-scene /path/to/scene.blend` for a supported trusted scene. Ask for `mote_import_scene` with `{"scene":"scene","dry_run":true}`. The field `report.blender_output` records the saved playhead, subframe, start, end, step, last sampled frame, count, fps and fps_base, scaled width and height, percentage, save and extension switches, media type, file format and colour policy. The rate is `fps / fps_base`. Image output reports depth, overwrite and placeholder flags. Video reports container and codec. Linear formats report a colour space, other formats a view and exposure. The report excludes the destination, filenames and machine state. It describes the original Blender settings, independent of Mote's snapshot dimensions and subsequent edits.
+
+The server imports one frozen pose. It cannot drive an artist's Blender session or write to Blender's output path. Use a baked animated scene such as [Meridian](MERIDIAN.md#control-through-mcp) for `mote_sequence`, `mote_resume`, `mote_export_sequence` and `mote_export_movie` inside MCP.
+
 ## Output timing
 
 The [status bar](USER_GUIDE.md#find-the-export-time) shows the latest successful write beside the folder. Click to reveal the file or directory. Control-click for **Copy Export Time** or **Copy Save Time**. After rendering, the stopwatch popover and its **Copy** action include the file duration separately from render and import times. No filename or path enters the timing text. A new scene clears the previous receipt. Cancelled preflight and failed writes leave it unchanged.
@@ -1037,7 +1058,7 @@ Server 0.24.0 exposes eighteen baseline tools and adds `mote_import_abc`, `mote_
 | mote_strand | scene, optional revision, instance and primitive from the geometry pass. Returns [strand identity and root UV](#groom-import-and-picking) |
 | mote_navigate | scene, optional revision, dry_run, frame, target, yaw, pitch, pan_x, pan_y, dolly. Returns effective settings and camera, publishing a revision unless previewing |
 | mote_finish | Optional. job, view, exposure, denoise and mix. Start a separate [processing job](#finish-a-render) |
-| mote_import_scene | Optional. scene, camera, view, lighting, shading, normals and dry_run. Returns [frozen Blender conversion](#blender-scene-import) metadata and optional revision |
+| mote_import_scene | Optional. scene, camera, view, lighting, shading, normals and dry_run. Returns [frozen Blender conversion](#blender-scene-import) metadata, [saved BLEND output settings](#blender-animation-output) and optional revision |
 | mote_import_ply, mote_import_stl | Optional. scene, units, up_axis, normals, view and dry_run. Returns a [mesh report](#native-ply-and-stl) with dimensions in metres and optional revision |
 | mote_import_abc | Optional. scene, mode, fps, seconds, units, up_axis, normals, view and dry_run. Returns a [pose or motion report](#native-alembic) and optional revision |
 | mote_import_3ds | Optional. scene, units, scale_mode, up_axis, coordinates, view, textures, relink and dry_run. Returns a [conversion report](#3d-studio-import) and optional revision |

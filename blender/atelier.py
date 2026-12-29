@@ -322,7 +322,20 @@ def meridian(out, step):
     width, height, samples = (int(os.environ[key]) for key in ("MERIDIAN_W","MERIDIAN_H","MERIDIAN_SPP"))
     render.resolution_x, render.resolution_y = width, height
     scene.mote_samples = samples
-    if step == "export":
+    if step == "output":
+        scene.frame_end, scene.frame_step = 37, 3
+        scene.frame_set(13)
+        render.filepath = "//Frames/Meridian-####"
+        render.use_overwrite, render.use_placeholder = False, True
+        scene.mote_preview_samples = 128
+        bpy.ops.wm.save_as_mainfile(filepath=str(out/"Meridian Output.blend"))
+    elif step == "playback":
+        render.image_settings.media_type = 'VIDEO'
+        render.ffmpeg.format, render.ffmpeg.codec = 'MPEG4', 'H264'
+        render.ffmpeg.audio_codec = 'NONE'
+        render.ffmpeg.constant_rate_factor = 'PERC_LOSSLESS'
+        render.filepath = "//Playback/Meridian-"
+    elif step == "export":
         api = runpy.run_path(str(ADAPTER))
         graph = bpy.context.evaluated_depsgraph_get()
         camera = graph.scene_eval.camera
@@ -428,3 +441,5 @@ if __name__ == "__main__":
         for area in bpy.context.screen.areas:
             if area.type == 'VIEW_3D':
                 area.spaces.active.shading.type = 'RENDERED'
+            elif area.type == 'PROPERTIES' and os.environ.get("MOTE_STEP") == "output-ui":
+                area.spaces.active.context = 'OUTPUT'

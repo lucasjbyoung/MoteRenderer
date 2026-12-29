@@ -17,6 +17,8 @@ The [native shot subset](INTERFACES.md#animated-shots) now handles sharp and [sh
 - Stage every output privately, then atomically publish its completed manifest. Record scene and asset identities, engine and schema version, device, exact time, camera, seed policy, sampling and display settings, channels, timings and output checksums. Reject filename collisions before rendering. A complete matching manifest may skip only its own frame. An edited asset, a missing channel or a changed integrator invalidates it. Resume at whole-frame boundaries first. Later store exact accumulation, sampler index and adaptive state for in-frame recovery.
 - **Acceptance.** Test 24 and 24000/1001 fps, frame −2, steps of three, reverse submission order, dropped workers, duplicate outputs, missing caches and stopped writes. On the same engine and device require identical raw colour, sampling film and geometry for isolated, sequential, reordered and resumed frames. Measure first pixel, median and 95th percentile time, peak RSS and resident Metal bytes across the range. Match the original still suite with tracks absent.
 
+Blender 5.3.1 now has a separate [host delivery test](RESULTS.md#blender-animation-output). Preserve the exact raw and multipart checks, the stepped frame range and the distinction between Blender skipping existing paths and Mote verifying a completed frame. Host shutter integration and general animated .blend import remain open.
+
 ### Movie export acceptance plan
 
 Preview 39 implements [movie export](INTERFACES.md#movie-export) from direct and saved ranges. Retain these acceptance tests for every format. [Measured results](RESULTS.md#movie-export).

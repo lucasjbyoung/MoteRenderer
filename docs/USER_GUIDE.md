@@ -1,6 +1,6 @@
 # Mote User Guide
 
-29 December 2026 | Preview 39 | Movie export edition
+29 December 2026 | Preview 39 | Blender animation edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -666,7 +666,8 @@ From the Mote project folder, run the following commands. Adjust the Blender app
 ```sh
 make build/mote-render
 B=/Applications/Blender.app/Contents/MacOS/Blender
-"$B" --factory-startup --offline-mode --python blender/mote_engine.py
+"$B" --factory-startup --offline-mode --disable-autoexec \
+  --python blender/mote_engine.py
 ```
 
 ### Render a test frame
@@ -681,7 +682,20 @@ Drop a .blend onto Mote and choose **Load Preview**. Inspect the camera, scale, 
 --blender-scene "/path/to/scene.blend"
 ```
 
-> Import evaluates a snapshot. For animated host frames, render through Blender instead. Scene conversion has limits on node graphs, geometry and lighting. [Blender adapter and tests](https://github.com/lucasjbyoung/MoteRenderer/blob/main/docs/INTERFACES.md#blender)
+Ask the agent to call **mote_import_scene** with **dry_run** enabled and summarise **report.blender_output**. It can check the saved range, rate, size, format and colour settings. The destination stays private.
+
+> Import captures one pose. Render animated host frames in Blender. Scene conversion has limits on node graphs, geometry and lighting. [Blender adapter and tests](https://github.com/lucasjbyoung/MoteRenderer/blob/main/docs/INTERFACES.md#blender)
+
+## Render animation in Blender
+<!-- blender-animation | 3D software | BlenderOutput | Meridian in Blender. Mote previews the first and last filenames under Frame Range. Blender writes the files. -->
+
+Build Mote and run **python3 bench/blender_output.py**. Double-click **Open Meridian Output.command** in the printed folder to load the animated clock.
+
+1. In **Output Properties**, set **Frame Start** to 1, **End** to 37 and **Step** to 3. Check for 13 frames at 24 fps and a size of 640 × 384.
+2. Under **Output**, choose **Image** and **PNG**. The example uses **//Frames/Meridian-####**. Blender creates the Frames folder beside the saved project and pads each number to four digits.
+3. Click **Render Animation** under Frame Range. Look for Meridian-0001.png, Meridian-0004.png and so on through Meridian-0037.png. For extra passes, enable them in **Mote Metal** and choose **Multi-Layer Image** and 32-bit OpenEXR in a new folder.
+
+> Leave Overwrite off to skip existing images after a stop. Check for empty or damaged files before restarting. For video, Blender plays each rendered frame once. Use Step 1 to keep the full running time.
 
 ## Bring a shot from Maya
 <!-- maya | 3D software | reference -->

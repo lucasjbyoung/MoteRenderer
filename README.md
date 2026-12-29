@@ -23,7 +23,7 @@ The standalone app, command line and [MCP server](#use-mote-with-an-ai-agent) sh
 
 | Integration | Current status |
 | --- | --- |
-| [Blender](docs/INTERFACES.md#blender) | The render engine has been tested locally in Blender 5.3.1. |
+| [Blender](docs/INTERFACES.md#blender) | [Render Animation](docs/INTERFACES.md#blender-animation-output) with native Output Properties in Blender 5.3.1. Tested locally on Apple silicon. |
 | [OpenUSD / Hydra](docs/USD.md) | Tested with upstream OpenUSD 26.05, including `usdview` and `usdrecord`. |
 | [Houdini / Solaris](docs/USER_GUIDE.md#houdini-and-solaris) | An earlier delegate compiled against Houdini 22.0.508. In-host rendering still needs testing with an eligible licence. |
 | [Maya](docs/USER_GUIDE.md#bring-a-shot-from-maya) | Scene exchange is documented. Native integration needs a matching installation and devkit. |
@@ -47,6 +47,10 @@ All three full-size images are original Mote renders. [See the render settings, 
 The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift, RenderMan, V-Ray, Arnold and OctaneRender capabilities from Mote measurements. See the [animation and production shot specification](docs/SHOTS.md) for the proposed build order.
 
 Try [Meridian](docs/MERIDIAN.md), an original animated Blender clock and two standalone Mote scenes. With Blender installed and `build/mote-render` built, run `python3 bench/meridian.py`. The printed folder contains the Blender launcher and both snapshots. Add `--stills` for finished images or `--movie` for the Blender frame range and optional local FFmpeg playback copy. Add `--animation` to bake 510 transform tracks, render 96 frames with a restart and compare selected frames with Blender and MCP.
+
+**[Render an animation in Blender](https://moterenderer.com/guide/#blender-animation)** with `python3 bench/blender_output.py` after building `build/mote-render`. Run the generated **Open Meridian Output.command**. Under **Output Properties → Frame Range**, check the first and last filenames and click **Render Animation**. Blender controls timing, paths, colour and encoding. The [13-frame demo](docs/MERIDIAN.md#blender-output-demo) uses a fresh folder and leaves your preferences alone.
+
+With an operator-selected `--blender-scene` file, ask MCP for `mote_import_scene` with `dry_run: true`. The new `report.blender_output` summarises saved animation settings without the destination. Blender renders host frames. Use a [native animated snapshot](docs/INTERFACES.md#animated-shots) for private, resumable MCP rendering.
 
 Try [Particles](docs/INTERFACES.md#point-prototypes) to pick moving instances or **Motion** in the Mac app or open [motion.mote](fixtures/motion.mote). Scrub the timeline and choose **Render Range**. The [sequence guide](docs/INTERFACES.md#animated-shots) covers fractional frames, MCP and whole-frame recovery. Enable **Shutter** for whole-scene temporal sampling and choose **Motion** under Passes for projected vectors. See [limits and controls](docs/INTERFACES.md#shutter-and-reconstruction). Generate the four-second native film with `python3 bench/meridian.py --native-movie` using local Blender and FFmpeg.
 
