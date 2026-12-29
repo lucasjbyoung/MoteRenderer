@@ -57,6 +57,10 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
     options:(NSDictionary<NSString *,id> *)options destination:(nullable NSString *)destination
     identity:(nullable NSString *)identity job:(MRJob *)job
     progress:(void (^)(NSInteger,NSInteger))progress error:(NSError **)error;
++ (nullable NSDictionary<NSString *,id> *)sequencePlan:(NSDictionary<NSString *,id> *)scene
+    settings:(NSDictionary<NSString *,id> *)settings range:(NSDictionary<NSString *,id> *)range error:(NSError **)error;
++ (nullable NSData *)sequenceFrame:(NSString *)folder identity:(NSString *)identity
+    frame:(NSInteger)frame raw:(BOOL)raw error:(NSError **)error;
 + (nullable NSData *)contactSheet:(NSString *)folder page:(NSInteger)page error:(NSError **)error;
 @property(class,nonatomic,readonly) NSUInteger snapshotLimit;
 + (nullable NSDictionary<NSString *,id> *)sequence:(NSDictionary<NSString *,id> *)scene

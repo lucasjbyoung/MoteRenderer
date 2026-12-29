@@ -1666,7 +1666,8 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
             if CommandLine.arguments.contains("--shortcuts") {
-                try await shortcutFrames()
+                if CommandLine.arguments.contains("--ranges") { try await shortcutRanges() }
+                else { try await shortcutFrames() }
                 print("Mote shortcuts PASS")
                 fflush(stdout)
                 NSApp.terminate(nil)

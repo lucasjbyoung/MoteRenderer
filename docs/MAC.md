@@ -7,24 +7,25 @@ The [development app](../README.md) and the [optional package](INTERFACES.md#mac
 | Capability | Local checkout | Portable test package |
 | --- | --- | --- |
 | CPU reference, Metal rendering and progressive preview | Yes | Yes |
-| [Render Mote Frame](#shortcuts-check) | App Intents, Xcode metadata extraction | Preview 40, one PNG |
-| [Movie export](#movie-check) | System AVFoundation | Preview 40, H.264, ProRes 422 and 4444 |
-| [Numbered image sequences](#image-sequence-check) | Native, no SDK | Preview 40, existing EXRs can be copied |
-| [Animation queue](#animation-queue-check), estimates, retries and contact sheets | Native | Preview 40 |
+| [Render Mote Frame](#shortcuts-check) | App Intents, Xcode metadata extraction | Preview 41, one PNG |
+| [Shortcuts range jobs](#shortcuts-range-check) | App Intents, local job store | Preview 41, six range actions |
+| [Movie export](#movie-check) | System AVFoundation | Preview 41, H.264, ProRes 422 and 4444 |
+| [Numbered image sequences](#image-sequence-check) | Native, no SDK | Preview 41, existing EXRs can be copied |
+| [Animation queue](#animation-queue-check), estimates, retries and contact sheets | Native | Preview 41 |
 | [Sunbreak, Alpenglow and Drift](INTERFACES.md#gallery-scenes) and twelve Studies | Bundled | Bundled |
 | Mote snapshot, static 3DS, [FBX](INTERFACES.md#native-fbx), glTF and GLB | Native readers | Same readers |
 | [Wavefront OBJ with MTL](INTERFACES.md#obj-and-gltf-import) | Native streaming reader | Preview 24 opens large files directly. Optional Blender evaluation |
-| [Alembic polygon pose or shot](INTERFACES.md#native-alembic) | Optional `make alembic` then `make WITH_ALEMBIC=1 app` | Preview 40 includes the reader and **Full shot**. Blender remains optional for other caches |
+| [Alembic polygon pose or shot](INTERFACES.md#native-alembic) | Optional `make alembic` then `make WITH_ALEMBIC=1 app` | Preview 41 includes the reader and **Full shot**. Blender remains optional for other caches |
 | [PLY and STL meshes](INTERFACES.md#native-ply-and-stl) | Included in `make app` | Native since Preview 23. Optional Blender evaluation |
 | [Self-contained USDZ](USD.md#usdz-import-work) | `make app-usd` or `make app-portable-usd` | Preview 25 includes the reader. Optional Blender evaluation |
 | [BLEND](INTERFACES.md#blender-scene-import) | Separate Blender installation and checkout adapter | Separate Blender installation and bundled GPL adapter source |
 | [Linear strands](INTERFACES.md#groom-import-and-picking), width edits, source IDs and root UVs | Native, optional OpenUSD or Blender Poly hair | Native, packaged OpenUSD or separately installed Blender |
 | [Hair material](INTERFACES.md#hair-material), pigment, dye, roughness, cuticle, IOR, absorption and undo | CPU and Metal | CPU and Metal |
 | Direct stage loading for trusted USD, USDA and USDC | `make app-usd` with local SDK or [`make app-portable-usd`](USD.md#portable-stage-reader) | Separate reader since private Preview 19. The Sparkle rehearsal remains separate |
-| [Export PLY and STL](INTERFACES.md#mesh-export) | Native, no SDK | Preview 40, one binary mesh with unit and axis choices |
-| [Export OBJ and MTL](INTERFACES.md#obj-scene-export) | Native, no SDK | Preview 40, static triangle meshes and diffuse colour |
-| [Export GLB or glTF](INTERFACES.md#gltf-scene-export) | Native, no SDK | Preview 40, one evaluated frame |
-| [Export USDA, USDC or USDZ](USD.md#usdz-export) | `make app-usd` or `make app-portable-usd` | Preview 40, current frame or [full shot](USD.md#animated-scene-export) |
+| [Export PLY and STL](INTERFACES.md#mesh-export) | Native, no SDK | Preview 41, one binary mesh with unit and axis choices |
+| [Export OBJ and MTL](INTERFACES.md#obj-scene-export) | Native, no SDK | Preview 41, static triangle meshes and diffuse colour |
+| [Export GLB or glTF](INTERFACES.md#gltf-scene-export) | Native, no SDK | Preview 41, one evaluated frame |
+| [Export USDA, USDC or USDZ](USD.md#usdz-export) | `make app-usd` or `make app-portable-usd` | Preview 41, current frame or [full shot](USD.md#animated-scene-export) |
 | OpenPBR and supported MaterialX graphs | Optional layered build | Excluded |
 | PNG, linear RGBA32F, geometry and sampling data | Yes | Yes |
 | OpenEXR including geometry or sampling channels | Optional local libraries | Excluded |
@@ -107,7 +108,7 @@ Use the [separate SDK and relocation tests](USD.md#portable-stage-reader). On a 
 
 ## Finder Quick Action
 
-Preview 40 includes a sandboxed [Action extension](https://developer.apple.com/documentation/appkit/app-extensions) with one [Finder Quick Action](https://support.apple.com/guide/mac-help/perform-quick-actions-in-the-finder-on-mac-mchl97ff9142/mac). The File menu route is compiled into the app regardless of the build flag. Enable the extension explicitly when building a local candidate. Keep separate product identifiers for development, private testing and the updater rehearsal.
+Preview 41 includes a sandboxed [Action extension](https://developer.apple.com/documentation/appkit/app-extensions) with one [Finder Quick Action](https://support.apple.com/guide/mac-help/perform-quick-actions-in-the-finder-on-mac-mchl97ff9142/mac). The File menu route is compiled into the app regardless of the build flag. Enable the extension explicitly when building a local candidate. Keep separate product identifiers for development, private testing and the updater rehearsal.
 
 ```sh
 make -j4 WITH_FINDER=1 app
@@ -118,13 +119,13 @@ python3 tests/mac_app.py --inspect "/path/to/Mosaic Study.mote"
 
 The app test uses the 800 × 600 Mosaic snapshot from [the package fixture](USD.md#usdz-import-work). Run `build/mote-render-usd snapshot build/tiles/Mosaic.usdz > "build/tiles/Mosaic Study.mote"` after generating the fixture. The file is self-contained. For a portable candidate use `WITH_FINDER=1 WITH_ALEMBIC=1 app-portable-usd`. Repeat the Swift test on the signed and extracted apps and run the app test with `--bundle` pointing at the extracted copy. Verify activation with actual file providers as well as synthetic one, many and mixed selections. Never force-enable the extension or change the default app.
 
-[Assemble](../tools/finder_action.py) the viewer under Contents/PlugIns. When changing the private parent identifier or version call `tools.finder_action.configure(app)` **after** writing the parent metadata. This synchronises versions and generates the action identifier, display name and Finder label. Use the stable `.SceneInspector` suffix for private previews and `.Inspect` for development. Keep the [build](https://developer.apple.com/help/glossary/build-string/) and [visible version](https://developer.apple.com/help/glossary/version-number/) identical in parent and child. Preview 40 uses build 38 and version 0.1.38. Sign the action with [its entitlements](../app/action/Inspect.entitlements), hardened runtime and the same identity as the parent before signing the enclosing bundle. Retain the [native document registration](#finder-document-check) separately. The action does not need a Finder Sync entitlement, a writable folder or an App Group.
+[Assemble](../tools/finder_action.py) the viewer under Contents/PlugIns. When changing the private parent identifier or version call `tools.finder_action.configure(app)` **after** writing the parent metadata. This synchronises versions and generates the action identifier, display name and Finder label. Use the stable `.SceneInspector` suffix for private previews and `.Inspect` for development. Keep the [build](https://developer.apple.com/help/glossary/build-string/) and [visible version](https://developer.apple.com/help/glossary/version-number/) identical in parent and child. Preview 41 uses build 38 and version 0.1.38. Sign the action with [its entitlements](../app/action/Inspect.entitlements), hardened runtime and the same identity as the parent before signing the enclosing bundle. Retain the [native document registration](#finder-document-check) separately. The action does not need a Finder Sync entitlement, a writable folder or an App Group.
 
 **Document handoff.** Repeat [the handoff test](../tests/finder_handoff.py) with the extracted app path. Run on a desktop with other Mote copies closed. The test signs an isolated [sender](../tests/finder_sender.swift) locally with the action’s read-only entitlements, starts the specified Mote with Studio and passes Spiral PLY and STL files through the production [handoff code](../app/action/Handoff.swift). Check actual file arrival, native import sheet, reader, dimensions, cancellation and preserved Studio frame. A Launch Services callback alone cannot establish successful import. The test supplies the action URL and identifier from the package and uses two files inside the sender. Only the desktop test exercises the actual Finder provider and its security scope.
 
 **Side-by-side test.** Keep the older private builds available. Inspect the active and duplicate records with `pluginkit -m -v -A -D -i com.moterenderer.Mote.PrivateAir.SceneInspector` and compare with the old `com.moterenderer.Mote.PrivateAir.Inspect`. Record the containing app and both version strings. A matching registration does not show which code ran. Use the badge inside the inspector for that check. Take the guide capture from a candidate with the private metadata, before bundling the reviewed PDF.
 
-**Desktop test.** Launch the signed app, check About Mote, then Control-click one Mosaic Study.mote file in Finder. Choose **Quick Actions → Inspect in Mote 40** and confirm the **Preview 40** badge. The plain **Inspect in Mote** entry can still point at an earlier build. If missing, inspect the customisation list without changing the user’s choices. On macOS 27.4, General → Login Items & Extensions → By Category → Finder lists the action names. By App may only show identical Mote rows. Check the preview, stop, repeat, Done and an Open in Mote request for Spiral.ply. Test with the app both running and closed. Confirm a dirty scene is protected. Check aliases, several selected files and mixed types. Verify that the action did not write adjacent files or change the source. The File menu uses the same sheet and engine but cannot verify the Finder host, sandbox access or extension discovery.
+**Desktop test.** Launch the signed app, check About Mote, then Control-click one Mosaic Study.mote file in Finder. Choose **Quick Actions → Inspect in Mote 41** and confirm the **Preview 41** badge. The plain **Inspect in Mote** entry can still point at an earlier build. If missing, inspect the customisation list without changing the user’s choices. On macOS 27.4, General → Login Items & Extensions → By Category → Finder lists the action names. By App may only show identical Mote rows. Check the preview, stop, repeat, Done and an Open in Mote request for Spiral.ply. Test with the app both running and closed. Confirm a dirty scene is protected. Check aliases, several selected files and mixed types. Verify that the action did not write adjacent files or change the source. The File menu uses the same sheet and engine but cannot verify the Finder host, sandbox access or extension discovery.
 
 ## Finder document check
 
@@ -165,7 +166,7 @@ Choose **Studies → Motion**. At 12.5, open **File → Export → USD Scene**. 
 
 Run `MOTE_CAPTURE=USDExport python3 tests/mac_app.py --bundle build/portable/Mote.app --usd-export` to test all three Studio encodings at 480 × 360 after edits, then capture the real Print sheet before accepting the PNG conversion. This supplies test destinations directly. Exercise the native name and location picker separately. Repeat the window check and [file comparisons](USD.md#static-scene-export) on the extracted candidate.
 
-In Preview 40 repeat the export test with `MOTE_CAPTURE=USDPackage` to capture the Print package sheet. Switch from USDA after selecting the loss checkbox. Approval must clear. Check three embedded PNG maps and the 128 MiB notice, accept the rounding, then export. Move only Scene.usdz into an empty folder and open with OpenUSD. Keep CLI and MCP [package checks](USD.md#usdz-export) separate from the native sheet and interactive save panel.
+In Preview 41 repeat the export test with `MOTE_CAPTURE=USDPackage` to capture the Print package sheet. Switch from USDA after selecting the loss checkbox. Approval must clear. Check three embedded PNG maps and the 128 MiB notice, accept the rounding, then export. Move only Scene.usdz into an empty folder and open with OpenUSD. Keep CLI and MCP [package checks](USD.md#usdz-export) separate from the native sheet and interactive save panel.
 
 ## Native package checks
 
@@ -246,18 +247,27 @@ Run `python3 tests/interfaces.py --movie` for independent file timing and MCP re
 
 Run `python3 tests/shortcuts.py` from the root after building the app and CLI. Repeat with `--bundle` and the extracted preview. This exercises the packaged action directly under Launch Services with an isolated preset directory. It checks the embedded catalogue, calls the Swift action and compares output to the CLI and MCP. A passing result still needs an editor test for discovery, permissions and file handoff.
 
-1. Launch Preview 40 once. Save a render preset called Review with resolution set to 256 × 144. Leave an edited scene open.
+1. Launch Preview 41 once. Save a render preset called Review with resolution set to 256 × 144. Leave an edited scene open.
 2. In Shortcuts create **Select File → Render Mote Frame → Quick Look**. Choose **Draft** and select the supplied **Drift.mote**. With Frame empty, check the image for frame 24 and verify your open scene stays unchanged.
 3. Select **Review**, expand the action and try **22.5**, then **31**. Compare the two PNGs. Use **Save File** to choose a new location and verify the dimensions. Enter **49** to check the range error.
 4. Quit Mote and repeat with Frame **31**. Check for an unwanted window or gallery render. Open a scene from Finder afterwards. Record Shortcuts permission prompts and cancellation separately. Avoid replacing existing work.
 
 If a system runner appears to wait after rendering, check the [one-image output permission](INTERFACES.md#render-mote-frame). Test with **Allow Once**. Measure rendering separately from the time spent in privacy and folder panels.
 
-Keep larger jobs in Render Range. This action has no saved job state, Siri phrases or folder access after a run. Verify the action in the editor again after changing the bundle ID or upgrading a private build.
+Use the range actions for background work. Verify the actions in the editor again after changing the bundle ID or upgrading a private build.
+
+## Shortcuts range check
+
+Run `python3 tests/shortcut_ranges.py` on the development app, then repeat with `--bundle` on the portable and extracted copies. The isolated launcher owns only its scratch library. Exercise another process holding the lock and an unlocked interrupted record separately. Check refusal of changed frames before continuing with restored originals. See [parameters and job retention](INTERFACES.md#shortcuts-range-jobs).
+
+1. Open Preview 41. In Apple Shortcuts choose **Start Mote Range**, Drift.mote, 1 to 7, Draft, Step 2 and a local folder. Add **Get Mote Render Status**, wait up to 20 seconds, then **Get Mote Contact Sheet** and **Quick Look**. Check four slots.
+2. In a second shortcut choose the same job and **Get Mote Render Frame** for frame 5. Compare with the published PNG. **Reveal Mote Render** should select its parent range. Check the source scene and any open document remain unchanged.
+3. Run a longer shot and check confirmation. Try **Pause After Frame**, then **Resume**, **Cancel** and another resume. Quit during work, reopen and look for **interrupted**. Verify completed frames are reused. Check the system folder picker and any privacy prompts separately.
+4. When convenient on a test machine, allow ordinary sleep during a render, wake and check progress and frame integrity. Avoid changing power settings or forcing another user's Mac to sleep. Check protected folders separately from read-only test directories.
 
 ## Guide maintenance
 
-[User Guide](USER_GUIDE.md) is the single authoring source for the [searchable guide](https://moterenderer.com/guide/) and PDF. Update affected steps, captions and edition date with every user-facing change. Use one plain-text comment below each heading for the permanent fragment, category, capture name and alt text. Use three fields for reference pages and four for illustrations. Omit markup and double hyphens inside the fields. Check the format with `make check-guide`. Maintain the original fixture allowlist in [the builder](../tools/guide.py). Use three numbered steps and a tip for illustrated topics. For agent or host pages use a reference tag, subheadings, paragraphs, code blocks and a closing tip. Check long headings and page breaks when extending the current layout. Preview 40 fills both columns with 34 illustrated chapters. Expand the contents layout before adding another. Check the PDF destinations again after every addition.
+[User Guide](USER_GUIDE.md) is the single authoring source for the [searchable guide](https://moterenderer.com/guide/) and PDF. Update affected steps, captions and edition date with every user-facing change. Use one plain-text comment below each heading for the permanent fragment, category, capture name and alt text. Use three fields for reference pages and four for illustrations. Omit markup and double hyphens inside the fields. Check the format with `make check-guide`. Maintain the original fixture allowlist in [the builder](../tools/guide.py). Use three numbered steps and a tip for illustrated topics. For agent or host pages use a reference tag, subheadings, paragraphs, code blocks and a closing tip. Check long headings and page breaks when extending the current layout. Preview 41 fills both columns with 34 illustrated chapters. Expand the contents layout before adding another. Check the PDF destinations again after every addition.
 
 1. On a visible Mac with the [headless USD SDK](USD.md#reproduce-locally) and optional documentation tools in [dependencies](DEPENDENCIES.md), run `make guide-frames` on Metal for large stills, then `make guide-captures`. The frame target writes seed 42 renders to `build/guide-frames` at 2048 × 1152. Use the reviewed originals when the scenes and render settings are unchanged. The second target runs the isolated app test with window captures, the native FBX check, the [USD export sheet](#usd-export-check) and [Sail import](#native-alembic-check). Capture [Flag and Spiral](#native-mesh-checks) for the labelled dimensions. It builds the optional Ogawa dependencies and needs the factory Blender writer for the generated Sail example. Keep private scenes and user settings out of the images. Review the selected screenshots in `build/app-captures`.
 2. Rebuild source launchers with `python3 tools/mcp_bundles.py`. Verify the manifests and use `make guide` then `make check-release-guide`. Inspect every page with Poppler, check links and exercise the app. The bundle picks up `output/pdf/Mote-User-Guide.pdf` before signing. The PDF is tracked in Git so a clean build always includes it. No guide toolchain or download is required to compile. Confirm the PDF in the extracted signed bundle.

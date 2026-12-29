@@ -12,7 +12,8 @@ def output(*args):
 
 def verify(app):
     path = app/"Contents/Resources/Metadata.appintents/extract.actionsdata"
-    action = json.loads(path.read_bytes())["actions"]["RenderMoteFrame"]
+    catalog = json.loads(path.read_bytes())
+    action = catalog["actions"]["RenderMoteFrame"]
     params = {p["name"]: p for p in action["parameters"]}
     if not (action["isDiscoverable"] and not action["openAppWhenRun"]
             and action["fullyQualifiedTypeName"] == "Mote.RenderMoteFrame"
@@ -21,6 +22,38 @@ def verify(app):
             and "com.apple.link.systemProtocol.ProgressReporting" in action["systemProtocols"]
             and params["frame"]["isOptional"] and params["preset"]["dynamicOptionsSupport"]):
         raise ValueError("Incomplete Render Mote Frame action")
+    entity = catalog["entities"]["MoteRenderJob"]
+    fields = {p["identifier"] for p in entity["properties"]}
+    query = catalog["queries"]["RenderJobQuery"]
+    if not (query["defaultQueryForEntity"] and query["entityType"] == "MoteRenderJob"
+            and entity["defaultQueryIdentifier"] == "Mote.RenderJobQuery"
+            and fields == {"identifier", "scene", "preset", "state", "completed", "total", "reused",
+                           "failed", "frame", "percent", "error", "start", "end", "step"}):
+        raise ValueError("Incomplete Mote job query or properties")
+    job = {"entity": {"wrapper": {"typeName": "MoteRenderJob"}}}
+    file = action["outputType"]
+    expected = {
+        "StartMoteRange": ("scene preset destination start end step retries keepGoing", job),
+        "GetMoteRenderStatus": ("job waitSeconds", job),
+        "ControlMoteRender": ("job command", job),
+        "GetMoteRenderFrame": ("job frame raw", file),
+        "GetMoteContactSheet": ("job page", file),
+        "RevealMoteRender": ("job", None),
+    }
+    for name, (keys, result) in expected.items():
+        spec = catalog["actions"][name]
+        inputs = {p["name"]: p for p in spec["parameters"]}
+        primary = inputs["job" if "job" in inputs else "scene"]
+        if not (spec["isDiscoverable"] and not spec["openAppWhenRun"] and set(inputs) == set(keys.split())
+                and spec.get("outputType") == result and primary["isInput"]
+                and primary["valueType"] == (job if "job" in inputs else file)):
+            raise ValueError(f"Incomplete {name} action")
+        if name == "StartMoteRange" and not (inputs["preset"]["dynamicOptionsSupport"]
+                and "public.folder" in json.dumps(inputs["destination"]["typeSpecificMetadata"])):
+            raise ValueError("Invalid range preset or destination")
+    commands = next(e for e in catalog["enums"] if e["identifier"] == "RangeOperation")
+    if {op["identifier"] for op in commands["cases"]} != {"pause", "resume", "cancel"}:
+        raise ValueError("Incomplete range controls")
 
 
 def extract(app=Path("build/Mote.app")):

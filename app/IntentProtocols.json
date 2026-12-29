@@ -1,1 +1,1 @@
-["AppIntent", "ProgressReportingIntent", "DynamicOptionsProvider"]
+["AppIntent", "ProgressReportingIntent", "DynamicOptionsProvider", "AppEntity", "EntityQuery", "AppEnum"]

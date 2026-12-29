@@ -39,11 +39,11 @@ enum ShortcutFrame {
     private final class Ticket: MRJob, @unchecked Sendable {}
     private static let queue = DispatchQueue(label:"Mote.Shortcuts",qos:.userInitiated)
 
-    private static func read(_ file:IntentFile) throws -> Record {
+    static func readData(_ file:IntentFile) throws -> Data {
         guard (file.filename as NSString).pathExtension.lowercased() == "mote" else {
             throw AppError("Choose a .mote file. Import other formats in Mote and use Save Scene As first.")
         }
-        guard let url = file.fileURL else { return try Workspace.snapshot(file.data) }
+        guard let url = file.fileURL else { return file.data }
         guard url.isFileURL else { throw AppError("Choose a local scene file.") }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -53,7 +53,7 @@ enum ShortcutFrame {
               let size = info.fileSize, size <= Int(MREngine.snapshotLimit) else {
             throw AppError("Choose a local .mote scene up to 256 MiB.")
         }
-        return try Workspace.snapshot(Data(contentsOf:url))
+        return try Data(contentsOf:url)
     }
 
     static func render(_ file:IntentFile,preset:String,frame:Double?,progress:Progress,
@@ -82,7 +82,7 @@ enum ShortcutFrame {
         }
         var settings = item.settings
         settings["aovs"] = "none"
-        let scene = try read(file)
+        let scene = try Workspace.snapshot(readData(file))
         let total = Int64(settings["spp"] as! Int) + 1
         progress.totalUnitCount = total
         let image = try MREngine().render(scene,settings:settings,job:job,

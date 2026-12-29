@@ -1,6 +1,6 @@
 # Mote User Guide
 
-29 December 2026 | Preview 40 | Shortcuts edition
+29 December 2026 | Preview 41 | Range automation edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -372,9 +372,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 40 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 41 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 40**. If missing, enable it in **Customise**. Check for **Preview 40** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 41**. If missing, enable it in **Customise**. Check for **Preview 41** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -386,7 +386,7 @@ Launch Preview 40 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 40 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 41 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -398,9 +398,27 @@ Expand the action to set **Frame**. Leave it blank for a still or the animation�
 ### See or save the result
 Add **Quick Look** after the render. Run the shortcut and choose one file. To keep the image, pass the rendered PNG to **Save File** and choose a destination there. Check before replacing an existing file.
 
-The output is an 8-bit sRGB preview. Use the app for linear files, extra passes and recoverable frame ranges. If a preset is missing, choose another in the action. Mote checks its name again on each run.
+The output is an 8-bit sRGB preview. For linear files, extra passes or several frames, use **Start Mote Range**. If a preset is missing, choose another in the action. Mote checks its name again on each run.
 
 > Save a preset at 256 × 144 for quick reviews. Run the shortcut again after changing the preset and check the new image size. A shortcut can take too long with a large scene or a high sample count.
+
+## Automate an animation range
+<!-- shortcut-ranges | Automation | reference -->
+
+Render a shot while you work. Shortcuts receives a job as soon as Mote sets up the range. Keep Mote running. A finished shortcut can still have a render in progress.
+
+### Start a small job
+In Shortcuts add **Start Mote Range**. Choose **Drift.mote**, frames **1** to **7**, **Draft** and a local destination folder. Expand the action and set **Step** to **2** for frames 1, 3, 5 and 7. Each run creates a new folder named Mote- followed by the job ID.
+
+### Check the result
+Pass the job to **Get Mote Render Status**. Set **Wait Up To** to 20 seconds. Check **State**, **Completed**, **Total** and **Error**. Run Status again if needed. In a separate shortcut, pick the same job by scene, range and short ID.
+
+Pass the updated job to **Get Mote Contact Sheet**, then **Quick Look**. Each page shows up to 12 frames. For one finished image use **Get Mote Render Frame** with a frame number. Choose PNG or turn on **Raw RGBA** if the preset saved it. **Reveal Mote Render** selects the output folder in Finder.
+
+### Stop and continue
+In **Control Mote Render** choose **Pause After Frame** or **Cancel**. Both keep finished frames. After quitting Mote mid-render, look for **interrupted**. Select **Resume** on the same Mac and build. Mote verifies the range and fills the gaps.
+
+> Keep the output folder intact. Mote saves private copies of the scene and preset until the job completes. If a frame has changed, restore the original or start a fresh job.
 
 ## Connect an AI agent
 <!-- agent-setup | AI agents | reference -->
@@ -730,7 +748,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 40. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 41. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

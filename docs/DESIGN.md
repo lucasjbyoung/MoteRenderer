@@ -30,7 +30,15 @@ The Mac target owns the [Shortcuts action](INTERFACES.md#render-mote-frame). It 
 
 Resolve the preset again by name on the serial automation queue. Read only a bounded native snapshot, even if a provider stages it under another extension. Keep security-scoped access within the read. No file in the scene can start a converter. Use a separate engine and cancellation token for each action, leaving the current workspace and undo history alone. Sample progress uses the existing batched callbacks without preview readbacks. Reserve the last unit for encoding. Reuse the same time for pose, seed and shutter. Preserve the linear film and convert once with the renderer's sRGB preview transform. Shortcuts handles the destination and overwrite decision.
 
-This is a synchronous handoff from the workflow's perspective. No persistent job, polling handle or automatic resume. Range work needs durable ownership of frozen inputs, output access, cancellation and completed frame verification across restarts.
+The single-frame action waits for its PNG. Use a range job for polling and recovery, even for a single integer frame in an animation.
+
+## Recoverable Shortcuts ranges
+
+A job entity carries an ID and a progress snapshot. The query resolves IDs against a local store. Never trust the status returned by an earlier action for a control decision. Keep the selected destination bookmark, exact scene bytes and validated preset in a user-only directory. Reuse the engine's plan for bounds and cost checks, then start with the pause ticket already set. This publishes the ordinary sequence manifest before handing the ID to Shortcuts. A worker reopens the inputs and calls the normal resume path even on its first pass. This costs an extra setup pass and makes first start and recovery exercise the same checks.
+
+Serialize controls and progress updates separately from rendering. The worker keeps a nonblocking exclusive directory lock while the process owns a job. Losing the process releases the lock. If the latest saved state still says running, pausing or cancelling, the next query reports interrupted. Write status atomically after verification and frame publication. After an abrupt exit the status count can lag the actual files. The engine checks the range and every existing frame again before filling gaps. Recheck the manifest identity on read, verify the selected frame and hash its returned bytes. Preserve the private inputs on failure or cancellation. Discard them after recording completion. Finder receives only a validated folder.
+
+The activity allows system sleep. Mote does not install a launch agent, override energy preferences or silently restart work. A job runs in the Mac app process. Only one Shortcuts range runs per process. The command line, MCP server and host adapters keep independent job lifetimes.
 
 ## Output timing
 

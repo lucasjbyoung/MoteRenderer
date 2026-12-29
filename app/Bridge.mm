@@ -355,6 +355,31 @@ static void report(NSError **error,const std::exception &e) {
             [&]{ return job.cancelled; },[&](int done,int count){ progress(done,count); });
     } catch (const std::exception &e) { report(error,e); return nil; }
 }
++ (NSDictionary *)sequencePlan:(NSDictionary *)scene settings:(NSDictionary *)settings
+           range:(NSDictionary *)range error:(NSError **)error {
+    try {
+        return shot::sequence(scene,settings,range,{},{},false,true,[]{return false;},[]{return false;},
+                              [](NSDictionary *){});
+    } catch (const std::exception &e) { report(error,e); return nil; }
+}
++ (NSData *)sequenceFrame:(NSString *)folder identity:(NSString *)identity frame:(NSInteger)frame
+           raw:(BOOL)raw error:(NSError **)error {
+    try {
+        shot::StoredRange range(folder.fileSystemRepresentation);
+        check([range.identity isEqual:identity],"The selected range changed");
+        check(frame>=range.first && frame<=range.end && (frame-range.first)%range.step==0,
+              "Choose a frame in this range on the selected step");
+        auto dir=fs::path(folder.fileSystemRepresentation)/("frame-"+std::to_string(frame));
+        NSDictionary *files=range.verify(dir,int(frame));
+        NSString *file=raw?@"frame.rgba":@"frame.png";
+        check(files[file],"The preset did not save this frame format");
+        auto path=dir/file.UTF8String;
+        check(fs::file_size(path)<=size_t(range.w)*range.h*16+1024*1024,"Unexpected frame size");
+        NSData *data=[NSData dataWithContentsOfFile:shot::name(path)];
+        check([files[file] isEqual:shot::digest(data)],"Frame changed during read");
+        return data;
+    } catch (const std::exception &e) { report(error,e); return nil; }
+}
 + (NSData *)contactSheet:(NSString *)folder page:(NSInteger)page error:(NSError **)error {
     try {
         return shot::contactSheet(folder.fileSystemRepresentation,shot::integer(@(page),1,8334));
