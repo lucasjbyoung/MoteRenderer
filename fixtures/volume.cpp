@@ -114,12 +114,14 @@ int main(int argc,char **argv) {
     save("Frustum",bad);
     save("Nimbus",nimbus());
 
-    auto channels=[&](std::string name,GridBase::Ptr smoke,GridBase::Ptr heat,GridBase::Ptr velocity) {
+    auto channels=[&](std::string name,GridBase::Ptr smoke,GridBase::Ptr heat,GridBase::Ptr velocity,GridBase::Ptr flame=nullptr) {
         smoke->setName("density");
         heat->setName("temperature");
         velocity->setName("vel");
         io::File file((std::filesystem::path(argv[1])/(name+".vdb")).string());
-        file.write(GridPtrVec{smoke,heat,velocity});
+        GridPtrVec fields{smoke,heat,velocity};
+        if (flame) { flame->setName("flame"); fields.push_back(flame); }
+        file.write(fields);
     };
     auto temp=DoubleGrid::create();
     auto wind=Vec3DGrid::create();
@@ -156,6 +158,43 @@ int main(int argc,char **argv) {
     channels("Ember",wide,warm,jet);
     channels("Cold",FloatGrid::create(),FloatGrid::create(),Vec3SGrid::create());
 
+    // Empty active endpoints pin the camera while a unit slab travels +X.
+    auto slabFog=FloatGrid::create();
+    auto slabHeat=DoubleGrid::create();
+    auto mask=DoubleGrid::create();
+    auto faces=Vec3DGrid::create();
+    for (int x:{-2,0,2}) slabFog->tree().setValue(Coord(x,0,0),x==0?1.f:0.f);
+    slabHeat->tree().setValue(Coord(),3000.);
+    mask->tree().setValue(Coord(),.25);
+    faces->tree().setValue(Coord(1,0,0),Vec3d(2,77,-33));
+    channels("Untagged",slabFog,slabHeat,faces,mask);
+    faces->setGridClass(GRID_STAGGERED);
+    channels("FaceSlab",slabFog,slabHeat,faces,mask);
+    mask->tree().setValue(Coord(),1.01);
+    channels("BadMask",slabFog,slabHeat,faces,mask);
+    mask->tree().setValue(Coord(),.25);
+    slabFog->setGridClass(GRID_STAGGERED);
+    channels("StaggeredScalar",slabFog,slabHeat,faces,mask);
+    slabFog->setGridClass(GRID_FOG_VOLUME);
+    for (GridBase::Ptr g:GridPtrVec{slabFog,slabHeat,faces,mask}) g->transform().postScale(Vec3d(-2,3,4));
+    faces->tree().setValue(Coord(),Vec3d(2,-3,4));
+    faces->tree().setValue(Coord(0,1,0),Vec3d(41,1,56));
+    faces->tree().setValue(Coord(0,0,1),Vec3d(25,-9,2));
+    channels("ReflectedFaces",slabFog,slabHeat,faces,mask);
+
+    auto pair=FloatGrid::create(),pairHeat=FloatGrid::create(),pairMask=FloatGrid::create();
+    auto edge=Vec3SGrid::create();
+    edge->setGridClass(GRID_STAGGERED);
+    for (int x:{0,1,127}) {
+        Coord c(x,0,0);
+        pair->tree().setValue(c,x==1?3.f:1.f);
+        pairHeat->tree().setValue(c,3000.f);
+        if (x!=127) pairMask->tree().setValue(c,x==0?.25f:.75f);
+        edge->tree().setValue(c,Vec3s(x==0?2:x==1?4:1,0,0));
+    }
+    edge->tree().setValue(Coord(2,0,0),Vec3s(8,0,0));
+    channels("FaceFit",pair,pairHeat,edge,pairMask);
+
     // Original rolling flame study. Growing active bounds and changing velocity.
     for (int frame=0;frame<5;++frame) {
         auto smoke=FloatGrid::create(),heat=FloatGrid::create();
@@ -178,5 +217,22 @@ int main(int argc,char **argv) {
             vel->tree().setValue(c,Vec3s(.26*cos(p.y()*5-t),.92+.17*f,-.12*p.x()));
         }
         channels("Cinder-0"+std::to_string(frame+1),smoke,heat,vel);
+        auto flame=FloatGrid::create();
+        auto mac=Vec3SGrid::create();
+        flame->setTransform(transform);
+        mac->setTransform(transform);
+        mac->setGridClass(GRID_STAGGERED);
+        for (int z=-14;z<=15;++z) for (int y=0;y<=42;++y) for (int x=-20;x<=21;++x) {
+            Coord c(x,y,z);
+            Vec3d p(x/16.,y/16.,z/16.);
+            double t=.14*frame;
+            mac->tree().setValue(c,Vec3s(.32*cos(p.y()*5-t)-.23*p.z(),
+                .82+.63*sin((y-.5)*.21-t*4)+.2*p.x(),.23*p.x()));
+            if (smoke->tree().isValueOn(c)) {
+                double f=noise(p*6.-Vec3d(0,t*4,0))+.3*noise(p*12.)+.66-.51*p.y();
+                if (f>0) flame->tree().setValue(c,float(std::min(1.,f)));
+            }
+        }
+        channels("Beacon-0"+std::to_string(frame+1),smoke,heat,mac,flame);
     }
 }

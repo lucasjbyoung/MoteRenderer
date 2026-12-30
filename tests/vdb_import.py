@@ -23,7 +23,7 @@ def test(work, command):
     data = read("Plume")
     r = data["report"]
     defaults = dict(grid="density",units="m",up_axis="y",sampling="fit",view="perspective")
-    defaults.update(temperature_mode="kelvin",kelvin_min=1200,kelvin_max=3200,strength=.25,
+    defaults.update(velocity_layout="auto",flame_kelvin=3000,temperature_mode="kelvin",kelvin_min=1200,kelvin_max=3200,strength=.25,
                     velocity_units="world",velocity_scale=1,start_frame=1,frame_step=1,duration=25,
                     interpolation="linear",fps="24")
     assert {k:v["default"] for k,v in schema.items() if "default" in v} == defaults == r["settings"]

@@ -121,7 +121,7 @@ def test(work, command):
     assert min(temps)==0 and max(temps)==3400 and min(v for v in temps if v)>=1800
     for name,opts in [("Ash",["--temperature-mode","normalized"]),("Ash",["--strength","1"]),
                       ("Ash",["--velocity-scale","2"]),("Cinder-01",heat),("BadHeat",heat),("BadFlow",vel),
-                      ("Staggered",vel),("Mixed",vel),("Ash",["--duration","1"]),("Ash",["--velocity-grid","temperature"]),
+                      ("Mixed",vel),("Ash",["--duration","1"]),("Ash",["--velocity-grid","temperature"]),
                       ("Ash",["--next",volume("Plume")]),("Ash",["--next",volume("Wake"),"--start-frame","1000000"]),
                       ("Ash",[*heat,"--temperature-mode","normalized","--kelvin-min","5000"]),
                       ("Ash",["--next",source]),("Ash",["--next",volume("Wake")]*16)]:

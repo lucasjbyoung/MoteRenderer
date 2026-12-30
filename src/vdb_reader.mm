@@ -30,9 +30,23 @@ struct Span {
 };
 
 struct Sample {
-    GridBase::Ptr density,heat,velocity;
+    GridBase::Ptr density,heat,flame,velocity;
     size_t tiles=0;
 };
+
+// A tagged MAC grid stores the negative face at the cell index. At a
+// cell centre, OpenVDB's staggered box sample reduces to these four reads.
+template<class Grid>
+Vec3d centeredVelocity(const Grid &grid,Coord c,bool staggered) {
+    Vec3d result(grid.tree().getValue(c));
+    if (staggered) for (int axis=0;axis<3;++axis) {
+        Coord next=c;
+        ++next[axis];
+        double outgoing=grid.tree().getValue(next)[axis];
+        result[axis]=.5*result[axis]+.5*outgoing;
+    }
+    return result;
+}
 struct Budget {
     CoordBBox bounds;
     size_t visits=0,leaves=0;
@@ -103,26 +117,41 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
     bool index=[options[@"velocity_units"] isEqual:@"index"];
     auto heatF=gridPtrCast<FloatGrid>(frame.heat);
     auto heatD=gridPtrCast<DoubleGrid>(frame.heat);
+    auto flameF=gridPtrCast<FloatGrid>(frame.flame);
+    auto flameD=gridPtrCast<DoubleGrid>(frame.flame);
     auto velF=gridPtrCast<Vec3SGrid>(frame.velocity);
     auto velD=gridPtrCast<Vec3DGrid>(frame.velocity);
+    bool tagged=frame.velocity && frame.velocity->getGridClass()==GRID_STAGGERED;
+    NSString *layout=options[@"velocity_layout"] ?: @"auto";
+    bool staggered=[layout isEqual:@"auto"]?tagged:[layout isEqual:@"staggered"];
+    bool thermal=frame.heat || frame.flame;
+    bool storeRGB=thermal && (n!=dst || frame.flame);
+    double flameK=[options[@"flame_kelvin"] ?: @3000 doubleValue],peakFlame=0;
     struct Mix {
         double hot=0,kelvin=0;
         Vec3d radiant=Vec3d(0),velocity=Vec3d(0);
     };
-    std::vector<Mix> field(frame.heat || frame.velocity?cells:0);
+    std::vector<Mix> field(thermal || frame.velocity?cells:0);
     std::vector<double> sum(cells,0.);
     auto integrate=[&](const CoordBBox &box,double rho) {
         Coord c=box.min();
         double heat=0;
         Vec3d velocity(0),source(0);
-        if (frame.heat) {
-            heat=heatF?double(heatF->tree().getValue(c)):heatD->tree().getValue(c);
-            if (normalized && heat>0) heat=low+(high-low)*heat;
+        if (thermal) {
+            double mask=1;
+            if (frame.flame) {
+                mask=flameF?double(flameF->tree().getValue(c)):flameD->tree().getValue(c);
+                peakFlame=std::max(peakFlame,mask);
+            }
+            if (frame.heat) {
+                heat=heatF?double(heatF->tree().getValue(c)):heatD->tree().getValue(c);
+                if (normalized && heat>0) heat=low+(high-low)*heat;
+            } else heat=mask>0?flameK:0;
             auto rgb=mote::blackbodyRGB(float(heat));
-            source=Vec3d(rgb.x,rgb.y,rgb.z);
+            source=Vec3d(rgb.x,rgb.y,rgb.z)*mask;
         }
         if (frame.velocity) {
-            auto v=velF?Vec3d(velF->tree().getValue(c)):velD->tree().getValue(c);
+            auto v=velF?centeredVelocity(*velF,c,staggered):centeredVelocity(*velD,c,staggered);
             auto world=axes(index?tr.baseMap()->applyJacobian(v):v);
             for (int i=0;i<3;++i) {
                 velocity[i]=basis[i].dot(world);
@@ -162,7 +191,7 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
     // An index costs up to seven JSON bytes. Empty scalar fields cost two
     // each and a vector eight. Pack only when that saves space.
     size_t occupied=std::count_if(sum.begin(),sum.end(),[](double d){return d!=0;});
-    size_t stride=2+(frame.heat?2:0)+(frame.heat && n!=dst?8:0)+(frame.velocity?8:0);
+    size_t stride=2+(thermal?2:0)+(storeRGB?8:0)+(frame.velocity?8:0);
     bool sparse=[options[@"sparse_transfer"] boolValue] && occupied*2<cells &&
                 7*occupied+16<stride*(cells-occupied);
     auto offsets=sparse?[NSMutableArray arrayWithCapacity:occupied]:nil;
@@ -179,11 +208,11 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
         [values addObject:@(sample)];
         if (field.empty()) continue;
         auto &m=field[i];
-        if (frame.heat) {
+        if (thermal) {
             double k=m.hot?std::clamp(m.kelvin/m.hot,1000.,12000.):0;
             maxK=std::max(maxK,k);
             [temperatures addObject:@(float(k))];
-            if (n!=dst) [radiance addObject:xyz(sum[i]?m.radiant/sum[i]:Vec3d(0))];
+            if (storeRGB) [radiance addObject:xyz(sum[i]?m.radiant/sum[i]:Vec3d(0))];
         }
         if (frame.velocity) {
             auto v=sum[i]?m.velocity/sum[i]:Vec3d(0);
@@ -198,13 +227,16 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
         @"active_voxels":@(grid.activeVoxelCount()),@"active_tiles":@(frame.tiles),
         @"peak":@(peak),@"values":values} mutableCopy];
     if (sparse) result[@"occupied"]=offsets;
-    if (frame.heat) {
+    if (thermal) {
         result[@"temperatures"]=temperatures;
-        if (n!=dst) result[@"radiance"]=radiance;
+        if (storeRGB) result[@"radiance"]=radiance;
+        if (frame.flame) result[@"peak_flame"]=@(peakFlame);
         result[@"peak_kelvin"]=@(maxK);
     }
     if (frame.velocity) {
         result[@"vectors"]=vectors;
+        result[@"velocity_tag"]=tagged?@"staggered":@"centered";
+        result[@"velocity_layout"]=staggered?@"staggered":@"centered";
         result[@"peak_speed"]=@(maxSpeed);
     }
     return result;
@@ -232,6 +264,7 @@ NSDictionary *readVolume(int argc,char **argv) {
     Budget budget;
     std::vector<Sample> frames;
     NSMutableArray *available=nil;
+    auto scalarNames=[NSMutableArray array],vectorNames=[NSMutableArray array];
     size_t count=1+std::max(0,argc-7);
     for (size_t i=0;i<count;++i) {
         io::File file(argv[i?6+i:1]);
@@ -247,14 +280,31 @@ NSDictionary *readVolume(int argc,char **argv) {
         }
         if (!available) available=names;
         else for (NSString *name in [available copy]) if (![names containsObject:name]) [available removeObject:name];
+        // Describe channel choices without reading unselected voxel trees.
+        // An unsupported optional grid must not prevent a valid import.
+        for (NSString *name in available) {
+            bool scalarType=false,vectorType=false;
+            try {
+                auto meta=file.readGridMetadata(name.UTF8String);
+                auto type=meta->getGridClass();
+                bool ordinary=type==GRID_FOG_VOLUME || type==GRID_UNKNOWN;
+                scalarType=ordinary && (meta->isType<FloatGrid>() || meta->isType<DoubleGrid>());
+                vectorType=(ordinary || type==GRID_STAGGERED) && (meta->isType<Vec3SGrid>() || meta->isType<Vec3DGrid>());
+            } catch (const openvdb::Exception &) {}
+            if (!i && scalarType) [scalarNames addObject:name];
+            if (!i && vectorType) [vectorNames addObject:name];
+            if (!scalarType) [scalarNames removeObject:name];
+            if (!vectorType) [vectorNames removeObject:name];
+        }
         auto load=[&](NSString *name,bool vector) {
             if (![names containsObject:name]) throw std::runtime_error(
                 std::string("Grid not found. Available grids: ")+[names componentsJoinedByString:@", "].UTF8String);
             auto meta=file.readGridMetadata(name.UTF8String);
             if (vector) require(meta->isType<Vec3SGrid>() || meta->isType<Vec3DGrid>(),"Choose a float or double XYZ velocity grid");
             else require(meta->isType<FloatGrid>() || meta->isType<DoubleGrid>(),"Choose a float or double scalar grid");
-            require(meta->getGridClass()==GRID_FOG_VOLUME || meta->getGridClass()==GRID_UNKNOWN,
-                    "Expected a fog or unclassified grid, not a level set or staggered field");
+            auto type=meta->getGridClass();
+            require(type==GRID_FOG_VOLUME || type==GRID_UNKNOWN || (vector && type==GRID_STAGGERED),
+                    "Expected fog or unclassified grids. Only velocity can be staggered.");
             const auto &tr=meta->transform();
             require(tr.isLinear(),"Nonlinear OpenVDB transforms are unsupported");
             if (!frames.empty() && frames.front().density) {
@@ -274,6 +324,12 @@ NSDictionary *readVolume(int argc,char **argv) {
             if (auto g=gridPtrCast<FloatGrid>(f.heat)) budget.inspect(*g,kelvin);
             else budget.inspect(*gridPtrCast<DoubleGrid>(f.heat),kelvin);
         }
+        if (NSString *name=options[@"flame_grid"]) {
+            f.flame=load(name,false);
+            auto mask=[](double v){require(v>=0 && v<=1,"Flame values must be finite and within 0 to 1");};
+            if (auto g=gridPtrCast<FloatGrid>(f.flame)) budget.inspect(*g,mask);
+            else budget.inspect(*gridPtrCast<DoubleGrid>(f.flame),mask);
+        }
         if (NSString *name=options[@"velocity_grid"]) {
             f.velocity=load(name,true);
             if (auto g=gridPtrCast<Vec3SGrid>(f.velocity)) budget.inspect(*g,velocity);
@@ -285,7 +341,7 @@ NSDictionary *readVolume(int argc,char **argv) {
     size_t visits=0;
     bool floatGrid=frames.front().density->isType<FloatGrid>();
     for (auto &f:frames) @autoreleasepool {
-        if (f.heat || f.velocity) {
+        if (f.heat || f.flame || f.velocity) {
             visits+=f.density->activeVoxelCount();
             require(visits<=16777216,"OpenVDB channel sampling exceeds 16777216 active voxels");
         }
@@ -299,6 +355,10 @@ NSDictionary *readVolume(int argc,char **argv) {
     require(nonzero,"OpenVDB density contains only zeroes");
     NSMutableDictionary *result=[samples.firstObject mutableCopy];
     result[@"grids"]=available;
+    for (NSMutableArray *names in @[scalarNames,vectorNames])
+        for (NSString *name in [names copy]) if (![available containsObject:name]) [names removeObject:name];
+    result[@"scalar_grids"]=scalarNames;
+    result[@"vector_grids"]=vectorNames;
     result[@"grid"]=selected;
     result[@"value_type"]=floatGrid?@"float":@"double";
     if (count>1) result[@"additional"]=[samples subarrayWithRange:NSMakeRange(1,count-1)];

@@ -62,21 +62,23 @@ To [colour the fog](https://moterenderer.com/guide/#fog-colour), adjust **Absorp
 
 To [shape the mist](https://moterenderer.com/guide/#density), choose **Bank**, **Billows** or **Wisps** in **Fog → Density**. Bank thins towards the top. Billows creates pockets of mist. Wisps adds three winding ribbons. **Uniform** restores constant density. Mote also reads [custom density grids](docs/INTERFACES.md#fog-density) from scene files.
 
-**[Animate smoke and heat](https://moterenderer.com/guide/#vdb-motion)** in Preview 51. Open the first Cinder file, choose **Load Preview** and select **temperature** and **vel** in **Fields**. Set the temperature input to **Normalized**. In **Timing** add the next four files and set **Frame spacing** to 4. Scrub 17 frames or save the whole sequence as one editable Mote scene.
+**[Shape fire with a mask](https://moterenderer.com/guide/#vdb-fields)** in Preview 52. Open Beacon.mote for a plume with sparks. The five source files use **flame** to control where smoke glows and **temperature** to vary its colour. In **Motion**, Auto recognises face velocities. [See the measurements and limits](docs/RESULTS.md#staggered-velocity-and-flame-masks).
 
-**[Import an OpenVDB cloud](https://moterenderer.com/guide/#openvdb)** in Preview 51. Drop a trusted .vdb file into Mote, select a density grid and choose **Load Preview**. Check the source and output sizes before importing. **Fit** averages large axes to 64 cells. **Exact** refuses that reduction. The result is an editable local fog box with a fitted camera and studio lighting. No Blender installation is required. [Supported inputs and limits](docs/INTERFACES.md#openvdb-import).
+**[Animate smoke and heat](https://moterenderer.com/guide/#vdb-motion)** in Preview 52. Open the first Cinder file, choose **Load Preview** and select **temperature** in **Fields** and **vel** in **Motion**. Set the temperature input to **Normalized**. In **Timing** add the next four files and set **Frame spacing** to 4. Scrub 17 frames or save the whole sequence as one editable Mote scene.
 
-**[Light fog with heat](https://moterenderer.com/guide/#thermal)** in Preview 51. In **Sunbreak** choose **Fog → Density → Drift**, set frame 25 and click **Add heat**. The denser parts of the mist now glow. Change the two temperatures in kelvin to control colour and brightness. Set **Strength** to zero for a direct comparison. [Uniform heat, density ramps and fixed temperature grids](docs/INTERFACES.md#thermal-emission) work on CPU and Metal.
+**[Import an OpenVDB cloud](https://moterenderer.com/guide/#openvdb)** in Preview 52. Drop a trusted .vdb file into Mote, select a density grid and choose **Load Preview**. Check the source and output sizes before importing. **Fit** averages large axes to 64 cells. **Exact** refuses that reduction. The result is an editable local fog box with a fitted camera and studio lighting. No Blender installation is required. [Supported inputs and limits](docs/INTERFACES.md#openvdb-import).
+
+**[Light fog with heat](https://moterenderer.com/guide/#thermal)** in Preview 52. In **Sunbreak** choose **Fog → Density → Drift**, set frame 25 and click **Add heat**. The denser parts of the mist now glow. Change the two temperatures in kelvin to control colour and brightness. Set **Strength** to zero for a direct comparison. [Uniform heat, density ramps and fixed temperature grids](docs/INTERFACES.md#thermal-emission) work on CPU and Metal.
 
 For the **Ember** study, run `python3 fixtures/ember.py > build/Ember.mote` after building. Open it in Mote or run `build/mote-render render build/Ember.mote --backend metal --spp 128 --output build/ember-render` with a fresh output directory. The sculpted plume in a copper bowl uses a 64³ density field. Compare 3240 K with 2600 K at the same strength.
 
-**[Move fog with velocity](https://moterenderer.com/guide/#fog-velocity)** in Preview 51. Open **Sunbreak → Fog → Density → Drift**. At frame 25, the mist has risen four cells. Try a negative velocity scale to make it descend. Track how much mist leaves the box, or use [CLI and MCP](docs/INTERFACES.md#fog-velocity) to give every source cell its own velocity in metres per second.
+**[Move fog with velocity](https://moterenderer.com/guide/#fog-velocity)** in Preview 52. Open **Sunbreak → Fog → Density → Drift**. At frame 25, the mist has risen four cells. Try a negative velocity scale to make it descend. Track how much mist leaves the box, or use [CLI and MCP](docs/INTERFACES.md#fog-velocity) to give every source cell its own velocity in metres per second.
 
-**[Animate the mist](https://moterenderer.com/guide/#density-motion)** in Preview 51. Open **Sunbreak → Fog → Animate Wisps**, then scrub to frame 25. Switch between **Linear** and **Hold**, change the strength at a key and render a range. Each shutter sample sees its own field. Use [`animation.density`](docs/INTERFACES.md#density-animation) from the CLI or MCP to supply custom grids. Mote supports one fixed box. Host volume exchange remains planned.
+**[Animate the mist](https://moterenderer.com/guide/#density-motion)** in Preview 52. Open **Sunbreak → Fog → Animate Wisps**, then scrub to frame 25. Switch between **Linear** and **Hold**, change the strength at a key and render a range. Each shutter sample sees its own field. Use [`animation.density`](docs/INTERFACES.md#density-animation) from the CLI or MCP to supply custom grids. Mote supports one fixed box. Host volume exchange remains planned.
 
-**[Rotate a fog box](https://moterenderer.com/guide/#fog-rotation)** in Preview 51. Try **Sunbreak → Fog → Density → Wisps** at scale 1.5. Enter 12 in **Orientation**’s Z field to slope the mist across the trees. The camera and lighting stay put. The first turn can take longer while Metal prepares a shader. [CLI and MCP](docs/INTERFACES.md#fog-rotation) use the same angles in degrees.
+**[Rotate a fog box](https://moterenderer.com/guide/#fog-rotation)** in Preview 52. Try **Sunbreak → Fog → Density → Wisps** at scale 1.5. Enter 12 in **Orientation**’s Z field to slope the mist across the trees. The camera and lighting stay put. The first turn can take longer while Metal prepares a shader. [CLI and MCP](docs/INTERFACES.md#fog-rotation) use the same angles in degrees.
 
-**[Compare fog storage](https://moterenderer.com/guide/#sparse-fog)** in Preview 51. Auto keeps dense storage for scattered lighting and wide shots. Sparse skips empty 4 × 4 × 4 tiles. In **Studies → Solstice** with **Wisps**, it reduces the render grid from 1024 to 168 KiB. The [benchmark](docs/RESULTS.md#sparse-fog) found a speed benefit on narrow views of thin layers and a slowdown on Solstice. The original cells stay editable.
+**[Compare fog storage](https://moterenderer.com/guide/#sparse-fog)** in Preview 52. Auto keeps dense storage for scattered lighting and wide shots. Sparse skips empty 4 × 4 × 4 tiles. In **Studies → Solstice** with **Wisps**, it reduces the render grid from 1024 to 168 KiB. The [benchmark](docs/RESULTS.md#sparse-fog) found a speed benefit on narrow views of thin layers and a slowdown on Solstice. The original cells stay editable.
 
 Open [Stillwater](fixtures/stillwater.mote) for a [nested glass study](docs/INTERFACES.md#nested-glass). Select **Lagoon** under Objects after the render. The inspector shows Crystal outside (1.520) and Lagoon inside (1.330). Match their indices to remove the bend while keeping the tint. Try [Tidepool](fixtures/tidepool.mote) for the same experiment with spheres. [Illustrated steps](https://moterenderer.com/guide/#nested-glass).
 
@@ -131,7 +133,7 @@ See [Blender setup](https://moterenderer.com/guide/#blender), [Maya exchange](ht
 
 ## Standalone macOS app
 
-**[Arrange the workspace](https://moterenderer.com/guide/#workspace)** in Preview 51. Resize from an edge or choose **Window → Window Size**. Use **File → Open Recent** for a list of scenes and **⌘F** to filter the outline. Choose a question mark in the inspector for help with that section.
+**[Arrange the workspace](https://moterenderer.com/guide/#workspace)** in Preview 52. Resize from an edge or choose **Window → Window Size**. Use **File → Open Recent** for a list of scenes and **⌘F** to filter the outline. Choose a question mark in the inspector for help with that section.
 
 **[Organise a scene](https://moterenderer.com/guide/#organise)** with **Edit → Organise Scene**. Nest groups using paths such as `Forest/North`. Use **⌥⌘F** to preview name changes. Select matches to rename, move, hide or show objects, scale lights or adjust plain material colours in a single undoable edit. Names and groups stay in the .mote file. Use Preview 46 or newer to open scenes with these optional fields.
 
@@ -141,7 +143,7 @@ See [Blender setup](https://moterenderer.com/guide/#blender), [Maya exchange](ht
 
 Choose **Help → Mote User Guide** for the PDF. **Render → Save Render Preset** (⇧⌘P) saves current render settings with optional resolution. Use **Manage Render Presets** to apply, import, export or replace them. Save camera, light and material edits with the scene. See [guide maintenance](docs/MAC.md#guide-maintenance) to build an offline copy.
 
-**[Render with Shortcuts](https://moterenderer.com/guide/#shortcuts)** in Preview 51. Connect **Select File → Render Mote Frame → Quick Look**. Choose a saved `.mote` file and **Draft** or a named preset. Leave Frame blank to use the saved time, or try 22.5 on Drift. Send the PNG to **Save File** to keep it. See the [single-frame limits and checks](docs/MAC.md#shortcuts-check).
+**[Render with Shortcuts](https://moterenderer.com/guide/#shortcuts)** in Preview 52. Connect **Select File → Render Mote Frame → Quick Look**. Choose a saved `.mote` file and **Draft** or a named preset. Leave Frame blank to use the saved time, or try 22.5 on Drift. Send the PNG to **Save File** to keep it. See the [single-frame limits and checks](docs/MAC.md#shortcuts-check).
 
 **[Automate an animation range](https://moterenderer.com/guide/#shortcut-ranges)** with **Start Mote Range**. Try Drift frames 1 to 7 with Step 2 and a local folder. Pass the job to **Get Mote Render Status** or **Get Mote Contact Sheet**. You can pause, cancel, resume, retrieve a finished frame and reveal the output in Finder. Keep the same build and device to [resume unfinished work](docs/INTERFACES.md#shortcuts-range-jobs).
 
@@ -149,7 +151,7 @@ Choose **Help → Mote User Guide** for the PDF. **Render → Save Render Preset
 
 **[Set up Siri and Shortcuts](https://moterenderer.com/guide/#siri)** in **Render → Siri & Shortcuts** (⇧⌘K). Save one private scene copy for a quick preview or allow render status separately. In Shortcuts try **Preview Mote Favourite** and **Check Mote Progress**. Both actions request local authentication. See [voice testing and limits](docs/MAC.md#app-shortcuts-check) before relying on spoken invocation.
 
-[Inspect a scene](https://moterenderer.com/guide/#finder) before you replace your current work. **File → Inspect Scene** accepts one supported model or scene. For .mote, PLY and STL files up to 8 MiB choose **Render Preview** for a small Metal render. **Done** keeps the current scene. **Open in Mote** runs the usual open or import flow. The optional [Finder action](docs/MAC.md#finder-quick-action) uses the same inspector. Build it with `make WITH_FINDER=1 app`. Launch Preview 51 once. Use **Quick Actions → Inspect in Mote 51**. Enable the numbered entry in **Customise** if needed. Check the **Preview 51** badge above the filename, especially if Finder still offers an older unnumbered action. With **Spiral.ply**, choose **Open in Mote** to review the mesh import. Cancel to keep your current scene.
+[Inspect a scene](https://moterenderer.com/guide/#finder) before you replace your current work. **File → Inspect Scene** accepts one supported model or scene. For .mote, PLY and STL files up to 8 MiB choose **Render Preview** for a small Metal render. **Done** keeps the current scene. **Open in Mote** runs the usual open or import flow. The optional [Finder action](docs/MAC.md#finder-quick-action) uses the same inspector. Build it with `make WITH_FINDER=1 app`. Launch Preview 52 once. Use **Quick Actions → Inspect in Mote 52**. Enable the numbered entry in **Customise** if needed. Check the **Preview 52** badge above the filename, especially if Finder still offers an older unnumbered action. With **Spiral.ply**, choose **Open in Mote** to review the mesh import. Cancel to keep your current scene.
 
 The first app or CLI build retrieves two [pinned ufbx sources](docs/DEPENDENCIES.md#fbx-reader) from GitHub and verifies SHA-256. For an offline build, prepare `build/ufbx` with `python3 tools/fetch_ufbx.py` while online or copy both matching files there. The installed app needs no download for FBX.
 
@@ -196,9 +198,9 @@ python3 tools/mcp_config.py json --scene build/tiles/Mosaic.usdz
 
 Ask the agent to check `mote_info` for the `usdz_snapshot` origin, then `mote_render` scene `Mosaic`. The [package limits](docs/USD.md#usdz-import-work) include 128 MiB, self-contained dependencies and opaque RGB maps. Use trusted files only. Blender remains optional for other conversions and required to load .blend.
 
-Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 51** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
+Private previews since 21 register .mote scenes with Finder. Check **About Mote · Preview 52** in the Mote menu when several copies are installed. If double-clicking a scene reports `Unknown field far_clip`, open the current app and use **File → Open Scene**. Keep the camera values in the scene.
 
-**Preview 51** groups image, region, render set, range, image sequence, movie, scene and mesh output under **File → Export**. The toolbar stays available. Drag the timeline for low-cost previews with a 480-pixel maximum edge. Release to render the selected frame with your full settings. Only completed renders can be exported as images.
+**Preview 52** groups image, region, render set, range, image sequence, movie, scene and mesh output under **File → Export**. The toolbar stays available. Drag the timeline for low-cost previews with a 480-pixel maximum edge. Release to render the selected frame with your full settings. Only completed renders can be exported as images.
 
 **[Manage a render queue](https://moterenderer.com/guide/#frame-queue)** from **File → Export → Render Range**. Pause after any frame, pick up where you left off and retry missing frames. **Time left** learns from new frames. Open a [contact sheet](https://moterenderer.com/guide/#contact-sheet) to spot gaps and save a page as PNG. For an agent, ask it to plan a shot with `mote_sequence`, check `mote_status`, show page 1 with `mote_contact_sheet` and use `mote_resume` for missing frames. [CLI examples and limits](docs/INTERFACES.md#animation-queue).
 
@@ -229,7 +231,7 @@ build/mote-render export-scene fixtures/studio.mote --format obj --allow-lossy -
 
 For MCP, call `mote_export_scene` with `{"scene":"studio","format":"obj"}`. After approval, repeat with `"allow_lossy":true` and `"dry_run":false`. Fetch each file by index with `mote_export_file` and keep its name.
 
-**[Export GLB or glTF](https://moterenderer.com/guide/#gltf-export)** in Preview 51 with **File → Export → glTF Scene**. Share a single GLB or a glTF folder with a binary buffer and separate PNG maps. Both preserve one evaluated frame. Review the omissions first. Mote leaves out lights and sky, and the receiving app supplies its own lighting. Save your editable .mote master separately. No Blender or USD SDK is required.
+**[Export GLB or glTF](https://moterenderer.com/guide/#gltf-export)** in Preview 52 with **File → Export → glTF Scene**. Share a single GLB or a glTF folder with a binary buffer and separate PNG maps. Both preserve one evaluated frame. Review the omissions first. Mote leaves out lights and sky, and the receiving app supplies its own lighting. Save your editable .mote master separately. No Blender or USD SDK is required.
 
 ```sh
 make build/mote-render
@@ -240,7 +242,7 @@ build/mote-render export-scene fixtures/studio.mote --format glb --allow-lossy -
 
 For MCP, ask for `mote_export_scene` with `{"scene":"studio","format":"glb"}`. After accepting the listed changes, repeat with `allow_lossy` true and `dry_run` false. Fetch the resulting files via `mote_export_file`. See the [format limits and retrieval steps](docs/INTERFACES.md#gltf-scene-export).
 
-**[Export a USD scene](https://moterenderer.com/guide/#usd-export)** with **File → Export → USD Scene**. Choose USDA text, USDC binary or **USDZ · Package**. Preview 51 can put the frame or full shot and supported textures in one [movable USDZ file](docs/USD.md#usdz-export). Supported scenes include triangle meshes, a perspective camera, simple materials, relative PNG maps and rectangle lights. Try **Studies → Motion** and select **Full shot** to [export animation](docs/USD.md#animated-scene-export) with camera movement, transforms, deforming meshes and lighting. Keep the .mote master to edit the timeline. Mote reopens a static pose. Opening Print.mote preserves the embedded textures. Only USD export asks for approval to round the maps to 8-bit PNG. Hair and fog block this first version.
+**[Export a USD scene](https://moterenderer.com/guide/#usd-export)** with **File → Export → USD Scene**. Choose USDA text, USDC binary or **USDZ · Package**. Preview 52 can put the frame or full shot and supported textures in one [movable USDZ file](docs/USD.md#usdz-export). Supported scenes include triangle meshes, a perspective camera, simple materials, relative PNG maps and rectangle lights. Try **Studies → Motion** and select **Full shot** to [export animation](docs/USD.md#animated-scene-export) with camera movement, transforms, deforming meshes and lighting. Keep the .mote master to edit the timeline. Mote reopens a static pose. Opening Print.mote preserves the embedded textures. Only USD export asks for approval to round the maps to 8-bit PNG. Hair and fog block this first version.
 
 ```sh
 make build/mote-render-usd
@@ -254,7 +256,7 @@ For MCP, start the server with `--scene fixtures/motion.mote`. Preflight `mote_e
 
 With the USD helper in your checkout, ask your agent to run `mote_export_scene` on a named scene or revision, review the plan, repeat with `dry_run: false` and retrieve every file with `mote_export_file`. See [CLI and MCP examples](docs/INTERFACES.md#usd-scene-export) and [remaining formats](ROADMAP.md#scene-export-and-interchange).
 
-[OpenVDB density](docs/INTERFACES.md#openvdb-import) uses an optional reader. The [source build after Preview 51](docs/RESULTS.md#sparse-openvdb-transfer) skips empty cells when moving sparse samples from the reader into Mote. Saved scenes, MCP revisions and the import limits stay the same. To build the reader and generate the original Nimbus cloud, run
+[OpenVDB density](docs/INTERFACES.md#openvdb-import) uses an optional reader. The [Preview 52 reader](docs/RESULTS.md#sparse-openvdb-transfer) skips empty cells when moving sparse samples from the reader into Mote. Saved scenes, MCP revisions and the import limits stay the same. To build the reader and generate the original Nimbus cloud, run
 
 ```sh
 make openvdb
@@ -273,9 +275,11 @@ python3 tools/mote_mcp.py --scene build/guide-cache/Cinder-01.vdb \
 
 For a ready-to-render example after generating the fixtures, run `python3 fixtures/cinder.py > build/Cinder.mote`. Open it in Mote or render with `build/mote-render render build/Cinder.mote --scene-size --spp 512 --output build/cinder-still`. This version combines the five samples with a darker rig, 240 ember particles, depth of field and a half-frame shutter.
 
+For Beacon, generate the finished scene with `python3 fixtures/cinder.py --beacon > build/Beacon.mote`. To test the source fields, register Beacon-01.vdb in place of Cinder-01.vdb and add the four remaining Beacon files with `--vdb-next`. Ask “Use mote_import_vdb on Beacon-01 with flame_grid flame, temperature_grid temperature, temperature_mode normalized, velocity_grid vel, velocity_layout auto and frame_step 4. Check each frame’s velocity_layout and peak_flame before rendering frame 8.5.” [Channel options](docs/INTERFACES.md#openvdb-sequences).
+
 Try “Use mote_import_vdb on Cinder-01. Set temperature_grid to temperature, temperature_mode to normalized, strength to 2, velocity_grid to vel and frame_step to 4. Check the frame report, then render the new revision at frame 4.5.” The Scene extension selects one file. Use the command above for a sequence.
 
-[Open an Alembic cache](https://moterenderer.com/guide/#alembic) in Preview 22 or later without Blender. Choose a time in seconds or try **Start**, **Middle** and **End**. Import one clay pose with a fitted camera and lights. Use trusted Ogawa polygon meshes with fixed topology, triangles or convex quads, up to 32 MiB. In Preview 51 select **Full shot** for a [self-contained animation](docs/INTERFACES.md#native-alembic). Choose a frame rate and initial time. The first sample maps to frame 1. A one-second cache at 24 fps ends at frame 25.
+[Open an Alembic cache](https://moterenderer.com/guide/#alembic) in Preview 22 or later without Blender. Choose a time in seconds or try **Start**, **Middle** and **End**. Import one clay pose with a fitted camera and lights. Use trusted Ogawa polygon meshes with fixed topology, triangles or convex quads, up to 32 MiB. In Preview 52 select **Full shot** for a [self-contained animation](docs/INTERFACES.md#native-alembic). Choose a frame rate and initial time. The first sample maps to frame 1. A one-second cache at 24 fps ends at frame 25.
 
 ```sh
 make alembic

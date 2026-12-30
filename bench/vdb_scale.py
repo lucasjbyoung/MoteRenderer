@@ -37,11 +37,22 @@ def check_motion(folder,cmd):
     for label,program in (("old",args.before),("new",args.cli)):
         request=[program,*cmd[1:],"--frame-step","4","--report"]
         wire=subprocess.check_output(request,timeout=60)
-        if earlier is not None:
-            assert wire==earlier,"Changed report or scene at four-frame spacing"
+        if earlier is not None and wire!=earlier:
+            # Pre-52 Cinder reports lack the typed menus and layout readback.
+            # Predict the complete new report, keeping every prior field.
+            old=json.loads(earlier)
+            report=old["report"]
+            assert "velocity_layout" not in report["settings"],"Changed current-format report"
+            report["settings"].update(velocity_layout="auto",flame_kelvin=3000)
+            report.update(scalar_grids=["density","temperature"],vector_grids=["vel"])
+            for sample in [report,*report["frames"]]:
+                sample.update(velocity_tag="centered",velocity_layout="centered")
+            assert json.loads(wire)==old,"Changed report or scene at four-frame spacing"
         earlier=wire
         path=folder/(label+".mote")
         path.write_bytes(subprocess.check_output(request[:-1],timeout=60))
+        if label=="new":
+            assert path.read_bytes()==(folder/"old.mote").read_bytes(),"Changed four-frame snapshot"
         for backend in ("metal","cpu"):
             films=[]
             for t in (1,8.5,49):
@@ -54,7 +65,7 @@ def check_motion(folder,cmd):
                 if label=="new":
                     assert film==(folder/("old"+backend+str(t))/"frame.rgba").read_bytes()
                 films.append(film)
-    print("13 samples, four-frame spacing, exact earlier report and CPU and Metal films at 1, 8.5 and 49")
+    print("13 samples, four-frame spacing, verified report, exact snapshot and CPU and Metal films at 1, 8.5 and 49")
 
 
 with tempfile.TemporaryDirectory(dir=root/"build") as tmp:

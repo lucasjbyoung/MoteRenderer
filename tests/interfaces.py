@@ -1438,6 +1438,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         vdb_import.test(work,command)
         import vdb_motion
         vdb_motion.test(work,command)
+        import vdb_faces
+        vdb_faces.test(work,command)
         sys.exit(0)
     if "--alembic" in sys.argv:
         import alembic_import

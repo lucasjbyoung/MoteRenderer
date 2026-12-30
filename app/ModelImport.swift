@@ -113,16 +113,21 @@ final class ModelImport: ObservableObject, Identifiable {
     }
     func channel(_ key:String,_ name:String?) {
         settings[key] = name
-        if name == nil {
-            if key == "temperature_grid" {
-                settings["temperature_mode"] = "kelvin"
-                for k in ["kelvin_min","kelvin_max","strength"] { numbers[k] = nil }
-            } else {
-                settings["velocity_units"] = "world"
-                numbers["velocity_scale"] = nil
-                numbers["duration"] = nil
-                if frames.isEmpty { clearTiming() }
-            }
+        if settings["temperature_grid"] == nil {
+            settings["temperature_mode"] = "kelvin"
+            numbers["kelvin_min"] = nil
+            numbers["kelvin_max"] = nil
+            if settings["flame_grid"] == nil { numbers["strength"] = nil }
+        }
+        if settings["temperature_grid"] != nil || settings["flame_grid"] == nil {
+            numbers["flame_kelvin"] = nil
+        }
+        if key == "velocity_grid" && name == nil {
+            settings["velocity_units"] = "world"
+            settings["velocity_layout"] = "auto"
+            numbers["velocity_scale"] = nil
+            numbers["duration"] = nil
+            if frames.isEmpty { clearTiming() }
         }
         if started { refresh() }
     }
@@ -440,15 +445,19 @@ struct ImportSheet: View {
         }
     }
     private func channel(_ key:String,_ title:String) -> some View {
-        let grids = report["grids"] as? [String] ?? []
+        let kind = key == "velocity_grid" ? "vector_grids" : "scalar_grids"
+        let other = key == "flame_grid" ? "temperature_grid" : "flame_grid"
+        let grids = ((report[kind] ?? report["grids"]) as? [String] ?? []).filter {
+            $0 != gridName && $0 != session.settings[other]
+        }
         let current = session.settings[key]
         return SettingRow(title:title) {
             Menu(current ?? "Off") {
                 Button("Off") { session.channel(key,nil) }
-                ForEach(grids.filter { $0 != gridName },id:\.self) { name in
+                ForEach(grids,id:\.self) { name in
                     Button(name) { session.channel(key,name) }
                 }
-            }.lineLimit(1).disabled(grids.count < 2 && current == nil)
+            }.lineLimit(1).disabled(grids.isEmpty && current == nil)
         }.help(session.registry[key]?["description"] as? String ?? title)
     }
     private func volumeValue(_ key:String,_ title:String) -> some View {
@@ -501,11 +510,12 @@ struct ImportSheet: View {
         HStack {
             Label("OpenVDB",systemImage:"cloud").font(.headline)
             Spacer()
-            GuideButton(topic:session.volumeTab == 0 ? "openvdb" : "vdb-motion")
+            GuideButton(topic:session.volumeTab == 0 ? "openvdb" : session.volumeTab == 1 ? "vdb-fields" : "vdb-motion")
         }
         Picker("Volume settings",selection:$session.volumeTab) {
             Text("Grid").tag(0)
             Text("Fields").tag(1)
+            Text("Motion").tag(3)
             Text("Timing").tag(2)
         }.labelsHidden().pickerStyle(.segmented)
         ScrollView {
@@ -519,15 +529,32 @@ struct ImportSheet: View {
                             volumeValue("kelvin_min","Low K")
                             volumeValue("kelvin_max","High K")
                         }
+                    }
+                    channel("flame_grid","Flame")
+                    if session.settings["temperature_grid"] == nil && session.settings["flame_grid"] != nil {
+                        volumeValue("flame_kelvin","Flame K")
+                    }
+                    if session.settings["temperature_grid"] != nil || session.settings["flame_grid"] != nil {
                         volumeValue("strength","Strength")
                     }
                     Rule()
+                    Text(session.started ? "Flame scales the light emitted by smoke from 0 to 1. Choose a temperature grid for varying colour or set Flame K for a single colour." : "Load Preview to discover the available grids.")
+                        .font(Theme.label).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
+                case 3:
                     channel("velocity_grid","Velocity")
                     if session.settings["velocity_grid"] != nil {
+                        choice("velocity_layout","Layout",["Auto","Cell centres","Faces"])
                         choice("velocity_units","Units",["World / s","Voxels / s"])
                         volumeValue("velocity_scale","Scale")
+                        if let layout = report["velocity_layout"] as? String {
+                            let frames = report["frames"] as? [[String:Any]] ?? []
+                            let mixed = frames.contains { ($0["velocity_layout"] as? String) != layout }
+                            Label(mixed ? "Mixed layouts" : layout == "staggered" ? "Using face averages" : "Using cell centres",systemImage:"arrow.triangle.branch")
+                                .font(Theme.label).foregroundStyle(Theme.accent)
+                        }
                     }
-                    Text(session.started ? "Zero heat stays dark. Use Normalized for values from 0 to 1. Velocity follows the local grid." : "Load Preview to discover the available grids.")
+                    Rule()
+                    Text(session.started ? "Auto reads each file’s grid class. Faces averages opposite sides of each cell. Override only if the file is labelled incorrectly." : "Load Preview to discover velocity grids.")
                         .font(Theme.label).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
                 case 2: volumeTiming
                 default:
@@ -536,7 +563,7 @@ struct ImportSheet: View {
                         TextField("Grid name",text:$gridName)
                             .textFieldStyle(.roundedBorder).accessibilityLabel("Grid name")
                             .onSubmit { if !gridName.isEmpty && !session.busy { loadGrid() } }
-                        if let grids = report["grids"] as? [String], grids.count > 1 {
+                        if let grids = (report["scalar_grids"] ?? report["grids"]) as? [String], grids.count > 1 {
                             Menu("Grids") {
                                 ForEach(grids,id:\.self) { name in
                                     Button(name) { gridName = name; loadGrid() }

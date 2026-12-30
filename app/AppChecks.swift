@@ -1606,26 +1606,53 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         guard let first = session.converted, let size = session.dimensions else {
             throw AppError(session.error ?? "Missing volume preview")
         }
-        if session.url.lastPathComponent == "Cinder-01.vdb" {
+        let beacon = session.url.lastPathComponent == "Beacon-01.vdb"
+        if beacon || session.url.lastPathComponent == "Cinder-01.vdb" {
             session.volumeTab = 1
+            if beacon {
+                try require((first.report["vector_grids"] as? [String]) == ["vel"] &&
+                    (first.report["scalar_grids"] as? [String])?.contains("flame") == true,"Missing field menus")
+                session.channel("flame_grid","flame")
+                session.volumeValue("flame_kelvin",2750)
+                session.volumeValue("strength",4)
+                try await wait("Flame preview") { !session.busy }
+                guard let mask = session.converted, mask.image.rgba != first.image.rgba,
+                      (mask.report["peak_flame"] as? Double ?? 0) > 0 else {
+                    throw AppError(session.error ?? "Missing flame")
+                }
+            }
             session.channel("temperature_grid","temperature")
             try await wait("Reject normalized as Kelvin") { !session.busy }
             try require(session.error != nil,"Expected a Kelvin diagnostic")
             session.set("temperature_mode","normalized")
             session.volumeValue("strength",2)
             session.channel("velocity_grid","vel")
-            session.selectFrames((2...5).map { session.url.deletingLastPathComponent().appendingPathComponent("Cinder-0\($0).vdb") })
+            if beacon {
+                try require(session.numbers["flame_kelvin"] == nil,"Stale flame temperature")
+                session.set("velocity_layout","centered")
+                try await wait("Override layout") { !session.busy }
+                try require(session.converted?.report["velocity_layout"] as? String == "centered","Layout override")
+                session.channel("velocity_grid",nil)
+                try require(session.settings["velocity_layout"] == "auto","Stale layout")
+                session.channel("velocity_grid","vel")
+            }
+            let stem = beacon ? "Beacon" : "Cinder"
+            session.selectFrames((2...5).map { session.url.deletingLastPathComponent().appendingPathComponent("\(stem)-0\($0).vdb") })
             session.volumeValue("frame_step",4)
             try await wait("Cinder preview") { !session.busy }
             guard let result=session.converted, session.error == nil else {
                 throw AppError(session.error ?? "Missing channel preview")
             }
             try require(result.image.rgba != first.image.rgba,"Heat missing")
-            print(String(format:"Import time Cinder %.2f ms",result.elapsed*1000))
+            let layout = beacon ? "staggered" : "centered"
+            try require(result.report["velocity_layout"] as? String == layout,"Auto layout")
+            print(String(format:"Import time \(stem) %.2f ms",result.elapsed*1000))
             try await settle()
-            try await mark("Cinder")
+            try await mark(stem)
+            session.volumeTab = 3
+            try await mark(stem+"Motion")
             session.volumeTab = 2
-            try await mark("CinderTiming")
+            try await mark(stem+"Timing")
             let accepted=ProcessInfo.processInfo.systemUptime
             var firstDrawable:Double?
             let previous=model.presented
@@ -1639,7 +1666,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             model.accept(session)
             let start = try await finished("Cinder start")
             try await wait("Cinder drawable") { firstDrawable != nil }
-            print(String(format:"Cinder accept to first drawable %.2f ms",firstDrawable!*1000))
+            print(String(format:"\(stem) accept to first drawable %.2f ms",firstDrawable!*1000))
             try require(model.densityKeys.count == 5 && model.fogVelocity != nil && model.fogHeat != nil,"Incomplete track")
             model.seek(8.5)
             let middle = try await finished("Cinder middle")
@@ -1655,6 +1682,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             model.setFogVelocity(nil)
             try await wait("Remove keyed velocity") { !model.checkingFog }
             try require(model.fogVelocity == nil && model.densityKeys.last?["vectors"] == nil,"Orphan key velocity")
+            if beacon { print("Beacon flame and staggered velocity PASS") }
             print("OpenVDB channels, sequence, subframe replay and removal PASS")
             return
         }

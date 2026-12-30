@@ -410,6 +410,46 @@ static void nestedGlass(MetalCache &cache,bool boxes=false) {
     // The outermost surface excludes the fog over exactly one metre,
     // including the part occupied by the child. Extra internal trips
     // would exceed the four-event budget.
+    // The two external half metres meet the glass exactly on cell faces.
+    // The four internal cells are deliberately almost opaque. Counting
+    // them even once would remove the beam. The blue ray has no glass loss.
+    auto stratified=s;
+    auto &field=stratified.settings.medium;
+    field={.6f,0,0,1,vec(-1),vec(1)};
+    field.nx=field.ny=1;
+    field.nz=8;
+    stratified.density={1,2,80,80,80,80,3,4};
+    // 0.25 * (1 + 2 + 3 + 4) = 2.5 density-metres. The slab reference
+    // includes the two different Fresnel pairs. Keep the outside tolerance
+    // scaled by Beer transmission, allowing 2e-6 for displaced endpoints.
+    double transmission=std::exp(-.6*2.5);
+    for (auto storage:{"dense","sparse"}) {
+        stratified.densityStorage=storage;
+        verify(cache,storage[0]=='d'?"Dense immersed pair":"Sparse immersed pair",
+               stratified,transmission*outside(4,2),.003*transmission+2e-6,256,2);
+    }
+    // Clip into the core, leaving only the two low-density cells behind
+    // the rear interface. Starting the camera there must give the same mean.
+    stratified.settings.depth=2;
+    stratified.settings.camera.nearClip=.875f;
+    double behind=std::exp(-.6*.75);
+    double coreExit=1.25*1.25*slabReference(2,1,2,2,.125);
+    verify(cache,"Sparse clipped core exit",stratified,behind*coreExit,.0047*behind+2e-6,256,2);
+    stratified.settings.camera.nearClip=0;
+    stratified.settings.camera.eye.z=.125f;
+    verify(cache,"Sparse internal eye",stratified,behind*coreExit,.0047*behind+2e-6,256,2);
+    // A separate representation of a homogeneous exterior. The whole
+    // source-to-eye segment is covered, including reflected trips. No
+    // path in this transmission problem can collect light past its ends.
+    auto immersed=s;
+    immersed.settings.depth=10;
+    immersed.settings.medium={.6f,0,0,1,vec(-2),vec(2)};
+    verify(cache,"Immersed reflected trips",immersed,std::exp(-.6)*outside(10,2),.0017,256,2);
+    immersed.settings.medium.bounded=0;
+    bool rejected=false;
+    try { immersed.validate(); }
+    catch (const std::runtime_error &e) { rejected=std::strstr(e.what(),"bounded fog")!=nullptr; }
+    check(rejected,"Unbounded glass guard");
     auto mist=s;
     mist.settings.medium={.6f,0,0,1,vec(-3),vec(3)};
     verify(cache,"Fog outside glass",mist,std::exp(-.6)*outside(4,0),.0017,256);

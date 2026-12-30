@@ -592,14 +592,17 @@ inline NSDictionary *controls() {
         vdb[@"grid"]=@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"default":@"density",
                       @"description":@"Exact name of a float or double scalar field to interpret as density."};
         vdb[@"sampling"]=option(@[@"fit",@"exact"],@"Fit averages axes above 64 cells. Exact rejects reduction. Source limit 256 per axis.");
-        for (NSString *name in @[@"temperature_grid",@"velocity_grid"])
+        for (NSString *name in @[@"temperature_grid",@"flame_grid",@"velocity_grid"])
             vdb[name]=@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"description":
                 [name isEqual:@"temperature_grid"]?@"Optional scalar heat channel on the density transform. Zero stays dark.":
-                @"Optional collocated vector grid on the density transform. Samples are velocities per second."};
+                [name isEqual:@"flame_grid"]?@"Optional scalar emission mask from 0 to 1. Weights linear light in smoke before reduction. Empty density stays dark.":
+                @"Optional centred or staggered XYZ velocity grid on the density transform. Samples are velocities per second."};
+        vdb[@"flame_kelvin"]=integer(1000,12000,@3000,@"Flame temperature in K when no temperature grid is selected.");
         vdb[@"temperature_mode"]=option(@[@"kelvin",@"normalized"],@"Read Kelvin directly or map positive 0–1 values between two temperatures.");
         vdb[@"kelvin_min"]=integer(1000,12000,@1200,@"Low endpoint in normalized mode.");
         vdb[@"kelvin_max"]=integer(1000,12000,@3200,@"High endpoint in normalized mode.");
         vdb[@"strength"]=thermal[@"properties"][@"strength"];
+        vdb[@"velocity_layout"]=option(@[@"auto",@"centered",@"staggered"],@"Auto follows the grid class per file. Staggered averages opposite faces at each cell centre. Override only for mislabelled vectors.");
         vdb[@"velocity_units"]=option(@[@"world",@"index"],@"World uses the file's length unit per second. Index uses source voxels per second.");
         vdb[@"velocity_scale"]=fogKeys[@"properties"][@"velocity"][@"properties"][@"scale"];
         vdb[@"start_frame"]=@{@"type":@"integer",@"minimum":@(-1000000),@"maximum":@1000000,@"default":@1,

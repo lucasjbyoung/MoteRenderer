@@ -3725,3 +3725,54 @@ After the other tests finished, the development app with the USD helper complete
 
 A subsequent direct launch showed the full forest in the viewport. The display callback passed at 256 spp with 406.17 ms to first drawable and 6071.43 ms to render Sunbreak. The suite reached Reeds and timed out waiting for native Edit menu focus.
 The final isolated `python3 tests/mac_app.py --foreground` retry also reached OrbitHistory and timed out on the Edit menu key window. The original Preview 51 suite passed this step. The sparse-transfer change has no edits to the menu or undo code.
+
+## Staggered velocity and flame masks
+
+30 December 2026 · Private Preview 52 · Apple M5 Max, macOS 27.4, Xcode 27.3, Python 3.13.12. [Same pinned OpenVDB reader](DEPENDENCIES.md#openvdb-reader). No new library or external sample. The helper reconstructs velocities and bakes unit-strength masked RGB at import. CPU and Metal use the existing [thermal transport](DESIGN.md#face-velocities-and-flame-masks) and shutter samples. The preview also includes the [sparse transfer change](#sparse-openvdb-transfer).
+
+### Reference checks
+
+Ran `MTL_DEBUG_LAYER=1 make test-openvdb` with the layered renderer and `make HAVE_EXR=no test-openvdb` with a clean macOS 15 deployment build. Both passed [the new controls](../tests/vdb_faces.py) and the earlier volume checks.
+
+- A Vec3D slab has zero entering X velocity, 2 m/s leaving and unrelated Y and Z components on that face. Auto recovered (1,0,0). At frame 13, 24 fps, the original unit mass split equally between the starting cell and its neighbour. Reversing the sign selected the other neighbour. A manually centred read remained stationary. Auto changed per key with mixed tags. With reflected pitches (−2,3,4), Z up and centimetre index units, the three-axis case gave (−0.04,−0.03,0.12) m/s in the local box.
+- In the 128-to-64 Fit case the two source densities 1 and 3 had reconstructed speeds 3 and 6. The output speed was 5.25 and the 3000 K mask values 0.25 and 0.75 yielded 0.625 unit luminance. The final cell used an absent face as zero. Its density remained 0.5 with zero radiance. Invalid masks, scalar staggering, duplicate channels, missing dependencies and invalid layout names failed.
+- At 80 × 48, 64 spp, seed 42, the moving slab with a quarter mask at strength 4 matched a manually centred, unmasked 3000 K reference at strength 1 byte for byte on each backend. Four midpoint slices across one frame changed the film and still matched that reference. A 2400 K edit also changed the film. MCP 0.27.0 reproduced the CLI snapshot and Metal film after deleting the input. Five frozen Beacon files passed preflight, paged revision retrieval and exact Metal replay at 8.5, 96 × 60, 32 spp, seed 42 under the default 8 MiB revision cap.
+
+### Beacon benchmark
+
+Generate `build/vdb-fixtures build/guide-cache`, then run `python3 bench/vdb_motion.py --beacon`. Each import is the median of three whole CLI runs including JSON output. All cases use a 35 × 42 × 26 field. Render times are two fresh runs at 192 × 120, 64 spp, seed 42. Repeated reports and raw films within a backend matched exactly.
+
+| Fields | Frame | Import ms | CPU ms | Metal ms | Linear RGB relative L2 |
+|---|---:|---:|---:|---:|---:|
+| Normalized temperature and faces | 4.5 | 114.38 | 359.92 / 357.82 | 152.72 / 143.82 | 4.94e−6 |
+| Flame alone at 3000 K | static | 80.74 | 371.82 / 367.80 | 157.24 / 146.74 | 4.66e−6 |
+| Temperature, flame and faces | 4.5 | 146.82 | 312.02 / 319.36 | 147.44 / 145.32 | 5.17e−6 |
+| Five keys, four-frame spacing, all fields | 8.5 | 529.39 | 495.50 / 493.31 | 332.73 / 328.63 | 4.95e−4 |
+
+The mask changed the Metal image by 0.08713 relative L2 with temperature and motion held fixed. The larger five-key CPU/Metal difference repeated. The three largest channel deviations contributed 91.43% of squared error with peak absolute error 0.01982. Switching Metal to seed 43 changed the image by 0.19170 relative to the CPU norm. This is a noise comparison, not a proof of equal paths. The 7,727,716-byte five-key scene retains RGB for every cell. More keys can exceed the MCP cap before reaching the native cell budget. There is no standalone emission without density, live mask layer after import, flow solver or support for misaligned grids.
+
+Ran `python3 bench/openvdb.py`, `python3 bench/vdb_motion.py` and `python3 bench/vdb_scale.py --before BEFORE/mote-render` with the previous reader and shaders. Nimbus median import was 157.63 ms. Cinder five-key median was 344.11 ms and linear RGB L2 was 7.52e−6. One, five and thirteen Cinder samples retained exact earlier snapshot and first film bytes. The thirteen-key shot also matched both earlier backends at frames 1, 8.5 and 49 with spacing 4. Only the predicted metadata and defaults were added to the report. Fourteen samples still failed before output.
+
+### Beacon shot and packaging
+
+Run `python3 fixtures/cinder.py --beacon > build/Beacon.mote` then `build/mote-render render build/Beacon.mote --time 9 --backend metal --spp 1024 --seed 42 --format all --output build/beacon-still`. The 720 × 900 four-slice shot uses 240 moving sparks, 1100–2520 K masked light, strength 192 and two suns. Metal rendered in 7960.04 ms. The PNG and PIZ half RGB EXR were checked, peak 5.15625 and maximum half conversion error 0.00157. The extracted Scene MCPB matched the CLI exactly on each backend at 128 × 160, 32 spp, seed 42. CPU/Metal relative RGB L2 at frames 1, 9 and 17 was 2.34e−6, 2.43e−6 and 2.39e−5.
+
+The root `make test`, a clean standalone `make -j4 HAVE_EXR=no test` targeting macOS 15, `make test-cli-usd test-alembic`, `python3 tests/licensing.py` and `make -j5 WITH_ALEMBIC=1 WITH_VDB=1 WITH_FINDER=1 app-usd check-release-guide` passed. Room, lens and fog relative linear L2 were 1.04e−6, 3.0e−7 and 4.0e−7. Both source MCPBs, 21 help destinations, 65 topics, 67 PDF pages, all bookmark targets, page links, text bounds and rendered pages were checked. The separate website suite passed 47 tests.
+
+With `BLENDER=/unavailable MOTE_CAPTURE=1 python3 tests/mac_app.py --vdb build/guide-cache/Beacon-01.vdb` the five files took 359.18 ms to import and 463.77 ms from acceptance to first drawable. The sheet checked flame alone, switching to a temperature map, a forced layout and automatic detection after removing and reselecting velocity. The 960 × 600, 32 spp renders at 1, 8.5, 17 and 8.5 took 258.05, 247.27, 235.54 and 242.42 ms, with exact subframe replay. Nimbus and Cinder also passed. The automated sheet supplies file URLs directly. The development gallery passed the Sunbreak, Alpenglow and Drift app, CLI and MCP comparisons.
+
+The Apple silicon package targets macOS 15.0. The private Developer ID build passed portable USD replay and export, Apple notarisation (57.54 s), stapling and Gatekeeper. The extracted app passed workspace, Shortcuts frame and range, 48-frame workflow, App Shortcuts, Finder registration, sandbox handoff and inspection. All three volume window tests passed. Beacon import took 599.69 ms and acceptance to first drawable took 659.27 ms. The 8.5 render and revisit took 258.31 and 231.33 ms and agreed exactly. These were separate launches during other tests, not a speed comparison. Repeated `bench/openvdb.py`, `bench/vdb_motion.py` and its `--beacon` variant with the standalone CLI and `--reader` pointing to the extracted helper. All compared arrays matched, including per-key masked RGB. The checked live site had the same HTML, images, downloads and PDF at both addresses. A search for flame_kelvin followed by Return selected topic 40.
+
+## Immersed solid references
+
+30 December 2026 · M5 Max · Next boundary work after the [Beacon checks](#staggered-velocity-and-flame-masks). In `tests/boundaries.mm`, use a 32 × 32 pinhole plate, 256 spp, no roulette and the independent normal-incidence slab recurrence. Run `make build/boundaries` then `MTL_DEBUG_LAYER=1 build/boundaries`. The full boundary executable took 19.51 s on the development build and 18.41 s on the clean arm64 build with validation enabled, alongside other work. All prior thresholds are unchanged.
+
+Two smooth shells with indices 1.5 and 1.25 displace the four middle cells of an eight-cell, two-metre grid with densities 1, 2, 80, 80, 80, 80, 3, 4. At extinction 0.6 per metre, the direct beam samples 2.5 density-metres outside glass. The internal high-density cells cannot attenuate the beam. Starting 0.125 m inside the core on the camera side or clipping to that point leaves 0.75 density-metres behind the glass. Scale the existing slab tolerance by the known Beer factor and reserve 2e−6 absolute error for endpoint offsets. A separate enclosing grey box covers the whole finite beam with up to ten events including internal reflections.
+
+| Blue channel | Analytic | Sphere CPU / Metal | Closed mesh CPU / Metal |
+|---|---:|---:|---:|
+| Dense or sparse exterior | 0.20225185 | 0.20196657 / 0.20196657 | 0.20196663 / 0.20196700 |
+| Clip to core or move the eye | 0.94853775 | 0.94853514 / 0.94853514 | 0.94853723 / 0.94853723 |
+| Ten events in uniform exterior | 0.49891613 | 0.49826574 / 0.49826574 | 0.49826597 / 0.49826689 |
+
+**Experimental global medium.** The shipping check still rejects glass in global fog. In an isolated test build only, allowed validated smooth shells in an unbounded grey atmosphere. With the same plate at 512 spp and zero albedo, the ten-event transmission mean was 0.49841686 on the CPU against 0.49891613. With the near plane 1.625 m from the eye, beyond both shells and 0.375 m before the emitter, the old global convention counted two full metres. The mean was 0.30277061 against 0.79851622 for the visible segment. In a second trial starting atmospheric flights at the near plane, both devices measured 0.79782677. Both shapes passed this and two earlier plane positions. These experiments demonstrate a difference between the existing global convention and local clipping. They do not establish immersed scattering, shadow connections, lens support or general media overlap. Keep the guard and resolve the [camera convention](DESIGN.md#camera-and-light-extensions) before enabling that combination.

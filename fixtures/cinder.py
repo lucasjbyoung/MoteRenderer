@@ -7,10 +7,12 @@ import subprocess
 import sys
 
 
-def scene(cli, folder):
-    files=[folder/f"Cinder-{i:02}.vdb" for i in range(1,6)]
+def scene(cli, folder, beacon=False):
+    name="Beacon" if beacon else "Cinder"
+    mask=["--flame-grid","flame"] if beacon else []
+    files=[folder/f"{name}-{i:02}.vdb" for i in range(1,6)]
     doc=json.loads(subprocess.check_output([cli,"import-vdb",files[0],"--temperature-grid","temperature",
-        "--temperature-mode","normalized","--kelvin-min","1100","--kelvin-max","2520","--strength","106",
+        "--temperature-mode","normalized","--kelvin-min","1100","--kelvin-max","2520","--strength","192" if beacon else "106",*mask,
         "--velocity-grid","vel","--frame-step","4",*[v for f in files[1:] for v in ("--next",f)]]))
     doc.update(width=720,height=900)
     camera=doc["camera"]
@@ -46,5 +48,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli",type=Path,default=root/"build/mote-render")
     parser.add_argument("--folder",type=Path,default=root/"build/guide-cache")
+    parser.add_argument("--beacon",action="store_true",help="Use staggered velocity and a flame mask")
     args=parser.parse_args()
-    json.dump(scene(args.cli,args.folder),sys.stdout,separators=(",",":"),allow_nan=False)
+    json.dump(scene(args.cli,args.folder,args.beacon),sys.stdout,separators=(",",":"),allow_nan=False)

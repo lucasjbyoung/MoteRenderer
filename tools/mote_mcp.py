@@ -22,7 +22,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.26.0"
+SERVER_VERSION = "0.27.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -178,7 +178,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                 parameters[key] = dict(type="array", minItems=1, maxItems=128, items=item,
                     description=f"Replace a {role} map by zero-based material index using an operator-selected PNG.")
         specs["mote_import_"+kind] = (
-            ("Read report.grids and select density, optional temperature and velocity. Timing applies to all operator-selected files in order. " if kind=="vdb" else "") +
+            ("Read report.grids and select density, optional temperature, flame mask and velocity. Auto detects staggered faces per file. Check report.frames for the resolved layout. Timing applies to all operator-selected files in order. " if kind=="vdb" else "") +
             ("For Ogawa use mode=animation and fps to import a shot. Seconds select its playhead. " if kind=="abc" else "") +
             ("For BLEND read report.blender_output for saved animation settings. Only the saved pose is imported. "
              if kind=="scene" else "") +

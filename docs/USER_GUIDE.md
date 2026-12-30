@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 51 | Animated volumes
+30 December 2026 | Preview 52 | Fire and smoke
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -437,10 +437,21 @@ Bring one float or double grid into **Fog**. Use trusted .vdb files up to 32 MiB
 Open **Cinder-01.vdb** and choose **Load Preview**. This example uses five files. Mote keeps the camera and fog box fixed as the smoke moves.
 
 1. In **Fields**, set **Temperature** to **temperature**. Choose **Normalized** for this 0–1 simulation, then set **Strength** to 2. For a Kelvin grid use **Kelvin**. Zero stays dark.
-2. Choose **vel** for **Velocity**. Leave **World / s** for Cinder. Choose **Voxels / s** only if the simulation uses grid coordinates.
+2. In **Motion**, set **Velocity** to **vel**. Leave **Layout** on **Auto** and **Units** on **World / s**. Use **Voxels / s** for speeds in grid coordinates.
 3. In **Timing**, click **Add frames…** and select Cinder-02 through 05 together. Check **File order**. Set **Frame spacing** to 4, choose **Import Scene** and scrub frames 1–17.
 
 > Use up to 16 files with matching transforms. For MCP, register the first file with --scene and repeat --vdb-next for the others. Ask mote_import_vdb for temperature_grid, velocity_grid and frame_step.
+
+## Shape fire with a flame mask
+<!-- vdb-fields | Pipeline | Beacon | Beacon uses temperature for colour and a separate flame grid to control which parts of the smoke glow. -->
+
+Open **Beacon.mote** for the finished shot. To try the controls, open **Beacon-01.vdb** instead and click **Load Preview**.
+
+1. In **Fields**, set **Flame** to **flame** and **Strength** to 2. Try **Flame K** at 2400 and 4000 to compare a warmer and a cooler glow. Zero mask means dark smoke.
+2. Set **Temperature** to **temperature** and **Input** to **Normalized**. This replaces Flame K. Keep the mask or turn it off to compare. Only cells with density can emit.
+3. In **Motion**, choose **vel**. **Auto** shows **Using face averages** for Beacon. Choose **Faces** or **Cell centres** manually only to correct a wrongly labelled file.
+
+> MCP accepts flame_grid, flame_kelvin and velocity_layout in mote_import_vdb. Use flame_kelvin only without a temperature grid. Reimport to change the mask after saving.
 
 ## Open an Alembic cache
 <!-- alembic | Pipeline | Flag | Flag.abc at 0.0625 seconds. The middle field beneath the preview shows Height Y at 2.25 metres. -->
@@ -500,9 +511,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 51 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 52 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 51**. If missing, enable it in **Customise**. Check for **Preview 51** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 52**. If missing, enable it in **Customise**. Check for **Preview 52** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -514,7 +525,7 @@ Launch Preview 51 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 51 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 52 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -898,7 +909,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 51. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 52. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

@@ -212,12 +212,14 @@ def window(work):
         direct(work,"mosaic",work/"mosaic.mote",backend="metal",spp=32,seed=42,aovs="geometry")
         return
     if mesh_check=="--vdb":
-        if model.name=="Cinder-01.vdb":
+        if model.name in ("Cinder-01.vdb","Beacon-01.vdb"):
+            stem=model.stem.split("-")[0]
+            if stem=="Beacon": assert "Beacon flame and staggered velocity PASS" in text
             assert "OpenVDB channels, sequence, subframe replay and removal PASS" in text
             for line in log:
-                if line.startswith("Cinder accept to first drawable "):
+                if line.startswith(stem+" accept to first drawable "):
                     print(line.rstrip())
-            print("Cinder OpenVDB PASS")
+            print(stem+" OpenVDB PASS")
             return
         assert "OpenVDB preview, Exact refusal, scale, reset and render PASS" in text
         print("Nimbus OpenVDB PASS")
