@@ -133,6 +133,12 @@ def test(work,command):
             assert all(f["velocity_layout"]=="staggered" and 0<f["peak_flame"]<=1 for f in preview["frames"])
             rev=c.call("import_vdb",**opt)["revision"]
             assert rev==1 and c.snapshot("Beacon-01",rev)==wire
+            # The mask and source are already integrated. A temperature
+            # remap would flatten the flame into the cold smoke.
+            c.call("edit",scene="Beacon-01",revision=rev,error=True,changes=[
+                dict(op="add",path="/medium/temperature/colour_ramp",
+                     value=[dict(kelvin=1000,rgb=[0]*3),dict(kelvin=3000,rgb=[1]*3)])])
+            assert c.snapshot("Beacon-01",rev)==wire
             job=c.call("render",scene="Beacon-01",revision=rev,time=8.5,width=96,height=60,spp=32,
                        seed=42,backend="metal",format="raw")["job"]
             assert c.wait(job,timeout=45)["state"]=="complete" and c.read(job,"rgba")==(target/"frame.rgba").read_bytes()

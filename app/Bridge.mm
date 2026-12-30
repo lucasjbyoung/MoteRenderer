@@ -224,6 +224,10 @@ static void report(NSError **error,const std::exception &e) {
 }
 + (NSDictionary *)options { return controls()[@"render"]; }
 + (NSDictionary *)hairFields { return hairControls(); }
++ (NSDictionary *)fireColours {
+    return controls()[@"snapshot"][@"properties"][@"medium"][@"properties"][@"temperature"]
+                     [@"properties"][@"colour_ramp"][@"x-mote-presets"];
+}
 + (NSDictionary *)presetRegistry { return controls()[@"preset"]; }
 + (NSDictionary *)surfaceSockets { return controls()[@"openpbr"][@"sockets"] ?: @{}; }
 + (NSDictionary *)validatedWorkflow:(NSData *)data error:(NSError **)error {

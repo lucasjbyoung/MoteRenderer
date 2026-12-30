@@ -78,7 +78,20 @@ void readTemperature(Snapshot &s,id value) {
     double scale=scalar(spec[@"strength"] ?: @0.25);
     check(scale>=0 && scale<=256,"Expected thermal strength from 0 to 256");
     heat.strength=float(scale);
+    if (spec[@"colour_ramp"]) {
+        NSArray *stops=array(spec[@"colour_ramp"]);
+        check(stops.count>=2 && stops.count<=16,"Expected 2 to 16 fire colour stops");
+        for (id row in stops) {
+            auto stop=object(row,@"medium.temperature.colour_ramp");
+            float k=kelvin(stop[@"kelvin"]);
+            check(heat.ramp.empty() || heat.ramp.back().kelvin<k,"Fire colour stops must increase in kelvin");
+            auto rgb=shot::xyz(stop[@"rgb"],0,1e6);
+            heat.ramp.push_back({k,vec(rgb.x,rgb.y,rgb.z)});
+        }
+    }
     if (spec[@"radiance"]) {
+        check(heat.ramp.empty(),"Baked radiance cannot be recoloured from averaged temperatures");
+        heat.baked=true;
         check(spec[@"values"]!=nil,"Mixed radiance requires temperature values");
         for (id v in array(spec[@"radiance"],s.density.size())) {
             auto rgb=shot::xyz(v,0,1e6);
@@ -87,7 +100,7 @@ void readTemperature(Snapshot &s,id value) {
     }
     if (spec[@"values"]) {
         check(!spec[@"kelvin"] && !spec[@"base_kelvin"] && !spec[@"density_range"] && m.nx,
-              "Temperature values require density and accept strength only");
+              "Temperature values require density and cannot use uniform or density temperature controls");
         heat.values.reserve(s.density.size());
         for (id k in array(spec[@"values"],s.density.size()))
             heat.values.push_back(scalar(k)==0 ? 0 : kelvin(k));
@@ -342,6 +355,9 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
         Key key{};
         key.time=t;
         key.cells.resize(n);
+        if (row[@"radiance"]) bakedRadiance=true;
+        check(!row[@"radiance"] || field.temperature.ramp.empty(),
+              "Baked key radiance cannot be recoloured from averaged temperatures");
         check(!row[@"radiance"] || row[@"temperatures"],"Key radiance requires temperatures");
         check(!row[@"temperatures"] || follow,"Key temperatures require follow");
         check(!row[@"vectors"] || moving,"Key vectors require velocity");
@@ -378,7 +394,7 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
             key.cells[dest]=rho*weight;
             if (follow) {
                 key.temperatures[dest]=heat.values[i];
-                key.radiance[dest]=heat.radiance.empty()?blackbodyRGB(heat.values[i]):heat.radiance[i];
+                key.radiance[dest]=heat.radiance.empty()?field.temperature.unitSource(heat.values[i]):heat.radiance[i];
             }
         }
         keys.push_back(std::move(key));
@@ -417,6 +433,8 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
     struct Mixture { simd_double3 light={}; double hot=0,kelvin=0; };
     std::vector<Mixture> mixed(follow?s.density.size():0);
     if (follow) {
+        // The whole edit is locked if any source key has already mixed RGB.
+        s.temperature.baked |= bakedRadiance;
         s.temperature.values.resize(s.density.size());
         s.temperature.radiance.resize(s.density.size());
     }

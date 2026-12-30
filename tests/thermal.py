@@ -14,6 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 RGB = {0:[0,0,0],1200:[1.825832624e-5,1.048776539e-6,0],
        1800:[.0107784085,.002239764202,0],2200:[.1100335419,.03348546475,.003070959821],
        3000:[1.769931078,.8447036743,.2706384659],4000:[11.829772,7.724354267,4.467036247]}
+# Intentionally non-Planckian. Exact knots, interpolation, clamped
+# endpoints and the unlit zero sentinel are tested independently.
+RAMP = [dict(kelvin=1200,rgb=[1,.25,0]),dict(kelvin=2400,rgb=[0,1,0]),
+        dict(kelvin=3600,rgb=[0,.125,2])]
+COLOURS = {0:[0,0,0],1000:[1,.25,0],1200:[1,.25,0],1800:[.5,.625,0],
+           2400:[0,1,0],3000:[0,.5625,1],3600:[0,.125,2],12000:[0,.125,2]}
 SKY = [.11,.16,.31]
 ABSORB = [0,.4,1.2]
 SOURCE = [.02,.04,.08]
@@ -27,6 +33,50 @@ def slab(layers,strength,colours=RGB):
             integral = -math.expm1(-mu*column)/mu if mu else column
             out[c] = out[c]*math.exp(-mu*column)+(SOURCE[c]+strength*colours[k][c])*integral
     return out
+
+
+def thin_source(backend,doc,film,compare):
+    # Keep the light emitted per metre constant while the hot layer thins.
+    # This gives a reference for an independent source in front of or behind
+    # absorbing smoke. Only the positive-density cases can realise it today.
+    power=[.5,1,.25]
+    def reference(rho,front,lit=True):
+        result=[]
+        for sky,mu,j in zip(SKY,ABSORB,power):
+            tau=mu*rho*.5
+            through=math.exp(-.5*mu)
+            source=j*.5*(-math.expm1(-tau)/tau if tau else 1) if lit else 0
+            result.append(sky*through*math.exp(-tau)+source*(1 if front else through))
+        return result
+
+    original=doc["medium"]
+    errors=[]
+    for front in (False,True):
+        vacuum=reference(0,front)
+        offsets=[]
+        for exponent in (0,8,16,None):
+            gain=2**(16 if exponent is None else exponent)
+            rho=0 if exponent is None else 1/gain
+            def cells(hot,cold):
+                return ([cold]*4+[hot]*4) if front else ([hot]*4+[cold]*4)
+            ramp=[dict(kelvin=1200,rgb=[0]*3),dict(kelvin=3000,rgb=[gain*j for j in power])]
+            grid=dict(profile="custom",resolution=[1,1,8],values=cells(rho,1),storage="dense")
+            doc["medium"]=dict(original,density=grid,emission=[0]*3,
+                               temperature=dict(values=cells(3000,0),colour_ramp=ramp,strength=1))
+            name=f"thin-{front}-{exponent}"
+            data,_=film(backend,name)
+            errors.append(compare(data,reference(rho,front,lit=rho>0)))
+            grid["storage"]="sparse"
+            assert data==film(backend,name+"-packed")[0]
+            if rho:
+                offsets.append(max(abs(x-y) for x,y in zip(array("f",data)[:3],vacuum)))
+            else:
+                # A finite ramp cannot generate light in an empty tile.
+                assert vacuum[0]-array("f",data)[0]>.24
+        assert offsets[0]>offsets[1]>offsets[2] and offsets[2]<3e-6,offsets
+        print("Thin hot layer",backend,"front" if front else "back","vacuum offsets",offsets)
+    doc["medium"]=original
+    print("Thin source",backend,"maximum absolute error",max(errors))
 
 
 def test(work,command):
@@ -67,6 +117,13 @@ def test(work,command):
                 dict(values=[1500]*8,kelvin=2100),dict(values=[0]*8,base_kelvin=2000)]:
         medium["temperature"]=bad
         command("validate",save(),fail=True)
+    for bad in [None,{},RAMP[:1],RAMP[::-1],RAMP+RAMP[-1:],
+                [dict(kelvin=1200+i,rgb=[1]*3) for i in range(17)],
+                [RAMP[0],dict(kelvin=1200.000001,rgb=[1]*3)],
+                [RAMP[0],dict(kelvin=1300,rgb=[1,2,3],invalid=1)],
+                [RAMP[0],dict(kelvin=1300)]]:
+        medium["temperature"]=dict(colour_ramp=bad,strength=0)
+        command("validate",save(),fail=True)
     del medium["density"]
     for bad in (dict(values=[1800]),dict(base_kelvin=1200)):
         medium["temperature"]=bad
@@ -88,6 +145,14 @@ def test(work,command):
         assert stats["temperature"]["extra_bytes"]==0 and stats["temperature"]["mode"]=="uniform"
         y=sum(w*v for w,v in zip([.21263901,.71516868,.07219232],stats["temperature"]["source_rgb"]))
         assert abs(y-1)<2e-7
+        assert stats["temperature"]["response"]=="blackbody" and stats["temperature"]["stops"]==0
+        medium["temperature"].update(colour_ramp=RAMP,strength=.5)
+        custom,stats=film(backend,"ramp-uniform")
+        errors.append(compare(custom,slab([(1,3000)],.5,COLOURS)))
+        assert stats["temperature"]["source_rgb"]==[0,.28125,.5]
+        assert stats["temperature"]["response"]=="ramp" and stats["temperature"]["stops"]==3
+        medium["temperature"]["strength"]=0
+        assert film(backend,"ramp-off")[0]==original
         grid.update(resolution=[1,1,8],values=[1]*8,storage="dense")
         medium["density"]=grid
         k=[4000,2200,1800,0,1200,0,1800,3000]
@@ -103,10 +168,17 @@ def test(work,command):
                 assert a!=other
             other=a
             k.reverse()
+        medium["temperature"]=dict(values=list(COLOURS),strength=.5,colour_ramp=RAMP)
+        tint,_=film(backend,"ramp-cells")
+        errors.append(compare(tint,slab([(1/8,k) for k in COLOURS],.5,COLOURS)))
+        grid["storage"]="dense"
+        assert tint==film(backend,"ramp-dense")[0]
+        grid["storage"]="sparse"
         grid["values"]=[0]*8
         empty,stats=film(backend,"empty")
         errors.append(compare(empty,SKY))
         assert stats["temperature"]["max_kelvin"]==stats["temperature"]["extra_bytes"]==0
+        thin_source(backend,doc,film,compare)
         # A 90 degree turn moves local X along world Y. At frame 2 the
         # camera sees no heat, but the two earlier shutter poses do.
         eye[1]=-.5
@@ -127,6 +199,10 @@ def test(work,command):
         errors.append(compare(moving,expected))
         clip["tracks"]=[dict(path="/camera/eye",keys=[dict(time=0,value=eye)])]
         assert moving==film(backend,"camera",t=2)[0]
+        medium["temperature"]["colour_ramp"]=RAMP
+        painted,_=film(backend,"ramp-shutter",t=2)
+        sources=[slab([(rho,k)],1,COLOURS) for rho,k in [(.75,3000),(.25,1800),(0,0),(0,0)]]
+        errors.append(compare(painted,[sum(channel)/4 for channel in zip(*sources)]))
         # Unlike the ramp, a fixed map stays at local cell 1 as the key travels.
         medium["temperature"]=dict(values=[0,2200,4000,0],strength=1)
         moving,stats=film(backend,"fixed-map",t=2)
@@ -147,7 +223,7 @@ def test(work,command):
                               density=dict(temperature_transport="follow",keys=[dict(time=0),hot],
                                            velocity=dict(vector=[2,0,0])))
         mixed=[.25,.15625,1.5]
-        data,_=film(backend,"two-colours",t=1)
+        data,baked_stats=film(backend,"two-colours",t=1)
         error=compare(data,slab([(2,3000)],.5,{3000:mixed}))
         errors.append(error)
         baked.write_text(command("evaluate",save(),"--time","1"))
@@ -158,6 +234,25 @@ def test(work,command):
         assert data==film(backend,"two-colours-baked",source=baked)
         medium["density"]["storage"]="sparse"
         assert data==film(backend,"two-colours-packed",t=1)[0]
+        # The two stops reproduce the prior explicit per-key radiance.
+        # Reconstructing from the transported 3000 K would give a different colour.
+        heat=medium["temperature"]
+        assert baked_stats["temperature"]["response"]=="baked"
+        heat["colour_ramp"]=RAMP
+        command("validate",save(),fail=True)
+        del heat["radiance"]
+        command("validate",save(),fail=True)
+        del heat["colour_ramp"]
+        _,partial=film(backend,"key-radiance",t=0)
+        assert partial["temperature"]["response"]=="baked"
+        heat["colour_ramp"]=RAMP
+        del hot["radiance"]
+        mapped,stats=film(backend,"mapped-follow",t=1)
+        assert mapped==data and stats["temperature"]["response"]=="ramp"
+        assert stats["temperature"]["source_rgb"]==[v*.5 for v in mixed]
+        baked.write_text(command("evaluate",save(),"--time","1"))
+        assert "colour_ramp" not in json.loads(baked.read_bytes())["medium"]["temperature"]
+        assert mapped==film(backend,"mapped-follow-baked",source=baked)
         medium["density"]=grid
         print("Two-source thermal mix",backend,"maximum absolute error",error)
         print("Thermal slab",backend,"maximum absolute error",max(errors))
@@ -182,7 +277,10 @@ def agent(work,path,command,film):
             schema=c.call("describe",section="snapshot")["snapshot"]
             assert schema==json.loads(command("schema"))["snapshot"]
             fields=schema["properties"]["medium"]["properties"]["temperature"]["properties"]
-            assert set(fields)=={"strength","kelvin","base_kelvin","density_range","values","radiance"}
+            assert set(fields)=={"strength","kelvin","base_kelvin","density_range","values","radiance","colour_ramp"}
+            ramp=fields["colour_ramp"]
+            assert (ramp["minItems"],ramp["maxItems"])==(2,16)
+            assert set(ramp["x-mote-presets"])=={"Copper","Lagoon","Iris"}
             def inspect(r):
                 return call("inspect",revision=r,path=key,view="resolved")["value"]
             assert inspect(0)==dict(kelvin=2200,strength=.25)
@@ -218,6 +316,34 @@ def agent(work,path,command,film):
                     assert data==film(backend,f"agent-{revision}",source=snapshot)
                     films.add(data)
                 assert len(films)==5
+            for stop in (dict(kelvin=999,rgb=[0]*3),dict(kelvin=13000,rgb=[1]*3),
+                         dict(kelvin=4000,rgb=[1]*4),dict(kelvin=True,rgb=[1]*3),
+                         *(dict(kelvin=4000,rgb=[1,x,1]) for x in (-.1,1000001,True,"2"))):
+                call("edit",revision=4,changes=change(dict(colour_ramp=[RAMP[0],stop])),error=True)
+            added=call("edit",revision=3,changes=[dict(op="add",path=key+"/colour_ramp",value=RAMP)])["revision"]
+            assert inspect(added)["colour_ramp"]==RAMP
+            def point(value):
+                return [dict(op="replace",path=key+"/colour_ramp/1/rgb/1",value=value)]
+            call("edit",revision=added,changes=point(-1),error=True)
+            changed=call("edit",revision=added,changes=point(3))["revision"]
+            assert inspect(changed)["colour_ramp"][1]["rgb"]==[0,3,0]
+            assert inspect(added)["colour_ramp"]==RAMP
+            reset=call("edit",revision=changed,changes=[dict(op="remove",path=key+"/colour_ramp")])["revision"]
+            dark=call("edit",revision=added,changes=change(dict(colour_ramp=[
+                dict(stop,rgb=[0]*3) for stop in RAMP])))["revision"]
+            assert key in call("validate",revision=dark)["inactive"]
+            for backend in ("cpu","metal"):
+                films=[]
+                for revision in (3,added,changed,added,reset):
+                    job=call("render",revision=revision,backend=backend,spp=8,seed=42,format="raw",aovs="none")["job"]
+                    info=c.wait(job)["medium_stats"]["temperature"]
+                    assert info["response"]==("ramp" if revision in (added,changed) else "blackbody")
+                    snapshot.write_bytes(c.snapshot("thermal",revision))
+                    data=c.read(job,"rgba")
+                    assert data==film(backend,f"ramp-{len(films)}",source=snapshot)
+                    films.append(data)
+                assert len(set(films))==3 and films[1]==films[3] and films[0]==films[4]
+            print("Fire colour stops, nested edits, follow, shutter, CLI and MCP replay PASS")
         finally:
             proc.stdin.close()
             assert proc.wait(timeout=10)==0

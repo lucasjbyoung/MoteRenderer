@@ -60,5 +60,8 @@ generate("Particles",particles)
 generate("Plume",fixture("plume"))
 generate("Tresses",fixture("tresses"))
 generate("Atmosphere",fixture("atmosphere"))
+ember=fixture("ember")
+ember.update(width=576,height=576)
+generate("Ember",ember)
 for name in ("Tidepool","Stillwater","Solstice"):
     generate(name,json.loads(Path(f"fixtures/{name.lower()}.mote").read_text()))

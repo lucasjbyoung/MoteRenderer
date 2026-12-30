@@ -441,3 +441,56 @@ extension AppChecks {
         print("Gallery guide controls PASS")
     }
 }
+
+extension AppChecks {
+    func checkFireColours() async throws {
+        trackPresentation()
+        model.live=false
+        model.open(Workspace.example("Ember"))
+        let original=try await finished("Ember")
+        try require(model.fireStops.isEmpty && !model.bakedFire,"Expected blackbody on launch")
+        model.select(.fog)
+        try await save("ember",.rgba)
+        guard let lagoon=FireStop.presets["Lagoon"],let (i,knot)=FireStop.insertion(lagoon) else {
+            throw AppError("Missing fire colour presets")
+        }
+        lastSample=0
+        model.setFireStops(lagoon)
+        model.render()
+        let tinted=try await finished("Lagoon")
+        try await wait("Lagoon drawable") { lastSample == tinted.samples && lastPass == 0 }
+        try require(tinted.rgba != original.rgba && tinted.geometry == original.geometry &&
+                    FireStop.name(model.fireStops) == "Lagoon","Fire colour or geometry")
+        try await mark("FireColour")
+        try await save("lagoon",.rgba)
+        try await save("lagoon",.mote)
+        var custom=lagoon
+        custom.insert(knot,at:i)
+        custom[i].rgb=[4,0,0.04]
+        model.setFireStops(custom)
+        model.render()
+        let edited=try await finished("Edited fire")
+        try require(edited.rgba != tinted.rgba && FireStop.name(model.fireStops) == "Custom","Edit stop")
+        model.undo()
+        try require(model.fireStops == lagoon,"Undo fire edit")
+        model.undo(true)
+        try require(model.fireStops == custom,"Redo fire edit")
+        custom.remove(at:i)
+        model.setFireStops(custom)
+        model.render()
+        let restored=try await finished("Removed stop")
+        try require(restored.rgba == tinted.rgba,"Delete stop replay")
+        model.setFireStops([])
+        model.render()
+        let reset=try await finished("Restore blackbody")
+        try require(reset.rgba == original.rgba,"Blackbody replay")
+        model.open(folder.appendingPathComponent("lagoon.mote"))
+        _ = try await finished("Reopened Lagoon")
+        try require(FireStop.name(model.fireStops) == "Lagoon","Reopen saved ramp")
+        model.edit(scene:false) { $0.options["spp"]=256 }
+        model.render()
+        let replay=try await finished("Reopened at 256 spp")
+        try require(replay.rgba == tinted.rgba && replay.geometry == tinted.geometry,"Saved ramp changed film")
+        print("Fire colour, stop insertion, undo, redo, removal, blackbody and reopen PASS")
+    }
+}

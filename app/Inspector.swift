@@ -474,7 +474,8 @@ struct Inspector: View {
     private func heatPanel(_ heat:Record) -> some View {
         let ramp=heat["base_kelvin"] != nil
         let limits=heat["density_range"] as? [Double] ?? [0,1]
-        return InspectorGroup(title:"Thermal emission",icon:"flame",topic:"thermal") {
+        return InspectorGroup(title:"Thermal emission",icon:"flame",topic:model.fireStops.isEmpty ? "thermal" : "fire-colour") {
+            FireColours(model:model)
             if let grid=heat["values"] as? [Any] {
                 Text("\(grid.count.formatted()) temperatures · K")
                     .font(Theme.label).foregroundStyle(Theme.subtle)
@@ -511,7 +512,7 @@ struct Inspector: View {
                 }
             }
             thermalNumber(heat,"strength","Strength",0.25,0...256)
-                .help("Luminance per metre at 3000 K and unit density. Set zero to keep only manual RGB emission.")
+                .help("Scales thermal emission. Set zero to keep only manual RGB emission.")
             HStack {
                 if let stats=model.mediumStats?["temperature"] as? Record,
                    let low=stats["min_kelvin"] as? Double, let high=stats["max_kelvin"] as? Double,
@@ -526,7 +527,7 @@ struct Inspector: View {
                 Button("Remove") { model.setFogHeat(nil) }.controlSize(.small)
                     .accessibilityLabel("Remove thermal emission")
             }.font(Theme.label).help("Occupied temperature range and hottest source hue. Remove keeps the fog and RGB emission.")
-            Text("Higher temperatures change both colour and brightness. Lower Strength to preserve highlights.")
+            Text(model.bakedFire ? "Strength scales baked light without changing smoke density." : model.fireStops.isEmpty ? "Higher temperatures change both colour and brightness. Lower Strength to preserve highlights." : "Stops use linear RGB. Keep temperatures in ascending order. Choose Blackbody to restore physical colour.")
                 .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
         }.disabled(model.checkingFog)
     }

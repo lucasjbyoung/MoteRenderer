@@ -719,7 +719,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         return result
     }
 
-    func exercise() async throws {
+    func trackPresentation() {
         let opened = Date()
         model.presented = { [weak self] n,channel in
             guard let self else { return }
@@ -727,6 +727,10 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             self.lastPass = channel
             if self.firstPresentation == nil { self.firstPresentation = Date().timeIntervalSince(opened) }
         }
+    }
+
+    func exercise() async throws {
+        trackPresentation()
         let galleryCheck = CommandLine.arguments.contains("--gallery")
         for name in (galleryCheck ? Workspace.gallery : [Workspace.opening]) {
             if name != Workspace.opening {
@@ -1890,6 +1894,13 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                 }
                 try await checkPrint()
                 if CommandLine.arguments.contains("--usd-export") { try await packagedPrint() }
+                print("Mote app PASS")
+                fflush(stdout)
+                NSApp.terminate(nil)
+                return
+            }
+            if CommandLine.arguments.contains("--fire") {
+                try await checkFireColours()
                 print("Mote app PASS")
                 fflush(stdout)
                 NSApp.terminate(nil)

@@ -134,10 +134,49 @@ def measure(folder,before):
                       [round(median(column),3) for column in zip(*rows)])
 
 
+def fire(folder,before):
+    """Time the same Ember field with each shared colour response."""
+    from runpy import run_path
+    schema=json.loads(subprocess.check_output([ROOT/"build/mote-render","schema"]))
+    field=schema["snapshot"]["properties"]["medium"]["properties"]["temperature"]
+    presets=field["properties"]["colour_ramp"]["x-mote-presets"]
+    doc=run_path(str(ROOT/"fixtures/ember.py"))["study"]()
+    source=folder/"colour.mote"
+    heat=doc["medium"]["temperature"]
+    for device in ("cpu","metal"):
+        times={name:[] for name in ["Blackbody",*sorted(presets)]}
+        films={}
+        for sweep in range(4):
+            for name in (reversed(times) if sweep%2 else times):
+                heat.pop("colour_ramp",None)
+                if name in presets:
+                    heat["colour_ramp"]=presets[name]
+                source.write_text(json.dumps(doc,separators=(",",":")))
+                tag=f"{device}-{name}-{sweep}"
+                args=(folder,source,tag,128,128,32)
+                film,gpu=draw(*args,backend=device,quiet=True)
+                assert film==films.setdefault(name,film)
+                info=json.loads((folder/tag/"result.json").read_bytes())
+                temperature=info["medium_stats"]["temperature"]
+                assert temperature["response"]==("ramp" if name in presets else "blackbody")
+                assert temperature["extra_bytes"]==3*64**3*4
+                if sweep:
+                    times[name].append((info["render_ms"],gpu or 0))
+                elif before and name=="Blackbody":
+                    old,_=draw(folder,source,tag+"-old",128,128,32,device,before,quiet=True)
+                    assert old==film
+        assert len({v[0] for v in films.values()})==len(times)
+        assert len({v[1] for v in films.values()})==1
+        for name,values in times.items():
+            print(device,name,"median render and GPU ms",*[round(median(x),3) for x in zip(*values)])
+        print(device,"Ember raw repeats, distinct colours and fixed geometry PASS")
+
+
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--before",type=Path)
     parser.add_argument("--cie",type=Path,help="Original CIE 1931 2 degree CSV, optional")
+    parser.add_argument("--fire-only",action="store_true")
     parser.add_argument("--observer-only",action="store_true")
     args=parser.parse_args()
     if args.observer_only and not args.cie:
@@ -146,5 +185,7 @@ if __name__=="__main__":
         if args.cie:
             observer(Path(folder),args.cie)
         if not args.observer_only:
+            fire(Path(folder),args.before)
+        if not args.observer_only and not args.fire_only:
             measure(Path(folder),args.before)
             reflection(Path(folder))

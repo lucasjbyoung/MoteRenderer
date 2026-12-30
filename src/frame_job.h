@@ -91,7 +91,8 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
                     }
                 uint slots=layout.sparse?layout.active*64:layout.cells;
                 stats[@"temperature"]=@{@"mode":heat.base?@"density":heat.values.empty()?@"uniform":@"grid",
-                    @"strength":@(heat.strength),@"min_kelvin":@(hi?lo:0.f),@"max_kelvin":@(hi),
+                    @"response":heat.baked?@"baked":heat.ramp.empty()?@"blackbody":@"ramp",
+                    @"stops":@(heat.ramp.size()),@"strength":@(heat.strength),@"min_kelvin":@(hi?lo:0.f),@"max_kelvin":@(hi),
                     @"source_rgb":rgb(heat.radiance.empty() || !hi?heat.source(hi):heat.radiance[hottest]*heat.strength),@"reference_kelvin":@3000,
                     @"extra_bytes":@(fog.hotCells?slots*3*sizeof(float):0)};
             }

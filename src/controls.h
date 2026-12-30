@@ -112,10 +112,29 @@ inline NSDictionary *controls() {
                         @"items":@{@"type":@"number",@"minimum":@0,@"maximum":@16},
                         @"description":@"Custom only. One multiplier per cell from the lower corner, X fastest, then Y, then Z."}});
         NSDictionary *thermal=record(@"",@{
+            @"colour_ramp":@{@"type":@"array",@"minItems":@2,@"maxItems":@16,
+                @"x-mote-presets":@{
+                    @"Lagoon":@[@{@"kelvin":@1200,@"rgb":@[@0,@0,@0]},
+                                 @{@"kelvin":@2000,@"rgb":@[@0.002,@0.012,@0.085]},
+                                 @{@"kelvin":@2600,@"rgb":@[@0.003,@0.49,@0.63]},
+                                 @{@"kelvin":@3400,@"rgb":@[@1.7,@3.6,@2.9]}],
+                    @"Copper":@[@{@"kelvin":@1200,@"rgb":@[@0,@0,@0]},
+                                 @{@"kelvin":@1950,@"rgb":@[@0.09,@0.002,@0.004]},
+                                 @{@"kelvin":@2600,@"rgb":@[@0.91,@0.095,@0.011]},
+                                 @{@"kelvin":@3400,@"rgb":@[@4.4,@2.15,@0.52]}],
+                    @"Iris":@[@{@"kelvin":@1200,@"rgb":@[@0,@0,@0]},
+                               @{@"kelvin":@1900,@"rgb":@[@0.035,@0.002,@0.12]},
+                               @{@"kelvin":@2600,@"rgb":@[@0.35,@0.033,@0.81]},
+                               @{@"kelvin":@3400,@"rgb":@[@4.1,@1.5,@0.85]}]},
+                @"items":record(@"kelvin rgb",@{
+                    @"kelvin":@{@"type":@"number",@"minimum":@1000,@"maximum":@12000},
+                    @"rgb":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
+                        @"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1000000}}}),
+                @"description":@"Optional strictly increasing Kelvin stops with linear Rec.709 RGB per metre at unit density and strength. Replaces blackbody. Interpolate before mixing, clamp outside, zero K stays dark. Incompatible with baked radiance in the base field or keys."},
             @"kelvin":@{@"type":@"number",@"minimum":@1000,@"maximum":@12000,@"default":@2200,
                 @"description":@"Uniform temperature or high-density endpoint in K. Omit with values."},
             @"strength":@{@"type":@"number",@"minimum":@0,@"maximum":@256,@"default":@0.25,
-                @"description":@"Relative luminance per metre at 3000 K and unit density. Zero disables thermal emission."},
+                @"description":@"Blackbody luminance per metre at 3000 K and unit density, or multiplier for a colour ramp or baked RGB. Zero disables thermal emission."},
             @"base_kelvin":@{@"type":@"number",@"minimum":@1000,@"maximum":@12000,
                 @"description":@"Enable linear temperature mapping from this low-density endpoint to kelvin. Requires a grid."},
             @"density_range":@{@"type":@"array",@"minItems":@2,@"maxItems":@2,
@@ -466,7 +485,7 @@ inline NSDictionary *controls() {
             @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
-            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Temperature reports mode, strength, active kelvin range, hottest source RGB and extra render bytes. Supported glass displaces the fog.",
+            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Temperature reports mode, response (blackbody, ramp or baked), stop count, strength, active kelvin range, hottest source RGB and extra render bytes. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",

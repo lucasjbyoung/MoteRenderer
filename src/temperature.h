@@ -56,6 +56,23 @@ inline float3 blackbodyRGB(float kelvin) {
 struct FogTemperature {
     float kelvin=0,strength=0,base=0,low=0,high=1;
     float3 manual={};
+    struct Stop { float kelvin; float3 rgb; };
+    std::vector<Stop> ramp;
+    bool baked=false;
+    // Map before resampling. A cold cell contributes no light even when
+    // the first stop is bright. Payloads on Metal remain linear RGB.
+    float3 unitSource(float k) const {
+        if (ramp.empty()) return blackbodyRGB(k);
+        if (k==0) return vec(0);
+        if (k<=ramp.front().kelvin) return ramp.front().rgb;
+        if (k>=ramp.back().kelvin) return ramp.back().rgb;
+        auto upper=std::lower_bound(ramp.begin(),ramp.end(),k,
+            [](const Stop &stop,float key) { return stop.kelvin<key; });
+        const auto &a=*(upper-1),&b=*upper;
+        if (k==b.kelvin) return b.rgb;
+        float t=(k-a.kelvin)/(b.kelvin-a.kelvin);
+        return (1-t)*a.rgb+t*b.rgb;
+    }
     std::vector<float> values;
     std::vector<float3> radiance;
     float3 cellSource(size_t i,float rho) const {
@@ -66,6 +83,6 @@ struct FogTemperature {
         if (!base) return kelvin;
         return base+(kelvin-base)*std::clamp((rho-low)/(high-low),0.f,1.f);
     }
-    float3 source(float k) const { return strength>0?blackbodyRGB(k)*strength:vec(0); }
+    float3 source(float k) const { return strength>0?unitSource(k)*strength:vec(0); }
 };
 }

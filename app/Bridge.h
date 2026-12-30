@@ -85,6 +85,7 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
                       samples:(NSUInteger)samples error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)options;
 + (NSDictionary<NSString *,NSDictionary *> *)hairFields;
++ (NSDictionary<NSString *,NSArray *> *)fireColours;
 + (NSDictionary<NSString *,id> *)presetRegistry;
 + (nullable NSDictionary<NSString *,id> *)validatedWorkflow:(NSData *)data error:(NSError **)error;
 + (nullable NSDictionary<NSString *,id> *)validatedPreset:(NSDictionary<NSString *,id> *)document error:(NSError **)error;

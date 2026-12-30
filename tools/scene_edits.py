@@ -123,6 +123,9 @@ def inactive(doc, settings):
         if glowing and not heat.get("strength", .25):
             notes["/medium/temperature"] = "Thermal strength is zero."
             glowing = False
+        elif glowing and "colour_ramp" in heat and not any(any(stop["rgb"]) for stop in heat["colour_ramp"]):
+            notes["/medium/temperature"] = "All fire colour stops are black."
+            glowing = False
         elif (glowing and "values" in heat and not any(heat["values"]) and not heat.get("radiance")
               and doc.get("animation",{}).get("density",{}).get("temperature_transport")!="follow"):
             notes["/medium/temperature"] = "All cell temperatures are zero."

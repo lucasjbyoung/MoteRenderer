@@ -3867,3 +3867,56 @@ The first full window run selected Glaze from the development CLI and the portab
 Before introducing a colour editor, checked the existing explicit RGB field with `python3 tests/interfaces.py --thermal` in both build trees. Two keys at frames 0 and 2, 2 fps, move along local X at 2 m/s in a rotated box. At frame 1 the two cells coincide. The temperature readout is 3,000 K. The independent result for the 1:3 density mixture of (1, 0.25, 0) and (0, 0.125, 2) is (0.25, 0.15625, 1.5) before the 0.5 strength factor. Applying a temperature lookup after mixing would change the light.
 
 With 16 × 16 pixels, 8 spp and seed 42, both CPU and Metal were within 8.49e−8 absolute RGB of the analytic absorption and emission integral. The evaluated scene preserved the exact mixture and dense, sparse and baked frames matched byte for byte on each backend. This tests the transport of precomputed colours. The default blackbody response is unchanged.
+
+## Fire colour ramps
+
+30 December 2026 · Preview 54 · Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21, Python 3.13.12. [Controls and MCP](INTERFACES.md#fire-colour-ramps) · [method](DESIGN.md#fire-colour-ramps).
+
+### Transport and replay
+
+Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --thermal` with analytical slabs, 16 × 16, 8 spp, seed 42. For the colour ramp slab the largest absolute RGB error was 1.681e−7 on CPU and Metal. Checked all three knots, values between knots, both clamps, zero temperature, a nonzero cold endpoint and dense and sparse storage. The moving density test used a 90° rotated field, four shutter midpoints and a fixed temperature map for comparison. The [two-source mixture](#mixing-two-fire-colours) reproduced the independently authored RGB fields exactly. Re-evaluating the mean temperature would have changed the image.
+
+The MCP checks cover discovery and default blackbody, built-in palettes, an individual channel edit, immutable earlier revisions, removal, inactive all-black and zero-strength settings, excessive and unordered stops, unknown fields, malformed triples, negative and out-of-range channels, booleans and distinct decimal stops that coincide in FP32. Earlier controls and thresholds are unchanged.
+
+### Ember benchmark
+
+Ran `python3 bench/thermal.py --before DIR/mote-render`. The earlier binary needs its matching pbr directory and adjacent src tree. The new `--fire-only` option isolates this comparison. [Ember](../fixtures/ember.py) at 128 × 128, 32 spp, seed 42, geometry enabled, four rotations through the responses with order reversed on alternate passes. Times are medians of the last three trials, in ms. Other builds and tests ran concurrently. GPU time covers the beauty commands.
+
+| Response | CPU render | Metal render | GPU |
+|---|---:|---:|---:|
+| Blackbody | 4258.74 | 162.82 | 26.68 |
+| Copper | 4295.55 | 163.88 | 26.87 |
+| Iris | 4058.49 | 170.81 | 28.82 |
+| Lagoon | 3993.02 | 173.80 | 27.52 |
+
+Each backend returned four distinct raw films, byte-exact repeats, unchanged geometry and the previous worker's exact blackbody film. Dense 64³ thermal storage stayed at 4 MiB including 3 MiB of RGB, with no per-ray ramp lookup. On the separate Wisps control, 608 occupied tiles used 638,976 bytes including the directory. The sparse output matched dense. The existing constant 3000 K vs manual source reflection test gave linear relative L2 of 8.30e−8 CPU and 1.80e−7 Metal.
+
+Inspected the three 960 × 960 Metal renders at 1,024 spp and seed 42. Copper, Lagoon and Iris took 28.04, 28.15 and 24.63 seconds under load. Geometry buffers matched. Verified all 921,600 geometry and RGB half EXR pixels per frame. Maximum half conversion error across the three was 0.0078125, at HDR values up to 17.2188. The fixed 64³ field can show steps in the wisps. Higher sampling reduces noise but cannot recover finer volume detail.
+
+### Light in a thinning layer
+
+The additional `--thermal` control puts a half-metre hot layer in front of or behind half a metre of cold smoke. The 1 × 1 × 8 grid uses two tiles, so the last case also checks a skipped tile. Absorption coefficients at unit density are [0, 0.4, 1.2] per metre. The hot layer has density 1, 1/256 or 1/65536. Scaling its 3000 K colour stop by the reciprocal density keeps the emitted RGB per metre at [0.5, 1, 0.25]. The cold layer absorbs light from behind. It leaves a light in front unchanged.
+
+The independent integral uses geometric length and attenuates the incident sky through both layers. Dense and sparse images agreed byte for byte on both backends. Maximum absolute error against each finite-density reference was 3.013e−7. The largest difference from the zero-extinction limit fell from 0.107764 to 0.000545 and then 0.00000210. With density set exactly to zero and the brightest stop retained, the hot tile went dark as expected for Preview 54. A density-independent emitter must instead retain the quarter-unit red contribution. This is a [reference for the next milestone](DESIGN.md#next-volume-transport-check).
+
+### Preview 54 integration checks
+
+Built the development app with upstream USD, OpenEXR and the material SDKs. Built the portable arm64 app with a macOS 15.0 deployment target and without OpenEXR or the layered SDK. Both include Finder, Alembic and OpenVDB. The baseline suite ran with `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 -o check-guide HAVE_EXR=no test` while capturing the guide. The development tree ran `make WITH_ALEMBIC=1 WITH_VDB=1 WITH_FINDER=1 app-usd check-release-guide` with the finished edition. Both copies of the PDF matched the source.
+
+Ran `make test-openvdb` and the thermal checks in both builds. Deleted the Ash and Wake caches after registering them in MCP. At frame 25 the collision mixed to [0.4, 0, 0.8] in the centre cell. Evaluating the ramp at its mean temperature of 2500 K would instead give [0, 4, 0]. The scene validator also rejected a ramp over baked Beacon values. An explicit RGB key later in a shot also disables remapping on earlier frames. The dense and sparse last-cell probes in `python3 bench/density_capacity.py` agreed with the reference within 4.85e−8 and the original paged MCP revision replayed exactly.
+
+The [Ember window check](MAC.md#fire-colour-check) covered creation, a channel edit, removal, undo, redo, Blackbody reset and scene reopening. A saved decimal could differ by one double-precision step when Foundation reopened it. The preset label now compares values at the same precision as the renderer. Authoring values stay intact. In the development app the original and Lagoon took 2.69 and 2.42 s at 576 × 576 and 256 spp. The reopened Lagoon at matching quality took 2.64 s and reproduced the original colour and geometry. Blackbody and Lagoon matched separate CLI and MCP renders in both build trees.
+
+The root `make -j4 test` suite passed, including the sphere and indexed room, OpenPBR, CLI, MCP, both source bundles and guide checks. The 160 × 120 room fog comparison gave relative linear RGB L2 of 4.0e−7. Checked the PNGs and the 19,200 half RGB pixels of the room EXR. Ran the additional thin-layer case separately in both builds, including Metal validation on the development tree. `python3 tests/licensing.py` found the existing five Blender scripts.
+
+Apple accepted the private preview. Stapled and verified the tickets and checked the extracted signatures, Finder extension, Gatekeeper, OpenVDB notices and embedded guide. The local folder matched the extracted copy. Reran the Ember test with the portable tree’s CLI and MCP. The signed app completed Blackbody in 3.65 s, Lagoon in 2.54 s and the reopened Lagoon in 2.53 s at 256 spp. Its first Blackbody preview arrived in 1.30 s. The editable and original raw colours matched the CLI and MCP exactly.
+
+Also registered the extracted Cinder.mote and Beacon.mote together in MCP. Copied the Iris stops from `mote_describe` onto Cinder and checked the paged snapshot against an independent JSON edit. At frame 8.5, 96 × 60, 32 spp and seed 42, the largest absolute change in a linear channel was 8.414. The job through raw readback took 577 ms on CPU and 300 ms on Metal. The edited and original films replayed exactly per backend. The Beacon edit failed as required.
+
+With Blender unavailable the extracted OpenVDB windows passed Nimbus, Cinder and Beacon. Repeated `bench/openvdb.py` and `bench/vdb_motion.py` with and without `--beacon` using the extracted reader. The respective raw CPU/Metal relative L2 values were 0.001367, 7.52e−6 and 0.000495. Each backend repeated exactly. The signed portable USD and USD export suites, workspace, Finder handoff and inspection, Shortcuts, App Shortcuts and 48-frame workflow checks passed. No DCC, spoken Siri, physical Finder selection or macOS 15 runtime qualification in this pass.
+
+The extracted gallery completed the 256 spp Sunbreak fog edits, the 1,024 spp lake, both review pages, queue recovery, 13 image sequence frames and movie checks. Stable Sunbreak, Alpenglow and Drift at 64 spp matched CLI colour and geometry and replayed through MCP. The USD subframe and full-shot export sheet and Finder Print document tests passed. Peak child RSS in the gallery test was 1,004.8 MiB. Automated Finder checks use the registered action and isolated test documents.
+
+The [new chapter](https://moterenderer.com/guide/#fire-colour) is page 20 of 69. Reviewed every page, both contents pages, all chapter links, text bounds and bookmarks. The website has 67 topics, 50 illustrated and 17 reference pages. All 49 site tests passed. Verified live search at 1,400 and 390 pixels wide with keyboard focus, Lagoon ramp search, Enter, image decode and Escape. The www redirects and content checks passed for all 55 guide files.
+
+Ran the complete development window suite with `python3 -u tests/mac_app.py --foreground` on a visible desktop. Preset replay matched the render set, including EXR. Reeds, Free view, hair, glass, animated scenes, local and global fog, import and surface checks passed with 27 app-to-MCP comparisons. The Reeds orbit, undo and redo at 256 spp took 375, 216 and 204 ms. The standalone Ember.mote in the example folder has the original 864 × 864 film. The Studies version uses 576 × 576. Only those dimensions differed. Their 96 × 96, 16 spp, seed 42 raw colour and geometry matched exactly on each backend.

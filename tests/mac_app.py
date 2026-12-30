@@ -111,6 +111,8 @@ def window(work):
         args.append("--gallery")
         if "--launch-model" in sys.argv:
             args.append(work / "Galleria.glb")
+    elif "--fire" in sys.argv:
+        args.append("--fire")
     elif "--region" in sys.argv:
         args.append("--region")
     elif "--launch-model" in sys.argv:
@@ -162,6 +164,15 @@ def window(work):
                 if proc.poll() is None:
                     proc.kill()
     text = "".join(log)
+    if "--fire" in sys.argv:
+        assert "Fire colour, stop insertion, undo, redo, removal, blackbody and reopen PASS" in text
+        assert "Mote app PASS" in text
+        scene=bundle/"Contents/Resources/Examples/Ember.mote"
+        opts=dict(backend="metal",spp=256,seed=42,aovs="geometry")
+        direct(work,"ember",scene,**opts)
+        direct(work,"lagoon",work/"lagoon.mote",**opts)
+        replay(work,[(name,scene,opts) for name in ("ember","lagoon")])
+        return
     if "--workspace" in sys.argv:
         assert "Mote app PASS" in text and "Workspace checks PASS" in text
         print(next(line for line in log if line.startswith("Workspace checks PASS")).strip())
@@ -415,6 +426,13 @@ def replay(work, cases):
                         edits.append(dict(op="add",path="/medium/rotation",value=[12,-25,18]))
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/(name+".mote")).read_bytes())
+                if name == "lagoon":
+                    props=client.call("describe",section="snapshot")["snapshot"]["properties"]
+                    heat=props["medium"]["properties"]["temperature"]["properties"]
+                    ramp=heat["colour_ramp"]["x-mote-presets"]["Lagoon"]
+                    changes=[dict(op="add",path="/medium/temperature/colour_ramp",value=ramp)]
+                    revision=client.call("edit",scene=scene.stem,changes=changes)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"lagoon.mote").read_bytes())
                 if name == "global-fog":
                     edits = [dict(op="remove",path="/medium/"+k) for k in ("center","size")]
                     revision = client.call("edit",scene=scene.stem,revision=0,changes=edits)["revision"]
@@ -475,7 +493,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--gallery","--region","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--vdb","--inspect")):
+        if any(opt in sys.argv for opt in ("--gallery","--region","--fire","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--vdb","--inspect")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

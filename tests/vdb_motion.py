@@ -181,6 +181,24 @@ def test(work, command):
             job=c.call("render",scene="Ash",revision=rev,time=25,width=80,height=48,spp=64,seed=42,
                        backend="metal",format="raw")["job"]
             assert c.wait(job)["state"]=="complete" and c.read(job,"rgba")==film
+            # Each hot source contributes 0.5 units of mass to 1.25 in all.
+            # Sample the ramp before mixing in the cold smoke.
+            stops=[dict(kelvin=2000,rgb=[1,0,0]),dict(kelvin=2500,rgb=[0,4,0]),
+                   dict(kelvin=3000,rgb=[0,0,2])]
+            edits=[dict(op="add",path="/medium/temperature/colour_ramp",value=stops)]
+            new=c.call("edit",scene="Ash",revision=rev,changes=edits)["revision"]
+            coloured=json.loads(c.snapshot("Ash",new))
+            result=bake(coloured,25)["medium"]["temperature"]
+            assert result["values"]==[0,2500,0]
+            assert all(math.isclose(v,w,abs_tol=1e-6) for v,w in zip(result["radiance"][1],[.4,0,.8]))
+            for backend in ("cpu","metal"):
+                expected=render(source,backend+"-colour",backend)
+                job=c.call("render",scene="Ash",revision=new,time=25,width=80,height=48,spp=64,
+                           seed=42,backend=backend,format="raw")["job"]
+                assert c.wait(job)["state"]=="complete" and c.read(job,"rgba")==expected
+                if backend=="metal":
+                    assert expected!=film
+            assert c.snapshot("Ash",rev)==wire
         finally:
             proc.stdin.close()
             proc.wait(timeout=10)

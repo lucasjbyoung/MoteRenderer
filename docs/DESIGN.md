@@ -309,6 +309,25 @@ A constant temperature adds to the manual source before integration. A varying s
 
 Pack varying sources as interleaved FP32 density and thermal RGB in the same buffer on both backends. Tile offsets count words. Metal function constant 12 selects the layout, including layered materials. Medium is 192 bytes and Settings 336 bytes. A uniform temperature or strength zero needs no extra cell storage. Zero also preserves the original sampling path.
 
+### Fire colour ramps
+
+The optional [colour response](INTERFACES.md#fire-colour-ramps) maps kelvin to emitted RGB per metre at unit density before strength. With no stops, keep the original Planck table. With stops, find the surrounding pair and form the linear combination in scene space. Require two distinct FP32 temperatures even when the JSON values differ. Clamp outside the interval, reserve zero for unheated cells and evaluate exact knot values directly. This artistic mapping carries no claim of spectral accuracy.
+
+For uniform heat compute one source. For density remapping evaluate the response at the final density of each shutter sample. For a co-moving temperature grid map each source before translating, splatting and weighting it. Divide accumulated RGB mass by total mass, including cold material. A mean temperature does not determine that sum. Explicit RGB on any key or the base field locks the response across the shot. Static evaluation of a follow track preserves the mixed values as baked radiance. Keep the existing interleaved density and RGB buffer, tile traversal, GPU specialisation and sample dimensions. Colour stops never enter a ray loop.
+
+### Next volume transport check
+
+Preview 54 scales a cell's source by density. The [thin layer test](RESULTS.md#light-in-a-thinning-layer) also computes the limit for an independent RGB source per metre. For a cell of length `d`, relative density `rho`, extinction per unit density `sigma` and source `j`, the independent contribution in each channel should be
+
+```
+tau = sigma * rho * d
+integral = d                                  when tau is zero
+integral = d * (-expm1(-tau) / tau)          otherwise
+light += transmittance_at_entry * j * integral
+```
+
+This uses physical length even when extinction vanishes. Preserve the existing optical column for shadows, free flight and the ordinary manual and thermal terms. Do not divide by density or substitute a minimum density. Keep a sparse tile when it contains either extinction or light. Verify a fully emissive grid with no smoke, an empty gap and an intervening absorber in both directions. Count directory and payload bytes separately. At 64³, an interleaved FP32 density and RGB field costs 4 MiB for dense storage or 16 KiB plus 1 KiB per occupied 4³ tile. These figures exclude snapshots and animation keys. The limit calculation is a test reference. Preview 54 has no independent emitter control.
+
 ### OpenVDB conversion
 
 See [the channel controls](INTERFACES.md#openvdb-sequences).

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 53 | Glass in mist
+30 December 2026 | Preview 54 | Fire colour
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -181,13 +181,24 @@ Use **Drift** for a moving bank of mist. One density key supplies the starting s
 ## Light fog with heat
 <!-- thermal | Lighting | ForestHeat | Sunbreak at frame 25. The denser parts of the moving mist glow more brightly. -->
 
-Use **Thermal emission** for glowing gas. Temperature in kelvin changes both the colour and the amount of light. Strength adjusts brightness independently.
+Use **Thermal emission** for glowing gas. With **Blackbody**, temperature in kelvin changes both colour and brightness. Strength adjusts brightness independently.
 
 1. In **Sunbreak** select **Fog → Density → Drift**. Set **Playhead** to 25. Click **Add heat**. A grid starts in **Density** mode. A uniform box uses one temperature.
 2. Set **Start · K** to **1200** and **End · K** to **2200**. Press Return. **Start density** and **End density** set where the glow changes. Denser mist keeps the end temperature.
 3. Try **Strength** at **0.25**, then **0**. Press **Command-R** to compare. Zero keeps your manual RGB emission. **Remove** clears the heat settings. **Command-Z** restores them.
 
 > Strength refers to 3000 K. The range and swatch show occupied temperatures and the hottest hue. Fixed cell temperatures from a scene stay in place as density moves. Save for Preview 49 or later.
+
+## Design a fire colour ramp
+<!-- fire-colour | Lighting | FireColour | Ember with the Lagoon ramp. The blue flame lights the polished copper bowl. -->
+
+Choose **Blackbody** for a physically based glow or map temperature to your own colours. Smoke density and absorption stay the same.
+
+1. Open **Studies → Ember**. Select **Fog**. Under **Thermal emission**, change **Fire colour** to **Lagoon**, **Iris** or **Copper**. Press **Command-R**.
+2. Click a dot or choose a **Stop**. Enter kelvin and linear **Red**, **Green** and **Blue** values. Values above 1 add light. **+** splits the widest interval. **−** removes the selected stop.
+3. Set **Strength** for brightness. Save a scene copy for Preview 54 or later. Choose **Blackbody** to remove the ramp or **Command-Z** to undo an edit.
+
+> Baked RGB means the source colours have already been mixed. Change Strength or reopen the original temperatures. Ask an agent to try the Iris ramp and compare it with Blackbody at the same seed.
 
 ## Set the camera and render controls
 <!-- inspector | Rendering | reference -->
@@ -522,9 +533,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 53 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 54 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 53**. If missing, enable it in **Customise**. Check for **Preview 53** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 54**. If missing, enable it in **Customise**. Check for **Preview 54** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -536,7 +547,7 @@ Launch Preview 53 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 53 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 54 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -920,7 +931,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 53. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 54. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 
