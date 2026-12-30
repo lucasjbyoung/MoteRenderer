@@ -6,7 +6,7 @@
 #include <libproc.h>
 
 namespace mote::exchange {
-inline NSDictionary *runCacheReader(Model &model,bool (^cancelled)(),NSArray *arguments,bool volume) {
+inline NSDictionary *runCacheReader(Model &model,bool (^cancelled)(),NSArray *arguments,bool volume,NSArray *files=nil) {
     // The only executable is the sibling of the CLI or of the running app.
     NSString *exe=[NSBundle.mainBundle.executablePath.stringByDeletingLastPathComponent
                       stringByAppendingPathComponent:volume?@"mote-vdb":@"mote-abc"];
@@ -27,7 +27,20 @@ inline NSDictionary *runCacheReader(Model &model,bool (^cancelled)(),NSArray *ar
     auto task=[NSTask new];
     task.executableURL=[NSURL fileURLWithPath:exe];
     task.currentDirectoryURL=[NSURL fileURLWithPath:dir];
-    task.arguments=[@[input] arrayByAddingObjectsFromArray:arguments];
+    NSMutableArray *params=[[@[input] arrayByAddingObjectsFromArray:arguments] mutableCopy];
+    check(files.count<=15,"OpenVDB supports at most 16 files");
+    size_t total=model.input.length;
+    for (NSString *path in files) @autoreleasepool {
+        check(!cancelled || !cancelled(),"Cache import cancelled");
+        check([path.pathExtension.lowercaseString isEqual:@"vdb"],"Expected a .vdb frame");
+        NSData *bytes=dataFor(path.fileSystemRepresentation,32*MiB);
+        total+=bytes.length;
+        check(total<=128*MiB,"OpenVDB files exceed 128 MiB in total");
+        NSString *copy=[dir stringByAppendingPathComponent:[NSString stringWithFormat:@"%lu.vdb",params.count]];
+        check([bytes writeToFile:copy atomically:NO],"Cannot stage volume frame");
+        [params addObject:copy];
+    }
+    task.arguments=params;
     task.standardInput=NSFileHandle.fileHandleWithNullDevice;
     task.standardOutput=[NSFileHandle fileHandleForWritingAtPath:out];
     task.standardError=[NSFileHandle fileHandleForWritingAtPath:log];
@@ -59,7 +72,7 @@ inline NSDictionary *runCacheReader(Model &model,bool (^cancelled)(),NSArray *ar
         NSString *reason=[[NSString alloc] initWithData:[file readDataOfLength:512] encoding:NSUTF8StringEncoding];
         throw std::runtime_error(reason.length ? reason.UTF8String : (volume?"Cannot read this OpenVDB file":"Cannot read this Alembic cache"));
     }
-    NSDictionary *data=[NSJSONSerialization JSONObjectWithData:dataFor(out.fileSystemRepresentation,volume?8*MiB:64*MiB)
+    NSDictionary *data=[NSJSONSerialization JSONObjectWithData:dataFor(out.fileSystemRepresentation,volume?48*MiB:64*MiB)
                                                         options:0 error:nullptr];
     check([data isKindOfClass:NSDictionary.class],"Invalid cache response");
     return data;

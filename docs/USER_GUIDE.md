@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 50 | OpenVDB edition
+30 December 2026 | Preview 51 | Animated volumes
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -429,7 +429,18 @@ Bring one float or double grid into **Fog**. Use trusted .vdb files up to 32 MiB
 2. Check **Units** and **Up axis**. **Fit** averages 103 × 58 × 72 cells down to 64 × 58 × 64. **Exact** stops if any axis exceeds 64. Click **Reset** to return to Fit.
 3. Choose **Import Scene**, then **Fog**. Change **Density scale** and press **Command-R**. Use **File → Save Scene As** to keep the result without the VDB file.
 
-> Input spans up to 256 cells per axis. Temperature and velocity grids stay behind. For MCP run make openvdb, register --scene Nimbus.vdb and ask for mote_import_vdb with dry_run true.
+> Input spans up to 256 cells per axis. Use Fields to add temperature and velocity. For MCP run make openvdb, register --scene Nimbus.vdb and ask for mote_import_vdb with dry_run true.
+
+## Animate an OpenVDB sequence
+<!-- vdb-motion | Pipeline | Cinder | Cinder uses a normalized temperature grid and a velocity grid in world units per second. -->
+
+Open **Cinder-01.vdb** and choose **Load Preview**. This example uses five files. Mote keeps the camera and fog box fixed as the smoke moves.
+
+1. In **Fields**, set **Temperature** to **temperature**. Choose **Normalized** for this 0–1 simulation, then set **Strength** to 2. For a Kelvin grid use **Kelvin**. Zero stays dark.
+2. Choose **vel** for **Velocity**. Leave **World / s** for Cinder. Choose **Voxels / s** only if the simulation uses grid coordinates.
+3. In **Timing**, click **Add frames…** and select Cinder-02 through 05 together. Check **File order**. Set **Frame spacing** to 4, choose **Import Scene** and scrub frames 1–17.
+
+> Use up to 16 files with matching transforms. For MCP, register the first file with --scene and repeat --vdb-next for the others. Ask mote_import_vdb for temperature_grid, velocity_grid and frame_step.
 
 ## Open an Alembic cache
 <!-- alembic | Pipeline | Flag | Flag.abc at 0.0625 seconds. The middle field beneath the preview shows Height Y at 2.25 metres. -->
@@ -489,9 +500,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 50 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 51 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 50**. If missing, enable it in **Customise**. Check for **Preview 50** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 51**. If missing, enable it in **Customise**. Check for **Preview 51** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -503,7 +514,7 @@ Launch Preview 50 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 50 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 51 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -887,7 +898,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 50. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 51. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

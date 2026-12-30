@@ -1606,6 +1606,46 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         guard let first = session.converted, let size = session.dimensions else {
             throw AppError(session.error ?? "Missing volume preview")
         }
+        if session.url.lastPathComponent == "Cinder-01.vdb" {
+            session.volumeTab = 1
+            session.channel("temperature_grid","temperature")
+            try await wait("Reject normalized as Kelvin") { !session.busy }
+            try require(session.error != nil,"Expected a Kelvin diagnostic")
+            session.set("temperature_mode","normalized")
+            session.volumeValue("strength",2)
+            session.channel("velocity_grid","vel")
+            session.selectFrames((2...5).map { session.url.deletingLastPathComponent().appendingPathComponent("Cinder-0\($0).vdb") })
+            session.volumeValue("frame_step",4)
+            try await wait("Cinder preview") { !session.busy }
+            guard let result=session.converted, session.error == nil else {
+                throw AppError(session.error ?? "Missing channel preview")
+            }
+            try require(result.image.rgba != first.image.rgba,"Heat missing")
+            print(String(format:"Import time Cinder %.2f ms",result.elapsed*1000))
+            try await settle()
+            try await mark("Cinder")
+            session.volumeTab = 2
+            try await mark("CinderTiming")
+            model.accept(session)
+            let start = try await finished("Cinder start")
+            try require(model.densityKeys.count == 5 && model.fogVelocity != nil && model.fogHeat != nil,"Incomplete track")
+            model.seek(8.5)
+            let middle = try await finished("Cinder middle")
+            model.seek(17)
+            let end = try await finished("Cinder last")
+            try require(middle.rgba != start.rgba && middle.rgba != end.rgba,"Static sequence")
+            model.seek(8.5)
+            let replay = try await finished("Cinder replay")
+            try require(replay.rgba == middle.rgba,"Changed subframe on revisit")
+            model.setFogHeat(nil)
+            try await wait("Remove keyed temperature") { !model.checkingFog }
+            try require(model.fogHeat == nil && model.densityKeys.last?["temperatures"] == nil,"Orphan key heat")
+            model.setFogVelocity(nil)
+            try await wait("Remove keyed velocity") { !model.checkingFog }
+            try require(model.fogVelocity == nil && model.densityKeys.last?["vectors"] == nil,"Orphan key velocity")
+            print("OpenVDB channels, sequence, subframe replay and removal PASS")
+            return
+        }
         try require(first.report["resolution"] as? [Int] == [64,58,64] && first.elapsed > 0,"Nimbus grid")
         print(String(format:"Import time Nimbus %.2f ms",first.elapsed*1000))
         try await settle()

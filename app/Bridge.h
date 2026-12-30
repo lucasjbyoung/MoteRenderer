@@ -77,7 +77,7 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 + (NSDictionary<NSString *,NSDictionary *> *)importOptionsForFile:(NSString *)file NS_SWIFT_NAME(importOptions(file:));
 + (nullable NSDictionary<NSString *,id> *)convertModel:(NSString *)path
                                              settings:(NSDictionary<NSString *,id> *)settings
-                                                links:(NSDictionary<NSNumber *,NSString *> *)links job:(MRJob *)job
+                                                links:(NSDictionary<NSNumber *,NSString *> *)links frames:(NSArray<NSString *> *)frames job:(MRJob *)job
                                                 error:(NSError **)error;
 - (nullable MRImage *)scrub:(MRScrub *)session scene:(NSDictionary<NSString *,id> *)scene
                       frame:(double)frame settings:(NSDictionary<NSString *,id> *)settings error:(NSError **)error;

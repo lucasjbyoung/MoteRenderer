@@ -212,6 +212,10 @@ def window(work):
         direct(work,"mosaic",work/"mosaic.mote",backend="metal",spp=32,seed=42,aovs="geometry")
         return
     if mesh_check=="--vdb":
+        if model.name=="Cinder-01.vdb":
+            assert "OpenVDB channels, sequence, subframe replay and removal PASS" in text
+            print("Cinder OpenVDB PASS")
+            return
         assert "OpenVDB preview, Exact refusal, scale, reset and render PASS" in text
         print("Nimbus OpenVDB PASS")
         return

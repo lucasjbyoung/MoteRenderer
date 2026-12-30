@@ -22,7 +22,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.25.0"
+SERVER_VERSION = "0.26.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -178,7 +178,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                 parameters[key] = dict(type="array", minItems=1, maxItems=128, items=item,
                     description=f"Replace a {role} map by zero-based material index using an operator-selected PNG.")
         specs["mote_import_"+kind] = (
-            ("Read report.grids and select one named scalar grid as density. " if kind=="vdb" else "") +
+            ("Read report.grids and select density, optional temperature and velocity. Timing applies to all operator-selected files in order. " if kind=="vdb" else "") +
             ("For Ogawa use mode=animation and fps to import a shot. Seconds select its playhead. " if kind=="abc" else "") +
             ("For BLEND read report.blender_output for saved animation settings. Only the saved pose is imported. "
              if kind=="scene" else "") +
@@ -443,7 +443,7 @@ class Job:
 
 class Server:
     def __init__(self, folder, sources, max_pixels=1048576, textures=(), environments=(), presets=(), preset_store=None,
-                 blender_scenes=(), max_scene_mib=8, finishing=False, vdb_grid=None):
+                 blender_scenes=(), max_scene_mib=8, finishing=False, vdb_grid=None, vdb_next=()):
         self.folder = folder
         self.schema = json.loads(cli("schema"))
         self.usd_exporter = USD_CLI if USD_CLI.is_file() else PORTABLE_USD
@@ -460,6 +460,9 @@ class Server:
         self.validated_sources = set()
         self.origins = {}
         self.models = {}
+        self.vdb_flags = []
+        if vdb_next and (len(vdb_next)>15 or sum(p.suffix.lower()==".vdb" for p in sources)!=1):
+            raise ValueError("--vdb-next needs one VDB scene and up to 15 more samples")
         self.pngs = {}
         for source in [*sources, *blender_scenes]:
             name = source.stem
@@ -498,6 +501,18 @@ class Server:
                 model = directory / source.name
                 shutil.copyfile(source, model)
                 initial = ("--grid",vdb_grid) if kind=="vdb" and vdb_grid is not None else ()
+                if kind=="vdb" and vdb_next:
+                    total = model.stat().st_size
+                    for i,path in enumerate(vdb_next):
+                        if not path.is_file() or path.suffix.lower()!=".vdb" or path.stat().st_size>source_limit:
+                            raise ValueError("Expected a VDB frame up to 32 MiB")
+                        total += path.stat().st_size
+                        if total>128*1024*1024:
+                            raise ValueError("VDB sequence exceeds 128 MiB")
+                        frozen = folder/f"volume-{i}.vdb"
+                        shutil.copyfile(path,frozen)
+                        self.vdb_flags.extend(["--next",frozen])
+                    initial = (*initial,*self.vdb_flags)
                 converted = read_model(kind, model if kind in ("vdb","abc","ply","stl") else source, "--report", *initial)
                 self.write_conversion(snapshot, converted["snapshot"])
                 report = converted["report"]
@@ -745,6 +760,8 @@ class Server:
                 for slot in ("relink","relink_packed"):
                     for mapping in args.get(slot, []):
                         flags.extend(["--"+slot.replace("_","-"), str(mapping["material"]), self.pngs[mapping["texture"]][1]])
+                if kind=="vdb":
+                    flags.extend(self.vdb_flags)
                 model = read_model(kind, source, "--report", *flags)
                 new = len(self.revisions)+1
                 if not dry and new > self.limits["revisions"]:
@@ -1035,8 +1052,9 @@ if __name__ == "__main__":
     parser.add_argument("--preset-store", type=Path,
                         help="Allow saving, replacing and removing presets in this existing dedicated directory")
     parser.add_argument("--max-pixels", type=int, default=1048576, help="Session film cap, up to native CLI maximum")
+    parser.add_argument("--vdb-next",action="append",type=Path,default=[],help="Freeze another trusted VDB frame. Repeat in sample order with one VDB scene.")
     parser.add_argument("--vdb-grid",help="Named density field for initial VDB snapshots (default density)")
     opts = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mote-mcp-") as folder:
         Server(Path(folder), opts.scene or ([] if opts.blender_scene else [ROOT / "fixtures/studio.mote"]), opts.max_pixels, opts.texture, opts.environment,
-               opts.preset, opts.preset_store, opts.blender_scene, opts.max_scene_mib, opts.enable_finishing, opts.vdb_grid).serve()
+               opts.preset, opts.preset_store, opts.blender_scene, opts.max_scene_mib, opts.enable_finishing, opts.vdb_grid, opts.vdb_next).serve()

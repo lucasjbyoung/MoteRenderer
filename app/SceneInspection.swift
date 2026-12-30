@@ -89,7 +89,7 @@ struct InspectionPreview {
             scene = document
             warnings = []
         } else {
-            let converted = try MREngine.convertModel(file.url.path,settings:[:],links:[:],job:job)
+            let converted = try MREngine.convertModel(file.url.path,settings:[:],links:[:],frames:[],job:job)
             guard let document = converted["snapshot"] as? [String:Any] else {
                 throw InspectionError("The mesh could not be converted.")
             }

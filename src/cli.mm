@@ -66,7 +66,11 @@ mote-render import-stl MESH.stl [--units mm|m|cm|in|ft] [--up-axis z|y]
     Native static meshes with studio lighting. import-scene explicitly uses Blender for PLY and STL.
 mote-render import-vdb VOLUME.vdb [--grid NAME] [--sampling fit|exact] [--units m|cm|mm|in|ft]
     [--up-axis y|z] [--view perspective|front|top] [--report]
-    Import one trusted scalar grid as fog. Default density, fit, metres and Y up. Requires mote-vdb.
+    [--temperature-grid NAME] [--temperature-mode kelvin|normalized] [--kelvin-min K] [--kelvin-max K]
+    [--strength N] [--velocity-grid NAME] [--velocity-units world|index] [--velocity-scale N]
+    [--next FILE.vdb ...] [--start-frame N] [--fps RATE] [--frame-step N] [--interpolation linear|hold]
+    [--duration N]  Repeat --next in sample order. Duration is for a single velocity sample.
+    Import trusted fog caches with mote-vdb. Default density, fit, metres and Y up.
 mote-render import-abc CACHE.abc [--seconds TIME] [--units m|cm|mm|in|ft] [--up-axis y|z]
     [--normals authored|flat] [--view perspective|front|top] [--report]
     [--mode pose|animation] [--fps 24|25|30|48|50|60|24000/1001|30000/1001|60000/1001]
@@ -202,10 +206,16 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         fs::path output;
         NSString *section=[[NSString stringWithUTF8String:action.c_str()] stringByReplacingOccurrencesOfString:@"-" withString:@"_"];
         auto args=[NSMutableDictionary dictionary],links=[NSMutableDictionary dictionary];
+        auto files=[NSMutableArray array];
         for (int i=3;i<argc;++i) {
             std::string option=argv[i];
             if (option=="--report" && importing && !report) { report=true; continue; }
             check(option.rfind("--",0)==0 && option.find('_')==std::string::npos && ++i<argc,usage);
+            if (option=="--next" && action=="import-vdb") {
+                NSString *path=[NSString stringWithUTF8String:argv[i]];
+                check(path.length && files.count<15,"Expected up to 15 additional VDB files");
+                [files addObject:path]; continue;
+            }
             if (option=="--output" && finishing) {
                 check(output.empty() && *argv[i],"Expected one output directory");
                 output=argv[i];
@@ -228,7 +238,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
                 NSString *value=[NSString stringWithUTF8String:argv[i]];
                 check(value!=nil,"Invalid option value");
                 args[key]=value;
-            } else if ([spec[@"type"] isEqual:@"integer"]) args[key]=@(number(argv[i]));
+            } else if ([spec[@"type"] isEqual:@"integer"] && ![key isEqual:@"start_frame"]) args[key]=@(number(argv[i]));
             else {
                 double v;
                 check(exchange::decimal(argv[i],v),"Expected number");
@@ -290,7 +300,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         } else if (importing) {
             auto file=[NSString stringWithUTF8String:argv[2]];
             check(file && [exchange::nameFor(file) isEqual:section],"Model extension does not match import command");
-            auto converted=exchange::convert(file,args,links);
+            auto converted=exchange::convert(file,args,links,nil,files);
             result=report?converted:converted[@"snapshot"];
         } else {
             auto scene=loadSnapshot(argv[2]);

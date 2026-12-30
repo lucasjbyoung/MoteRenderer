@@ -3634,3 +3634,59 @@ The extracted build passed the workspace, 15 Finder document types with three al
 ### OpenVDB limits
 
 One static density field with bounded source and output dimensions. No channel registration, cache sequence, sparse streaming, direct GPU tree traversal or DCC volume translation. Use trusted files. A process watchdog cannot prevent all allocations inside the decoder. Exact preserves the grid resolution, not double precision. Fit preserves integrated density to rounding and does not promise unchanged optical depth along a given ray. User validation with third-party assets and testing on the deployment minimum remain open.
+
+## OpenVDB channels and sequences
+
+30 December 2026 · Preview 51 · Apple M5 Max, macOS 27.4 (26D5036l), Xcode 27.3 (27C47), Apple Clang 21.0.0, Swift 6.4.4 and Python 3.13.12. Same [optional reader and licence pins](DEPENDENCIES.md#openvdb-reader) as Preview 50. The previous density-only limits describe that build. See [current controls](INTERFACES.md#openvdb-sequences) and [conversion](DESIGN.md#openvdb-conversion).
+
+### Channel and frame references
+
+Ran `make build/vdb-fixtures build/mote-vdb build/mote-render`, `build/vdb-fixtures build/guide-cache`, `MTL_DEBUG_LAYER=1 make test-openvdb`, `BLENDER=/unavailable MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --vdb` and `make test-alembic`. Also ran the volume suite in an isolated macOS 15.0 deployment build. Direct Plume and the independent hand-built box matched on each backend, with relative linear RGB L2 4.79316 × 10⁻⁷ between CPU and Metal.
+
+- **Heat.** Tested Kelvin, normalized endpoints, cold holes, inactive data, non-finite and out-of-range values. Ember has one 3000 K voxel in a constant density tile. Combining it with a cold voxel gave exactly half the original RGB and a representative 3000 K. A separate test rejects negative radiance.
+- **Velocity.** Ash uses a reflected basis with pitches 2, 3 and 4. At centimetre scale, −2 source voxels/s along X gave +0.04 local m/s. Signed scale, fractional fps, negative frame origin, offsets, staggered vectors and transform mismatches are covered. Kept base velocities addressed after density offsets.
+- **Timing.** Ash and Wake at frames 1 and 49, 24 fps, give 0.5 hot mass from each side and 0.25 cold mass at the centre at frame 25. The test checks 1.25 density, 2500 representative K and the independently weighted linear source to 10⁻⁶ relative. Checked an empty middle frame, hold, exact CPU and Metal baked-frame replay, a changed four-slice shutter and exact repeated shutter film. The stdio test freezes the files, removes both originals and checks invalid edits, discovery, resolved keys, dry run, exact revision bytes and Metal RGBA.
+
+### Cinder benchmark
+
+`python3 bench/vdb_motion.py` reads the original five-file study with density, normalized temperature from 1200 to 3200 K, strength 2 and optional world velocity. The sequence uses four-frame spacing at 24 fps. Median import includes process startup, the helper and JSON output over three runs. Two independent CLI renders per backend use 192 × 120, 64 spp and seed 42. Raw RGBA repeated exactly per backend. Compare RGB before display mapping. Measurements include concurrent development work.
+
+| Case | Time | Snapshot bytes | Import ms | CPU ms | Metal ms | Relative L2 |
+|---|---:|---:|---:|---:|---:|---:|
+| Temperature | static | 341,862 | 63.77 | 344.81 / 383.66 | 144.50 / 144.28 | 4.47 × 10⁻⁶ |
+| Heat + velocity | 4.5 | 1,027,739 | 164.22 | 534.65 / 528.41 | 177.50 / 174.78 | 4.35 × 10⁻⁶ |
+| Five files | 8.5 | 5,141,846 | 547.82 | 445.76 / 457.25 | 262.23 / 248.76 | 7.52 × 10⁻⁶ |
+
+`python3 bench/vdb_scale.py` cycles the same five sources to isolate sample-count costs. Single-run wall time and maximum resident set size from macOS time -l, measuring each command separately. Draw is a fresh Metal CLI process through complete raw output at frame 1 with the same film settings. Process peaks can overlap. Do not add these figures or treat them as GPU allocation measurements.
+
+| Samples | Reader ms / MiB | Import ms / MiB | Draw ms / MiB | Scene bytes |
+|---|---:|---:|---:|---:|
+| 1 | 46.08 / 22.25 | 127.88 / 22.30 | 178.74 / 37.83 | 1,027,739 |
+| 5 | 190.89 / 65.17 | 465.53 / 64.88 | 244.27 / 65.62 | 5,141,843 |
+| 13 | 428.50 / 147.22 | 1148.82 / 147.33 | 417.16 / 120.75 | 13,365,527 |
+
+The first films at 5 and 13 samples were byte-identical. At 35 × 42 × 26 cells per sample, 14 would need 535,080 cells. The reader rejected it with no scene on stdout. This exceeds the aggregate budget even though 14 is under the 16-file maximum. The 13-key document exceeds the default 8 MiB agent limit. Retain explicit operator opt-in. The one-file `python3 bench/openvdb.py` Nimbus control imported in a median 144.06 ms with exact direct, frozen and repeat film per backend. CPU/Metal relative L2 was 0.00136713.
+
+### Cinder desktop
+
+`BLENDER=/unavailable MOTE_CAPTURE=1 python3 tests/mac_app.py --vdb build/guide-cache/Cinder-01.vdb` exercised the real import window. Rejected a normalized file as Kelvin, chose the correct mapping, added the remaining four files, changed spacing and accepted the shot. Initial conversion took 302.24 ms. At 960 × 600 and 32 spp, frames 1, 8.5, 17 and 8.5 took 254.44, 264.22, 252.02 and 226.67 ms. The repeated subframe was exact. Removing heat and velocity removed the matching key fields. Nimbus passed Load Preview, Exact rejection, stale import rejection, centimetres, reset and render.
+
+For a separate finished example run `python3 fixtures/cinder.py > build/Cinder.mote`. Both builds produced the same 5,094,753 bytes. This variant uses 1100–2520 K, strength 106, a darker rig, depth of field, 240 deterministic embers and a four-pose half-frame shutter. Frame 9 at 720 × 900, Metal, seed 42, 1024 spp and `--format all` took 11.207 s render time. Inspected the PNG. The half EXR readback reported peak 5.15625 and maximum quantisation error 0.001786.
+
+The packaged Scene MCPB launched against this .mote file. At frames 1, 9 and 17, 128 × 160, 32 spp, seed 42, both native backends matched their respective CLI films byte for byte. CPU/Metal relative linear RGB L2 was 1.70 × 10⁻⁶, 1.33 × 10⁻⁶ and 2.72 × 10⁻⁶. All three Metal films differed.
+
+### Preview 51 checks
+
+Ran `make -j6 WITH_ALEMBIC=1 WITH_VDB=1 WITH_FINDER=1 app-usd build/mote-render`, then `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 -u tests/mac_app.py --gallery`. A preset sheet capture failed in the first run. The complete rerun passed with all images and exact gallery film replay against the CLI and MCP. The guide includes the new Cinder window and refreshed Grid tab. Ran `python3 tools/guide.py`, `make check-guide`, PDF text and link checks and visual review of all 66 pages. The companion site passed 46 tests after importing the 64 topics and 47 illustrations.
+
+The first broad run caught the obsolete list of thermal properties, and the guide check caught a conditional Help link. Added explicit coverage for the radiance field, invalid edits, resolved transport mode and both link destinations. Reran `make test` from the root. It passed the original sphere and indexed room, OpenPBR furnace, interface, motion, thermal, licensing and delivery tests. Inspected both PNGs and half EXR readbacks. Peaks were 3.48438 and 10, maximum rounding errors 0.000975132 and 0.00389194. With the pinned observer, `python3 bench/thermal.py --cie build/cie.csv --observer-only` gave maximum relative errors of 0.006687 RGB and 0.006816 luminance. `python3 bench/fog_velocity.py --capacity-only` matched the independent half-cell film for the 64³ control and replayed the MCP edit and original.
+
+`make -j5 WITH_ALEMBIC=1 WITH_VDB=1 WITH_FINDER=1 test-app` passed. The final development Cinder window rerun took 336.11 ms to import and 191.05 / 188.72 ms for the repeated subframe. `make -j5 WITH_ALEMBIC=1 WITH_VDB=1 WITH_FINDER=1 app-usd check-release-guide` passed the bundled PDF comparison and both launchers. Signed portable USD replay and static export passed. Apple accepted the private arm64 build with zero issues. The stapled ZIP passed Gatekeeper and file comparisons after extraction.
+
+The full `python3 tests/mac_app.py --foreground` run with the development USD helper passed. `make -j4 test-cli-usd` passed, including texture freeze, colour edits and native playback. Both baseline and layered OpenVDB suites accepted 16 small files with an origin of −64 and rate 30000/1001 and rejected file 17. The extracted reader repeated the 1/5/13-sample test and 14-sample budget rejection.
+
+On the extracted app, Nimbus took 82.28 ms to import. Cinder took 279.95 ms with the same five samples. Frames 1, 8.5, 17 and 8.5 at 960 × 600 and 32 spp took 104.38, 94.67, 95.89 and 96.91 ms. The repeated image matched exactly. `bench/openvdb.py`, `bench/vdb_motion.py` and `bench/vdb_scale.py` verified the extracted reader against the portable CLI. The five-sample import median was 413.85 ms and the CPU/Metal relative L2 at time 8.5 was 7.52 × 10⁻⁶. Seven reader notices matched the pinned build. Workspace, Finder registration, sandbox handoff and inspection, frame and range actions, workflows and App Shortcuts passed. These checks do not assess spoken Siri recognition.
+
+### Volume limits in Preview 51
+
+The CPU stages, decodes and resamples the whole sequence before rendering. The renderer retains fixed resolution, one medium and one common transform. Velocity is piecewise constant per key and cannot follow changing trajectories between samples. Lost outflow never returns and a density above 16 after motion is an explicit error. The density-weighted RGB merge cannot retain the spatial ordering of sources inside a coarse cell. No staggered face sampling, fluid simulation, sparse file streaming, volume export or DCC volume translation. Tests use authored files and the development OS. Production simulations and execution on macOS 15 remain unverified.

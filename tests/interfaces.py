@@ -1436,6 +1436,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     if "--vdb" in sys.argv:
         import vdb_import
         vdb_import.test(work,command)
+        import vdb_motion
+        vdb_motion.test(work,command)
         sys.exit(0)
     if "--alembic" in sys.argv:
         import alembic_import

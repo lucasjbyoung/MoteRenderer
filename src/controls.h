@@ -121,9 +121,13 @@ inline NSDictionary *controls() {
             @"density_range":@{@"type":@"array",@"minItems":@2,@"maxItems":@2,
                 @"items":@{@"type":@"number",@"minimum":@0,@"maximum":@256},@"default":@[@0,@1],
                 @"description":@"Increasing scaled densities for the two temperatures. Clamp outside. Only with base_kelvin."},
+            @"radiance":@{@"type":@"array",@"minItems":@1,@"maxItems":@262144,
+                @"items":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
+                    @"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1000000}},
+                @"description":@"Optional density-weighted linear RGB per cell before strength. Overrides the source hue and intensity for mixtures. Requires values."},
             @"values":@{@"type":@"array",@"minItems":@1,@"maxItems":@262144,
                 @"items":@{@"anyOf":@[@{@"const":@0},@{@"type":@"number",@"minimum":@1000,@"maximum":@12000}]},
-                @"description":@"Fixed local temperatures, X fastest. One per density cell, 0 for dark. Use with strength only."}
+                @"description":@"Local temperatures, X fastest. One per density cell, 0 for dark. Representative K for mixed sources."}
         });
         NSDictionary *medium=record(@"extinction albedo g",@{
             @"temperature":thermal,
@@ -364,7 +368,13 @@ inline NSDictionary *controls() {
                                     @"Unit XYZW orientations at origin. Default identity."),
             @"births":column(time,@"Inclusive birth times in frames. Default always born."),
             @"deaths":column(time,@"Exclusive death times in frames. Default no death.")});
+        NSDictionary *speed=@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
+            @"items":@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000}};
         NSDictionary *sample=record(@"time",@{
+            @"temperatures":thermal[@"properties"][@"values"],
+            @"radiance":thermal[@"properties"][@"radiance"],
+            @"vectors":@{@"type":@"array",@"items":speed,@"minItems":@1,@"maxItems":@262144,
+                @"description":@"This key's local velocities in m/s in place of the base field. Requires velocity."},
             @"time":@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000,
                       @"description":@"Frame time, strictly increasing. Endpoint samples hold beyond the keys."},
             @"offset":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"default":@[@0,@0,@0],
@@ -373,12 +383,11 @@ inline NSDictionary *controls() {
             @"weight":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"default":@1,
                         @"description":@"Fraction of density retained before interpolation. The profile scale applies afterwards."},
             @"values":density[@"properties"][@"values"]});
-        NSDictionary *speed=@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
-            @"items":@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000}};
         NSMutableDictionary *wind=[speed mutableCopy];
         wind[@"default"]=@[@0,@0,@0];
         wind[@"description"]=@"Uniform XYZ velocity in metres per second along local box axes.";
         NSDictionary *fogKeys=record(@"keys",@{
+            @"temperature_transport":option(@[@"fixed",@"follow"],@"Follow moves per-cell heat with density and mixes linear emission. Requires medium.temperature.values. Optional temperatures and radiance per key."),
             @"velocity":record(@"",@{
                 @"vector":wind,
                 @"scale":@{@"type":@"number",@"default":@1,@"minimum":@(-100),@"maximum":@100,
@@ -583,6 +592,21 @@ inline NSDictionary *controls() {
         vdb[@"grid"]=@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"default":@"density",
                       @"description":@"Exact name of a float or double scalar field to interpret as density."};
         vdb[@"sampling"]=option(@[@"fit",@"exact"],@"Fit averages axes above 64 cells. Exact rejects reduction. Source limit 256 per axis.");
+        for (NSString *name in @[@"temperature_grid",@"velocity_grid"])
+            vdb[name]=@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"description":
+                [name isEqual:@"temperature_grid"]?@"Optional scalar heat channel on the density transform. Zero stays dark.":
+                @"Optional collocated vector grid on the density transform. Samples are velocities per second."};
+        vdb[@"temperature_mode"]=option(@[@"kelvin",@"normalized"],@"Read Kelvin directly or map positive 0–1 values between two temperatures.");
+        vdb[@"kelvin_min"]=integer(1000,12000,@1200,@"Low endpoint in normalized mode.");
+        vdb[@"kelvin_max"]=integer(1000,12000,@3200,@"High endpoint in normalized mode.");
+        vdb[@"strength"]=thermal[@"properties"][@"strength"];
+        vdb[@"velocity_units"]=option(@[@"world",@"index"],@"World uses the file's length unit per second. Index uses source voxels per second.");
+        vdb[@"velocity_scale"]=fogKeys[@"properties"][@"velocity"][@"properties"][@"scale"];
+        vdb[@"start_frame"]=@{@"type":@"integer",@"minimum":@(-1000000),@"maximum":@1000000,@"default":@1,
+            @"description":@"Timeline frame of the first file."};
+        vdb[@"frame_step"]=integer(1,10000,@1,@"Frames between consecutive files. Intermediate frames remain renderable.");
+        vdb[@"duration"]=integer(1,10000,@25,@"Total frames for a single velocity sample, including its first frame.");
+        vdb[@"interpolation"]=fogKeys[@"properties"][@"interpolation"];
         result[@"import_vdb"]=vdb;
         auto abc=commonImport();
         [abc removeObjectForKey:@"textures"];
@@ -592,6 +616,7 @@ inline NSDictionary *controls() {
         abc[@"seconds"]=@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000,
                          @"description":@"Cache time in seconds. Omit for the first animated sample. Static geometry has time zero."};
         abc[@"normals"]=option(@[@"authored",@"flat"],@"Use source normals where available or use face normals.");
+        vdb[@"fps"]=option(abc[@"fps"][@"enum"],@"Timeline rate for a sequence or single velocity sample.");
         result[@"import_abc"]=abc;
         auto obj=commonImport();
         obj[@"normals"]=option(@[@"authored",@"smooth",@"flat"],@"Use explicit normals and smoothing groups, smooth all shared vertices or use face normals.");

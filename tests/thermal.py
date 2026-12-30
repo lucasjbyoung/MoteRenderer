@@ -155,13 +155,14 @@ def agent(work,path,command,film):
             schema=c.call("describe",section="snapshot")["snapshot"]
             assert schema==json.loads(command("schema"))["snapshot"]
             fields=schema["properties"]["medium"]["properties"]["temperature"]["properties"]
-            assert set(fields)=={"strength","kelvin","base_kelvin","density_range","values"}
+            assert set(fields)=={"strength","kelvin","base_kelvin","density_range","values","radiance"}
             def inspect(r):
                 return call("inspect",revision=r,path=key,view="resolved")["value"]
             assert inspect(0)==dict(kelvin=2200,strength=.25)
             def change(value):
                 return [dict(op="replace",path=key,value=value)]
-            for invalid in (dict(kelvin=900),dict(strength=True),dict(values=[0])):
+            for invalid in (dict(kelvin=900),dict(strength=True),dict(values=[0]),
+                            dict(radiance=[[0,0,0]]*4),dict(values=[2000]*4,radiance=[[0,-1,0]]*4)):
                 call("edit",changes=change(invalid),error=True)
             edits=[dict(kelvin=3000,strength=.5,base_kelvin=1200),
                    dict(kelvin=3000,strength=.5,base_kelvin=1200,density_range=[0,3]),

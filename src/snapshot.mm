@@ -78,6 +78,13 @@ void readTemperature(Snapshot &s,id value) {
     double scale=scalar(spec[@"strength"] ?: @0.25);
     check(scale>=0 && scale<=256,"Expected thermal strength from 0 to 256");
     heat.strength=float(scale);
+    if (spec[@"radiance"]) {
+        check(spec[@"values"]!=nil,"Mixed radiance requires temperature values");
+        for (id v in array(spec[@"radiance"],s.density.size())) {
+            auto rgb=shot::xyz(v,0,1e6);
+            heat.radiance.push_back(vec(rgb.x,rgb.y,rgb.z));
+        }
+    }
     if (spec[@"values"]) {
         check(!spec[@"kelvin"] && !spec[@"base_kelvin"] && !spec[@"density_range"] && m.nx,
               "Temperature values require density and accept strength only");
@@ -277,7 +284,10 @@ void readTextures(Snapshot &s,id textures,MeshReader &reader) {
 }
 }
 void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArray *fps) {
-    fields(curve,@[@"keys"],@[@"interpolation",@"velocity"]);
+    fields(curve,@[@"keys"],@[@"interpolation",@"velocity",@"temperature_transport"]);
+    id mapping=curve[@"temperature_transport"] ?: @"fixed";
+    follow=[mapping isEqual:@"follow"];
+    check(follow || [mapping isEqual:@"fixed"],"Temperature transport must be fixed or follow");
     id mode=curve[@"interpolation"] ?: @"linear";
     hold=[mode isEqual:@"hold"];
     check(hold || [mode isEqual:@"linear"],"Density interpolation must be linear or hold");
@@ -295,6 +305,12 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
     readDensity(field,unscaled);
     size_t n=field.density.size();
     check(n*rows.count<=4194304,"Density keys exceed 4194304 cells (16 MiB)");
+    if (follow) {
+        readTemperature(field,medium[@"temperature"]);
+        check(!field.temperature.values.empty(),"Follow needs per-cell temperatures");
+        boxSize=xyz(medium[@"size"],0,1e20);
+        check(simd_reduce_min(boxSize)>0,"Follow needs positive fog size");
+    }
     if (NSDictionary *flow=curve[@"velocity"]) {
         fields(flow,@[],@[@"vector",@"scale",@"vectors"]);
         moving=true;
@@ -312,7 +328,7 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
     }
     keys.reserve(rows.count);
     for (NSDictionary *row in rows) {
-        fields(row,@[@"time"],@[@"offset",@"weight",@"values"]);
+        fields(row,@[@"time"],@[@"offset",@"weight",@"values",@"temperatures",@"radiance",@"vectors"]);
         double t=real(row[@"time"]);
         check(keys.empty() || t>keys.back().time,"Density key times must increase");
         float weight=float(real(row[@"weight"] ?: @1,0,1));
@@ -323,13 +339,47 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
             check(field.densityProfile=="custom","Only custom density keys accept values");
             items(values,n);
         }
-        Key key{t,std::vector<float>(n)};
+        Key key{};
+        key.time=t;
+        key.cells.resize(n);
+        check(!row[@"radiance"] || row[@"temperatures"],"Key radiance requires temperatures");
+        check(!row[@"temperatures"] || follow,"Key temperatures require follow");
+        check(!row[@"vectors"] || moving,"Key vectors require velocity");
+        FogTemperature custom;
+        if (row[@"temperatures"]) {
+            Snapshot source;
+            source.settings.medium=m;
+            source.density.resize(n);
+            NSMutableDictionary *spec=[@{@"values":row[@"temperatures"]} mutableCopy];
+            if (row[@"radiance"]) spec[@"radiance"]=row[@"radiance"];
+            readTemperature(source,spec);
+            custom=std::move(source.temperature);
+        }
+        auto &heat=row[@"temperatures"]?custom:field.temperature;
+        if (follow) {
+            key.temperatures.resize(n);
+            key.radiance.resize(n);
+        }
+        NSArray *vectors=row[@"vectors"];
+        if (vectors) items(vectors,n);
+        // Velocity lives on the destination lattice after an artist's key
+        // offset. Preserve this convention for both base and per-key fields.
+        if (vectors) {
+            key.vectors.reserve(n);
+            for (id v in vectors) key.vectors.push_back(xyz(v,-1e6,1e6));
+        }
         // Validate even the cells shifted out of the box or at zero weight.
         size_t i=0;
         for (uint z=0;z<m.nz;++z) for (uint y=0;y<m.ny;++y) for (uint x=0;x<m.nx;++x,++i) {
             float rho=values?float(real(values[i],0,16)):field.density[i];
             uint a=uint(int(x)+dx),b=uint(int(y)+dy),c=uint(int(z)+dz);
-            if (a<m.nx && b<m.ny && c<m.nz) key.cells[a+m.nx*(b+m.ny*c)]=rho*weight;
+            if (a>=m.nx || b>=m.ny || c>=m.nz) continue;
+            size_t dest=a+m.nx*(b+m.ny*c);
+            key.cells[dest]=rho*weight;
+            if (follow) {
+                key.temperatures[dest]=heat.values[i];
+                key.radiance[dest]=heat.radiance.empty()?blackbodyRGB(heat.values[i]):heat.radiance[i];
+            }
         }
         keys.push_back(std::move(key));
     }
@@ -343,10 +393,10 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
     const int nx=int(m.nx),ny=int(m.ny),nz=int(m.nz);
     auto &flow=s.densityFlow;
     flow={};
-    flow.enabled=true;
+    flow.enabled=moving;
     flow.scale=velocityScale;
     flow.velocity=wind;
-    flow.vectors=velocities.size();
+    flow.vectors=std::max({velocities.size(),a.vectors.size(),b.vectors.size()});
     const simd_double3 dimensions={double(nx),double(ny),double(nz)};
     auto seconds=[&](const Key &k) { return (frame-k.time)*rateDen/rateNum; };
     flow.lowerSeconds=seconds(a);
@@ -354,8 +404,8 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
     auto shift=[&](simd_double3 v,double dt) { return v*(dt*velocityScale)*dimensions/boxSize; };
     flow.lowerShift=shift(wind,flow.lowerSeconds);
     flow.upperShift=shift(wind,flow.upperSeconds);
-    if (velocityScale==0 || (velocities.empty() && simd_reduce_max(simd_abs(wind))==0) ||
-        (flow.lowerSeconds==0 && mix==0)) {
+    if (!follow && (velocityScale==0 || (!flow.vectors && simd_reduce_max(simd_abs(wind))==0) ||
+        (flow.lowerSeconds==0 && mix==0))) {
         for (size_t i=0;i<a.cells.size();++i) {
             double x=a.cells[i],y=b.cells[i],rho=x+(y-x)*mix;
             flow.sourceSum+=rho;
@@ -364,6 +414,12 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
         return;
     }
     std::vector<double> accumulated(s.density.size(),0.);
+    struct Mixture { simd_double3 light={}; double hot=0,kelvin=0; };
+    std::vector<Mixture> mixed(follow?s.density.size():0);
+    if (follow) {
+        s.temperature.values.resize(s.density.size());
+        s.temperature.radiance.resize(s.density.size());
+    }
     auto deposit=[&](const Key &key,double dt,double weight,simd_double3 uniform) {
         if (weight==0) return;
         size_t i=0;
@@ -371,7 +427,8 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
             double mass=key.cells[i]*weight;
             if (mass==0) continue;
             flow.sourceSum+=mass;
-            auto delta=velocities.empty()?uniform:shift(wind+velocities[i],dt);
+            auto &vectors=key.vectors.empty()?velocities:key.vectors;
+            auto delta=vectors.empty()?uniform:shift(wind+vectors[i],dt);
             auto p=simd_make_double3(x,y,z)+delta;
             // Reject off-grid positions before converting to integer indices.
             if (simd_reduce_min(p)<=-1 || simd_reduce_max(p-dimensions)>=0) {
@@ -386,7 +443,18 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
                 double part=mass*(dx?fx:1-fx)*(dy?fy:1-fy)*(dz?fz:1-fz);
                 int u=ix+dx,v=iy+dy,w=iz+dz;
                 if (u<0 || u>=nx || v<0 || v>=ny || w<0 || w>=nz) flow.escapedSum+=part;
-                else accumulated[u+nx*(v+ny*w)]+=part;
+                else {
+                    size_t j=u+nx*(v+ny*w);
+                    accumulated[j]+=part;
+                    if (follow) {
+                        auto rgb=key.radiance[i];
+                        mixed[j].light+=simd_double3{rgb.x,rgb.y,rgb.z}*part;
+                        if (key.temperatures[i]>0) {
+                            mixed[j].hot+=part;
+                            mixed[j].kelvin+=part*key.temperatures[i];
+                        }
+                    }
+                }
             }
         }
     };
@@ -396,6 +464,12 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
         float rho=float(accumulated[i]);
         check(rho<=16,"Velocity concentrates density above 16. Reduce key weights or velocity.");
         s.density[i]=rho*s.densityScale;
+        if (follow) {
+            auto &mix=mixed[i];
+            auto rgb=rho>0?mix.light/accumulated[i]:simd_double3{};
+            s.temperature.radiance[i]=vec(rgb.x,rgb.y,rgb.z);
+            s.temperature.values[i]=mix.hot?float(mix.kelvin/mix.hot):0;
+        }
     }
 }
 
@@ -413,6 +487,13 @@ void shot::DensityTrack::bake(NSMutableDictionary *scene,double frame) const {
     grid[@"resolution"]=@[@(m.nx),@(m.ny),@(m.nz)];
     grid[@"values"]=values;
     medium[@"density"]=grid;
+    if (follow) {
+        auto temperatures=[NSMutableArray array],radiance=[NSMutableArray array];
+        for (float k:field.temperature.values) [temperatures addObject:@(k)];
+        for (auto v:field.temperature.radiance) [radiance addObject:@[@(v.x),@(v.y),@(v.z)]];
+        medium[@"temperature"]=@{@"values":temperatures,@"radiance":radiance,
+            @"strength":medium[@"temperature"][@"strength"] ?: @.25};
+    }
     scene[@"medium"]=medium;
 }
 

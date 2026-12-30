@@ -2,10 +2,31 @@
 #include "cache_reader.h"
 
 namespace mote::exchange::vdb {
-inline NSDictionary *read(Model &model,bool (^cancelled)()) {
+inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
     auto options=model.options;
+    bool hot=options[@"temperature_grid"]!=nil,flow=options[@"velocity_grid"]!=nil;
+    bool normalized=[options[@"temperature_mode"] isEqual:@"normalized"];
+    check(!hot || ![options[@"grid"] isEqual:options[@"temperature_grid"]],"Choose a distinct temperature grid");
+    check(hot || (!normalized && [options[@"strength"] doubleValue]==.25),"Choose a temperature grid first");
+    int low=[options[@"kelvin_min"] intValue],high=[options[@"kelvin_max"] intValue];
+    check(normalized || (low==1200 && high==3200),"Kelvin endpoints require normalized temperatures");
+    check(low<high,"The Kelvin endpoints must increase");
+    check(flow || ([options[@"velocity_units"] isEqual:@"world"] && [options[@"velocity_scale"] doubleValue]==1),
+          "Choose a velocity grid first");
+    int start=[options[@"start_frame"] intValue],spacing=[options[@"frame_step"] intValue];
+    int duration=[options[@"duration"] intValue];
+    check(files.count || (spacing==1 && [options[@"interpolation"] isEqual:@"linear"]),"Choose more frames to set spacing or interpolation");
+    check((flow && !files.count) || duration==25,"Duration requires a single file with velocity");
+    check(files.count || flow || (start==1 && [options[@"fps"] isEqual:@"24"]),"Timing requires velocity or a sequence");
+    check(files.count<=15,"Expected at most 16 files");
+    int end=start+(files.count?int(files.count)*spacing:duration-1);
+    check(end<=1000000,"Last frame exceeds 1000000");
+    auto json=[NSJSONSerialization dataWithJSONObject:options options:0 error:nullptr];
     auto data=runCacheReader(model,cancelled,@[options[@"grid"],[@(model.scale) stringValue],
-                                              options[@"up_axis"],options[@"sampling"]],true);
+                                              options[@"up_axis"],options[@"sampling"],
+                                              [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]],true,files);
+    check([data[@"additional"] count]==files.count && hot==(data[@"temperatures"]!=nil) &&
+          flow==(data[@"vectors"]!=nil),"OpenVDB reader version mismatch");
     check([data[@"bounds"] count]==2,"Missing OpenVDB bounds");
     for (NSArray *p in data[@"bounds"])
         model.bounds.include(double3{[p[0] doubleValue],[p[1] doubleValue],[p[2] doubleValue]});
@@ -26,15 +47,46 @@ inline NSDictionary *read(Model &model,bool (^cancelled)()) {
     scene[@"medium"]=@{@"center":data[@"center"],@"rotation":data[@"rotation"],@"size":data[@"size"],
         @"extinction":@(10./simd_reduce_max(hi-lo)),@"albedo":@.92,@"g":@.18,
         @"density":@{@"profile":@"custom",@"resolution":data[@"resolution"],@"values":data[@"values"]}};
+    if (hot) {
+        NSMutableDictionary *medium=[scene[@"medium"] mutableCopy];
+        NSMutableDictionary *heat=[@{@"values":data[@"temperatures"],@"strength":options[@"strength"]} mutableCopy];
+        if (data[@"radiance"]) heat[@"radiance"]=data[@"radiance"];
+        medium[@"temperature"]=heat;
+        scene[@"medium"]=medium;
+    }
+    auto summaries=[NSMutableArray array];
+    if (files.count || flow) {
+        auto keys=[NSMutableArray array];
+        auto samples=[@[data] arrayByAddingObjectsFromArray:data[@"additional"] ?: @[]];
+        for (NSDictionary *sample in samples) {
+            NSNumber *time=@(start+int(keys.count)*spacing);
+            NSMutableDictionary *key=[@{@"time":time} mutableCopy];
+            if (keys.count) for (NSString *field in @[@"values",@"temperatures",@"radiance",@"vectors"])
+                if (sample[field]) key[field]=sample[field];
+            [keys addObject:key];
+            NSMutableDictionary *stats=[@{@"time":time} mutableCopy];
+            for (NSString *field in @[@"active_voxels",@"active_tiles",@"peak",@"peak_kelvin",@"peak_speed"])
+                if (sample[field]) stats[field]=sample[field];
+            [summaries addObject:stats];
+        }
+        NSMutableDictionary *track=[@{@"keys":keys,@"interpolation":options[@"interpolation"]} mutableCopy];
+        if (flow) track[@"velocity"]=@{@"vectors":data[@"vectors"],@"scale":options[@"velocity_scale"]};
+        if (hot) track[@"temperature_transport"]=@"follow";
+        NSArray *rate=[options[@"fps"] componentsSeparatedByString:@"/"];
+        scene[@"animation"]=@{@"start":@(start),@"end":@(end),@"frame":@(start),@"tracks":@[],@"density":track,
+                              @"fps":@[@([rate[0] intValue]),@(rate.count==2?[rate[1] intValue]:1)]};
+    }
     auto snapshot=decodeSnapshot(scene);
     configureRender(snapshot,resolvedOptions(@"render",@{}));
     NSMutableDictionary *report=[data mutableCopy];
-    [report removeObjectForKey:@"values"];
+    [report removeObjectsForKeys:@[@"values",@"temperatures",@"radiance",@"vectors",@"additional"]];
+    if (summaries.count) report[@"frames"]=summaries;
     report[@"settings"]=options;
     report[@"metres_per_unit"]=@(model.scale);
     report[@"maps"]=@[];
     if ([data[@"reduced"] boolValue]) [model.warnings addObject:@"Fit averaged the grid. Fine detail may soften."];
-    if ([data[@"grids"] count]>1) [model.warnings addObject:@"Only the selected grid is imported as density."];
+    if ([data[@"grids"] count]>1 && !hot && !flow) [model.warnings addObject:@"Only the selected grid is imported as density."];
+    if (flow) [model.warnings addObject:@"Velocity moves smoke inside the shared density bounds. Outflow leaves the box."];
     report[@"warnings"]=model.warnings.array;
     return @{@"snapshot":scene,@"report":report};
 }

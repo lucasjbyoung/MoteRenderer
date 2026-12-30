@@ -38,6 +38,13 @@ extension Workspace {
     func setFogVelocity(_ flow:Record?) {
         guard var clip = shot.animation, var track = densityTrack else { return }
         track["velocity"] = flow
+        if flow == nil {
+            track["keys"] = densityKeys.map { row -> Record in
+                var key = row
+                key["vectors"] = nil
+                return key
+            }
+        }
         clip["density"] = track
         var scene = shot.scene
         scene["animation"] = clip

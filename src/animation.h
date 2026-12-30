@@ -258,11 +258,13 @@ inline Points readPoints(NSDictionary *entry,NSDictionary *scene,int start,NSArr
 struct DensityTrack {
     struct Key {
         double time;
-        std::vector<float> cells;
+        std::vector<float> cells,temperatures;
+        std::vector<float3> radiance;
+        std::vector<simd_double3> vectors;
     };
     std::vector<Key> keys;
     bool hold=false;
-    bool moving=false;
+    bool moving=false,follow=false;
     double velocityScale=1;
     int rateNum=24,rateDen=1;
     simd_double3 wind={},boxSize={};
@@ -278,7 +280,7 @@ struct DensityTrack {
         double w=hold || a.time==b.time ? 0. : (time-a.time)/(b.time-a.time);
         check(s.density.size()==a.cells.size(),"Changed density grid");
         s.densityTime={time,a.time,b.time,w,keys.size(),hold};
-        if (moving) return transport(s,a,b,w,time);
+        if (moving || follow) return transport(s,a,b,w,time);
         for (size_t i=0;i<a.cells.size();++i) {
             double x=a.cells[i],y=b.cells[i];
             s.density[i]=float(x+(y-x)*w)*s.densityScale;

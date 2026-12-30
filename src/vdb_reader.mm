@@ -7,6 +7,7 @@
 #include <sys/resource.h>
 #include <cmath>
 #include <stdexcept>
+#include "temperature.h"
 
 using namespace openvdb;
 namespace {
@@ -28,29 +29,41 @@ struct Span {
     }
 };
 
-template<class Grid>
-NSDictionary *convert(const Grid &grid, double metres, bool zUp, bool exact) {
-    require(grid.background()==0,"OpenVDB density needs zero background");
-    require(!grid.empty(),"OpenVDB grid is empty");
-    require(grid.tree().leafCount()<=65536,"OpenVDB exceeds 65536 leaves");
-    // Validate coordinates before taking differences or computing products.
+struct Sample {
+    GridBase::Ptr density,heat,velocity;
+    size_t tiles=0;
+};
+struct Budget {
     CoordBBox bounds;
-    size_t visits=0,tiles=0;
-    for (auto it=grid.cbeginValueAll();it;++it) {
-        require(++visits<=64000000,"OpenVDB exceeds the stored value budget");
-        double value=*it;
-        require(value>=0 && value<=16,"OpenVDB density must be finite and within 0 to 16");
-        if (!it.isValueOn()) {
-            require(value==0,"Nonzero inactive OpenVDB values are unsupported");
-            continue;
+    size_t visits=0,leaves=0;
+    template<class Grid,class Validate>
+    void inspect(const Grid &g,Validate validate,Sample *density=nullptr) {
+        using T=typename Grid::ValueType;
+        require(g.background()==T(0),"OpenVDB grids need zero background");
+        leaves+=g.tree().leafCount();
+        require(leaves<=65536,"OpenVDB exceeds 65536 leaves");
+        for (auto it=g.cbeginValueAll();it;++it) {
+            require(++visits<=64000000,"OpenVDB exceeds the stored value budget");
+            validate(*it);
+            if (!it.isValueOn()) {
+                require(*it==T(0),"Nonzero inactive OpenVDB values are unsupported");
+                continue;
+            }
+            auto box=it.getBoundingBox();
+            for (int a=0;a<3;++a)
+                require(box.min()[a]>=-10000000 && box.max()[a]<=10000000,"OpenVDB index outside supported range");
+            if (density) {
+                bounds.expand(box);
+                if (it.isTileValue()) ++density->tiles;
+            }
         }
-        auto box=it.getBoundingBox();
-        for (int a=0;a<3;++a)
-            require(box.min()[a]>=-10000000 && box.max()[a]<=10000000,"OpenVDB index outside supported range");
-        bounds.expand(box);
-        if (it.isTileValue()) ++tiles;
     }
-    require(!bounds.empty(),"OpenVDB grid has no active cells");
+};
+
+template<class Grid>
+NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,double metres,
+                      bool zUp,bool exact,NSDictionary *options,size_t count) {
+    require(!bounds.empty(),"OpenVDB grid is empty");
     Coord n=bounds.dim(),dst=n;
     for (int i=0;i<3;++i) {
         require(n[i]<=256,"OpenVDB active bounds exceed 256 cells on an axis");
@@ -83,80 +96,211 @@ NSDictionary *convert(const Grid &grid, double metres, bool zUp, bool exact) {
                    std::atan2(-x.z(),cy),cy<1e-10?0:std::atan2(x.y(),x.x()));
     rotation*=180./M_PI;
 
-    std::vector<double> sum(dst.x()*dst.y()*dst.z(),0.);
-    for (auto it=grid.cbeginValueOn();it;++it) {
-        if (*it==0) continue;
-        auto box=it.getBoundingBox();
+    size_t cells=size_t(dst.x())*dst.y()*dst.z();
+    require(cells*count<=524288,"OpenVDB frames exceed 524288 output cells in total");
+    bool normalized=[options[@"temperature_mode"] isEqual:@"normalized"];
+    double low=[options[@"kelvin_min"] doubleValue],high=[options[@"kelvin_max"] doubleValue];
+    bool index=[options[@"velocity_units"] isEqual:@"index"];
+    auto heatF=gridPtrCast<FloatGrid>(frame.heat);
+    auto heatD=gridPtrCast<DoubleGrid>(frame.heat);
+    auto velF=gridPtrCast<Vec3SGrid>(frame.velocity);
+    auto velD=gridPtrCast<Vec3DGrid>(frame.velocity);
+    struct Mix {
+        double hot=0,kelvin=0;
+        Vec3d radiant=Vec3d(0),velocity=Vec3d(0);
+    };
+    std::vector<Mix> field(frame.heat || frame.velocity?cells:0);
+    std::vector<double> sum(cells,0.);
+    auto integrate=[&](const CoordBBox &box,double rho) {
+        Coord c=box.min();
+        double heat=0;
+        Vec3d velocity(0),source(0);
+        if (frame.heat) {
+            heat=heatF?double(heatF->tree().getValue(c)):heatD->tree().getValue(c);
+            if (normalized && heat>0) heat=low+(high-low)*heat;
+            auto rgb=mote::blackbodyRGB(float(heat));
+            source=Vec3d(rgb.x,rgb.y,rgb.z);
+        }
+        if (frame.velocity) {
+            auto v=velF?Vec3d(velF->tree().getValue(c)):velD->tree().getValue(c);
+            auto world=axes(index?tr.baseMap()->applyJacobian(v):v);
+            for (int i=0;i<3;++i) {
+                velocity[i]=basis[i].dot(world);
+                require(std::abs(velocity[i])<=1e6,"OpenVDB velocity exceeds 1000000 m/s on a local axis");
+            }
+        }
         Span s[3];
-        for (int i=0;i<3;++i) s[i]={(box.min()[i]-bounds.min()[i])*dst[i],
+        for (int i=0;i<3;++i) s[i]={(c[i]-bounds.min()[i])*dst[i],
                                     (box.max()[i]-bounds.min()[i]+1)*dst[i],n[i]};
         for (int k=s[2].first();k<=s[2].last();++k)
             for (int j=s[1].first();j<=s[1].last();++j) {
-                double weight=*it*s[2].overlap(k)*s[1].overlap(j);
-                for (int i=s[0].first();i<=s[0].last();++i)
-                    sum[(k*dst.y()+j)*dst.x()+(flip?dst.x()-1-i:i)]+=weight*s[0].overlap(i);
+                double weight=rho*s[2].overlap(k)*s[1].overlap(j);
+                for (int i=s[0].first();i<=s[0].last();++i) {
+                    size_t slot=(k*dst.y()+j)*dst.x()+(flip?dst.x()-1-i:i);
+                    double mass=weight*s[0].overlap(i);
+                    sum[slot]+=mass;
+                    if (field.empty()) continue;
+                    auto &m=field[slot];
+                    if (heat>0) {
+                        m.hot+=mass;
+                        m.kelvin+=heat*mass;
+                        m.radiant+=source*mass;
+                    }
+                    m.velocity+=velocity*mass;
+                }
             }
+    };
+    for (auto it=grid.cbeginValueOn();it;++it) {
+        if (*it==0) continue;
+        auto box=it.getBoundingBox();
+        // A density tile may contain different temperatures and velocities.
+        if (!it.isTileValue() || field.empty()) integrate(box,*it);
+        else for (Coord c:box) integrate(CoordBBox(c,c),*it);
     }
-    auto values=[NSMutableArray arrayWithCapacity:sum.size()];
+    auto values=[NSMutableArray arrayWithCapacity:cells];
+    auto temperatures=[NSMutableArray array],radiance=[NSMutableArray array],vectors=[NSMutableArray array];
     float peak=0;
-    for (double v:sum) {
-        float sample=float(v);
-        require(v==0 || sample>0,"OpenVDB density underflows float precision");
+    double maxK=0,maxSpeed=0;
+    for (size_t i=0;i<cells;++i) {
+        float sample=float(sum[i]);
+        require(sum[i]==0 || sample>0,"OpenVDB density underflows float precision");
         peak=std::max(peak,sample);
         [values addObject:@(sample)];
+        if (field.empty()) continue;
+        auto &m=field[i];
+        if (frame.heat) {
+            double k=m.hot?std::clamp(m.kelvin/m.hot,1000.,12000.):0;
+            maxK=std::max(maxK,k);
+            [temperatures addObject:@(float(k))];
+            if (n!=dst) [radiance addObject:xyz(sum[i]?m.radiant/sum[i]:Vec3d(0))];
+        }
+        if (frame.velocity) {
+            auto v=sum[i]?m.velocity/sum[i]:Vec3d(0);
+            maxSpeed=std::max(maxSpeed,v.length());
+            [vectors addObject:xyz(v)];
+        }
     }
-    require(peak>0,"OpenVDB density contains only zeroes");
-    return @{@"center":xyz(center),@"size":xyz(size),@"rotation":xyz(rotation),
+    NSMutableDictionary *result=[@{@"center":xyz(center),@"size":xyz(size),@"rotation":xyz(rotation),
         @"bounds":@[xyz(center-half),xyz(center+half)],@"reflected":@(flip),
         @"index_bounds":@[indices(bounds.min()),indices(bounds.max())],
         @"source_resolution":indices(n),@"resolution":indices(dst),@"reduced":@(n!=dst),
-        @"active_voxels":@(grid.activeVoxelCount()),@"active_tiles":@(tiles),
-        @"peak":@(peak),@"values":values};
+        @"active_voxels":@(grid.activeVoxelCount()),@"active_tiles":@(frame.tiles),
+        @"peak":@(peak),@"values":values} mutableCopy];
+    if (frame.heat) {
+        result[@"temperatures"]=temperatures;
+        if (radiance.count) result[@"radiance"]=radiance;
+        result[@"peak_kelvin"]=@(maxK);
+    }
+    if (frame.velocity) {
+        result[@"vectors"]=vectors;
+        result[@"peak_speed"]=@(maxSpeed);
+    }
+    return result;
 }
 
-NSDictionary *readVolume(char **argv) {
-    io::File file(argv[1]);
-    file.open();
-    auto names=[NSMutableArray array];
-    for (auto it=file.beginName();it!=file.endName();++it) {
-        require(names.count<128,"OpenVDB file exceeds 128 grids");
-        auto key=it.gridName();
-        NSString *name=[[NSString alloc] initWithBytes:key.data() length:key.size() encoding:NSUTF8StringEncoding];
-        require(name && name.length<=128 && [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location==NSNotFound,
-                "Invalid OpenVDB grid name");
-        [names addObject:name];
+NSDictionary *readVolume(int argc,char **argv) {
+    NSDictionary *options=@{};
+    if (argc>6) {
+        NSData *json=[NSData dataWithBytes:argv[6] length:strlen(argv[6])];
+        options=[NSJSONSerialization JSONObjectWithData:json options:0 error:nullptr];
+        require([options isKindOfClass:NSDictionary.class],"Invalid OpenVDB options");
     }
     NSString *selected=[NSString stringWithUTF8String:argv[2]];
-    if (![names containsObject:selected]) throw std::runtime_error(
-        std::string("Grid not found. Available grids: ")+[names componentsJoinedByString:@", "].UTF8String);
-    auto meta=file.readGridMetadata(argv[2]);
-    require(meta->isType<FloatGrid>() || meta->isType<DoubleGrid>(),"Choose a float or double scalar density grid");
-    require(meta->getGridClass()==GRID_FOG_VOLUME || meta->getGridClass()==GRID_UNKNOWN,
-            "Expected a fog or unclassified density grid, not a level set or staggered field");
-    require(meta->transform().isLinear(),"Nonlinear OpenVDB transforms are unsupported");
-    auto grid=file.readGrid(argv[2]);
     double scale=std::stod(argv[3]);
     bool zUp=std::string(argv[4])=="z",exact=std::string(argv[5])=="exact";
-    bool single=grid->isType<FloatGrid>();
-    auto data=single ? convert(*gridPtrCast<FloatGrid>(grid),scale,zUp,exact)
-                     : convert(*gridPtrCast<DoubleGrid>(grid),scale,zUp,exact);
-    NSMutableDictionary *result=[data mutableCopy];
-    result[@"grids"]=names;
+    bool normalized=[options[@"temperature_mode"] isEqual:@"normalized"];
+    auto scalar=[](double v){ require(v>=0 && v<=16,"OpenVDB density must be finite and within 0 to 16"); };
+    auto kelvin=[&](double v) {
+        require(v==0 || (normalized?(v>0 && v<=1):(v>=1000 && v<=12000)),
+                normalized?"Normalized temperatures must be in 0 to 1":"Expected zero or 1000 to 12000 K. Check the temperature mapping.");
+    };
+    auto velocity=[](auto v){
+        for (int a=0;a<3;++a) require(std::isfinite(v[a]),"Nonfinite OpenVDB velocity");
+    };
+    Budget budget;
+    std::vector<Sample> frames;
+    NSMutableArray *available=nil;
+    size_t count=1+std::max(0,argc-7);
+    for (size_t i=0;i<count;++i) {
+        io::File file(argv[i?6+i:1]);
+        file.open();
+        auto names=[NSMutableArray array];
+        for (auto it=file.beginName();it!=file.endName();++it) {
+            require(names.count<128,"OpenVDB file exceeds 128 grids");
+            auto key=it.gridName();
+            NSString *name=[[NSString alloc] initWithBytes:key.data() length:key.size() encoding:NSUTF8StringEncoding];
+            require(name && name.length<=128 && [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location==NSNotFound,
+                    "Invalid OpenVDB grid name");
+            [names addObject:name];
+        }
+        if (!available) available=names;
+        else for (NSString *name in [available copy]) if (![names containsObject:name]) [available removeObject:name];
+        auto load=[&](NSString *name,bool vector) {
+            if (![names containsObject:name]) throw std::runtime_error(
+                std::string("Grid not found. Available grids: ")+[names componentsJoinedByString:@", "].UTF8String);
+            auto meta=file.readGridMetadata(name.UTF8String);
+            if (vector) require(meta->isType<Vec3SGrid>() || meta->isType<Vec3DGrid>(),"Choose a float or double XYZ velocity grid");
+            else require(meta->isType<FloatGrid>() || meta->isType<DoubleGrid>(),"Choose a float or double scalar grid");
+            require(meta->getGridClass()==GRID_FOG_VOLUME || meta->getGridClass()==GRID_UNKNOWN,
+                    "Expected a fog or unclassified grid, not a level set or staggered field");
+            const auto &tr=meta->transform();
+            require(tr.isLinear(),"Nonlinear OpenVDB transforms are unsupported");
+            if (!frames.empty() && frames.front().density) {
+                const auto &base=frames.front().density->transform();
+                for (auto v:{Vec3d(0),Vec3d(1,0,0),Vec3d(0,1,0),Vec3d(0,0,1)})
+                    require((base.indexToWorld(v)-tr.indexToWorld(v)).length()<=1e-10,
+                            "All OpenVDB channels and frames need the same index transform");
+            }
+            return file.readGrid(name.UTF8String);
+        };
+        auto &f=frames.emplace_back();
+        f.density=load(selected,false);
+        if (auto g=gridPtrCast<FloatGrid>(f.density)) budget.inspect(*g,scalar,&f);
+        else budget.inspect(*gridPtrCast<DoubleGrid>(f.density),scalar,&f);
+        if (NSString *name=options[@"temperature_grid"]) {
+            f.heat=load(name,false);
+            if (auto g=gridPtrCast<FloatGrid>(f.heat)) budget.inspect(*g,kelvin);
+            else budget.inspect(*gridPtrCast<DoubleGrid>(f.heat),kelvin);
+        }
+        if (NSString *name=options[@"velocity_grid"]) {
+            f.velocity=load(name,true);
+            if (auto g=gridPtrCast<Vec3SGrid>(f.velocity)) budget.inspect(*g,velocity);
+            else budget.inspect(*gridPtrCast<Vec3DGrid>(f.velocity),velocity);
+        }
+    }
+    auto samples=[NSMutableArray array];
+    bool nonzero=false;
+    size_t visits=0;
+    for (const auto &f:frames) {
+        if (f.heat || f.velocity) {
+            visits+=f.density->activeVoxelCount();
+            require(visits<=16777216,"OpenVDB channel sampling exceeds 16777216 active voxels");
+        }
+        auto sample=[&](const auto &grid){ return convert(grid,f,budget.bounds,scale,zUp,exact,options,count); };
+        auto data=f.density->isType<FloatGrid>()?sample(*gridPtrCast<FloatGrid>(f.density))
+                                                :sample(*gridPtrCast<DoubleGrid>(f.density));
+        nonzero|=[data[@"peak"] doubleValue]>0;
+        [samples addObject:data];
+    }
+    require(nonzero,"OpenVDB density contains only zeroes");
+    NSMutableDictionary *result=[samples.firstObject mutableCopy];
+    result[@"grids"]=available;
     result[@"grid"]=selected;
-    result[@"value_type"]=single?@"float":@"double";
+    result[@"value_type"]=frames.front().density->isType<FloatGrid>()?@"float":@"double";
+    if (count>1) result[@"additional"]=[samples subarrayWithRange:NSMakeRange(1,count-1)];
     return result;
 }
 }
 
 int main(int argc,char **argv) {
-    if (argc!=6) return 2;
+    if (argc<6 || argc>22) return 2;
     @autoreleasepool {
         try {
-            rlimit cap{8*1024*1024,8*1024*1024};
+            rlimit cap{48*1024*1024,48*1024*1024};
             require(setrlimit(RLIMIT_FSIZE,&cap)==0,"Cannot set reader output limit");
             tbb::global_control limit(tbb::global_control::max_allowed_parallelism,4);
             openvdb::initialize();
-            auto result=readVolume(argv);
+            auto result=readVolume(argc,argv);
             NSData *data=[NSJSONSerialization dataWithJSONObject:result options:0 error:nullptr];
             require(data && data.length<=cap.rlim_cur && fwrite(data.bytes,1,data.length,stdout)==data.length,
                     "OpenVDB result exceeds the output budget");

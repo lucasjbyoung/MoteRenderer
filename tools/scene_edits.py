@@ -29,6 +29,7 @@ def resolve(doc, schema):
     if track:
         props = fields["animation"]["properties"]["density"]["properties"]
         track.setdefault("interpolation",props["interpolation"]["default"])
+        track.setdefault("temperature_transport",props["temperature_transport"]["default"])
         if "velocity" in track:
             for key in ("vector","scale"):
                 track["velocity"].setdefault(key,props["velocity"]["properties"][key]["default"])
@@ -122,7 +123,8 @@ def inactive(doc, settings):
         if glowing and not heat.get("strength", .25):
             notes["/medium/temperature"] = "Thermal strength is zero."
             glowing = False
-        elif glowing and "values" in heat and not any(heat["values"]):
+        elif (glowing and "values" in heat and not any(heat["values"]) and not heat.get("radiance")
+              and doc.get("animation",{}).get("density",{}).get("temperature_transport")!="follow"):
             notes["/medium/temperature"] = "All cell temperatures are zero."
             glowing = False
         if not fog["extinction"]:

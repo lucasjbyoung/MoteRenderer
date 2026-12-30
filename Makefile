@@ -295,8 +295,8 @@ openvdb:
 	bash tools/build_openvdb.sh
 	$(MAKE) build/mote-vdb
 
-build/mote-vdb: src/vdb_reader.mm $(VDB_LIBS)
-	$(CXX) $(VDB_FLAGS) -fobjc-arc $^ -framework Foundation -lz -o $@
+build/mote-vdb: src/vdb_reader.mm src/temperature.h src/trace.h $(VDB_LIBS)
+	$(CXX) $(VDB_FLAGS) -fobjc-arc $< $(VDB_LIBS) -framework Foundation -lz -o $@
 
 build/vdb-fixtures: fixtures/volume.cpp $(VDB_LIBS)
 	$(CXX) $(VDB_FLAGS) $^ -lz -o $@

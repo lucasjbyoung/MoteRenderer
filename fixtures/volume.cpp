@@ -113,4 +113,69 @@ int main(int argc,char **argv) {
     bad->setTransform(math::Transform::createFrustumTransform(BBoxd(Vec3d(0),Vec3d(10)),.7,10));
     save("Frustum",bad);
     save("Nimbus",nimbus());
+
+    auto channels=[&](std::string name,GridBase::Ptr smoke,GridBase::Ptr heat,GridBase::Ptr velocity) {
+        smoke->setName("density");
+        heat->setName("temperature");
+        velocity->setName("vel");
+        io::File file((std::filesystem::path(argv[1])/(name+".vdb")).string());
+        file.write(GridPtrVec{smoke,heat,velocity});
+    };
+    auto temp=DoubleGrid::create();
+    auto wind=Vec3DGrid::create();
+    auto ash=FloatGrid::create();
+    ash->transform().postScale(Vec3d(-2,3,4));
+    temp->setTransform(ash->transform().copy());
+    wind->setTransform(ash->transform().copy());
+    ash->tree().setValue(Coord(),1);
+    ash->tree().setValue(Coord(1,0,0),.5f);
+    wind->tree().setValue(Coord(),Vec3d(-2,0,0));
+    temp->tree().setValue(Coord(),3000.);
+    channels("Ash",ash,temp,wind);
+    ash->clear(); temp->clear(); wind->clear();
+    channels("Pause",ash,temp,wind);
+    ash->tree().setValue(Coord(2,0,0),1);
+    temp->tree().setValue(Coord(2,0,0),2000.);
+    wind->tree().setValue(Coord(2,0,0),Vec3d(-2,0,0));
+    channels("Wake",ash,temp,wind);
+    temp->tree().setValue(Coord(2,0,0),INFINITY);
+    channels("BadHeat",ash,temp,wind);
+    temp->clear();
+    wind->tree().setValue(Coord(2,0,0),Vec3d(NAN));
+    channels("BadFlow",ash,temp,wind);
+    wind->clear();
+    wind->setGridClass(GRID_STAGGERED);
+    channels("Staggered",ash,temp,wind);
+    auto wide=FloatGrid::create();
+    wide->tree().addTile(1,Coord(),1.f,true);
+    wide->tree().setValue(Coord(127,0,0),1);
+    auto warm=FloatGrid::create();
+    auto jet=Vec3SGrid::create();
+    warm->tree().setValue(Coord(),3000.f);
+    jet->tree().setValue(Coord(),Vec3s(2,0,0));
+    channels("Ember",wide,warm,jet);
+
+    // Original rolling flame study. Growing active bounds and changing velocity.
+    for (int frame=0;frame<5;++frame) {
+        auto smoke=FloatGrid::create(),heat=FloatGrid::create();
+        auto vel=Vec3SGrid::create();
+        auto transform=math::Transform::createLinearTransform(.065);
+        for (GridBase::Ptr grid:GridPtrVec{smoke,heat,vel}) grid->setTransform(transform);
+        for (int z=-14;z<=14;++z) for (int y=0;y<42;++y) for (int x=-20;x<=20;++x) {
+            Vec3d p(x/16.,y/16.,z/16.);
+            double t=frame*.14;
+            Vec3d q=p-Vec3d(.16*sin(5*p.y()-t*6)+.18*t,t,0);
+            double f=.23*noise(q*3.)+.15*noise(q*6.)+.07*noise(q*13.)+.04*noise(q*28.);
+            double r=hypot(q.x(),q.z());
+            double a=.66-r-.26*p.y()+f;
+            double b=.48-(q-Vec3d(-.49,1.18,-.14)).length()+f;
+            double d=std::max(a,b);
+            if (d<=0) continue;
+            Coord c(x,y,z);
+            smoke->tree().setValue(c,float(std::min(1.,d*5)));
+            heat->tree().setValue(c,float(std::clamp(.12+1.45*d+f*.7-.12*p.y(),0.,1.)));
+            vel->tree().setValue(c,Vec3s(.26*cos(p.y()*5-t),.92+.17*f,-.12*p.x()));
+        }
+        channels("Cinder-0"+std::to_string(frame+1),smoke,heat,vel);
+    }
 }

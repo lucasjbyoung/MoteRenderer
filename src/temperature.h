@@ -57,6 +57,10 @@ struct FogTemperature {
     float kelvin=0,strength=0,base=0,low=0,high=1;
     float3 manual={};
     std::vector<float> values;
+    std::vector<float3> radiance;
+    float3 cellSource(size_t i,float rho) const {
+        return radiance.empty()?source(at(i,rho)):radiance[i]*strength;
+    }
     float at(size_t i,float rho) const {
         if (!values.empty()) return values[i];
         if (!base) return kelvin;

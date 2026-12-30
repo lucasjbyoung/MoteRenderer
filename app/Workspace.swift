@@ -917,7 +917,21 @@ final class Workspace: ObservableObject {
     func setFogHeat(_ heat:Record?) {
         guard var next=fog, fogMode == "Local" else { return }
         next["temperature"]=heat
-        setFog(next)
+        if heat?["values"] == nil, var clip=shot.animation, var track=densityTrack,
+           track["temperature_transport"] as? String == "follow" {
+            track["temperature_transport"] = nil
+            track["keys"] = densityKeys.map { row -> Record in
+                var key = row
+                key["temperatures"] = nil
+                key["radiance"] = nil
+                return key
+            }
+            clip["density"] = track
+            var scene = shot.scene
+            scene["medium"] = next
+            scene["animation"] = clip
+            validateFogScene(scene)
+        } else { setFog(next) }
     }
     func addFogHeat() {
         var heat:Record=["kelvin":2200.0,"strength":0.25]

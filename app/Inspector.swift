@@ -476,7 +476,7 @@ struct Inspector: View {
         let limits=heat["density_range"] as? [Double] ?? [0,1]
         return InspectorGroup(title:"Thermal emission",icon:"flame",topic:"thermal") {
             if let grid=heat["values"] as? [Any] {
-                Text("\(grid.count.formatted()) fixed temperatures · K")
+                Text("\(grid.count.formatted()) temperatures · K")
                     .font(Theme.label).foregroundStyle(Theme.subtle)
             } else {
                 if model.fogDensity != nil {

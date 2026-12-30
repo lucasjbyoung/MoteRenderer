@@ -153,6 +153,7 @@ guide-captures:
 	$(MAKE) WITH_ALEMBIC=1 WITH_VDB=1 app-usd build/vdb-fixtures
 	build/vdb-fixtures build/guide-cache
 	BLENDER=/unavailable MOTE_CAPTURE=Volume python3 tests/mac_app.py --vdb build/guide-cache/Nimbus.vdb
+	BLENDER=/unavailable MOTE_CAPTURE=Cinder python3 tests/mac_app.py --vdb build/guide-cache/Cinder-01.vdb
 	python3 fixtures/mosaic.py build/guide-cache
 	BLENDER=/unavailable MOTE_CAPTURE=Mosaic python3 tests/mac_app.py --package build/guide-cache/Mosaic.usdz
 	build/mote-render-usd snapshot build/guide-cache/Mosaic.usdz >build/guide-cache/Mosaic.mote

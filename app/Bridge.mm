@@ -251,8 +251,8 @@ static void report(NSError **error,const std::exception &e) {
 }
 + (NSDictionary *)importOptionsForFile:(NSString *)file { return controls()[exchange::nameFor(file)]; }
 + (NSDictionary *)convertModel:(NSString *)path settings:(NSDictionary *)settings
-                       links:(NSDictionary *)links job:(MRJob *)job error:(NSError **)error {
-    try { return exchange::convert(path,settings,links,^bool(){return job.cancelled;}); }
+                       links:(NSDictionary *)links frames:(NSArray *)frames job:(MRJob *)job error:(NSError **)error {
+    try { return exchange::convert(path,settings,links,^bool(){return job.cancelled;},frames); }
     catch (const std::exception &e) { report(error,e); return nil; }
 }
 + (NSDictionary *)exportModel:(NSDictionary *)scene format:(NSString *)format units:(NSString *)units upAxis:(NSString *)axis

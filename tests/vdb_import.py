@@ -23,7 +23,10 @@ def test(work, command):
     data = read("Plume")
     r = data["report"]
     defaults = dict(grid="density",units="m",up_axis="y",sampling="fit",view="perspective")
-    assert {k:v["default"] for k,v in schema.items()} == defaults == r["settings"]
+    defaults.update(temperature_mode="kelvin",kelvin_min=1200,kelvin_max=3200,strength=.25,
+                    velocity_units="world",velocity_scale=1,start_frame=1,frame_step=1,duration=25,
+                    interpolation="linear",fps="24")
+    assert {k:v["default"] for k,v in schema.items() if "default" in v} == defaults == r["settings"]
     assert r["grids"]==["density","thin smoke"] and r["active_voxels"]==3
     assert r["index_bounds"]==[[-2,-1,2],[0,0,3]] and r["bounds"]==[[4.5,-7,16],[10.5,-1,24]]
     # Hand-derived native fog, including the half-cell borders and holes.
@@ -52,7 +55,7 @@ def test(work, command):
     flags=[v for k,value in options.items() for v in ("--"+k.replace("_","-"),value)]
     variant=read("Plume",*flags)
     report=variant["report"]
-    assert report["settings"]==options and report["reflected"] and report["value_type"]=="double"
+    assert report["settings"]==dict(defaults,**options) and report["reflected"] and report["value_type"]=="double"
     assert report["center"]==[-.005,0,0] and report["size"]==[.02,.02,.01] and report["rotation"]==[-90,0,0]
     assert variant["snapshot"]["medium"]["density"]["values"]==[.5,.125]
     raw=command("import-vdb",plume,*flags).encode()

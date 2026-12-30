@@ -157,6 +157,7 @@ def agent(work,path,command,film):
             props = spec["properties"]["animation"]["properties"]["density"]["properties"]
             base = "/animation/density"
             resolved = call("inspect",path=base,view="resolved")["value"]
+            assert resolved["temperature_transport"] == "fixed"
             assert resolved["interpolation"] == props["interpolation"]["default"] == "linear"
             assert resolved["keys"][0]["weight"] == 1
             def put(key,v):

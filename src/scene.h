@@ -437,7 +437,7 @@ struct DensityLayout {
             uint address=sparse?uint(offsets[densityTile(m,x,y,z)])+stride*densityLane(x,y,z):stride*i;
             packed[address]=rho;
             if (m.hotCells) {
-                auto source=s.temperature.source(s.temperature.at(i,rho));
+                auto source=s.temperature.cellSource(i,rho);
                 for (int c=0;c<3;++c) packed[address+1+c]=source[c];
             }
         }

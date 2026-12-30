@@ -1,5 +1,6 @@
 import SwiftUI
 import MetalKit
+import UniformTypeIdentifiers
 
 struct ModelConversion {
     let scene: Record
@@ -79,7 +80,61 @@ final class ModelImport: ObservableObject, Identifiable {
         refresh()
     }
 
+    @Published var volumeTab = 0
+    @Published private(set) var frames:[URL] = []
+    @Published private(set) var numbers:[String:Double] = [:]
+    func addFrames() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = url.deletingLastPathComponent()
+        panel.allowedContentTypes = [.init(filenameExtension:"vdb")!]
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Add frames"
+        if panel.runModal() == .OK {
+            selectFrames(frames + panel.urls.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending })
+        }
+    }
+    func selectFrames(_ files:[URL]) {
+        guard files.count <= 15 else {
+            error = "Select at most 15 additional frames."
+            return
+        }
+        frames = files
+        numbers["duration"] = nil
+        if files.isEmpty {
+            numbers["frame_step"] = nil
+            settings["interpolation"] = "linear"
+            if settings["velocity_grid"] == nil { clearTiming() }
+        }
+        if started { refresh() }
+    }
+    private func clearTiming() {
+        numbers["start_frame"] = nil
+        settings["fps"] = "24"
+    }
+    func channel(_ key:String,_ name:String?) {
+        settings[key] = name
+        if name == nil {
+            if key == "temperature_grid" {
+                settings["temperature_mode"] = "kelvin"
+                for k in ["kelvin_min","kelvin_max","strength"] { numbers[k] = nil }
+            } else {
+                settings["velocity_units"] = "world"
+                numbers["velocity_scale"] = nil
+                numbers["duration"] = nil
+                if frames.isEmpty { clearTiming() }
+            }
+        }
+        if started { refresh() }
+    }
+    func volumeValue(_ key:String,_ value:Double) {
+        numbers[key] = value
+        if started { refresh() }
+    }
     func set(_ key: String,_ value:String) {
+        if key == "temperature_mode" && value == "kelvin" {
+            numbers["kelvin_min"] = nil
+            numbers["kelvin_max"] = nil
+        }
         if key == "view" { camera = 0 }
         if key == "mode" && value == "pose" { settings["fps"] = "24" }
         settings[key] = value
@@ -99,12 +154,14 @@ final class ModelImport: ObservableObject, Identifiable {
     func reset() {
         settings = registry.compactMapValues { $0["default"] as? String }
         links = [:]; camera = 0; seconds = nil
+        frames = []; numbers = [:]; volumeTab = 0
         refresh()
     }
     private func refresh() {
         generation += 1
         work?.cancel()
         let token = generation, params = settings, selected = camera, time = seconds
+        let paths = frames.map(\.path), values = numbers
         // Keep replacements when switching modes, but only send active slots.
         let files = links.filter { key,_ in
             params["textures"] == "relative" && (key.intValue < 4096 || params["shading"] == "openpbr")
@@ -124,7 +181,8 @@ final class ModelImport: ObservableObject, Identifiable {
                     var options:Record = params
                     if selected != 0 { options["camera"] = selected }
                     if let time { options["seconds"] = time }
-                    output = try MREngine.convertModel(self.url.path,settings:options,links:files,job:self.ticket)
+                    for (key,value) in values { options[key] = value }
+                    output = try MREngine.convertModel(self.url.path,settings:options,links:files,frames:paths,job:self.ticket)
                 }
                 guard let scene = output["snapshot"] as? Record, let report = output["report"] as? Record else {
                     throw AppError("The model could not be converted.")
@@ -381,36 +439,121 @@ struct ImportSheet: View {
             }.font(Theme.label).foregroundStyle(Theme.subtle).monospacedDigit()
         }
     }
+    private func channel(_ key:String,_ title:String) -> some View {
+        let grids = report["grids"] as? [String] ?? []
+        let current = session.settings[key]
+        return SettingRow(title:title) {
+            Menu(current ?? "Off") {
+                Button("Off") { session.channel(key,nil) }
+                ForEach(grids.filter { $0 != gridName },id:\.self) { name in
+                    Button(name) { session.channel(key,name) }
+                }
+            }.lineLimit(1).disabled(grids.count < 2 && current == nil)
+        }.help(session.registry[key]?["description"] as? String ?? title)
+    }
+    private func volumeValue(_ key:String,_ title:String) -> some View {
+        let spec = session.registry[key]!
+        let integer = spec["type"] as? String == "integer"
+        let lo = (spec["minimum"] as! NSNumber).doubleValue
+        let hi = (spec["maximum"] as! NSNumber).doubleValue
+        let value = session.numbers[key] ?? (spec["default"] as! NSNumber).doubleValue
+        return SettingRow(title:title) {
+            ValueField(title:title,value:value,digits:integer ? 0 : 4,range:lo...hi) {
+                session.volumeValue(key,integer ? $0.rounded() : $0)
+            }
+        }.help(spec["description"] as? String ?? title)
+    }
+    @ViewBuilder private var volumeTiming: some View {
+        let count = session.frames.count+1
+        HStack {
+            Label(count == 1 ? "Single file" : "\(count) files",systemImage:"square.stack.3d.up")
+            Spacer()
+            Button("Add frames…") { session.addFrames() }.disabled(count >= 16)
+        }
+        if count > 1 {
+            HStack {
+                Menu("File order") {
+                    ForEach(Array(([session.url]+session.frames).enumerated()),id:\.offset) { index,file in
+                        Text("\(index+1)   "+file.lastPathComponent)
+                    }
+                }
+                Button("Clear") { session.selectFrames([]) }.buttonStyle(.plain).foregroundStyle(Theme.accent)
+            }
+        }
+        Text("The open file comes first. Each selection follows in numeric filename order. Up to 16 files.")
+            .font(Theme.label).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
+        Rule()
+        if count > 1 || session.settings["velocity_grid"] != nil {
+            choice("fps","Frame rate",["24 fps","25 fps","30 fps","48 fps","50 fps","60 fps",
+                                       "23.976 fps","29.97 fps","59.94 fps"])
+            volumeValue("start_frame","First frame")
+            if count > 1 {
+                volumeValue("frame_step","Frame spacing")
+                choice("interpolation","Between keys",["Linear","Hold"])
+            } else {
+                volumeValue("duration","Frame count")
+            }
+        } else {
+            Text("Add frames or choose a velocity grid to animate this volume.").foregroundStyle(Theme.subtle)
+        }
+    }
     @ViewBuilder var volumeOptions: some View {
         HStack {
-            Label("Density grid",systemImage:"cloud").font(.headline)
+            Label("OpenVDB",systemImage:"cloud").font(.headline)
             Spacer()
-            GuideButton(topic:"openvdb")
+            GuideButton(topic:session.volumeTab == 0 ? "openvdb" : "vdb-motion")
         }
-        HStack {
-            TextField("Grid name",text:$gridName)
-                .textFieldStyle(.roundedBorder).accessibilityLabel("Grid name")
-                .onSubmit { if !gridName.isEmpty && !session.busy { loadGrid() } }
-            if let grids = report["grids"] as? [String], grids.count > 1 {
-                Menu("Grids") {
-                    ForEach(grids,id:\.self) { name in
-                        Button(name) { gridName = name; loadGrid() }
+        Picker("Volume settings",selection:$session.volumeTab) {
+            Text("Grid").tag(0)
+            Text("Fields").tag(1)
+            Text("Timing").tag(2)
+        }.labelsHidden().pickerStyle(.segmented)
+        ScrollView {
+            VStack(alignment:.leading,spacing:11) {
+                switch session.volumeTab {
+                case 1:
+                    channel("temperature_grid","Temperature")
+                    if session.settings["temperature_grid"] != nil {
+                        choice("temperature_mode","Input",["Kelvin","Normalized"])
+                        if session.settings["temperature_mode"] == "normalized" {
+                            volumeValue("kelvin_min","Low K")
+                            volumeValue("kelvin_max","High K")
+                        }
+                        volumeValue("strength","Strength")
                     }
-                }.fixedSize()
-            }
-        }.disabled(session.busy)
-        Group {
-            choice("sampling","Sampling",["Fit","Exact"])
-            choice("units","Units",["Metres","Centimetres","Millimetres","Inches","Feet"])
-            choice("up_axis","Up axis",["Y up","Z up"])
-            choice("view","Camera",["Perspective","Front","Top"])
-        }.disabled(session.busy || gridName != session.settings["grid"])
-        Rule()
-        Text("Fit averages axes longer than 64 cells. Choose Exact to keep every cell or stop if the grid is too large.")
-            .font(Theme.body).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
-        Text("One density field only. Use Fog to adjust the result after import.")
-            .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
-        Spacer(minLength:0)
+                    Rule()
+                    channel("velocity_grid","Velocity")
+                    if session.settings["velocity_grid"] != nil {
+                        choice("velocity_units","Units",["World / s","Voxels / s"])
+                        volumeValue("velocity_scale","Scale")
+                    }
+                    Text(session.started ? "Zero heat stays dark. Use Normalized for values from 0 to 1. Velocity follows the local grid." : "Load Preview to discover the available grids.")
+                        .font(Theme.label).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
+                case 2: volumeTiming
+                default:
+                    Text("Density grid").foregroundStyle(Theme.subtle)
+                    HStack {
+                        TextField("Grid name",text:$gridName)
+                            .textFieldStyle(.roundedBorder).accessibilityLabel("Grid name")
+                            .onSubmit { if !gridName.isEmpty && !session.busy { loadGrid() } }
+                        if let grids = report["grids"] as? [String], grids.count > 1 {
+                            Menu("Grids") {
+                                ForEach(grids,id:\.self) { name in
+                                    Button(name) { gridName = name; loadGrid() }
+                                }
+                            }.fixedSize()
+                        }
+                    }
+                    choice("sampling","Sampling",["Fit","Exact"])
+                    choice("units","Units",["Metres","Centimetres","Millimetres","Inches","Feet"])
+                    choice("up_axis","Up axis",["Y up","Z up"])
+                    choice("view","Camera",["Perspective","Front","Top"])
+                    Rule()
+                    Text("Fit averages axes longer than 64 cells. Choose Exact to keep every cell or stop if the grid is too large.")
+                        .font(Theme.body).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
+                }
+            }.padding(.horizontal,3).padding(.vertical,4).disabled(session.busy)
+        }
     }
     @ViewBuilder var polygonOptions: some View {
         let stl = session.url.pathExtension.lowercased() == "stl"
