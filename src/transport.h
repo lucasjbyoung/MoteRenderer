@@ -103,8 +103,22 @@ struct Medium {
     // linear radiance per metre, independent of the interaction rate.
     float3 absorption={},scattering={},emission={};
     uint nx=0,ny=0,nz=0; // Zero for uniform density. X varies fastest.
+    uint tiled=0; // Runtime layout in the former padding. 0 dense, 1 sparse, 2 all empty.
 };
 static_assert(sizeof(Medium)==112);
+inline bool tiledFog(LOCAL const Medium &fog) {
+#ifdef __METAL_VERSION__
+    return sparseDensity;
+#else
+    return fog.tiled!=0;
+#endif
+}
+inline uint densityTile(LOCAL const Medium &m,uint x,uint y,uint z) {
+    return (x>>2)+((m.nx+3)>>2)*((y>>2)+((m.ny+3)>>2)*(z>>2));
+}
+inline uint densityLane(uint x,uint y,uint z) {
+    return (x&3)+4*((y&3)+4*(z&3));
+}
 inline bool griddedFog(LOCAL const Medium &fog) {
 #ifdef __METAL_VERSION__
     return densityGrid;

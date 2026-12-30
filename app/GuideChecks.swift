@@ -265,6 +265,19 @@ extension AppChecks {
         try require(model.fogProfile == "Billows" && shaped.rgba != forest.rgba &&
                     shaped.geometry == forest.geometry,"Forest grid passes")
         try await mark("ForestDensity")
+        model.setFogProfile("Wisps")
+        try await wait("forest wisps") { !model.checkingFog }
+        model.setFogStorage("Sparse")
+        model.render()
+        let ribbons = try await finished("Forest wisps")
+        try await wait("wisps drawable") { lastSample == ribbons.samples && lastPass == 0 }
+        try require(model.fogStorage == "Sparse" && ribbons.rgba != shaped.rgba &&
+                    ribbons.geometry == forest.geometry &&
+                    (model.mediumStats?["density"] as? Record)?["render_bytes"] as? Int == 172032,
+                    "Forest wisps grid")
+        try await mark("ForestWisps")
+        model.undo()
+        model.undo()
         model.setFogMode("Off")
         try await wait("forest clearing") { !model.checkingFog }
         model.render()

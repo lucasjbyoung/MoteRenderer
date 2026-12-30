@@ -269,6 +269,9 @@ public:
         std::lock_guard<std::mutex> lock(publication);
         if (cancelled() || scene.detail.adaptive || scene.detail.displaced || scene.policy.noise) return false;
         Snapshot::validateCamera(camera);
+        if (frame.medium.nx && scene.densityStorage=="auto" &&
+            DensityLayout::coherent(frame.medium,camera)!=DensityLayout::coherent(frame.medium,frame.camera))
+            return false; // Reconsider Auto on a fresh renderer.
         frame.camera=camera;
         setGlassOrigin();
         spp=0;
@@ -321,6 +324,7 @@ public:
 };
 class CpuRenderer final:public Renderer {
     CpuWorld world;
+    std::vector<float> tiles;
     Pixels previous,next;
     MomentFilm current,updated;
     Tables tables() const {
@@ -328,7 +332,7 @@ class CpuRenderer final:public Renderer {
         return {g.vertices.data(),g.indices.data(),g.meshes.data(),g.instances.data(),scene.materials.data(),
                 scene.lights.data(),attributes.slots.data(),attributes.corners.data(),
                 scene.surfaces.atlas.images.data(),scene.surfaces.atlas.offsets.data(),
-                scene.surfaces.atlas.pixels.data(),sky.data(),scene.density.data(),
+                scene.surfaces.atlas.pixels.data(),sky.data(),frame.medium.tiled?tiles.data():scene.density.data(),
 #ifdef MOTE_PBR
                 scene.surfaces.program.empty()?nullptr:scene.surfaces.program.data(),
 #endif
@@ -359,7 +363,13 @@ class CpuRenderer final:public Renderer {
     void publish() override { previous.swap(next); current.swap(updated); }
 public:
     explicit CpuRenderer(Snapshot s):Renderer(prepareCPU(std::move(s))),world(scene.geometry),previous(size),next(size),
-        current(scene.policy.ceiling?size:0),updated(current.size()) {}
+        current(scene.policy.ceiling?size:0),updated(current.size()) {
+        DensityLayout layout(scene);
+        if (layout.sparse) {
+            tiles=layout.pack(scene);
+            frame.medium.tiled=layout.active?1:2;
+        }
+    }
 };
 // One submitter per cache. New snapshots may outlive their cache or one another.
 class MetalCache {

@@ -188,6 +188,7 @@ struct Snapshot {
     Settings settings{};
     std::vector<float> density;
     std::string densityProfile="uniform";
+    std::string densityStorage="auto";
     float densityScale=1;
     bool uniformLights=false;
     bool stableHits=false;
@@ -239,7 +240,9 @@ struct Snapshot {
         if (fog.bounded)
             check(finite3(fog.lower) && finite3(fog.upper) && finite3(fog.upper-fog.lower) &&
                   simd_reduce_min(fog.upper-fog.lower)>0,"Fog size must be positive and representable at its centre");
+        check(!fog.tiled,"Expected unpacked scene density");
         if (fog.nx || fog.ny || fog.nz || !density.empty()) {
+            check(densityStorage=="auto" || densityStorage=="dense" || densityStorage=="sparse","Unknown density storage");
             check(fog.bounded && fog.nx && fog.ny && fog.nz && fog.nx<=64 && fog.ny<=64 && fog.nz<=64 &&
                   density.size()==size_t(fog.nx)*fog.ny*fog.nz,"Expected a local 1 to 64 cell grid on each axis");
             const uint count[]={fog.nx,fog.ny,fog.nz};
@@ -310,6 +313,77 @@ struct Snapshot {
         auto glass=interiors::analyse(*this);
         if (fog.bounded && activeFog && glass.fallback) throw std::runtime_error(glass.fallback);
         if (analysis) *analysis=glass;
+    }
+};
+
+// The scene remains in authored order for edits, validation and camera probes.
+// A single FP32 buffer holds a directory followed by zero-padded 4³ tiles.
+// Positive word offsets (at most 4096 + 64³) and 24-bit skip codes are exact.
+struct DensityLayout {
+    uint cells=0,active=0,tiles=0;
+    bool sparse=false;
+    std::vector<float> offsets;
+    // Occupancy alone overestimates the benefit for scattered or oblique rays.
+    // Favour long, coherent runs. Estimate transverse cell crossings over
+    // the full axial extent from the pinhole frustum's four corner slopes.
+    static bool coherent(const Medium &m,const Camera &c) {
+        if (c.radius>0 || simd_reduce_max(fogScattering(m))>0) return false;
+        uint axis=0;
+        for (uint i=1;i<3;++i) if (fabs(c.forward[i])>fabs(c.forward[axis])) axis=i;
+        uint n[]={m.nx,m.ny,m.nz};
+        if (n[axis]<32) return false;
+        float3 size=m.upper-m.lower;
+        for (int y:{-1,1}) for (int x:{-1,1}) {
+            auto d=c.forward+(x+c.shiftX)*c.right+(y+c.shiftY)*c.up;
+            if (d[axis]*c.forward[axis]<=0) return false;
+            for (uint i=0;i<3;++i)
+                if (i!=axis && fabs(d[i])*size[axis]*n[i]>fabs(d[axis])*size[i]) return false;
+        }
+        return true;
+    }
+    explicit DensityLayout(const Snapshot &s) {
+        if (s.density.empty()) return;
+        auto &m=s.settings.medium;
+        cells=uint(s.density.size());
+        tiles=((m.nx+3)>>2)*((m.ny+3)>>2)*((m.nz+3)>>2);
+        offsets.resize(tiles);
+        uint i=0;
+        for (uint z=0;z<m.nz;++z) for (uint y=0;y<m.ny;++y) for (uint x=0;x<m.nx;++x,++i) {
+            if (s.density[i]==0) continue;
+            auto &entry=offsets[densityTile(m,x,y,z)];
+            if (!entry) entry=float(tiles+64*active++);
+        }
+        sparse=s.densityStorage=="sparse" || (s.densityStorage=="auto" && cells>=4096 &&
+            4*active<=tiles && tiles+64*active<cells && (!active || coherent(m,s.settings.camera)));
+    }
+    uint words() const { return sparse?tiles+64*active:cells; }
+    std::vector<float> pack(const Snapshot &s) const {
+        check(sparse,"Expected tiled density");
+        auto &m=s.settings.medium;
+        std::vector<float> packed=offsets;
+        packed.resize(words());
+        // An empty tile stores the number of additional consecutive empty
+        // tiles along +X,-X,+Y,-Y,+Z,-Z. At most 15 per direction.
+        uint nx=(m.nx+3)>>2,ny=(m.ny+3)>>2,nz=(m.nz+3)>>2;
+        for (uint tile=0;tile<tiles;++tile) if (!offsets[tile]) {
+            uint code=0;
+            auto runs=[&](uint c,uint n,uint stride,uint shift) {
+                uint plus=0,minus=0;
+                while (c+plus+1<n && !offsets[tile+(plus+1)*stride]) ++plus;
+                while (minus<c && !offsets[tile-(minus+1)*stride]) ++minus;
+                code|=(plus|(minus<<4))<<shift;
+            };
+            runs(tile%nx,nx,1,0);
+            runs(tile/nx%ny,ny,nx,8);
+            runs(tile/(nx*ny),nz,nx*ny,16);
+            packed[tile]=-float(code);
+        }
+        uint i=0;
+        for (uint z=0;z<m.nz;++z) for (uint y=0;y<m.ny;++y) for (uint x=0;x<m.nx;++x,++i) {
+            if (s.density[i]>0)
+                packed[uint(offsets[densityTile(m,x,y,z)])+densityLane(x,y,z)]=s.density[i];
+        }
+        return packed;
     }
 };
 

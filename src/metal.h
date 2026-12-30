@@ -76,6 +76,8 @@ struct Device {
             [options setConstantValue:&rgb type:MTLDataTypeBool atIndex:8];
             bool grid=(specialization&512)!=0;
             [options setConstantValue:&grid type:MTLDataTypeBool atIndex:9];
+            bool sparse=(specialization&1024)!=0;
+            [options setConstantValue:&sparse type:MTLDataTypeBool atIndex:10];
             fn=[(source ?: library) newFunctionWithName:name constantValues:options error:&err];
         } else fn=[(source ?: library) newFunctionWithName:name];
         if (!fn) throw std::runtime_error(err?err.localizedDescription.UTF8String:"Missing compute kernel");

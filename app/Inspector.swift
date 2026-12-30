@@ -480,16 +480,28 @@ struct Inspector: View {
             InspectorGroup(title:"Density",icon:"square.grid.3x3",topic:"density") {
                 SettingRow(title:"Profile") {
                     Choices(label:"Fog density profile",selected:model.fogProfile,
-                            names:["Uniform","Bank","Billows"],change:model.setFogProfile)
+                            names:["Uniform","Bank","Billows","Wisps"],change:model.setFogProfile)
                 }
                 if let field = model.fogDensity {
                     SettingRow(title:"Density scale") {
                         ValueField(title:"Density scale",value:field["scale"] as? Double ?? 1,
                                    digits:3,range:0...16,onEdit:model.setDensityScale).frame(width:88)
                     }
+                    SettingRow(title:"Storage") {
+                        Choices(label:"Fog storage",selected:model.fogStorage,names:["Auto","Dense","Sparse"],change:model.setFogStorage)
+                    }.help("Sparse skips empty tiles. Dense stores every cell. Auto considers occupancy, scattering and view direction.")
+                    if let stats=model.mediumStats?["density"] as? Record,
+                       let layout=stats["layout"] as? String, let bytes=stats["render_bytes"] as? Int,
+                       let used=stats["active_tiles"] as? Int, let count=stats["tile_count"] as? Int {
+                        let size=bytes<1024 ? "\(bytes) B" : String(format:"%.1f KiB",Double(bytes)/1024)
+                        SettingRow(title:"Render grid") {
+                            Text("\(layout.capitalized) · \(size)").monospacedDigit()
+                        }.help("\(used) of \(count) tiles contain fog. This size covers the render field alone.")
+                    }
                     let shape = (field["resolution"] as? [Int])?.map(String.init).joined(separator:" × ")
                     Text(shape.map { "Custom grid · \($0). Save a copy before replacing the grid." } ??
                          (model.fogProfile == "Bank" ? "Mist gathers near the bottom of the box." :
+                          model.fogProfile == "Wisps" ? "Three ribbons of mist curve through the box." :
                           "Pockets of mist move and resize with the box."))
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                 }

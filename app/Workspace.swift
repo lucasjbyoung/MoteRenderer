@@ -908,12 +908,21 @@ final class Workspace: ObservableObject {
     }
     var fogDensity:Record? { fog?["density"] as? Record }
     var fogProfile:String { (fogDensity?["profile"] as? String)?.capitalized ?? "Uniform" }
+    var fogStorage:String { (fogDensity?["storage"] as? String)?.capitalized ?? "Auto" }
+    func setFogStorage(_ name:String) {
+        guard var field=fogDensity, name != fogStorage else { return }
+        if name == "Auto" { field.removeValue(forKey:"storage") }
+        else { field["storage"]=name.lowercased() }
+        fogField("density",field)
+    }
     func setFogProfile(_ name:String) {
         guard var next = fog, fogMode == "Local", name != fogProfile else { return }
         if name == "Uniform" {
             next.removeValue(forKey:"density")
         } else {
-            next["density"] = ["profile":name.lowercased(), "scale":fogDensity?["scale"] as? Double ?? 1] as Record
+            var field:Record = ["profile":name.lowercased(), "scale":fogDensity?["scale"] as? Double ?? 1]
+            field["storage"]=fogDensity?["storage"]
+            next["density"]=field
         }
         setFog(next)
     }

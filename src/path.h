@@ -287,10 +287,36 @@ inline void advanceDensity(LOCAL DensityAxis &a,float limit) {
     int after=a.cell+a.step;
     a.next=(after>=0 && after<a.count)?a.next+a.delta:limit;
 }
+// Skip to the first occupied tile or transverse crossing, whichever comes
+// first. Repeated additions keep the same face times as the dense walk.
+inline float skipVacuum(LOCAL DensityAxis &a,uint runs,float other,float limit) {
+    int extra=int((runs>>(a.step<0?4:0))&15);
+    int edge=((a.cell>>2)+(a.step>0?1:0)+extra*a.step)*4;
+    int count=a.step>0?edge-a.cell:a.cell-edge+1;
+    float stop=fmin(other,limit);
+    if (stop==limit && (a.step>0?edge>=a.count:edge<=0)) return limit;
+    float t=a.next;
+    while (count>4) {
+        float fourth=a.next+a.delta+a.delta+a.delta;
+        if (fourth>=stop) break;
+        t=fourth;
+        a.next=fourth+a.delta;
+        a.cell+=4*a.step;
+        if (a.cell+a.step>=a.count || a.cell+a.step<0) a.next=limit;
+        if (a.next>=stop) return t;
+        count-=4;
+    }
+    for (int i=0;i<4 && i<count && (i==0 || a.next<stop);++i) {
+        t=a.next;
+        advanceDensity(a,limit);
+    }
+    return t;
+}
 // A negative target requests the entire line integral of relative density.
 // Otherwise invert that integral, returning a geometric distance or the exit.
 inline float walkDensity(LOCAL const Medium &m,READ float *grid,float3 o,float3 d,FogSpan span,float target) {
     if (span.length<=0) return 0;
+    if (tiledFog(m) && m.tiled==2) return target<0?0:span.length;
     float3 p=o+span.start*d;
     DensityAxis x=densityAxis(m.lower.x,m.upper.x,m.nx,p.x,d.x,span.length);
     DensityAxis y=densityAxis(m.lower.y,m.upper.y,m.ny,p.y,d.y,span.length);
@@ -299,7 +325,22 @@ inline float walkDensity(LOCAL const Medium &m,READ float *grid,float3 o,float3 
     // Tied crossings advance one axis at a time with zero intervening length.
     for (uint i=0;i<m.nx+m.ny+m.nz;++i) {
         float end=fmin(span.length,fmin(x.next,fmin(y.next,z.next)));
-        float rho=grid[uint(x.cell)+m.nx*(uint(y.cell)+m.ny*uint(z.cell))];
+        uint ix=uint(x.cell),iy=uint(y.cell),iz=uint(z.cell);
+        uint address=ix+m.nx*(iy+m.ny*iz);
+        if (tiledFog(m)) {
+            float entry=grid[densityTile(m,ix,iy,iz)];
+            if (entry<=0) {
+                if (end>=span.length) break;
+                uint code=uint(-entry);
+                if (end==x.next) t=skipVacuum(x,code,fmin(y.next,z.next),span.length);
+                else if (end==y.next) t=skipVacuum(y,code>>8,fmin(x.next,z.next),span.length);
+                else t=skipVacuum(z,code>>16,fmin(x.next,y.next),span.length);
+                if (t>=span.length) break;
+                continue;
+            }
+            address=uint(entry)+densityLane(ix,iy,iz);
+        }
+        float rho=grid[address];
         float cumulative=sum+rho*(end-t);
         if (target>=0 && target<cumulative) return t+(target-sum)/rho;
         sum=cumulative;

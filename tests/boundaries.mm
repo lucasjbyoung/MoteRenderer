@@ -106,7 +106,7 @@ static void localFog(MetalCache &cache) {
 
 // Independent reference: clip against every cell in double precision.
 // This deliberately has no stepping state or inverse-density lookup.
-static double cellIntegral(const Snapshot &s,float3 o,float3 d,double start,double end) {
+static double cellIntegral(const Snapshot &s,float3 o,float3 d,double start,double end,bool fp32Faces=false) {
     const auto &m=s.settings.medium;
     double sum=0;
     for (uint k=0;k<s.density.size();k++) {
@@ -116,6 +116,11 @@ static double cellIntegral(const Snapshot &s,float3 o,float3 d,double start,doub
             uint n=axis==0?m.nx:axis==1?m.ny:m.nz;
             double w=(double(m.upper[axis])-m.lower[axis])/n;
             double lo=m.lower[axis]+(index%n)*w,hi=lo+w;
+            if (fp32Faces) {
+                float width=(m.upper[axis]-m.lower[axis])/float(n);
+                lo=m.lower[axis]+float(index%n)*width;
+                hi=index%n+1==n?m.upper[axis]:m.lower[axis]+float(index%n+1)*width;
+            }
             index/=n;
             if (d[axis]==0) {
                 if (o[axis]<lo || o[axis]>=hi) b=a;
@@ -187,6 +192,83 @@ static void densityTests(MetalCache &cache) {
     }
     printf("Grid line integrals and inverse flights 1024 rays max error %.9g\n",maxError);
     check(maxError<5.e-6,"Grid compared to independent cell intersections");
+}
+
+static void sparseTests(MetalCache &cache) {
+    auto s=plate();
+    auto &m=s.settings.medium;
+    m={.8f,0,0,1,vec(-2,-2,.25f),vec(2,2,.75f)};
+    s.densityStorage="sparse";
+    m.nx=5; m.ny=5; m.nz=64;
+    s.lights={{vec(0,0,1),{},{},vec(piM),SunEmitter}};
+    s.density.resize(25*64);
+    verify(cache,"Sparse vacuum",s,.75,1.e-6,8);
+    for (auto &rho:s.density) rho=1;
+    verify(cache,"Sparse uniform",s,.75*std::exp(-.8),1.e-6,8);
+    // Two separated layers and a 56-cell void. Both camera and sun cross it.
+    for (uint i=0;i<s.density.size();++i) s.density[i]=(i/25<4 || i/25>=60)?8:0;
+    verify(cache,"Sparse double crossing",s,.75*std::exp(-.8),1.e-6,8);
+    // A narrow view can use the tiled pipeline. A new camera that changes
+    // the automatic choice needs a new renderer, even with static geometry.
+    m.nx=m.ny=12;
+    s.density.assign(12*12*64,0);
+    s.density.back()=1;
+    s.densityStorage="auto";
+    auto wide=s.settings.camera;
+    wide.right=vec(1,0,0);
+    wide.up=vec(0,1,0);
+    check(DensityLayout(s).sparse,"Expected sparse pinhole");
+    auto gpu=cache.create(s);
+    check(gpu->restartCamera(s.settings.camera) && !gpu->restartCamera(wide),"Auto layout camera change");
+    s.densityStorage="dense";
+    check(cache.create(s)->restartCamera(wide),"Explicit layout should retain camera reuse");
+    s.densityStorage="sparse";
+    m={0,0,0,1,vec(-1),vec(1)};
+    double maxError=0,idealError=0;
+    uint flights=0;
+    for (uint n:{17u,64u}) {
+        m.nx=n; m.ny=n==17?11:64; m.nz=n==17?25:64;
+        s.density.assign(m.nx*m.ny*m.nz,0);
+        for (uint i=0;i<s.density.size();++i)
+            if ((scramble(i)%((n==17)?41:251))==0) s.density[i]=.25f*(1+i%7);
+        s.density.front()=1; s.density.back()=1;
+        DensityLayout layout(s);
+        auto data=layout.pack(s);
+        auto tiled=m; tiled.tiled=1;
+        check(data.size()==layout.words() && data.size()<s.density.size(),"Sparse field bytes");
+        for (uint i=0;i<32768;++i) {
+            float3 o=vec(4*dimension(i,0)-2,4*dimension(i,1)-2,4*dimension(i,2)-2);
+            float3 d=normalize(-o+vec(dimension(i,3),dimension(i,4),dimension(i,5))-.5f);
+            if (i%4==0) { d=vec(-0.f); d[(i/4)%3]=i%8==0?1:-1; }
+            if (i%13==0) d=normalize(vec(i%2?1:-1,.001f,-.0001f));
+            if (i<2) { o=vec(i?2:-2); d=normalize(-o); }
+            float start=i<2?0:.75f*dimension(i,6),end=i<2?8:start+4*dimension(i,7);
+            auto span=fogSpan(m,o,d,start,end);
+            auto compare=[&](float target) {
+                auto a=walkDensity(m,s.density.data(),o,d,span,target);
+                auto b=walkDensity(tiled,data.data(),o,d,span,target);
+                check(a==b,"Sparse walk changed the integral or flight");
+                return b;
+            };
+            float sum=compare(-1);
+            check(compare(sum)==span.length,"Sparse exit target");
+            float target=sum*dimension(i,8);
+            float t=compare(target);
+            if (sum>0) ++flights;
+            if (n==17 && i<1024) {
+                auto reference=[&](double b,float result) {
+                    maxError=std::max(maxError,std::abs(cellIntegral(s,o,d,start,b,true)-result));
+                    idealError=std::max(idealError,std::abs(cellIntegral(s,o,d,start,b)-result));
+                };
+                reference(end,sum);
+                if (sum>0) reference(span.start+t,target);
+            }
+        }
+    }
+    printf("Sparse 65536 rays, %u inverse flights, FP32 faces %.9g ideal faces %.9g\n",flights,maxError,idealError);
+    // A grazing ray amplifies face rounding by 1/|d|. Check transport at
+    // representable boundaries separately from the ideal, unrounded box.
+    check(flights>1000 && maxError<5.e-6 && idealError<1.e-5,"Sparse independent intersections");
 }
 
 static void rgbFogTests(MetalCache &cache) {
@@ -527,6 +609,7 @@ int main() { @autoreleasepool { try {
     localFog(cache);
     rgbFogTests(cache);
     densityTests(cache);
+    sparseTests(cache);
     nestedGlass(cache);
     nestedGlass(cache,true);
     adaptive(cache);

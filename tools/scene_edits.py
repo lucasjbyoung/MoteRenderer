@@ -14,8 +14,9 @@ def resolve(doc, schema):
             if "default" in prop:
                 doc["medium"].setdefault(key,prop["default"].copy())
         if "density" in doc["medium"]:
-            scale=fields["medium"]["properties"]["density"]["properties"]["scale"]
-            doc["medium"]["density"].setdefault("scale",scale["default"])
+            density=fields["medium"]["properties"]["density"]["properties"]
+            for key in ("scale","storage"):
+                doc["medium"]["density"].setdefault(key,density[key]["default"])
     light = fields["light"]["properties"]
     for row in ([doc["light"]] if "light" in doc else doc.get("lights",[])):
         kind = row.setdefault("kind",light["kind"]["default"])

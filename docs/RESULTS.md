@@ -3299,3 +3299,51 @@ The [guide](USER_GUIDE.md) now covers 57 topics, 40 illustrated. Checked the 14 
 ### Limits
 
 Groups organise the outline within each category. They have no transform. Replacement targets literal display names. Older readers reject scenes with these optional fields and interchange formats can lose them. Animation can override base edits. The diagnostic log contains session events only. Multi-display window restoration, VoiceOver, very large outlines and runtime on macOS 15 still need field checks.
+
+## Sparse fog
+
+30 December 2026 · Private Preview 45. The owner confirmed all Preview 44 workspace checks. Tested on arm64 Apple M5 Max, macOS 27.4 (26D5036l), Xcode 27.3, Swift 6.4.4 and Python 3.13.12. See [density grids](DESIGN.md#density-grids), [controls](INTERFACES.md#fog-density) and the [Mac check](MAC.md#sparse-fog-check).
+
+### Equal fields and different layouts
+
+Ran `python3 bench/sparse.py --before build/preview45/before/build/mote-render` with the previous CLI from 5d8600d and its matching shaders. Metal at 512 × 320, 64 spp, seed 42. Each measurement launched a fresh process. Warmed each layout once, then alternated order across six rounds. The table gives median GPU shading time. It excludes field construction, upload, compilation, geometry and display. Other development work was running. These timings illustrate the trade-off on this device.
+
+| 64³ field | Occupied cells | Active tiles of 4096 | Sparse KiB | Dense ms | Sparse ms | Auto |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Empty | 0 | 0 | 16 | 39.601 | 12.835 | Sparse |
+| Four adjacent layers | 16,384 | 256 | 80 | 40.002 | 22.597 | Sparse |
+| Sixteen layers | 65,536 | 1024 | 272 | 30.155 | 21.543 | Sparse |
+| Full box | 262,144 | 4096 | 1040 | 28.598 | 40.105 | Dense |
+| Scattered cells | 16,384 | 4096 | 1040 | 32.264 | 41.590 | Dense |
+| Four layers, wider rays | 16,384 | 256 | 80 | 30.317 | 35.646 | Dense |
+| Solstice, RGB Wisps × 1.5 | 19,722 | 608 | 168 | 486.638 | 712.351 | Dense |
+
+Dense used 1024 KiB throughout. At 6.25% cell occupancy, clustered layers saved 92.2% of field storage and shaded 1.77× faster. Scattering those cells across all tiles cost an extra 16 KiB and more time. Forced Sparse saved 83.6% of grid storage on Wisps but slowed shading by 46%. Auto uses a conservative camera, scattering and occupancy test. It cannot predict performance for every path.
+
+Compared raw linear RGBA and geometry bytes for every timed frame, Auto and both overrides. All matched exactly within each backend, including separate CPU checks at 80 × 50, 16 spp. All six custom Metal fields matched the earlier dense worker. Wisps is new. CPU and Metal have separate floating-point comparisons. `python3 bench/density_capacity.py` at 128 × 80, 32 spp, seed 42 measured a maximum 1.74e-7 absolute error against exp(−0.8) over all three nonempty slab densities. MCP read the first and last pages, edited cell 262143 and reproduced the original snapshot and raw film.
+
+### Transport checks
+
+`build/boundaries` exercised vacuum, uniform fog, a camera and direct light crossing two layers separated by 56 empty cells, plus signed rays, tied faces and partial tiles. Dense and sparse integrals matched exactly for 65,536 rays and all 14,065 tested inverse flights. Independent double precision cell intersections gave a maximum error of 1.454e-6 against rounded FP32 faces (5e-6 limit) and 5.275e-6 against ideal faces (1e-5 limit for this new test). For example, the eighth Y boundary out of eleven over [−1, 1] rounds to 0.4545454979 from 0.4545454545. At a direction component of −0.0151996 that shifts the crossing by about 2.85e-6 before density weighting. This is a separate check of face representation. Existing tolerances are unchanged.
+
+Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog`, `python3 tests/interfaces.py --region` and the minification stress test. Validated registry defaults, invalid fields, cell edits, revision replay, RGB transport, layered OpenPBR and exact adaptive region crops. The portable baseline also passed the fog, region, performance, hit order and minification stress checks. Replayed the upstream Hydra primvar test.
+
+### Desktop checks
+
+The first test accepted the prior completed frame while the new field was being validated. Updated the test to wait for pending validation. With `MOTE_CAPTURE=Wisps python3 tests/mac_app.py`, the portable development build rendered Solstice at 480 × 300, 256 spp. Auto, Dense and Sparse matched byte for byte, including geometry. The test undid both storage edits and the profile, saved a scene copy and matched the sparse frame in CLI and MCP. Separate Stable Metal draws of Sunbreak with Wisps at scale 1.5, 512 × 288, 64 spp and seed 42 also matched in all three modes. The sparse field used 608 tiles and 172,032 bytes.
+
+Ran `make scan-swift`, `make test-record` and `make test-cli-usd`. Headless, usdrecord and the stage reader passed their existing scene comparisons. These checks do not establish host volume import. Ran `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery` with the updated portable development bundle. Sunbreak at 1024 × 576 and 256 spp rendered Sparse Wisps in 9.62 s with 8.93 s of GPU shading. The gallery's separate Stable 64 spp frames matched the CLI and MCP.
+
+The [guide](USER_GUIDE.md) now has 58 topics, 41 illustrated. Checked all 60 rendered PDF pages, bookmarks, contents links, text bounds, 14 help targets and both source bundles. All 40 website tests passed. The guide generator and website copies matched across 45 assets, including the PDF.
+
+### Private Preview 45
+
+Ran `make -j5 test`, including the source licence and five Blender script checks. Inspected both previews and RGB half EXRs (64,000 and 19,200 pixels). Relative linear L2 for the room, thin lens and fog checks was 1.04e-6, 3.0e-7 and 4.0e-7. Ran `make WITH_ALEMBIC=1 WITH_FINDER=1 test-app`, then `make WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` and `python3 tests/mac_app.py --foreground`. Both desktop runs passed the Solstice profile and storage checks, Reeds navigation, Undo, and CLI and MCP comparisons. The development Finder action and sandbox handoff passed.
+
+The private arm64 package targets macOS 15.0. It includes the standalone OpenUSD and Alembic readers, Blender adapter, Finder action and PDF. It omits the optional layered SDK, new EXR encoding and Sparkle. Ran `tests/portable_usd.py` and `tests/usd_export.py` against the signed package. Apple accepted it in 54.13 s with zero reported issues. Verified stapling, Gatekeeper and the extracted app. This build was prepared for local testing.
+
+On the extracted app, `tests/mac_app.py --workspace` filtered 4,205 objects to 254 in 6.52 ms. The Shortcuts, ranges, workflow and voice action tests passed, including 48 frames and four review pages. Ran the Finder action, handoff, inspection, USD export and Print document tests. Ran the gallery again with `MOTE_GUIDE_GALLERY=1` against this bundle. The 1024 × 576, 256 spp Sparse Wisps shot took 8.71 s (8.04 s GPU), with the expected 168 KiB field and unchanged geometry. Peak child RSS across the gallery suite was 848.4 MiB. This is a workflow check, separate from the alternating layout benchmark. Rechecked the local copy's signature, ticket, Finder action and bundled PDF.
+
+### Limits
+
+The grid size excludes the editable dense snapshot, CPU staging, other scene resources and transient buffers. No sparse file reader, overlapping media, field rotation, motion or velocity data yet. The same one-box and 64-cell per axis limits apply. Earlier builds reject Wisps and explicit storage fields. A scene omitting storage continues to work with the existing profiles.

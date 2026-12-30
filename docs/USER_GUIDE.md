@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 44 | Workspace edition
+30 December 2026 | Preview 45 | Sparse fog edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -121,7 +121,18 @@ Select **Fog** in **Sunbreak**. Keep the region **Local**. The **Density** profi
 2. Switch to **Billows**. Set **Density scale** to 1.5, press Return and render. Use **Command-5** to check a small region at **Match Final**.
 3. Choose **Uniform** to clear the profile. Undo to restore it. Save a scene copy to keep the shape and scale.
 
-> Scale multiplies absorption, scattering and emission together. A **Custom** grid comes from a scene file. You can adjust its scale. Changing the profile replaces its cells.
+> Scale multiplies absorption, scattering and emission together. Changing profiles replaces **Custom** cells. See [Choose fog storage](https://moterenderer.com/guide/#sparse-fog) for grid sizes.
+
+## Choose fog storage
+<!-- sparse-fog | Lighting | ForestWisps | Ribbons of mist in Sunbreak. The render grid readout shows the storage used for this image. -->
+
+In **Sunbreak**, select **Fog**. Keep the region **Local**. The **Wisps** profile creates three winding ribbons of mist. Use Preview 45 or newer for scenes with Wisps or a storage override.
+
+1. Choose **Wisps** and set **Density scale** to 1.5. Press Return, then **Command-R**. With **Storage** on **Auto**, the completed **Render grid** reads Dense at 1024 KiB.
+2. Choose **Sparse** and render again. Expect the same image with a 168 KiB grid. Hover over the size to see how many tiles contain fog.
+3. Compare **GPU shading** in Timings. Leave **Auto** selected for most shots. **Dense** can be faster for scattered light and wide camera angles. Save a scene copy to keep your choice.
+
+> Sparse skips empty groups of 4 × 4 × 4 cells. The size covers the render grid alone. Editing still uses the original cells.
 
 ## Set the camera and render controls
 <!-- inspector | Rendering | reference -->
@@ -423,9 +434,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 44 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 45 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 44**. If missing, enable it in **Customise**. Check for **Preview 44** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 45**. If missing, enable it in **Customise**. Check for **Preview 45** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -437,7 +448,7 @@ Launch Preview 44 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 44 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 45 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -821,7 +832,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 44. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 45. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

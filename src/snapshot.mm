@@ -70,9 +70,13 @@ void readDensity(Snapshot &s,id value) {
     auto &m=s.settings.medium;
     check(m.bounded,"Density needs a local fog box");
     auto d=object(value,@"medium.density");
+    NSString *storage=d[@"storage"] ?: @"auto";
+    check([storage isKindOfClass:NSString.class] && [@[@"auto",@"dense",@"sparse"] containsObject:storage],
+          "Expected auto, dense or sparse density storage");
+    s.densityStorage=storage.UTF8String;
     NSString *profile=d[@"profile"];
     check([profile isKindOfClass:NSString.class] &&
-          [@[@"bank",@"billows",@"custom"] containsObject:profile],"Unknown fog density profile");
+          [@[@"bank",@"billows",@"wisps",@"custom"] containsObject:profile],"Unknown fog density profile");
     double scale=scalar(d[@"scale"] ?: @1);
     check(scale>=0 && scale<=16,"Density scale outside 0 to 16");
     s.densityProfile=profile.UTF8String;
@@ -90,11 +94,25 @@ void readDensity(Snapshot &s,id value) {
     }
     check(!d[@"resolution"] && !d[@"values"],"Only custom density accepts explicit cells");
     bool bank=[profile isEqual:@"bank"];
+    bool wisps=[profile isEqual:@"wisps"];
     m.nx=bank?1:64; m.ny=bank?64:48; m.nz=bank?1:24;
+    if (wisps) m.ny=m.nz=64;
+    s.density.reserve(m.nx*m.ny*m.nz);
     for (uint z=0;z<m.nz;z++) for (uint y=0;y<m.ny;y++) for (uint x=0;x<m.nx;x++) {
         float u=(x+.5f)/m.nx,v=(y+.5f)/m.ny,w=(z+.5f)/m.nz;
         float rho=3*(1-v)*(1-v);
-        if (!bank) {
+        if (wisps) {
+            // Three compact, undulating ribbons. Softly taper to exact vacuum.
+            rho=0;
+            for (int i=0;i<3;++i) {
+                float phase=6*u+2*i;
+                float y0=.21f+.13f*i+.082f*std::sin(phase)+.026f*std::sin(2.5f*phase);
+                float z0=.21f+.27f*i+.11f*std::cos(phase);
+                float dy=(v-y0)/.066f,dz=(w-z0)/.124f;
+                float r=std::max(0.f,1-dy*dy-dz*dz);
+                rho+=(9+4*std::cos(phase*1.7f))*r*r;
+            }
+        } else if (!bank) {
             auto lobe=[&](float cx,float cy,float cz,float rx,float ry,float rz) {
                 float a=(u-cx)/rx,b=(v-cy)/ry,c=(w-cz)/rz;
                 float r=std::max(0.f,1-a*a-b*b-c*c);

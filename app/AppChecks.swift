@@ -63,7 +63,7 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         app.window.contentView?.layoutSubtreeIfNeeded()
     }
     func finished(_ name:String) async throws -> MRImage {
-        try await wait(name) { model.phase == "Render complete" && !model.rendering }
+        try await wait(name) { !model.checkingFog && model.phase == "Render complete" && !model.rendering }
         guard let result = model.completed else { throw AppError("Missing frame "+name) }
         let image = result.image
         try require(image.samples == result.shot.spp && image.width == result.shot.width &&
@@ -1208,6 +1208,31 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try await mark("Density")
         try await save("billows",.mote)
         try await save("billows",.rgba)
+        model.setFogProfile("Wisps")
+        model.render()
+        let wisps = try await finished("Wisps")
+        let info = model.mediumStats?["density"] as? Record
+        try require(model.fogStorage == "Auto" && info?["layout"] as? String == "dense" &&
+                    info?["render_bytes"] as? Int == 1048576 && wisps.rgba != shaped.rgba && wisps.geometry == shaped.geometry,
+                    "Automatic tile choice")
+        model.setFogStorage("Dense")
+        model.render()
+        let dense = try await finished("Dense wisps")
+        try require((model.mediumStats?["density"] as? Record)?["render_bytes"] as? Int == 1048576 &&
+                    dense.rgba == wisps.rgba && dense.geometry == wisps.geometry,"Dense replay")
+        model.setFogStorage("Sparse")
+        model.render()
+        let sparse = try await finished("Sparse wisps")
+        try require((model.mediumStats?["density"] as? Record)?["render_bytes"] as? Int == 172032 &&
+                    sparse.rgba == dense.rgba && sparse.geometry == dense.geometry,"Sparse replay")
+        try await mark("Wisps")
+        try await save("wisps",.mote)
+        try await save("wisps",.rgba)
+        model.undo()
+        try require(model.fogStorage == "Dense","Storage undo")
+        model.undo()
+        try require(model.fogStorage == "Auto","Auto undo")
+        model.undo()
         model.setFogProfile("Uniform")
         try await wait("uniform") { !model.checkingFog }
         try require(model.fogDensity == nil,"Uniform retains density")

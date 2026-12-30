@@ -48,7 +48,10 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
         if (fog.bounded) {
             auto rgb=[](float3 v) { return @[@(v.x),@(v.y),@(v.z)]; };
             size_t active=std::count_if(s.density.begin(),s.density.end(),[](float v){return v>0;});
+            DensityLayout layout(s);
             stats[@"density"]=@{@"profile":@(s.densityProfile.c_str()),@"scale":@(s.densityScale),
+                @"storage":@(s.densityStorage.c_str()),@"layout":!layout.cells?@"uniform":layout.sparse?@"sparse":@"dense",
+                @"render_bytes":@(layout.words()*sizeof(float)),@"active_tiles":@(layout.active),@"tile_count":@(layout.tiles),
                 @"resolution":@[@(fog.nx),@(fog.ny),@(fog.nz)],@"active_cells":@(active),
                 @"bytes":@(s.density.size()*sizeof(float)),@"eye_density":@(clear?rho:0.f)};
             stats[@"absorption"]=rgb(fog.absorption);

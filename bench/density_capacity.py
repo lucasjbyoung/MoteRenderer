@@ -63,7 +63,7 @@ def capacity(folder):
     layers = (4,16,64)
     paths = {k:fixture(folder,k) for k in layers}
     times = {k:[] for k in layers}
-    films = {}
+    films, sizes = {}, {}
     for i in range(6):
         for k in layers[i%3:]+layers[:i%3]:
             label = f"field-{k}-{i}"
@@ -71,6 +71,10 @@ def capacity(folder):
             report = json.loads((folder/label/"result.json").read_bytes())
             stats = report["medium_stats"]["density"]
             assert stats["bytes"]==4*64**3 and stats["active_cells"]==k*64**2
+            assert stats["active_tiles"]==64*k and stats["tile_count"]==4096
+            assert stats["storage"]=="auto" and stats["layout"]==("sparse" if k<=16 else "dense")
+            assert stats["render_bytes"]==(4*(4096+64*k*64) if k<=16 else stats["bytes"])
+            sizes[k]=stats["render_bytes"]//1024
             if i:
                 assert film==films[k]
                 times[k].append(gpu)
@@ -80,7 +84,7 @@ def capacity(folder):
         error = max(abs(x-math.exp(-.8)) for i,x in enumerate(array("f",films[k][0])) if i%4!=3)
         # Near-axial path deviation below 1e-8. Allow for FP32 summation.
         assert error<2e-6
-        print(f"{100*k/64:g}% occupied, 1 MiB, median GPU {median(times[k]):.3f} ms, max error {error:.3g}")
+        print(f"{100*k/64:g}% occupied, {sizes[k]} KiB render grid, median GPU {median(times[k]):.3f} ms, max error {error:.3g}")
     replay(paths[4],films[4])
 
 

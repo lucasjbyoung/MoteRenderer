@@ -104,7 +104,7 @@ def layered_slab(work, command):
         print("RGB fog over OpenPBR",backend,"maximum error",error)
         assert error<1e-6
     # Preserve the one-metre optical length with a void and a dense half.
-    doc["medium"]["density"]=dict(profile="custom",resolution=[1,1,2],values=[2,0])
+    doc["medium"]["density"]=dict(profile="custom",resolution=[1,1,8],values=[2]*4+[0]*4,storage="sparse")
     path.write_text(json.dumps(doc))
     for backend in ("metal","cpu"):
         target=work/("layered-grid-"+backend)
@@ -226,8 +226,10 @@ def exercise(work, command):
             print("RGB Solstice relative linear L2",err)
             assert err<1e-4
             density_spec=spec["properties"]["density"]["properties"]
-            assert set(density_spec)=={"profile","resolution","values","scale"}
-            assert density_spec["profile"]["enum"]==["bank","billows","custom"]
+            assert set(density_spec)=={"profile","resolution","values","scale","storage"}
+            assert density_spec["profile"]["enum"]==["bank","billows","wisps","custom"]
+            assert density_spec["storage"]["enum"]==["auto","dense","sparse"]
+            assert density_spec["storage"]["default"]=="auto"
             assert call("validate")["medium_stats"]["density"]["profile"]=="uniform"
             def density(value):
                 return dict(op="add",path="/medium/density",value=value)
@@ -238,11 +240,12 @@ def exercise(work, command):
                         dict(cells,resolution=[0,2,1]),dict(cells,resolution=[1,2.5,2]),
                         dict(cells,resolution=[65,1,1],values=[0]*65),dict(cells,values=[1]),
                         dict(cells,values=[1,0,0,-.1]),dict(cells,values=[1,False,0,1]),
-                        dict(cells,values=[1,0,0,17]),dict(cells,unknown=2)):
+                        dict(cells,values=[1,0,0,17]),dict(cells,unknown=2),
+                        dict(cells,storage=None),dict(cells,storage="tiled"),dict(cells,storage=True)):
                 call("edit",changes=[density(bad)],error=True)
             call("edit",changes=[dict(op="remove",path="/medium/center"),
                                  dict(op="remove",path="/medium/size"),density(cells)],error=True)
-            profiles=[dict(profile="bank"),dict(profile="billows",scale=1.5),cells]
+            profiles=[dict(profile="bank"),dict(profile="billows",scale=1.5),dict(profile="wisps"),cells]
             previous=original
             for field in profiles:
                 name=field["profile"]
@@ -250,15 +253,31 @@ def exercise(work, command):
                 raw=call("inspect",path="/medium/density",revision=rev)["value"]
                 assert raw==field
                 resolved=call("inspect",path="/medium/density",view="resolved",revision=rev)["value"]
-                assert resolved==dict(field,scale=field.get("scale",density_spec["scale"]["default"]))
+                assert resolved==dict(field,scale=field.get("scale",density_spec["scale"]["default"]),storage="auto")
                 info=call("validate",revision=rev)["medium_stats"]["density"]
                 assert info["profile"]==name and info["scale"]==resolved["scale"]
                 assert info["bytes"]==4*math.prod(info["resolution"]) and info["active_cells"]>0
+                assert info["storage"]=="auto" and info["layout"]=="dense"
                 if name=="custom":
                     assert info["resolution"]==cells["resolution"] and info["active_cells"]==2
                 colour,ids=render(rev,"metal",name)
                 assert colour!=original and colour!=previous and ids==geometry
                 previous=colour
+                if name=="wisps":
+                    assert info["tile_count"]==4096 and 0<info["active_tiles"]<1024
+                    packed=4*(4096+64*info["active_tiles"])
+                    assert packed<info["render_bytes"]==info["bytes"]
+                    key="/medium/density/storage"
+                    dense=call("edit",revision=rev,changes=[dict(op="add",path=key,value="dense")])["revision"]
+                    sparse=call("edit",revision=dense,changes=[change(key,"sparse")])["revision"]
+                    for mode,revision in [("dense",dense),("sparse",sparse)]:
+                        assert call("inspect",revision=revision,path=key)["value"]==mode
+                        report=call("validate",revision=revision)["medium_stats"]["density"]
+                        assert report["layout"]==report["storage"]==mode
+                        assert report["render_bytes"]==(packed if mode=="sparse" else info["bytes"])
+                        assert render(revision,"metal",mode)==[colour,geometry]
+                    assert render(dense,"cpu","dense")==render(sparse,"cpu","sparse")
+                    assert render(rev,"metal","auto-repeat")==[colour,geometry]
                 if name=="billows":
                     ref,ids=render(rev,"cpu",name)
                     assert ids==cpu_geometry
