@@ -79,9 +79,9 @@ The favourite, thumbnail and status choice live under `~/Library/Application Sup
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 52** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 53** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 52 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 52** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 53 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 53** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -362,7 +362,7 @@ python3 tools/mcp_config.py json --scene build/mesh-examples/Spiral.stl
 
 ### OpenVDB import
 
-Use a trusted local .vdb file. [Build the optional reader](DEPENDENCIES.md#openvdb-reader) with `make openvdb`, then run `make build/mote-render`. Keep `mote-vdb` next to the CLI or build the Mac app with `WITH_VDB=1`. [Preview 52](https://moterenderer.com/guide/#openvdb) waits for **Load Preview**. The Finder inspector shows file details and opens the app. Neither path requires Blender.
+Use a trusted local .vdb file. [Build the optional reader](DEPENDENCIES.md#openvdb-reader) with `make openvdb`, then run `make build/mote-render`. Keep `mote-vdb` next to the CLI or build the Mac app with `WITH_VDB=1`. [Preview 53](https://moterenderer.com/guide/#openvdb) waits for **Load Preview**. The Finder inspector shows file details and opens the app. Neither path requires Blender.
 
 ```sh
 make build/vdb-fixtures
@@ -419,11 +419,11 @@ For MCP start the server with one `--scene FIRST.vdb` and repeat `--vdb-next FIL
 
 For the [Beacon example](https://moterenderer.com/guide/#vdb-fields) choose `--flame-grid flame --velocity-grid vel --velocity-layout auto`. Add `--flame-kelvin 2400` for a fixed colour or `--temperature-grid temperature --temperature-mode normalized` for varying heat. MCP uses flame_grid, flame_kelvin and velocity_layout. Use scalar_grids and vector_grids for candidate names common to all files. These lists check metadata only. Each frames entry reports velocity_tag (the file convention) and velocity_layout (the resolved choice) when velocity is selected, and peak_flame in occupied smoke when a mask is selected. Fields are baked to cell velocities and linear radiance. Reimport to change the original layout or mask.
 
-All samples share one index transform and the union of active density bounds. Only smoke emits. Faces just outside the smoke can affect the adjacent occupied cell. Empty density samples are valid within a nonempty sequence. Use at most 16 files of 32 MiB each, 128 MiB total, 256 source cells per axis and 524,288 output cells across all keys. The helper also enforces leaf, visit, output and resident memory budgets. A sequence is fully materialised. There is no directory search, sparse streaming, volume export or automatic simulation unit detection.
+All samples share one index transform and the union of active density bounds. Only smoke emits. Faces just outside the smoke can affect the adjacent occupied cell. Empty density samples are valid within a nonempty sequence. Use at most 16 files of 32 MiB each, 128 MiB total, 256 source cells per axis and 524,288 output cells across all keys. The helper also enforces leaf, visit, output and resident memory budgets. Only one sample’s auxiliary trees are decoded at a time. All density trees and the [full client snapshot](RESULTS.md#openvdb-sequence-memory) still need to fit. There is no directory search, sparse streaming, volume export or automatic simulation unit detection.
 
 ### Native Alembic
 
-With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 52 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
+With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 53 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
 
 ```sh
 build/mote-render import-abc Sail.abc --report
@@ -432,7 +432,7 @@ build/mote-render render build/sail.mote --backend metal --spp 32 --output build
 python3 tools/mote_mcp.py --scene Sail.abc
 ```
 
-In Preview 52, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
+In Preview 53, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
 
 `build/mote-render import-abc Sail.abc --mode animation --seconds 0.5 --fps 24 > build/gust.mote`
 
@@ -649,7 +649,7 @@ Pass `--scene fixtures/stillwater.mote` to the server. Inspect `interior_stats` 
 
 **Scope.** Use up to eight fully visible smooth glass instances. Analytic spheres need diagonal transforms of equal absolute scale. Closed convex indexed meshes need shared vertices, outward winding and flat faces. The total budget is 128 glass triangles counted across instances. Keep faces free of authored normals, maps, refinement and displacement. Separate solids or enclose one completely inside another. The innermost parent supplies the surrounding IOR and absorption. Within this subset, preflight rejects touching, overlapping or numerically inseparable glass pairs. Keep the camera off the exact boundary. Avoid coplanar contact with opaque surfaces too. Stillwater leaves 0.1 mm above the floor.
 
-Other configurations, including rough glass, concave meshes, solid OpenPBR interiors or exceeding a limit, use the air-exterior approximation throughout the scene. `model=isolated` includes a `reason`. Avoid nesting when you see this result. Positive absorption still requires closed, consistently wound geometry. Global fog remains incompatible with glass.
+Other configurations, including rough glass, concave meshes, solid OpenPBR interiors or exceeding a limit, use the air-exterior approximation throughout the scene. `model=isolated` includes a `reason`. Avoid nesting when you see this result. Positive absorption still requires closed, consistently wound geometry. With active fog these unsupported cases fail validation. Both fog modes accept the containment model.
 
 ### Local fog
 
@@ -683,7 +683,28 @@ For a separate temperature source see [Thermal emission](#thermal-emission). Uni
 
 The box report includes these three rows and the sums `total_extinction = extinction + absorption + scattering` and `total_scattering = extinction × albedo + scattering`. **Off** clears the medium. Switching to **Global** removes the bounds, orientation, RGB rows, density field and temperature settings. Undo restores the prior configuration.
 
-Omit both box fields, `rotation`, all RGB fields, `temperature` and `density` for global fog, which excludes dielectric glass and attenuates all infinite light. Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Compatible [nested glass](#nested-glass) displaces the mist. Active local fog with unsupported glass, or any fog with an OpenPBR solid interior, fails validation. No volume exchange with a host or USD, overlapping boxes or sparse file formats. Geometry passes ignore fog.
+Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Active fog with unsupported glass or a solid OpenPBR interior fails validation. Geometry passes ignore fog. The [OpenVDB reader](#openvdb-import) converts grids into local fields. Overlapping volumes and host volume exchange remain open.
+
+### Global fog
+
+[Atmosphere](../fixtures/atmosphere.py) uses two nested pairs of faceted glass solids and five area lights. Open **Studies → Atmosphere** or generate the same scene for the CLI and MCP.
+
+```sh
+python3 fixtures/atmosphere.py > build/Atmosphere.mote
+build/mote-render validate build/Atmosphere.mote
+build/mote-render render build/Atmosphere.mote --backend metal --spp 1024 --seed 42 --output build/atmosphere
+python3 tools/mote_mcp.py --scene build/Atmosphere.mote
+```
+
+Global uses only `extinction` in inverse metres, scattering `albedo` and anisotropy `g`. An infinite path in positive extinction blocks the sun and sky. Use point or area lights. Both forms of fog are displaced by [supported glass](#nested-glass). A straight shadow path stops at a refracting interface. Expect noise around small, bright emitters.
+
+With Solstice loaded as `solstice`, pass this edit to `mote_edit`. For a different local field, first save a copy and remove any additional local fields in the same edit. A density track requires Local mode.
+
+```json
+{"scene":"solstice","revision":0,"changes":[{"op":"remove","path":"/medium/center"},{"op":"remove","path":"/medium/size"}]}
+```
+
+Use the returned revision on `mote_inspect` at `/medium`, `mote_validate` and `mote_render`. Check `medium_stats.shape` for `global` and `interior_stats.model` for `containment`. The eye readout describes the centre of the lens. Each ray can start in a different solid at its pupil sample or near plane. Since Preview 53, clipping removes primary global fog before that plane even in scenes without glass. Use zero near clip to retain a flight from the pupil. [Illustrated study](https://moterenderer.com/guide/#global-fog).
 
 ```sh
 build/mote-render validate fixtures/solstice.mote
@@ -725,7 +746,7 @@ Rotation is static. The [density inside the box](#density-animation) can change.
 
 ### Density animation
 
-[Preview 52 walkthrough](https://moterenderer.com/guide/#density-motion). Select a local box in **Fog**. **Animate Wisps** changes Uniform to Wisps at scale 1.5. **Animate density** uses the current grid. A still scene gets frames 1–49 at 24 fps. An existing shot keeps its tracks, range, playhead, rate and shutter. The first and last keys use the source field, with a small positive Y offset at the end. A single-layer grid fades to half instead. A one-frame shot starts with one key.
+[Preview 53 walkthrough](https://moterenderer.com/guide/#density-motion). Select a local box in **Fog**. **Animate Wisps** changes Uniform to Wisps at scale 1.5. **Animate density** uses the current grid. A still scene gets frames 1–49 at 24 fps. An existing shot keeps its tracks, range, playhead, rate and shutter. The first and last keys use the source field, with a small positive Y offset at the end. A single-layer grid fades to half instead. A one-frame shot starts with one key.
 
 Set **Playhead** to a frame within the shot, including fractions. **Edit key** selects a key and seeks if it is in range. **Key time** moves that key independently. **Add key** copies the previous sample at a vacant playhead, or the first sample before the track begins. **Delete key** removes one. **Clear** removes the track, retains the timeline and unlocks Profile and Region. Use Undo to reverse a change. The grid scale, storage and orientation stay editable. Save a separate .mote file for Preview 47 or newer.
 
@@ -754,7 +775,7 @@ For a saved scene use `build/mote-render validate shot.mote --time 25`, `render`
 
 ### Fog velocity
 
-[Preview 52 walkthrough](https://moterenderer.com/guide/#fog-velocity). Select **Sunbreak → Fog → Density → Drift** for one key at the start of the shot. This keeps the current profile or changes Uniform to Wisps at scale 1.5. The default speed lifts the mist by one eighth of the box height over the shot. In **Fog velocity**, set local X, Y and Z in metres per second. Rotate the box to rotate the flow. Set **Velocity scale** to −1 to reverse the motion or 0 to return to the original key interpolation. **Remove** keeps the keys. **Add velocity** on an existing track matches the offset difference of its first two keys if they differ. Save a separate scene for Preview 48 or later.
+[Preview 53 walkthrough](https://moterenderer.com/guide/#fog-velocity). Select **Sunbreak → Fog → Density → Drift** for one key at the start of the shot. This keeps the current profile or changes Uniform to Wisps at scale 1.5. The default speed lifts the mist by one eighth of the box height over the shot. In **Fog velocity**, set local X, Y and Z in metres per second. Rotate the box to rotate the flow. Set **Velocity scale** to −1 to reverse the motion or 0 to return to the original key interpolation. **Remove** keeps the keys. **Add velocity** on an existing track matches the offset difference of its first two keys if they differ. Save a separate scene for Preview 48 or later.
 
 Register the original `fixtures/solstice.mote` as `solstice` and send this to `mote_edit`.
 
@@ -780,7 +801,7 @@ Linear moves both fields independently before mixing. Hold moves only the preced
 
 ### Thermal emission
 
-[Light fog with heat](https://moterenderer.com/guide/#thermal) in Preview 52. Select **Fog → Add heat** on a local box. Choose **Uniform** for a single temperature. With a density profile, **Density** starts at 1200 K and reaches 2200 K at unit density. The energy of a blackbody rises steeply with temperature. Lower **Strength** to retain highlight detail. Setting strength to zero preserves manual RGB emission. **Remove** drops the optional temperature object. Save a new copy for Preview 52 or later.
+[Light fog with heat](https://moterenderer.com/guide/#thermal) in Preview 53. Select **Fog → Add heat** on a local box. Choose **Uniform** for a single temperature. With a density profile, **Density** starts at 1200 K and reaches 2200 K at unit density. The energy of a blackbody rises steeply with temperature. Lower **Strength** to retain highlight detail. Setting strength to zero preserves manual RGB emission. **Remove** drops the optional temperature object. Save a new copy for Preview 53 or later.
 
 To reproduce the moving Solstice example, register `fixtures/solstice.mote` as `solstice` and call `mote_edit`.
 
@@ -1057,7 +1078,7 @@ A miss is all zeros. The first visible boundary includes glass and opaque lamp b
 
 ### Snapshot v1
 
-[Studio](../fixtures/studio.mote) is an authored JSON example in right-handed metres, Y up. Limit 256 MiB and 16 million stored triangles. Unrefined triangle snapshots may reach 32 million triangles counting placements. Strands, point expansion and refinement keep the earlier 16 million limit. Only use unique keys. Width and height specify the film. Camera eye is a point, forward a unit vector, right and up orthogonal vectors spanning half the film at unit distance. Optional shift is an XY pair in these half-spans. Optional radius is the pupil radius in metres with positive axial focus for nonzero radius. The defaults give a centered pinhole. Optional `camera.near_clip` and `camera.far_clip` are distances along the optical axis in metres, zero through 1,000,000. Each defaults to zero, which disables that plane. An enabled far plane must be beyond the near plane. The range applies to the first camera intersection and pinhole geometry passes. Depth is still measured from the eye. It does not cut shadow or bounced rays, suppress foreground fog or establish a glass interior at the plane. Use `light` for one analytic emitter or `lights` for an array of 1–64. The environment can accompany either or provide all the illumination. A rectangle has a center, orthogonal half edges u and v, and RGB emission towards u cross v. Optional medium takes extinction per metre, scattering albedo and g. Glass cannot be combined with this global medium.
+[Studio](../fixtures/studio.mote) is an authored JSON example in right-handed metres, Y up. Limit 256 MiB and 16 million stored triangles. Unrefined triangle snapshots may reach 32 million triangles counting placements. Strands, point expansion and refinement keep the earlier 16 million limit. Only use unique keys. Width and height specify the film. Camera eye is a point, forward a unit vector, right and up orthogonal vectors spanning half the film at unit distance. Optional shift is an XY pair in these half-spans. Optional radius is the pupil radius in metres with positive axial focus for nonzero radius. The defaults give a centered pinhole. Optional `camera.near_clip` and `camera.far_clip` are distances along the optical axis in metres, zero through 1,000,000. Each defaults to zero, which disables that plane. An enabled far plane must be beyond the near plane. The range applies to the first camera intersection and pinhole geometry passes. Depth is still measured from the eye. The near plane starts primary fog flights and determines supported glass membership. Shadow and bounced rays keep their own distances. Use `light` for one analytic emitter or `lights` for an array of 1–64. The environment can accompany either or provide all the illumination. A rectangle has a center, orthogonal half edges u and v, and RGB emission towards u cross v. Optional medium takes extinction per metre, scattering albedo and g. See [global fog](#global-fog) for lighting and glass limits.
 
 Use zero-based local triangle indices and an array of positions per mesh. Instances reference mesh and material by index. Optional integer mask ranges from 0 to 255, default 255. Zero hides the instance. All nonzero legacy values enable the separate ray visibility settings. Their optional transform contains three basis columns then a translation, identity by default. Materials carry kind and RGB color. Diffuse uses albedo. Conductor uses F0 and requires alpha in [0.02, 1]. Dielectric requires ior in [1.01, 3] and accepts alpha zero for ideal glass or the same range for roughness. Glass defaults to clear. The optional dielectric field `"absorption": [9, 1.25, 3.5]` gives the three nonnegative absorption coefficients per metre. Transmittance is exp(−coefficient × distance) per channel. The required color field remains unused on glass. For nonzero absorption each indexed edge must have one oppositely directed mate within the same mesh. Use outward winding and share indices across seams. For triangle shells keep the camera in air and avoid intersecting or nested shells. See the [sphere exception](#nested-glass). See [transport limits](DESIGN.md).
 
@@ -1288,7 +1309,7 @@ With either helper available, call `mote_describe` with `{"section":"export_scen
 
 **One package.** For [USDZ](USD.md#usdz-export) pass `{"scene":"studio","format":"usdz"}` to `mote_export_scene`. The plan lists only `Scene.usdz` in `files`. The `maps` count describes the embedded PNGs. Review losses before requesting `dry_run: false`. Fetch file 0 until `next` is null. Keep the bytes in order, including the final page. A revision remains frozen even if you later edit the source. With no USD helper the server omits all three USD formats.
 
-**Full shot.** In Preview 52 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
+**Full shot.** In Preview 53 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
 
 With a USD helper, `mote_describe` and tool discovery expose the boolean `animated` (default false). Start the server with `--scene fixtures/motion.mote`. Try `{"scene":"motion","format":"usdc","animated":true}` and check `animation.start`, `end`, `step`, the `fps` numerator and denominator, `tracks`, `keys` and `vectors`. A full shot has `time: null`. The `time` override and `animated: true` are exclusive. A single-frame USD report has `animation: null`. Keep the same revision and use the retrieval steps above. [Supported tracks and limits](USD.md#animated-scene-export) apply at preflight and delivery.
 
@@ -1313,7 +1334,7 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.27.0 exposes eighteen baseline tools and adds `mote_import_vdb`, `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.28.0 exposes eighteen baseline tools and adds `mote_import_vdb`, `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|

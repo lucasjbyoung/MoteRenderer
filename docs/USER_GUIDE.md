@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 52 | Fire and smoke
+30 December 2026 | Preview 53 | Glass in mist
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -77,7 +77,7 @@ The index of refraction (IOR) controls how much light bends. Absorption colours 
 2. Set **Index of refraction** to 1.52 and press **Command-R**. That boundary stops bending light. The tint remains. Press **Command-Z** to undo.
 3. Select **Render camera** to check **Eye medium**. For a sphere study, open **Tidepool** and change Amber from 1.24 to 1.52.
 
-> Leave gaps between surfaces. Use up to eight smooth spheres or closed convex solids with flat faces (128 glass triangles total). Check for an air warning. Glass excludes global fog.
+> Leave gaps between surfaces. Use up to eight smooth spheres or closed convex solids with flat faces (128 glass triangles total). Check for an air warning. Both fog modes require supported interiors.
 
 ## Shape light with local fog
 <!-- local-fog | Lighting | ForestFog | Sunbreak uses local mist to separate the distant trees from the ferns along the path. -->
@@ -88,7 +88,18 @@ Low sunlight passes between the trunks in **Sunbreak**. A box of local fog makes
 2. Change **Albedo** to 0 for absorption alone. With albedo above 0, positive **Anisotropy** favours forward scattering. Negative values favour backscatter.
 3. In another scene, choose **Fog** then **Local**. Move the **Centre** and set the full **Size** in metres. Save a scene copy to keep these settings.
 
-> Use one box with supported nested glass. Global fog fills all space and excludes glass and sky lighting. Use more samples to reduce grain in the shafts.
+> Use Local for sunlight, coloured fog and smoke grids. Use more samples to reduce grain in the shafts.
+
+## Light glass in global fog
+<!-- global-fog | Lighting | Atmosphere | The Atmosphere study uses nested glass, fluted brass caps and five area lights in a continuous mist. -->
+
+Global fog fills the air around the bottles. The glass pushes the mist out. Absorption inside each bottle gives the two colours.
+
+1. Choose **Studies > Atmosphere**, then select **Fog**. Raise **Extinction** from **0.042** to **0.14** per metre and press **Command-R**. The rings fade into the mist.
+2. Try **Albedo** at **0.8** to scatter more light. Keep area or point lights close to the subject. Sun and sky light cannot travel through an infinite depth of fog.
+3. For a daylight comparison, open **Solstice**. Change **Region** from **Local** to **Global** and render. Press **Command-Z** to restore the local box.
+
+> Use smooth, closed glass with full visibility. Save a copy before switching to Global. The change removes local colour, rotation, density and heat. Animated density locks the region.
 
 ## Inspect a render region
 <!-- render-region | Rendering | LakeRegion | A 320 × 320 detail sits over the sail in Alpenglow. The two sample counts are independent. -->
@@ -511,9 +522,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 52 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 53 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 52**. If missing, enable it in **Customise**. Check for **Preview 52** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 53**. If missing, enable it in **Customise**. Check for **Preview 53** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -525,7 +536,7 @@ Launch Preview 52 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 52 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 53 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -909,7 +920,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 52. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 53. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

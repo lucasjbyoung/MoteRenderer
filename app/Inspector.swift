@@ -566,7 +566,7 @@ struct Inspector: View {
         }.disabled(model.checkingFog)
     }
     @ViewBuilder var fogPanel: some View {
-        InspectorGroup(title:"Fog",icon:"cloud.fog",topic:"local-fog") {
+        InspectorGroup(title:"Fog",icon:"cloud.fog",topic:model.fogMode == "Global" ? "global-fog" : "local-fog") {
             SettingRow(title:"Region") {
                 Choices(label:"Fog region",selected:model.fogMode,names:["Off","Local","Global"],change:model.setFogMode)
                     .disabled(model.densityTrack != nil)
@@ -575,10 +575,12 @@ struct Inspector: View {
                 fogNumber(fog,"extinction","Extinction · /m",0...1e6)
                 fogNumber(fog,"albedo","Albedo",0...1)
                 fogNumber(fog,"g","Anisotropy",-0.95...0.95)
-                Text("Extinction and albedo set the grey mist. Positive anisotropy favours forward scattering.")
+                Text(model.fogMode == "Global"
+                     ? "Use area or point lights. Global fog blocks sun and sky light. Smooth glass displaces the fog."
+                     : "Extinction and albedo set the grey mist. Positive anisotropy favours forward scattering.")
                     .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
             } else {
-                Text("Choose Local for a movable box of mist. Global fills the entire scene and excludes glass.")
+                Text("Choose Local for a movable box of mist, or Global to fill the air around the scene.")
                     .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
             }
         }

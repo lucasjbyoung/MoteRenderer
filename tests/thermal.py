@@ -19,13 +19,13 @@ ABSORB = [0,.4,1.2]
 SOURCE = [.02,.04,.08]
 
 
-def slab(layers,strength):
+def slab(layers,strength,colours=RGB):
     # Compose far to near, independent of the forward sum in the kernels.
     out = SKY.copy()
     for column,k in layers:
         for c,mu in enumerate(ABSORB):
             integral = -math.expm1(-mu*column)/mu if mu else column
-            out[c] = out[c]*math.exp(-mu*column)+(SOURCE[c]+strength*RGB[k][c])*integral
+            out[c] = out[c]*math.exp(-mu*column)+(SOURCE[c]+strength*colours[k][c])*integral
     return out
 
 
@@ -133,6 +133,33 @@ def test(work,command):
         expected=[slab([(rho,2200)],1) for rho in (.75,.25,0,0)]
         errors.append(compare(moving,[sum(channel)/4 for channel in zip(*expected)]))
         assert stats["temperature"]["min_kelvin"]==stats["temperature"]["max_kelvin"]==4000
+        # Two coloured samples meet in cell 1 at the midpoint. Half a second
+        # at 2 m/s advances the first one cell and rewinds the second one.
+        # The mass ratio is 1:3. Applying a colour lookup to the mean 3000 K
+        # would lose the two distinct sources, even with a correct density.
+        cold=[0,0,0]
+        medium["density"]=dict(grid,values=[1,0,0,0],storage="dense")
+        medium["temperature"]=dict(values=[1200,0,0,0],strength=.5,
+                                   radiance=[[1,.25,0],cold,cold,cold])
+        hot=dict(time=2,values=[0,0,3,0],temperatures=[0,0,3600,0],
+                 radiance=[cold,cold,[0,.125,2],cold])
+        doc["animation"]=dict(start=0,end=2,tracks=[],fps=[2,1],
+                              density=dict(temperature_transport="follow",keys=[dict(time=0),hot],
+                                           velocity=dict(vector=[2,0,0])))
+        mixed=[.25,.15625,1.5]
+        data,_=film(backend,"two-colours",t=1)
+        error=compare(data,slab([(2,3000)],.5,{3000:mixed}))
+        errors.append(error)
+        baked.write_text(command("evaluate",save(),"--time","1"))
+        field=json.loads(baked.read_bytes())["medium"]
+        assert field["density"]["values"]==[0,2,0,0]
+        assert field["temperature"]["values"]==[0,3000,0,0]
+        assert field["temperature"]["radiance"]==[cold,mixed,cold,cold]
+        assert data==film(backend,"two-colours-baked",source=baked)
+        medium["density"]["storage"]="sparse"
+        assert data==film(backend,"two-colours-packed",t=1)[0]
+        medium["density"]=grid
+        print("Two-source thermal mix",backend,"maximum absolute error",error)
         print("Thermal slab",backend,"maximum absolute error",max(errors))
     doc.pop("animation")
     medium["temperature"]={}

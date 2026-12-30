@@ -6,6 +6,7 @@
 #include <tbb/global_control.h>
 #include <sys/resource.h>
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 #include "temperature.h"
 
@@ -262,12 +263,15 @@ NSDictionary *readVolume(int argc,char **argv) {
         for (int a=0;a<3;++a) require(std::isfinite(v[a]),"Nonfinite OpenVDB velocity");
     };
     Budget budget;
+    // Only density establishes the common bounds. Keep the same opened
+    // files for the second phase so an approved path is never reopened.
+    std::vector<std::unique_ptr<io::File>> inputs;
     std::vector<Sample> frames;
     NSMutableArray *available=nil;
     auto scalarNames=[NSMutableArray array],vectorNames=[NSMutableArray array];
     size_t count=1+std::max(0,argc-7);
     for (size_t i=0;i<count;++i) {
-        io::File file(argv[i?6+i:1]);
+        auto &file=*inputs.emplace_back(std::make_unique<io::File>(argv[i?6+i:1]));
         file.open();
         auto names=[NSMutableArray array];
         for (auto it=file.beginName();it!=file.endName();++it) {
@@ -296,7 +300,7 @@ NSDictionary *readVolume(int argc,char **argv) {
             if (!scalarType) [scalarNames removeObject:name];
             if (!vectorType) [vectorNames removeObject:name];
         }
-        auto load=[&](NSString *name,bool vector) {
+        auto checkGrid=[&](NSString *name,bool vector) {
             if (![names containsObject:name]) throw std::runtime_error(
                 std::string("Grid not found. Available grids: ")+[names componentsJoinedByString:@", "].UTF8String);
             auto meta=file.readGridMetadata(name.UTF8String);
@@ -313,34 +317,41 @@ NSDictionary *readVolume(int argc,char **argv) {
                     require((base.indexToWorld(v)-tr.indexToWorld(v)).length()<=1e-10,
                             "All OpenVDB channels and frames need the same index transform");
             }
-            return file.readGrid(name.UTF8String);
         };
         auto &f=frames.emplace_back();
-        f.density=load(selected,false);
+        checkGrid(selected,false);
+        f.density=file.readGrid(selected.UTF8String);
         if (auto g=gridPtrCast<FloatGrid>(f.density)) budget.inspect(*g,scalar,&f);
         else budget.inspect(*gridPtrCast<DoubleGrid>(f.density),scalar,&f);
-        if (NSString *name=options[@"temperature_grid"]) {
-            f.heat=load(name,false);
-            if (auto g=gridPtrCast<FloatGrid>(f.heat)) budget.inspect(*g,kelvin);
-            else budget.inspect(*gridPtrCast<DoubleGrid>(f.heat),kelvin);
-        }
-        if (NSString *name=options[@"flame_grid"]) {
-            f.flame=load(name,false);
-            auto mask=[](double v){require(v>=0 && v<=1,"Flame values must be finite and within 0 to 1");};
-            if (auto g=gridPtrCast<FloatGrid>(f.flame)) budget.inspect(*g,mask);
-            else budget.inspect(*gridPtrCast<DoubleGrid>(f.flame),mask);
-        }
-        if (NSString *name=options[@"velocity_grid"]) {
-            f.velocity=load(name,true);
-            if (auto g=gridPtrCast<Vec3SGrid>(f.velocity)) budget.inspect(*g,velocity);
-            else budget.inspect(*gridPtrCast<Vec3DGrid>(f.velocity),velocity);
-        }
+        if (NSString *name=options[@"temperature_grid"]) checkGrid(name,false);
+        if (NSString *name=options[@"flame_grid"]) checkGrid(name,false);
+        if (NSString *name=options[@"velocity_grid"]) checkGrid(name,true);
     }
     auto samples=[NSMutableArray array];
     bool nonzero=false;
     size_t visits=0;
     bool floatGrid=frames.front().density->isType<FloatGrid>();
-    for (auto &f:frames) @autoreleasepool {
+    // Materialise auxiliary trees for one sample only. Cumulative
+    // validation limits still apply to the entire sequence.
+    for (size_t i=0;i<count;++i) @autoreleasepool {
+        auto &f=frames[i];
+        auto &file=*inputs[i];
+        if (NSString *name=options[@"temperature_grid"]) {
+            f.heat=file.readGrid(name.UTF8String);
+            if (auto g=gridPtrCast<FloatGrid>(f.heat)) budget.inspect(*g,kelvin);
+            else budget.inspect(*gridPtrCast<DoubleGrid>(f.heat),kelvin);
+        }
+        if (NSString *name=options[@"flame_grid"]) {
+            f.flame=file.readGrid(name.UTF8String);
+            auto mask=[](double v){require(v>=0 && v<=1,"Flame values must be finite and within 0 to 1");};
+            if (auto g=gridPtrCast<FloatGrid>(f.flame)) budget.inspect(*g,mask);
+            else budget.inspect(*gridPtrCast<DoubleGrid>(f.flame),mask);
+        }
+        if (NSString *name=options[@"velocity_grid"]) {
+            f.velocity=file.readGrid(name.UTF8String);
+            if (auto g=gridPtrCast<Vec3SGrid>(f.velocity)) budget.inspect(*g,velocity);
+            else budget.inspect(*gridPtrCast<Vec3DGrid>(f.velocity),velocity);
+        }
         if (f.heat || f.flame || f.velocity) {
             visits+=f.density->activeVoxelCount();
             require(visits<=16777216,"OpenVDB channel sampling exceeds 16777216 active voxels");
@@ -350,7 +361,8 @@ NSDictionary *readVolume(int argc,char **argv) {
                                                 :sample(*gridPtrCast<DoubleGrid>(f.density));
         nonzero|=[data[@"peak"] doubleValue]>0;
         [samples addObject:data];
-        f=Sample{}; // The common transform and support are already fixed.
+        f=Sample{};
+        inputs[i].reset();
     }
     require(nonzero,"OpenVDB density contains only zeroes");
     NSMutableDictionary *result=[samples.firstObject mutableCopy];

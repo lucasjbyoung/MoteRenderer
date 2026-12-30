@@ -326,12 +326,21 @@ def window(work):
         replay(work,[("tidepool",tidepool,glass),("matched",tidepool,glass),("stillwater",stillwater,glass)])
         solstice = plume.with_name("Solstice.mote")
         direct(work,"solstice",solstice,**glass)
+        global_scene = work/"global-fog.mote"
+        local_fog = json.loads(solstice.read_bytes())["medium"]
+        assert json.loads(global_scene.read_bytes())["medium"] == {
+            k:v for k,v in local_fog.items() if k in ("extinction","albedo","g")}
+        direct(work,"global-fog",global_scene,**glass)
         direct(work,"clear",work/"clear.mote",**glass)
         direct(work,"colour-fog",work/"colour-fog.mote",**glass)
         direct(work,"billows",work/"billows.mote",**glass)
         direct(work,"wisps",work/"wisps.mote",**glass)
         direct(work,"rotated",work/"rotated.mote",**glass)
-        replay(work,[(name,solstice,glass) for name in ("solstice","clear","colour-fog","billows","wisps","rotated")])
+        replay(work,[(name,solstice,glass) for name in ("solstice","clear","colour-fog","billows","wisps","rotated","global-fog")])
+        atmosphere = plume.with_name("Atmosphere.mote")
+        perfume = dict(settings,spp=1024)
+        direct(work,"atmosphere",atmosphere,**perfume)
+        replay(work,[("atmosphere",atmosphere,perfume)])
         direct(work,"dyed",work/"dyed.mote",**settings)
         replay(work,[("plume",plume,settings),("thicker",plume,settings),
                      ("tresses",tresses,settings),("dyed",work/"reeds.mote",settings)])
@@ -406,6 +415,10 @@ def replay(work, cases):
                         edits.append(dict(op="add",path="/medium/rotation",value=[12,-25,18]))
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/(name+".mote")).read_bytes())
+                if name == "global-fog":
+                    edits = [dict(op="remove",path="/medium/"+k) for k in ("center","size")]
+                    revision = client.call("edit",scene=scene.stem,revision=0,changes=edits)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"global-fog.mote").read_bytes())
                 if name == "colour-fog":
                     from fog import COLOUR
                     edits = [dict(op="add",path="/medium/"+k,value=v) for k,v in COLOUR.items()]

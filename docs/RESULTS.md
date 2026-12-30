@@ -3782,3 +3782,88 @@ Two smooth shells with indices 1.5 and 1.25 displace the four middle cells of an
 | Ten events in uniform exterior | 0.49891613 | 0.49826574 / 0.49826574 | 0.49826597 / 0.49826689 |
 
 **Experimental global medium.** The shipping check still rejects glass in global fog. In an isolated test build only, allowed validated smooth shells in an unbounded grey atmosphere. With the same plate at 512 spp and zero albedo, the ten-event transmission mean was 0.49841686 on the CPU against 0.49891613. With the near plane 1.625 m from the eye, beyond both shells and 0.375 m before the emitter, the old global convention counted two full metres. The mean was 0.30277061 against 0.79851622 for the visible segment. In a second trial starting atmospheric flights at the near plane, both devices measured 0.79782677. Both shapes passed this and two earlier plane positions. These experiments demonstrate a difference between the existing global convention and local clipping. They do not establish immersed scattering, shadow connections, lens support or general media overlap. Keep the guard and resolve the [camera convention](DESIGN.md#camera-and-light-extensions) before enabling that combination.
+
+## Global fog and glass
+
+30 December 2026 · Preview 53 · Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21, Swift 6.4.4, Python 3.13.12. The [Atmosphere study](../fixtures/atmosphere.py) and [interface instructions](INTERFACES.md#global-fog) cover the Mac app, CLI and MCP 0.28.0. No new sampling dimensions, dependencies or shader buffer fields.
+
+### Optical references
+
+Ran an isolated trial before changing scene validation, then `MTL_DEBUG_LAYER=1 build/boundaries` and the integrated tests. For each of a sphere pair and a mirrored convex mesh pair, the 32 × 32 axial probe has an outer index of 1.5 and an inner index of 1.25. The atmospheric extinction is 0.6 per metre. The slab oracle enumerates Fresnel paths, and the blue channel has no interior absorption. The global collision estimator samples survival even for zero albedo. The previous bounded absorbing controls retain their tighter error budgets.
+
+| Path | Reference | CPU | Metal |
+|---|---:|---:|---:|
+| Reflected trips, 10 events, mesh | 0.49891613 | 0.49841686 | 0.49841960 |
+| Direct transmission, 4 events, mesh | 0.49745927 | 0.49700351 | 0.49700626 |
+| Near plane 0.25 m before entry, mesh | 0.57796521 | 0.57721514 | 0.57721872 |
+| Near plane 0.875 m from eye, in core, mesh | 1.10248322 | 1.10124934 | 1.10124636 |
+| Near plane 1.625 m from eye, behind shell | 0.79851622 | 0.79782677 | 0.79782677 |
+| Isotropic single scatter, either pair | 0.04188582 | 0.04207208 | 0.04207208 |
+| Pupil centred on external face | 0.92330098 | 0.92299830 | 0.92299830 |
+| Internal point, red | 0.55561367 | 0.55561358 | 0.55561358 |
+| Clear finite connection outside sphere | 0.17618685 | 0.17664219 | 0.17664220 |
+
+The stochastic probes use 512 spp. Five worst-case standard errors for a unit Bernoulli path at 524,288 samples fit inside 0.0035. Multiply by the squared starting index for an origin in the core. The independent single-scatter integral uses 8,192 midpoints from 0.125 to 0.5 m. Its integrand is `0.75 × 0.6 × exp(−0.6 × (t − 0.125 + 1 + t)) / (1 + t)²`. This checks both the collision location and the entire shadow leg back to a point one metre behind the camera. The maximum contribution is below 0.31, giving a five-standard-error bound below 0.0015. The split pupil averages equal areas of air and red-absorbing glass over 0.1 m. The interior point checks 0.1 m to a 75% diffuse plate plus 0.2 m to the light. Both a blocked finite connection and the sky seen through a far plane inside the core returned exactly zero.
+
+### First visible point
+
+The original implementation attenuated primary global paths before the near plane. Both atmospheric flight sampling and glass classification now start at the first visible point. Previously rendered global scenes with nonzero near clip can change. Reflections preserve membership. Lights at infinity remain blocked in positive global extinction. A far clip through the glass cannot exempt the sky from this rule. The eye readout remains a centre measurement. Rough or partially hidden glass, overlapping or touching shells and solid OpenPBR interiors still fail with active fog. No bending of direct shadow connections, general overlap priorities or specialised caustic estimator.
+
+The first Solstice cutaway revealed 149 conflicting IDs, all for the plinth underside and floor at the same height. The previous CLI without any fog reproduced all 149 in Fast and Stable. That contact is ambiguous even in Stable because the two transformed ray distances can round differently. The original fixture now embeds the bottom 1 mm below the floor with the top unchanged at 0.192 m. `python3 tests/interfaces.py --fog` checks the exposed upward normals and all 23,040 integer ID tuples on CPU and both Metal modes, including the cut through the core. Depth and normal floats are separate from the ID check. This fixture correction does not resolve arbitrary coincident faces in imported scenes.
+
+### Atmosphere
+
+Two faceted bottles contain two smaller tinted solids. Their four convex meshes use 112 glass triangles. The fluted brass, enamel seals, screen and illuminated hoops bring the scene to 279 instances with five area lights. Global extinction 0.042/m, albedo 0.42, g 0.22, seed 42. `MOTE_CAPTURE=Atmosphere python3 tests/mac_app.py` against the upstream USD development app showed 267.02 ms to preview, 2,013.49 ms of GPU work and 2,074.48 ms total at 640 × 400 and 1,024 spp. CLI and MCP reproduced the raw app film exactly. The same suite switched Solstice to Global, retained geometry, saved the edited scene and undid to the exact Local film.
+
+The separate 1280 × 800 Metal still at 4,096 spp took 68.25 s while other tests ran. Inspected the PNG and RGB half EXR. Peak 3.70898, maximum half conversion error 0.000976562. The full image and scene accompany the private preview. Small sources can still give a grainy result. Two of the concentric hoops are emissive meshes, so use more samples for close inspection.
+
+### Raw replay and timings
+
+`python3 bench/immersed.py --before DIR/mote-render` used the previous worker with its own shader sources. The current CLI generated one warm-up and three repeats for each backend, 192 × 120, 64 spp, seed 42, fixed sampling and geometry AOVs. Times are medians in ms under concurrent test load. CPU and Metal render times include renderer setup. The GPU column is measured beauty commands only.
+
+| Scene | CPU | Metal | GPU | Linear RGB relative L2 |
+|---|---:|---:|---:|---:|
+| Studio with global mist | 3650.7 | 163.4 | 12.8 | 3.13e−7 |
+| Solstice local | 6434.7 | 208.3 | 66.7 | 2.03e−5 |
+| Solstice global | 7994.5 | 213.1 | 86.9 | 9.43e−6 |
+| Solstice global, 5.8 m near plane | 4449.9 | 155.0 | 47.1 | 1.65e−5 |
+
+Zero mismatches for instance, material, primitive and light IDs across backends on all four frames. Each backend independently repeated the same raw colour and geometry bytes. Both old and new workers matched exactly on Studio with unclipped global fog and Solstice with local fog, holding the input fixed. These controls also passed before the plinth correction. The comparison concerns worker behaviour, not equality between the old and revised fixture.
+
+## OpenVDB sequence memory
+
+30 December 2026 · same M5 Max and toolchain. [Two-stage reader](DESIGN.md#sparse-openvdb-transfer), unchanged output layout and file limits. Ran `make test-openvdb` and `python3 bench/vdb_scale.py --before DIR/mote-render --before-reader DIR/mote-vdb` with the previous CLI and helper. Cycled the five original Cinder files with normalized temperature (1,200–3,200 K), strength 2 and world velocity. Each invocation is a fresh process. Peak resident set in MiB from `/usr/bin/time -l`. These sample runs overlapped other tests. Use the memory comparison, not the elapsed times, to judge this change.
+
+| Keys | Previous reader | Reader | Previous import | Import | Reader ms, previous / current |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 18.77 | 18.70 | 20.73 | 20.66 | 63 / 67 |
+| 5 | 49.83 | 37.23 | 51.98 | 46.48 | 166 / 170 |
+| 13 | 110.81 | 61.78 | 111.25 | 96.19 | 416 / 401 |
+
+At 13 keys the reader peak fell 44%. Import fell 14%. A separate initial trial measured 65.42 MiB for the reader. The 9,026,862-byte response and 13,365,527-byte dense scene still cost memory. First draw reached 120.27 MiB, close to the earlier 120.05 MiB. Density trees, the dense client scene and renderer storage remain separate targets.
+
+Decoded reader messages, snapshot bytes and first-frame linear films matched. Checked reports, four-frame key spacing and exact CPU and Metal output at frames 1, 8.5 and 49. Fourteen keys still exceeded the 524,288-cell limit and emitted no scene. Nonfinite heat or flow at key three failed without a partial snapshot. The same files imported with those channels unselected. No new SDKs, cache format or automatic path discovery.
+
+### Preview 53 integration checks
+
+The development build used OpenEXR, the optional material SDKs and upstream USD. Ran `make -j5 -o check-guide test` while refreshing the screenshots, then `make check-guide` and `make WITH_ALEMBIC=1 WITH_VDB=1 WITH_FINDER=1 app-usd check-release-guide`. The separate arm64 baseline used `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` and the portable USD SDK. Both passed. After the plinth change the targeted fog suite and the region replay passed again. Original sphere, room, lens and global fog linear relative L2 were 5.036e−5, 1.04e−6, 3.0e−7 and 4.0e−7. Inspected the controls and checked the two RGB half EXRs. The baseline intentionally omits EXR.
+
+`python3 tests/interfaces.py --minify --stress` passed 32 Metal repeats per filter. Ran `make test-record` including live Hydra primvar edits, `make test-viewer` with Metal colour publication, `make test-cli-usd test-alembic`, the app suite and the gallery checks. This qualifies the upstream builds. No new DCC host tests or changes to Houdini and Maya status.
+
+The [guide](https://moterenderer.com/guide/#global-fog) has 66 topics including 49 illustrated tasks. Reviewed all 68 pages, the Atmosphere capture, outline, bounds, chapter links and both contents pages. The website passed 48 tests. Verified the live search for “global fog” and 108 asset and page comparisons across both domains, including every byte of the PDF. The two source-only MCP bundles passed their installed launcher and render tests.
+
+Apple accepted the private arm64 app and Finder action. Verified both tickets, the ZIP, the extracted signatures and Gatekeeper. Compared the packaged guide and OpenVDB notices with the originals. The local Preview 53 folder contains the same signed build and the 4,096 spp Atmosphere still. The macOS 15.0 deployment target was tested on macOS 27.4.
+
+The signed reader independently repeated the 13-key comparison against the older helper. Peak reader RSS was 63.42 MiB versus 109.05 MiB, import 94.72 versus 109.09 MiB and first draw 118.69 versus 120.91 MiB. The report, snapshot, three CPU and Metal frames and refusal at 14 keys all passed. Repeated `bench/openvdb.py` and `bench/vdb_motion.py` with the extracted reader, including `--beacon`. Nimbus, Cinder and Beacon passed in the window. Cinder and Beacon took 434.16 and 434.60 ms from acceptance to first drawable.
+
+The signed workspace, Shortcuts frame, interrupted range, 48-frame review, App Shortcuts and Finder activation, inspection and sandbox handoff passed. These are automated actions. Spoken recognition and a live Finder selection are separate checks. A focused rerun of the region test passed the native Edit menu, raw CLI and MCP comparisons after the initial window lacked focus.
+
+The extracted app passed the illustrated gallery with `MOTE_GUIDE_GALLERY=1`. It completed the forest controls, 1,024 spp lake, 13-image sequence and movie checks. Sunbreak, Alpenglow and Drift matched the CLI and MCP at 64 spp with Stable hit order. Verified USD strict preflight, fractional frame, full shot, approval reset, Print launch through Launch Services and the moved maps.
+
+The first full window run selected Glaze from the development CLI and the portable app rejected its OpenPBR inputs. Repeated with the [matching baseline runner](MAC.md#edit-menu-focus-in-desktop-checks), `--bundle` and `--foreground`. Both native Reeds history checks passed after bringing the isolated app to the front. The extracted app rendered Atmosphere in 3,834.38 ms with a 105.58 ms first preview and 3,787.91 ms GPU time. This is a single run under load. The raw Atmosphere and global Solstice films matched the portable CLI and MCP byte for byte. Glaze remains part of the separate layered test.
+
+### Mixing two fire colours
+
+Before introducing a colour editor, checked the existing explicit RGB field with `python3 tests/interfaces.py --thermal` in both build trees. Two keys at frames 0 and 2, 2 fps, move along local X at 2 m/s in a rotated box. At frame 1 the two cells coincide. The temperature readout is 3,000 K. The independent result for the 1:3 density mixture of (1, 0.25, 0) and (0, 0.125, 2) is (0.25, 0.15625, 1.5) before the 0.5 strength factor. Applying a temperature lookup after mixing would change the light.
+
+With 16 × 16 pixels, 8 spp and seed 42, both CPU and Metal were within 8.49e−8 absolute RGB of the analytic absorption and emission integral. The evaluated scene preserved the exact mixture and dense, sparse and baked frames matched byte for byte on each backend. This tests the transport of precomputed colours. The default blackbody response is unchanged.

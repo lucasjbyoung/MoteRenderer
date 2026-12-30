@@ -446,10 +446,87 @@ static void nestedGlass(MetalCache &cache,bool boxes=false) {
     immersed.settings.medium={.6f,0,0,1,vec(-2),vec(2)};
     verify(cache,"Immersed reflected trips",immersed,std::exp(-.6)*outside(10,2),.0017,256,2);
     immersed.settings.medium.bounded=0;
+    // Global fog samples survival. For 524288 paths the blue-channel
+    // Bernoulli mean has five standard errors <= .00346 (times n^2
+    // for an origin in the core). The clipped air in front contributes
+    // neither collisions nor attenuation.
+    verify(cache,"Global reflected trips",immersed,std::exp(-.6)*outside(10,2),.0035,512,2);
+    immersed.settings.depth=4;
+    verify(cache,"Global transmission",immersed,std::exp(-.6)*outside(4,2),.0035,512,2);
+    immersed.settings.camera.nearClip=.25f;
+    verify(cache,"Global before shell",immersed,std::exp(-.45)*outside(4,2),.0035,512,2);
+    immersed.settings.camera.nearClip=.875f;
+    verify(cache,"Global inside core",immersed,std::exp(-.3)*1.25*1.25*slabReference(2,1,4,2,.125),.0055,512,2);
+    immersed.settings.camera.nearClip=1.625f;
+    verify(cache,"Global behind shell",immersed,std::exp(-.6*.375),.0035,512,2);
+    auto invalid=immersed;
+    invalid.materials[4].alpha=.1f;
     bool rejected=false;
-    try { immersed.validate(); }
-    catch (const std::runtime_error &e) { rejected=std::strstr(e.what(),"bounded fog")!=nullptr; }
-    check(rejected,"Unbounded glass guard");
+    try { invalid.validate(); }
+    catch (const std::runtime_error &e) { rejected=std::strstr(e.what(),"smooth glass")!=nullptr; }
+    check(rejected,"Global rough glass guard");
+
+    // One isotropic scatter before the first interface, lit by a point
+    // one metre behind the camera. Integrate attenuated inverse square
+    // falloff on both legs independently. A delta light has zero solid
+    // angle. Beyond the first interaction there is no remaining bounce.
+    auto scatter=immersed;
+    scatter.settings.camera.nearClip=.125f;
+    scatter.settings.depth=1;
+    scatter.settings.medium.albedo=.75f;
+    scatter.lights[0]={vec(0,0,2),{},{},vec(4*piM),PointEmitter};
+    double integral=0,dt=.375/8192;
+    for (int i=0;i<8192;++i) {
+        double t=.125+(i+.5)*dt;
+        integral+=dt*.75*.6*std::exp(-.6*(t-.125+1+t))/((1+t)*(1+t));
+    }
+    verify(cache,"Global single scattering",scatter,integral,.0015,512);
+    auto sky=immersed;
+    sky.settings.camera.eye.z=0;
+    sky.settings.camera.nearClip=0;
+    sky.settings.camera.farClip=.1f;
+    sky.lights.clear();
+    sky.environment={1,1,1,0,Luminance,{vec(1)}};
+    verify(cache,"Global sky clipped inside",sky,0,0,8);
+    if (boxes) {
+        // Half the pupil is in the shell, half in air. Parallel rays
+        // travel 0.1 m to an emitter which straddles the same boundary.
+        auto split=immersed;
+        split.settings.camera.eye=vec(2,0,0);
+        split.settings.camera.nearClip=0;
+        split.settings.camera.radius=.05f;
+        split.settings.camera.focus=100000;
+        split.lights[0].center=vec(2,0,-.1f);
+        verify(cache,"Global split pupil",split,.5*(std::exp(-.1)+std::exp(-.06)),.0035,512);
+        // Both legs lie in the red-absorbing shell. Neither should
+        // sample the atmosphere, even when absorption is zero in blue.
+        split.settings.depth=1;
+        split.settings.camera.radius=0;
+        split.settings.camera.eye.x=1.75f;
+        auto receiver=identity();
+        receiver.p=vec(1.75f,0,-.1f);
+        split.geometry.instances.push_back(receiver);
+        split.lights[0]={vec(1.75f,0,.1f),{},{},vec(.04f*piM),PointEmitter};
+        verify(cache,"Global inner point red",split,.75*std::exp(-.3),2.e-6,16);
+        verify(cache,"Global inner point blue",split,.75,2.e-6,16,2);
+    } else {
+        // The primary misses this off-axis sphere. The finite shadow
+        // connection is straight and must stop at a refractive boundary.
+        auto block=plate();
+        block.settings.medium={.6f,0,0};
+        block.materials[4].alpha=0;
+        block.lights[0]={vec(1,0,1),{},{},vec(2*std::sqrt(2.)*piM),PointEmitter};
+        auto ball=identity(block.geometry.addPrimitive(UnitSphere),4);
+        ball.x.x=ball.y.y=ball.z.z=.15f;
+        ball.p=vec(.5f,0,.5f);
+        block.geometry.instances.push_back(ball);
+        verify(cache,"Global blocked point",block,0,0,16);
+        block.geometry.instances.back().p.x=3;
+        verify(cache,"Global clear point",block,.75*std::exp(-.6*(1+std::sqrt(2.))),.002,512);
+        block.geometry.instances.pop_back();
+        block.settings.camera.nearClip=.5f;
+        verify(cache,"Global clipped plate",block,.75*std::exp(-.6*(.5+std::sqrt(2.))),.002,512);
+    }
     auto mist=s;
     mist.settings.medium={.6f,0,0,1,vec(-3),vec(3)};
     verify(cache,"Fog outside glass",mist,std::exp(-.6)*outside(4,0),.0017,256);

@@ -47,6 +47,8 @@ For [fog rotation](docs/RESULTS.md#fog-rotation), keep the world XYZ convention 
 
 For [sparse fog](docs/RESULTS.md#sparse-fog), run `build/boundaries`, `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog`, `python3 tests/interfaces.py --region`, `python3 bench/density_capacity.py`, `python3 bench/sparse.py` and the [Wisps check](docs/MAC.md#sparse-fog-check). Preserve dense and sparse colour, geometry and inverse flights, including partial edge tiles and negative directions. Separate grid bytes from total memory and check both concentrated and scattered occupancy.
 
+For [global fog and glass](docs/RESULTS.md#global-fog-and-glass), preserve an earlier CLI with its sibling shader sources. Run `MTL_DEBUG_LAYER=1 build/boundaries`, `python3 tests/interfaces.py --fog`, `python3 tests/interfaces.py --interiors`, `python3 bench/immersed.py --before DIR/mote-render` and the [Atmosphere window check](docs/MAC.md#global-fog-check). Preserve the clipped single-scatter integral, split pupil, blocked point source, rough glass failure and previous unclipped controls.
+
 For [illustrated guides](docs/MAC.md#guide-maintenance) use the original large frames or run `make guide-frames`. Check `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery` for the live forest and lake controls, presets and particle timeline. Keep display encodings separate from raw regression films.
 
 For [workspace checks](docs/MAC.md#workspace-checks) run `python3 tests/interfaces.py --outline` and `python3 tests/mac_app.py --workspace`. Compare authored labels, animation IDs and raw films independently. Keep recent documents, clipboard checks and support links isolated. Repeat against the extracted app.

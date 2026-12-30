@@ -919,7 +919,7 @@ def controls_test(c, tools):
         assert all(row[4]!=2 for row in struct.iter_unpack("<4f4I", c.read(hidden["job"], "geom")))
     assert c.call("info")["revisions"][-1]["parent"] == rev
     assert c.call("inspect", scene="studio", revision=rev2, path="/instances/1/mask")["value"] == 0
-    # Glass and fog cannot be active together. Atomic removal and rebinding works.
+    # Rough glass and fog cannot be active together. Atomic removal and rebinding works.
     glass = dict(kind="dielectric", color=[1,1,1], alpha=.06, ior=1.49, absorption=[1,2,3])
     c.call("edit", scene="studio", revision=rev, changes=[replace("/materials/1", glass)], error=True)
     rev3 = c.call("edit", scene="studio", revision=rev, changes=[remove("/medium"), replace("/materials/1",glass)])["revision"]
@@ -951,7 +951,7 @@ def controls_test(c, tools):
     print("MCP eight individual Metal control changes and exact baseline replay PASS")
 
     # Cover every mutable v1 record field with an edit and independent readback.
-    # The single and plural light forms, and the glass and fog examples, are exclusive.
+    # The single and plural light forms, and the rough glass and fog examples, are exclusive.
     full = json.loads(STUDIO.read_text())
     full.update(width=64, height=48,
                 camera=dict(eye=[1.4,1.2,4.8], forward=[-.28,0,-.96], right=[.48,0,-.14],

@@ -53,8 +53,10 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
 #endif
         // Track membership independently of colour. Even clear, index-matched
         // glass displaces the atmosphere. Reflection never changes sides.
-        if (inGlass) { fog.extinction=0; fog.bounded=0; }
+        // Clipping a solid before its exit cannot reveal the sky through
+        // an infinite atmosphere. Decide this before excluding local air.
         bool distantVisible=fog.bounded || !fog.extinction;
+        if (inGlass) { fog.extinction=0; fog.bounded=0; }
         // Both strategies for an explicit light connection must see the
         // same blockers. Split the BSDF/phase-sampled endpoint from the
         // continuation only when the two instance masks disagree. Ideal
@@ -93,7 +95,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             weight*=beer(absorption,boundary-startT);
         } else if (absorption.x>0 || absorption.y>0 || absorption.z>0)
             weight*=beer(absorption,length(boundary*d+displacement));
-        // Only sample the portion within the box. Scattering flights
+        // Sample from the first visible point in air. Scattering flights
         // already include survival. An absorbing box can integrate it exactly.
         float flight=boundary;
         if (fog.bounded && colouredFog(fog)) {
@@ -111,7 +113,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                 fog.albedo=1; // freeFlight already applied the RGB collision weight.
             }
         } else if (fog.extinction>0) {
-            FogSpan span=fog.bounded?fogSpan(fog,o,d,startT,boundary):FogSpan{0,boundary};
+            FogSpan span=fog.bounded?fogSpan(fog,o,d,startT,boundary):FogSpan{startT,fmax(0.f,boundary-startT)};
             if (fog.bounded && fog.albedo==0)
                 weight*=exp(-fog.extinction*densityLength(fog,data.density,span));
             else if (span.length>0) {

@@ -321,7 +321,6 @@ struct Snapshot {
                       "Invalid surface program");
                 check(!activeFog || !surfaces.program[m.pad].b,"Fog with an OpenPBR solid interior is unsupported");
             }
-            check(!activeFog || fog.bounded || m.kind!=Dielectric,"Choose bounded fog for smooth glass");
             check(finite3(m.absorption) && simd_reduce_min(m.absorption)>=0 &&
                   (m.kind==Dielectric || m.kind==Hair || simd_reduce_max(m.absorption)==0),"Invalid material absorption");
             if (m.kind==Hair) {
@@ -360,7 +359,7 @@ struct Snapshot {
             }
         }
         auto glass=interiors::analyse(*this);
-        if (fog.bounded && activeFog && glass.fallback) throw std::runtime_error(glass.fallback);
+        if (activeFog && glass.fallback) throw std::runtime_error(glass.fallback);
         if (analysis) *analysis=glass;
     }
 };

@@ -119,6 +119,12 @@ def test(work, command):
     cinder=read("Cinder-01",*heat,"--temperature-mode","normalized","--kelvin-min","1800","--kelvin-max","3400")
     temps=cinder["snapshot"]["medium"]["temperature"]["values"]
     assert min(temps)==0 and max(temps)==3400 and min(v for v in temps if v)>=1800
+    # A bad auxiliary tree can follow a good converted sample. Abort
+    # without leaking a partial snapshot. Ignore unselected payloads.
+    for name,opts in (("BadHeat",heat),("BadFlow",vel)):
+        later=("--next",volume("Wake"),"--next",volume(name))
+        assert not command("import-vdb",volume("Ash"),*opts,*later,fail=True)
+        assert len(read("Ash",*later)["report"]["frames"])==3
     for name,opts in [("Ash",["--temperature-mode","normalized"]),("Ash",["--strength","1"]),
                       ("Ash",["--velocity-scale","2"]),("Cinder-01",heat),("BadHeat",heat),("BadFlow",vel),
                       ("Mixed",vel),("Ash",["--duration","1"]),("Ash",["--velocity-grid","temperature"]),

@@ -23,8 +23,6 @@ def exercise(work,command):
         candidate["instances"][1]["transform"]=[[size,0,0],[0,size,0],[0,0,size],[x-.49,1,0]]
         probe.write_text(json.dumps(candidate))
         command("validate",probe,fail=True)
-    probe.write_text(json.dumps(dict(doc,medium=dict(extinction=.1,albedo=.5,g=0))))
-    command("validate",probe,fail=True)
     opts=dict(width=96,height=60,spp=32,seed=42,aovs="geometry",format="raw")
     def render(scene,label,backend):
         output=work/label
@@ -36,6 +34,21 @@ def exercise(work,command):
         line=next(line for line in command("validate",scene).splitlines() if line.startswith("interior_stats "))
         return json.loads(line.split(" ",1)[1])
 
+    # Adding mist preserves glass membership and all geometric outputs.
+    # Repeat the test on a mixed mesh and sphere hierarchy.
+    for source in (path,crystal):
+        candidate=json.loads(source.read_bytes())
+        candidate["medium"]=dict(extinction=.1,albedo=.5,g=0)
+        probe.write_text(json.dumps(candidate))
+        assert interior(probe)==interior(source)
+        for backend in ("cpu","metal"):
+            label=source.stem+"-atmosphere-"+backend
+            baseline,geometry=render(source,label+"-clear",backend)
+            mist,ids=render(probe,label,backend)
+            assert mist!=baseline and ids==geometry
+        candidate["materials"][0]["alpha"]=.15
+        probe.write_text(json.dumps(candidate))
+        command("validate",probe,fail=True)
     # Swapping declaration order must not change which medium encloses the liquid.
     candidate=json.loads(crystal.read_bytes())
     objects=candidate["instances"]

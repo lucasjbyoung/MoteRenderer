@@ -1165,6 +1165,22 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try await mark("Solstice")
         try await save("solstice",.rgba)
         try await checkRegion(mist)
+        model.setFogMode("Global")
+        try await wait("global preflight") { !model.checkingFog }
+        model.render()
+        let atmosphere = try await finished("Global fog")
+        try require(model.fogMode == "Global" && model.mediumStats?["eye_in_fog"] as? Bool == true &&
+                    model.interiors?["model"] as? String == "containment" &&
+                    atmosphere.geometry == mist.geometry && atmosphere.rgba != mist.rgba,"Global around glass")
+        model.select(.fog)
+        try await mark("GlobalFog")
+        try await save("global-fog",.rgba)
+        try await save("global-fog",.mote)
+        model.undo()
+        model.render()
+        let local = try await finished("Undo global")
+        try require(model.fogMode == "Local" && mist.rgba == local.rgba,"Undo global changed local fog")
+        model.select(.fog)
         model.fogField("extinction",0.0)
         model.render()
         try await wait("fog preflight") { !model.checkingFog }
@@ -1269,6 +1285,13 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         model.setFogMode("Local")
         try await wait("add fog") { !model.checkingFog }
         try require(model.fogMode == "Local","Fog creation")
+        model.open(Workspace.example("Atmosphere"))
+        _ = try await finished("Atmosphere")
+        try require(model.fogMode == "Global" && model.interiors?["model"] as? String == "containment" &&
+                    (model.interiors?["boundaries"] as? [Record])?.count == 4,"Atmosphere glass pairs")
+        model.select(.fog)
+        try await mark("Atmosphere")
+        try await save("atmosphere",.rgba)
         let layered = folder.appendingPathComponent("glaze.mote")
         if FileManager.default.fileExists(atPath:layered.path) {
             model.open(layered)

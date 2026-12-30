@@ -131,7 +131,7 @@ inline NSDictionary *controls() {
         });
         NSDictionary *medium=record(@"extinction albedo g",@{
             @"temperature":thermal,
-            @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Smooth nested glass requires bounded fog. Omit both box fields for global fog."},
+            @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Omit both box fields for global grey fog. Smooth closed glass displaces local and global fog. Use finite lights in global fog."},
             @"center":vector(@"World centre in metres. Requires size. Inside a supported solid, glass displaces fog."),
             @"size":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"exclusiveMinimum":@0},
                       @"description":@"Positive full local X, Y and Z extents in metres. Requires center."},

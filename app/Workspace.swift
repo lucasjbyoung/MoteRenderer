@@ -112,7 +112,7 @@ struct AppError: LocalizedError {
 final class Workspace: ObservableObject {
     static let opening = "Sunbreak"
     static let gallery = [opening,"Alpenglow","Drift"]
-    static let studies = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater","Solstice"]
+    static let studies = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater","Solstice","Atmosphere"]
     static let examples = gallery + studies
     static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
@@ -455,6 +455,7 @@ final class Workspace: ObservableObject {
         if materialLabels.indices.contains(i) {
             return "\(materialLabels[i]) · \(i+1)"
         }
+        if demo == "Atmosphere", i < 7 { return ["Crystal","Lagoon","Amber","Brass","Enamel","Screen","Glow"][i] }
         if demo == "Solstice", i < 6 { return ["Azure","Air","Brass","Slate","Backdrop","Stone"][i] }
         if demo == "Stillwater", i < 5 { return ["Crystal","Lagoon","Bubble","Slate","Backdrop"][i] }
         if demo == "Tidepool", i < 5 { return ["Lagoon","Amber","Pearl","Slate","Backdrop"][i] }

@@ -7,7 +7,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 FOLDER=ROOT/"mcp"
-VERSION="0.27.0"
+VERSION="0.28.0"
 
 
 def manifest(scene):

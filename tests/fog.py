@@ -1,8 +1,9 @@
-"""Bounded homogeneous fog. CLI / MCP equivalence and independent lighting integrals."""
+"""Homogeneous fog and glass. CLI / MCP equivalence and independent lighting integrals."""
 from array import array
 import json
 import math
 from pathlib import Path
+import struct
 import subprocess
 import sys
 
@@ -153,20 +154,48 @@ def layered_slab(work, command):
     command("validate",path,fail=True)
 
 
+def clipped_floor(work, command):
+    # A near plane through Solstice reveals the floor below the glass.
+    # Coincident undersides can flip the picked ID and reverse the normal.
+    doc=json.loads((ROOT/"fixtures/solstice.mote").read_bytes())
+    doc["camera"]["near_clip"]=5.8
+    for key in ("center","size"):
+        del doc["medium"][key]
+    source=work/"cutaway.mote"
+    source.write_text(json.dumps(doc))
+    ids=[]
+    for backend,order in (("cpu","fast"),("metal","fast"),("metal","stable")):
+        target=work/f"cutaway-{backend}-{order}"
+        command("render",source,"--output",target,"--backend",backend,"--hit-order",order,
+                "--width","192","--height","120","--spp","1","--seed","42","--format","raw","--aovs","geometry")
+        film=list(struct.iter_unpack("<4f4I",(target/"frame.geom").read_bytes()))
+        assert len(film)==192*120
+        for x,y in ((91,88),(89,91),(126,93),(129,95)):
+            z,_,ny,_,obj,*_=film[192*y+x]
+            assert z>5.8 and ny>.99999 and 0<obj<=len(doc["instances"]) and doc["instances"][obj-1]["id"]=="Floor"
+        ids.append([row[4:] for row in film])
+    assert ids[0]==ids[1]==ids[2]
+    print("Solstice clipped floor normals and 23040 CPU, Metal Fast and Stable IDs PASS")
+
+
 def exercise(work, command):
+    clipped_floor(work,command)
     sky_slab(work,command)
     rgb_furnace(work,command)
     if "openpbr=1" in command("info"):
         layered_slab(work,command)
     # Keep each run below the real per-session job and revision caps.
-    session(work,command,False)
+    session(work,command,"local")
+    global_work=work/"global"
+    global_work.mkdir()
+    session(global_work,command,"global")
     rotated=work/"turns"
     rotated.mkdir()
-    session(rotated,command,True)
+    session(rotated,command,"rotated")
     print("Local fog validation, field effects, geometry and exact CLI/MCP replay PASS")
 
 
-def session(work,command,rotations):
+def session(work,command,mode):
     path = ROOT/"fixtures/solstice.mote"
     doc = json.loads(path.read_bytes())
     probe = work/"haze.mote"
@@ -234,7 +263,34 @@ def session(work,command,rotations):
             def density(value):
                 return dict(op="add",path="/medium/density",value=value)
             cells=dict(profile="custom",resolution=[2,1,2],values=[0,3,0,1])
-            if rotations:
+            if mode=="global":
+                assert "global" in spec["properties"]["extinction"]["description"]
+                changes=[dict(op="remove",path="/medium/"+k) for k in ("center","size")]
+                atmosphere=call("edit",changes=changes)["revision"]
+                assert call("inspect",revision=atmosphere,path="/medium")["value"] == {
+                    k:fog[k] for k in ("extinction","albedo","g")}
+                for bad in (dict(op="add",path="/materials/0/alpha",value=.1),
+                            dict(op="add",path="/instances/0/visibility",value={"shadow":False}),
+                            change("/instances/1/transform/3",[.65,.9241,-.1]),
+                            density(cells),turn([0,0,0])):
+                    call("edit",revision=atmosphere,changes=[bad],error=True)
+                stats=call("validate",revision=atmosphere)
+                assert stats["medium_stats"]["shape"]=="global" and stats["medium_stats"]["eye_in_fog"]
+                assert stats["interior_stats"]["model"]=="containment"
+                clipped=call("edit",revision=atmosphere,changes=[dict(op="add",path="/camera/near_clip",value=5.8)])["revision"]
+                eye=call("edit",revision=atmosphere,changes=[
+                    change("/camera/eye",doc["instances"][1]["transform"][3])])["revision"]
+                stats=call("validate",revision=eye)
+                assert not stats["medium_stats"]["eye_in_fog"] and stats["interior_stats"]["camera_instance"]==2
+                for backend,prior,geom in (("metal",original,geometry),("cpu",cpu,cpu_geometry)):
+                    global_film=render(atmosphere,backend,"global")
+                    assert global_film[0]!=prior and global_film[1]==geom
+                    assert render(clipped,backend,"through")[0]!=global_film[0]
+                    assert render(eye,backend,"inside")[0]!=global_film[0]
+                    assert render(atmosphere,backend,"again")==global_film
+                print("Global glass, clipping, camera membership and CLI/MCP replay PASS")
+                return
+            if mode=="rotated":
                 changes=[dict(op="add",path="/medium/"+k,value=v) for k,v in COLOUR.items()]
                 for i,angles in enumerate(([0,0,0],[-360,360,0])):
                     revision=call("edit",changes=[turn(angles)])["revision"]

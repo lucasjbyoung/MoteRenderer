@@ -11,6 +11,7 @@ root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser()
 parser.add_argument("--cli",type=Path,default=root/"build/mote-render")
 parser.add_argument("--reader",type=Path)
+parser.add_argument("--before-reader",type=Path,help="Compare peak RSS and decoded responses with a matching earlier reader")
 parser.add_argument("--before",type=Path,help="Check the scene and first film against a previous CLI and its sibling reader")
 args=parser.parse_args()
 reader=args.reader or args.cli.with_name("mote-vdb")
@@ -81,8 +82,12 @@ with tempfile.TemporaryDirectory(dir=root/"build") as tmp:
             continue
         print(count,"sample(s)",end="   ")
         response=folder/"grid.json"
-        measure("reader",response,reader,files[0],"density","1","y","fit",
-                json.dumps(dict(settings,sparse_transfer=True)),*later)
+        reader_args=[files[0],"density","1","y","fit",json.dumps(dict(settings,sparse_transfer=True)),*later]
+        measure("reader",response,reader,*reader_args)
+        if args.before_reader:
+            earlier=folder/"previous.json"
+            measure("earlier reader",earlier,args.before_reader,*reader_args)
+            assert json.loads(earlier.read_bytes())==json.loads(response.read_bytes()),"Changed grid transfer"
         path=folder/"scene.mote"
         measure("import",path,*cmd)
         output=folder/f"draw-{count}"

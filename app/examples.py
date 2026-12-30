@@ -59,5 +59,6 @@ particles["animation"]["points"]["prototypes"][2]["mesh"]=2
 generate("Particles",particles)
 generate("Plume",fixture("plume"))
 generate("Tresses",fixture("tresses"))
+generate("Atmosphere",fixture("atmosphere"))
 for name in ("Tidepool","Stillwater","Solstice"):
     generate(name,json.loads(Path(f"fixtures/{name.lower()}.mote").read_text()))
