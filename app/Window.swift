@@ -458,6 +458,7 @@ struct WorkspaceView: View {
         }
         .sheet(item:$model.stageExport) { SceneExportSheet(model:model,session:$0) }
         .sheet(item:$model.finishing) { FinishSheet(session:$0,model:model) }
+        .sheet(isPresented:$model.jobsSheet) { JobsSheet(model:model) }
         .sheet(isPresented:$model.voiceSheet) { VoiceSheet(model:model) }
         .sheet(isPresented:$model.presetSheet) { PresetSheet(model:model) }
         .sheet(item:$model.importer,onDismiss:{

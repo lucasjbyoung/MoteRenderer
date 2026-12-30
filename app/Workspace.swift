@@ -217,6 +217,7 @@ final class Workspace: ObservableObject {
     }
     @Published var presetSheet = false
     @Published var voiceSheet = false
+    @Published var jobsSheet = false
     @Published var presetLibrary = PresetLibrary()
     @Published var savingPreset = false
     @Published private(set) var importReport: Record?
@@ -340,7 +341,7 @@ final class Workspace: ObservableObject {
     private var viewport: MRViewport?
     var updateCanRestart: Bool {
         !rendering && !loading && !saving && !modified && !renderingView && !exploring &&
-        surfaceDraft == nil && importer == nil && finishing == nil && stageExport == nil && !presetSheet && !voiceSheet && !savingPreset &&
+        surfaceDraft == nil && importer == nil && finishing == nil && stageExport == nil && !presetSheet && !voiceSheet && !jobsSheet && ShortcutRanges.current == nil && !savingPreset &&
         documentWindow?.attachedSheet == nil && !liveEditPending
     }
     private var liveEditPending: Bool { pending != nil && pending?.isCancelled == false && !rendering }

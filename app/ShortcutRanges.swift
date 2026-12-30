@@ -28,6 +28,7 @@ struct ShortcutRange: Codable {
     var completed = 0, reused = 0, failed = 0
     var frame: Int?
     var error = ""
+    var etaSeconds: Double?
 
     static var root: URL {
         PresetLibrary.location.deletingLastPathComponent().appendingPathComponent("Shortcut Jobs")
@@ -99,7 +100,28 @@ enum ShortcutRanges {
     private static let queue = DispatchQueue(label:"Mote.ShortcutRanges.render",qos:.userInitiated)
     private static var active: Worker?
 
+    private static var quitting = false
+    static var current: UUID? { gate.sync { active?.record.id } }
+
+    // Refuse any new submission in the interval between the user's decision
+    // and AppKit's deferred quit reply. The render queue drains after the
+    // final durable checkpoint and release of the job lease.
+    static func pauseForQuit(_ id:UUID,finished:@escaping () -> Void) throws {
+        try gate.sync {
+            guard active == nil || active?.record.id == id else {
+                throw AppError("The running job has changed. Check Render Jobs before quitting.")
+            }
+            quitting = true
+            if let worker = active, !worker.stop.cancelled {
+                worker.record.state = .pausing
+                worker.pause.cancel()
+            }
+            queue.async { DispatchQueue.main.async { finished() } }
+        }
+    }
+
     private static func idle() throws {
+        guard !quitting else { throw AppError("Mote is quitting.") }
         guard active == nil else { throw AppError("Pause or finish the active Shortcuts range first.") }
     }
 
@@ -175,6 +197,7 @@ enum ShortcutRanges {
                 record.failed = 0
                 record.reused = 0
                 record.frame = nil
+                record.etaSeconds = nil
                 return try launch(record,lease)
             }
             guard let worker = active, worker.record.id == id else {
@@ -219,10 +242,16 @@ enum ShortcutRanges {
                         worker.record.reused = event["reused"] as! Int
                         worker.record.failed = event["failed"] as! Int
                         worker.record.frame = event["frame"] as? Int
+                        worker.record.etaSeconds = (event["eta_ms"] as? NSNumber).map { $0.doubleValue/1000 }
                         if let reason = event["reason"] as? String { worker.record.error = reason }
                         // Only checkpoint verified or published work, never an in-flight frame.
                         if ["verified","published","failed"].contains(event["event"] as! String) {
-                            do { try worker.record.save() }
+                            do {
+                                try worker.record.save()
+                                if event["event"] as? String == "published" {
+                                    JobNotice.progress(input.id,done:worker.record.completed,total:input.total)?.post()
+                                }
+                            }
                             catch { failure = error; worker.stop.cancel() }
                         }
                     }
@@ -243,13 +272,16 @@ enum ShortcutRanges {
                 worker.record.state = .cancelled
             }
             do {
+                worker.record.etaSeconds = nil
                 try worker.record.save()
+                JobNotice.finished(input.id,worker.record.state,done:worker.record.completed,total:input.total).post()
                 if worker.record.state == .complete {
                     try? FileManager.default.removeItem(at:input.sceneFile)
                     try? FileManager.default.removeItem(at:input.presetFile)
                 }
             } catch {
                 // The last durable checkpoint will resolve as interrupted.
+                JobNotice.finished(input.id,.interrupted,done:worker.record.completed,total:input.total).post()
                 NSLog("Mote could not record the final Shortcuts state.")
             }
             worker.lease = nil

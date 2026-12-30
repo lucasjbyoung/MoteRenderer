@@ -3220,3 +3220,44 @@ The extracted build also passed `tests/shortcuts.py`, `tests/shortcut_ranges.py`
 ### Remaining checks
 
 Spoken Siri recognition, the returned snippet in Siri, actual locked-device enforcement, VoiceOver speech and an upgrade on the minimum OS remain unverified. The proof caps the film size. It does not bound geometry or scene setup time. The status action covers the running workspace and local Shortcuts ranges. Use the originating interface for separate CLI, MCP and host jobs. The favourite and status permission are local preferences with no remote write path.
+
+## Render Jobs and workflows
+
+30 December 2026. Apple M5 Max, arm64 macOS 27.4 (26D5036l), Xcode 27.3, Swift 6.4.4 and Python 3.13.12. The Preview 42 tester reported that all four checks passed, including spoken preview, status and opt-out. The measurements below exercise Preview 43 locally.
+
+### Range recovery
+
+Ran `python3 tests/workflows.py` with the development app, the portable build with its own CLI, and the extracted private app with the development CLI. The bundled [Drift Review](../fixtures/Drift-Review.json) plan gives frames 1–48 by 1 at 1024 × 576, 24 fps, Draft, Metal Fast, 8 spp, locked seed 42, geometry passes, one retry and stop on failure. The replay uses the same scene at 320 × 180. Each run used a separate job store.
+
+The test requested the same drain as **Pause and Quit**. The worker saved six frames and rejected a new submission while quitting. Removed the input scene, restarted, suspended the test child after 16 frames, checked the checkpoint stayed fixed for 400 ms, continued it and killed it after frame 17. The next launch found the interrupted job, verified and reused all 17 frames, and rendered the remaining 31. The first film's modification time stayed fixed. Compared all 48 linear RGBA and PNG files byte for byte against independent fresh CLI and MCP jobs. All four contact pages regenerated from the recovered output matched MCP.
+
+| Elapsed time | Through first pause | Recovery after loss | Fresh CLI | Fresh MCP job |
+| --- | ---: | ---: | ---: | ---: |
+| Development | 560.80 ms | 1474.09 ms | 2071.97 ms | 2326.12 ms |
+| Portable | 929.55 ms | 1117.41 ms | 1375.88 ms | 2231.40 ms |
+| Extracted | 481.34 ms | 799.06 ms | 1957.56 ms | 1846.03 ms |
+
+Single runs with other tests and variable caches. App timings include job bookkeeping and a 20 ms opt-out check, excluding process launch. Each CLI timing includes launch. MCP timing ends at job completion before file retrieval. The two recovery columns omit the middle process and measure different amounts of work. Avoid ranking the builds from these times.
+
+Captured the local notification requests inside the test app before dispatch to macOS. After recovery only the 24, 36 and 48 frame messages appeared. Checked the identifier, count-only progress, final state and opt-out. The gallery test invoked **Run Mote Workflow** for a four-frame job, paused a second job, opened the actual sheet with ⇧⌘J and checked the original workspace film after closing.
+
+Repeated with `python3 tests/workflows.py --bundle "build/Preview 43/Mote.app" --full` on the unmodified 1024 × 576 Drift file. Pausing took 1305.59 ms through frame 6. Recovering and finishing the last 31 frames took 4332.53 ms after verifying 17 existing frames. Fresh jobs took 12660.12 ms via CLI and 15333.78 ms via MCP under concurrent test load. All films, PNGs and four pages matched again.
+
+### Queue and desktop regressions
+
+- `python3 tests/interfaces.py --queue` compared the shared workflow plan with explicit arguments. A custom Daily preset at 13 spp gave the same 16-frame plan in the CLI and MCP. Rejected missing and mismatched presets, extra destination fields, missing values and wrong Boolean types.
+- `python3 bench/queue.py` rendered Drift frames 1–37 by 3 at 320 × 180, Metal Stable, 64 spp and seed 42 in 1317.55 ms. After six frames the 570.21 ms estimate compared with 553.31 ms remaining. Rebuilding frame 22 took 331.32 ms with 12 verified neighbours and identical RGBA and PNG. The two review pages took 80.49 and 27.98 ms.
+- `make test`, `make scan-swift` and `python3 tests/licensing.py` passed. CPU and Metal relative linear RGB L2 was 0.00005036 for the original control, 0.00000104 for the room, 0.00000030 for thin lens and 0.00000040 for fog. Inspected the preview images and checked half RGB EXR output.
+- Ran `make -j5 test-app`, then `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide`, `python3 tests/mac_app.py --foreground` and `MOTE_CAPTURE=Jobs python3 tests/mac_app.py --gallery`. Selected the test window for native keyboard checks. The OpenUSD run matched the CLI and MCP, including the Galleria material edit. The gallery matched Sunbreak, Alpenglow and Drift.
+
+### Private Preview 43
+
+The portable build targets macOS 15.0 on arm64 with the standalone OpenUSD reader, Alembic, Finder action and Blender adapter. It omits the layered material SDK, new EXR encoding and Sparkle. The signed build passed `tests/portable_usd.py` and `tests/usd_export.py`. Apple accepted the submission in 44 seconds with no issues. Verified the extracted signature, stapled ticket, Gatekeeper assessment, Finder label and example files.
+
+Repeated `tests/shortcuts.py`, `tests/shortcut_ranges.py`, `tests/voice_shortcuts.py` and the workflow test on all three builds. On the extracted app, checked `swift tests/finder_action.swift`, `BLENDER=/unavailable python3 tests/finder_handoff.py` and the separate `tests/mac_app.py` inspection, gallery, USD export and Finder Print runs. Opened the local private copy on Sunbreak. ⇧⌘J showed Render Jobs with notifications off. The Drift Review picker displayed Draft, 1–48 by 1, 1024 × 576, 8 spp and Start Render. Cancel returned to the job list without a submission.
+
+The [guide](USER_GUIDE.md) contains 53 topics, 37 illustrated. Checked the 55-page PDF's titles, text bounds, bookmarks, links and rendered pages. Compared the bundled PDF and workflow with their repository copies. The website import verified 41 assets and all 38 site tests passed.
+
+### Field checks
+
+The automated interruption simulates process suspension and loss. Physical sleep and wake, the quit prompt during a real job, macOS banner delivery and revocation, Shortcuts editor confirmation and a run on macOS 15 remain [manual checks](MAC.md#render-jobs-check). Existing jobs retain their original build requirement. Keep the output folder intact. The job list covers local workflows and Shortcuts ranges. Ordinary Render Range, CLI, MCP and host jobs retain their own controls.

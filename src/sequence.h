@@ -10,6 +10,24 @@ inline NSData *json(NSDictionary *data) {
     check(value,"Cannot encode shot data");
     return value;
 }
+// A portable subset of mote_sequence arguments. Never use an embedded
+// string as a path, a job ID or permission to start a render.
+inline NSDictionary *workflow(NSData *data) {
+    check(data.length && data.length<=16384,"Choose a workflow up to 16 KiB");
+    id input=[NSJSONSerialization JSONObjectWithData:data options:0 error:nullptr];
+    check([input isKindOfClass:NSDictionary.class],"Expected a JSON workflow");
+    fields(input,@[@"preset",@"start",@"end",@"step",@"retries",@"keep_going"],@[]);
+    NSString *label=input[@"preset"];
+    check([label isKindOfClass:NSString.class] && label.length && label.length<=64 &&
+          [label rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location==NSNotFound,
+          "Invalid workflow preset name");
+    const int start=integer(input[@"start"]), end=integer(input[@"end"],start);
+    int step=integer(input[@"step"],1,2000000);
+    integer(input[@"retries"],0,3);
+    check((end-start)/step<100000 && CFGetTypeID((__bridge CFTypeRef)input[@"keep_going"])==CFBooleanGetTypeID(),
+          "Check the workflow frame count and Keep Going flag");
+    return input;
+}
 inline NSString *name(const fs::path &file) {
     auto result=[NSString stringWithUTF8String:file.c_str()];
     check(result,"Invalid path encoding");

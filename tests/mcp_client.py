@@ -39,10 +39,10 @@ class Client:
             assert reply["structuredContent"] == data
         return data
 
-    def wait(self, job, progress=False):
+    def wait(self, job, progress=False, timeout=10):
         start = time.monotonic()
         previous = 0
-        while time.monotonic()-start < 10:
+        while time.monotonic()-start < timeout:
             status = self.call("status", job=job)
             assert status["completed"] >= previous
             previous = status["completed"]

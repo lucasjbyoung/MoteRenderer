@@ -226,6 +226,10 @@ static void report(NSError **error,const std::exception &e) {
 + (NSDictionary *)hairFields { return hairControls(); }
 + (NSDictionary *)presetRegistry { return controls()[@"preset"]; }
 + (NSDictionary *)surfaceSockets { return controls()[@"openpbr"][@"sockets"] ?: @{}; }
++ (NSDictionary *)validatedWorkflow:(NSData *)data error:(NSError **)error {
+    try { return shot::workflow(data); }
+    catch (const std::exception &e) { report(error,e); return nil; }
+}
 + (NSDictionary *)validatedPreset:(NSDictionary *)document error:(NSError **)error {
     try { return presetDocument(document); }
     catch (const std::exception &e) { report(error,e); return nil; }

@@ -48,6 +48,7 @@ def verify(app):
     job = {"entity": {"wrapper": {"typeName": "MoteRenderJob"}}}
     file = action["outputType"]
     expected = {
+        "RunMoteWorkflow": ("scene workflow destination", job),
         "StartMoteRange": ("scene preset destination start end step retries keepGoing", job),
         "GetMoteRenderStatus": ("job waitSeconds", job),
         "ControlMoteRender": ("job command", job),
@@ -63,6 +64,10 @@ def verify(app):
                 and spec.get("outputType") == result and primary["isInput"]
                 and primary["valueType"] == (job if "job" in inputs else file)):
             raise ValueError(f"Incomplete {name} action")
+        if name == "RunMoteWorkflow" and not (
+                "public.json" in json.dumps(inputs["workflow"]["typeSpecificMetadata"])
+                and "public.folder" in json.dumps(inputs["destination"]["typeSpecificMetadata"])):
+            raise ValueError("Invalid workflow file or destination")
         if name == "StartMoteRange" and not (inputs["preset"]["dynamicOptionsSupport"]
                 and "public.folder" in json.dumps(inputs["destination"]["typeSpecificMetadata"])):
             raise ValueError("Invalid range preset or destination")

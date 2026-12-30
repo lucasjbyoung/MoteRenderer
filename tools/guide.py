@@ -16,7 +16,7 @@ LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 # Original large Metal renders and real application windows have distinct sources.
 RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
-SHOTS = {'Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
+SHOTS = {'Jobs','Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
          'Drift','RangeQueue','ContactSheet','ImageSequence','Movie','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
@@ -203,7 +203,7 @@ def render(book,folder):
 
 
 def fingerprints():
-    inputs=[GUIDE,Path(__file__).resolve(),OUTPUT,ROOT/'tools/mcp_config.py',
+    inputs=[GUIDE,Path(__file__).resolve(),OUTPUT,ROOT/'fixtures/Drift-Review.json',ROOT/'tools/mcp_config.py',
             ROOT/'tools/mote_mcp.py',ROOT/'mcp/Mote-Examples.mcpb',ROOT/'mcp/Mote-Scene.mcpb']
     return {str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in inputs}
 
@@ -224,6 +224,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         folder=Path(tmp)
         render(book,folder)
+        shutil.copyfile(ROOT/'fixtures/Drift-Review.json',folder/'Drift-Review.json')
         book['sha256']={f.name:hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(folder.iterdir())}
         (folder/'guide.json').write_text(json.dumps(book,ensure_ascii=False,indent=2)+'\n')
         for f in folder.iterdir():

@@ -41,6 +41,8 @@ Keep `python3 tests/interfaces.py --minify` and `python3 tests/interfaces.py --p
 
 For [illustrated guides](docs/MAC.md#guide-maintenance) use the original large frames or run `make guide-frames`. Check `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery` for the live forest and lake controls, presets and particle timeline. Keep display encodings separate from raw regression films.
 
+For [Render Jobs](docs/MAC.md#render-jobs-check) run `python3 tests/workflows.py` and the gallery, range and voice tests. Preserve the isolated child process, pause-on-quit, deletion of the temporary source, suspension, interruption, strict manifest checks, four review pages and byte-exact app, CLI and MCP replay. Verify `fixtures/Drift-Review.json` in both guide editions and packaged resources. Keep alerts disabled outside isolated tests unless the user chooses to enable them.
+
 For the [animation queue](docs/MAC.md#animation-queue-check), run `python3 tests/interfaces.py --queue` and `python3 bench/queue.py` with the app fixtures present. Keep the cold setup exclusion, failure cap, verified gaps, byte-exact retry, raw and PNG sheets and MCP session checks. Exercise pause and resume and both review pages in the gallery test on the development and extracted builds.
 
 For [gallery checks](docs/MAC.md#gallery-checks), run `python3 bench/gallery.py` and `python3 tests/mac_app.py --gallery`. Keep the full Sunbreak launch and the smaller Studies. Separate Fast timings from the Stable app, CLI and MCP comparisons. The large editable snapshots and all promotional images belong in ignored build directories.

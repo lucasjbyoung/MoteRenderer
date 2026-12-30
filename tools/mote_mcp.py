@@ -128,6 +128,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
         specs[key][1]["time"] = temporal["time"]
     specs["mote_sequence"] = (
         "Render an inclusive range of an animated revision. Use plan for effective range and settings. "
+        "For a Mote workflow, pass preset, start, end, step, retries and keep_going alongside an authorised scene. "
         "Status counts verified and new frames, reports eta_ms, attempts and failures. Limit pauses after N new frames. "
         "Use mote_contact_sheet to review and mote_resume to retry missing frames. Session storage only.",
         {**source, **controls, **{k:v for k,v in temporal.items() if k!="time"}, "plan":dry}, ["scene"])

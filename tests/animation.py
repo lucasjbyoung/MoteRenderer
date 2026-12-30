@@ -186,6 +186,25 @@ def queue_test(work, command, schema):
     assert json.loads(command("schema"))["contact_sheet"]["page"]["default"] == 1
     for bad in ("4", "-1", "1.5", "1e9"):
         command("sequence", MOTION, "--plan", "--retries", bad, fail=True)
+    # Keep the workflow contract testable without a desktop or App Intents.
+    sample = ROOT/"fixtures/Drift-Review.json"
+    plan_flags = ["sequence", MOTION, "--plan", "--workflow"]
+    sample_plan = json.loads(command(*plan_flags, sample))
+    assert sample_plan == json.loads(command("sequence", MOTION, "--plan", "--preset", "Draft",
+                                            "--start", "1", "--end", "48", "--step", "1", "--retries", "1"))
+    custom = work/"custom.motepreset"
+    custom.write_text(command("preset", "Daily", "--preset", "Draft", "--spp", "13"))
+    settings = dict(json.loads(sample.read_bytes()), preset="Daily", step=3, keep_going=True)
+    path = work/"workflow.json"
+    path.write_text(json.dumps(settings))
+    command(*plan_flags, path, fail=True)
+    command(*plan_flags, path, "--preset", "Draft", fail=True)
+    custom_plan = json.loads(command(*plan_flags, path, "--preset", custom))
+    assert custom_plan["count"] == 16 and custom_plan["settings"]["spp"] == 13 and custom_plan["keep_going"]
+    for invalid in [dict(settings, destination="."), dict(settings, retries=True),
+                    dict(settings, keep_going=1), {k:v for k,v in settings.items() if k != "end"}]:
+        path.write_text(json.dumps(invalid))
+        command(*plan_flags, path, "--preset", custom, fail=True)
     src = json.loads(MOTION.read_bytes())
     src["camera"].update(radius=.1, focus=5)
     src["animation"]["tracks"].append(dict(path="/camera/focus",
@@ -295,13 +314,14 @@ def queue_test(work, command, schema):
     command("contact-sheet",root,"--output",work/"unused",fail=True)
     assert not (work/"unused").exists()
     assert review(short,"unchanged",2)==complete
-    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",bad,"--scene",MOTION],
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",bad,"--scene",MOTION,"--preset",custom],
                           cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
         try:
             c = Client(proc)
             c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},clientInfo=dict(name="queue",version="1")))
             c.send("notifications/initialized",notify=True)
             assert c.call("describe",section="contact_sheet")["contact_sheet"]["page"]["minimum"]==1
+            assert c.call("sequence",scene="motion",plan=True,**settings) == custom_plan
             for wrong in [dict(keep_going=1),dict(retries=True),dict(retries=4)]:
                 c.call("sequence",scene="broken",plan=True,error=True,**wrong)
             options = dict(scene="broken",spp=4,format="raw",end=3,keep_going=True,retries=2)

@@ -58,7 +58,7 @@ app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.met
 	python3 tools/app_intents.py
 	cp build/app/Mote.icns LICENSE LICENSES/ufbx.txt $(APP_DIR)/Resources/
 	cp app/Display.metal $(APP_SHADERS) $(APP_DIR)/Resources/Shaders/
-	cp build/app/examples/*.mote build/app/examples/*.png $(APP_DIR)/Resources/Examples/
+	cp fixtures/Drift-Review.json build/app/examples/*.mote build/app/examples/*.png $(APP_DIR)/Resources/Examples/
 	cp output/pdf/Mote-User-Guide.pdf $(APP_DIR)/Resources/
 	rm -rf $(APP_DIR)/PlugIns/Inspect.appex
 ifeq ($(WITH_FINDER),1)

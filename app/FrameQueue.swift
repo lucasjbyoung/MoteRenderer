@@ -83,7 +83,7 @@ final class FrameQueue: ObservableObject {
         clear()
         running = true; stopping = false
         status = resume ? "Verifying saved frames…" : "Preparing sequence…"
-        let ticket = MRJob(), request = MRJob()
+        let ticket = MRJob(), request = MRJob(), runID = UUID()
         job = ticket; pause = request
         let args:Record = ["start":range[0],"end":range[1],"step":range[2],
                            "retries":retries,"keep_going":keepGoing]
@@ -95,7 +95,9 @@ final class FrameQueue: ObservableObject {
             case "rendering": status = "Rendering frame \(frame)"
             case "retrying": status = "Retrying frame \(frame)  ·  attempt \(update["attempt"] as? Int ?? 1)"
             case "failed": status = "Frame \(frame) failed"
-            case "published": status = "Saved frame \(frame)"
+            case "published":
+                status = "Saved frame \(frame)"
+                JobNotice.progress(runID,done:done,total:count)?.post()
             default: status = "Verified \(done) saved frames"
             }
         } completion: { [self] result in
@@ -104,6 +106,8 @@ final class FrameQueue: ObservableObject {
             switch result {
             case .success(let report):
                 record = report
+                let state = ShortcutRange.State(rawValue:report["state"] as? String ?? "") ?? .failed
+                JobNotice.finished(runID,state,done:done,total:count).post()
                 if let failures = report["failures"] as? [Record], let failure = failures.first {
                     let frames = failures.compactMap { ($0["frame"] as? Int).map(String.init) }
                     status = failed == 1 ? "One failed frame" : "\(failed) failed frames"
@@ -112,6 +116,7 @@ final class FrameQueue: ObservableObject {
                     status = done == count ? "Range complete" : "Paused  ·  saved frames are safe"
                 }
             case .failure(let problem):
+                JobNotice.finished(runID,stopping ? .cancelled : .failed,done:done,total:count).post()
                 if stopping { status = "Stopped  ·  saved frames are safe" }
                 else { status = "Unable to finish this range"; rangeError = problem.localizedDescription }
             }

@@ -44,6 +44,8 @@ mote-render contact-sheet SEQUENCE_DIRECTORY --output NEW_DIRECTORY [--page N]
     Verify up to 12 frames per page (one-based) and write contact.png.
 mote-render sequence SHOT.mote [--start N --end N --step N] [--limit COUNT]
     (--plan | --output DIRECTORY [--resume]) [--retries 0..3] [--keep-going] [render options]
+    --workflow FILE.json supplies preset name, start, end, step, retries and keep_going together.
+    For a custom preset also pass its matching --preset FILE.motepreset.
     Queue JSON reports attempts, remaining frames and eta_ms. Failed frames exit 2.
     Keep going skips failed frames until 32 fail. Resume retries missing frames only.
     Optional --shutter '{"open":-0.25,"close":0.25,"slices":8,"pattern":"stratified"}'
@@ -405,6 +407,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         return 0;
     }
     bool sequence=action=="sequence",plan=false,resume=false;
+    NSDictionary *workflow=nil;
     NSMutableDictionary *range=[NSMutableDictionary dictionary];
     NSNumber *time=nil;
     NSDictionary *window=nil;
@@ -483,6 +486,12 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             range[[NSString stringWithUTF8String:argv[i-1]+2]]=@(frameNumber(argv[i]));
             continue;
         }
+        if (sequence && key=="--workflow") {
+            check(fs::is_regular_file(fs::symlink_status(v)) && fs::file_size(v)<=16384,
+                  "Choose a local workflow up to 16 KiB");
+            workflow=shot::workflow([NSData dataWithContentsOfFile:shot::name(v)]);
+            continue;
+        }
         if (key=="--preset") { base=findPreset([NSString stringWithUTF8String:argv[i]]); continue; }
         if (key=="--output") { check(!validate && !composing,"No output directory for this command"); target=v; continue; }
         check(key.rfind("--",0)==0 && key.find('_')==std::string::npos,"Invalid option");
@@ -500,6 +509,15 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
                   "Option outside supported range");
             options[name]=@(value);
         }
+    }
+    if (workflow) {
+        check(range.count==(range[@"limit"] ? 1u : 0u),"Do not mix workflow and range flags");
+        if (!base) {
+            for (NSDictionary *item in controls()[@"preset"][@"builtins"])
+                if ([item[@"name"] isEqual:workflow[@"preset"]]) base=item;
+        }
+        check([base[@"name"] isEqual:workflow[@"preset"]],"Supply the matching preset for this workflow");
+        for (NSString *key in workflow) if (![key isEqual:@"preset"]) range[key]=workflow[key];
     }
     dimensionPair(options);
     check(!sceneSize || !options[@"width"],"Do not combine scene size with fixed dimensions");

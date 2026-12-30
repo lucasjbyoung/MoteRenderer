@@ -40,6 +40,14 @@ Serialize controls and progress updates separately from rendering. The worker ke
 
 The activity allows system sleep. Mote does not install a launch agent, override energy preferences or silently restart work. A job runs in the Mac app process. Only one Shortcuts range runs per process. The command line, MCP server and host adapters keep independent job lifetimes.
 
+## Render Jobs and workflow recovery
+
+Treat a [workflow](INTERFACES.md#render-jobs-and-workflows) as six existing sequence arguments. A single native validator limits the document to 16 KiB, checks types and bounds and rejects unknown keys. A name may select a registered preset. It never selects a file. Keep scene, build, destination, authorisation and job ID outside this portable document. Validate the plan against the actual shot before creating output. The CLI can accept an explicit matching preset file. MCP accepts the same arguments on a session-authorised revision.
+
+Both app entry points and Shortcuts submit through the same build-bound sequence worker. List jobs from the private store on demand. Avoid per-frame UI polling of the filesystem. The worker publishes an ETA after enough new frames. A stale active record without an owner appears interrupted. On confirmed quit, stop accepting submissions, request a pause and defer the AppKit reply until the worker has checkpointed and released its lease. An unclean exit still relies on complete frame manifests. Never use a cached count as proof of a valid frame.
+
+Keep notifications local and opt-in. Ask for [alert permission](https://developer.apple.com/documentation/usernotifications/asking-permission-to-use-notifications) only on the user's request. Deliver [local requests](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app) off the render queue with one identifier per job. Include only counts and a fixed state. Only a newly published frame can cross a quarter boundary. Only a persisted finish can announce completion for a durable job. The ordinary range panel shares this policy without adopting a private job ID for resume.
+
 ## App Shortcuts and local preferences
 
 Keep the two parameterless [App Shortcuts](https://developer.apple.com/documentation/appintents/appshortcutsprovider) independent. Both request local device authentication and run in the existing app process without activating the workspace. Their registration survives opt-out. Run-time checks enforce the choice separately for each action. Avoid a catch-all natural language renderer that could resolve the wrong scene or dispatch an expensive job.

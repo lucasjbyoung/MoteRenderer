@@ -11,6 +11,7 @@ extension AppChecks {
             $0.scene["width"] = 320; $0.scene["height"] = 180
             $0.options["spp"] = 64
         }
+        try await checkJobsSheet()
         try await checkMovie()
         let direct = try await checkDirectSequence()
         let range = model.frameQueue

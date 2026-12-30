@@ -89,23 +89,12 @@ struct StartMoteRange: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<MoteRenderJob> {
-        guard let item = PresetLibrary().items.first(where:{ $0.name == preset }) else {
-            throw AppError("Preset unavailable. Choose an existing Mote preset.")
-        }
-        let bytes = try ShortcutFrame.readData(scene)
-        let snapshot = try Workspace.snapshot(bytes)
         let request = RangeRequest(start:start,end:end,step:step,retries:retries,keepGoing:keepGoing)
-        let plan = try MREngine.sequencePlan(snapshot,settings:item.settings,range:request.arguments)
-        let count = plan["count"] as! Int, settings = plan["settings"] as! Record
-        let width = settings["width"] as! Int, height = settings["height"] as! Int
-        let samples = settings["spp"] as! Int
-        if count > 12 || Double(count * width * height) * Double(samples) * Double(1 + retries) > 100_000_000 {
-            try await requestConfirmation(dialog:"Render \(count) frames at \(width) × \(height) with up to \(samples) samples per pixel in \(destination.filename)?")
+        let submission = try RangeSubmission(scene,preset:preset,request:request)
+        if submission.needsConfirmation {
+            try await requestConfirmation(dialog:"Render \(submission.summary) in \(destination.filename)?")
         }
-        try Task.checkCancellation()
-        let record = try ShortcutRanges.start(request,file:scene,preset:item,bytes:bytes,scene:snapshot,
-                                              destination:destination)
-        return .result(value:MoteRenderJob(record))
+        return .result(value:MoteRenderJob(try submission.submit(destination)))
     }
 }
 

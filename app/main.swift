@@ -10,6 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var inspection: SceneInspection?
 
     private var launched = false
+    func applicationWillFinishLaunching(_ notification:Notification) {
+        JobAlerts.shared.install()
+    }
     func applicationDidFinishLaunching(_ notification:Notification) {
         launched = true
         // A background action must not show a window or auto-render the gallery.
@@ -119,6 +122,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             a.addButton(withTitle:"Discard and Quit")
             guard a.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
+        if !model.testing, let id = ShortcutRanges.current {
+            let a = NSAlert()
+            a.messageText = "Pause the render job before quitting?"
+            a.informativeText = "Mote will finish the current frame. Resume later from Render → Render Jobs in this build."
+            a.addButton(withTitle:"Keep Rendering")
+            a.addButton(withTitle:"Pause and Quit")
+            guard a.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+            do {
+                try ShortcutRanges.pauseForQuit(id) { [self] in
+                    model.invalidate()
+                    sender.reply(toApplicationShouldTerminate:true)
+                }
+                return .terminateLater
+            } catch {
+                NSAlert(error:error).runModal()
+                return .terminateCancel
+            }
+        }
         model.invalidate()
         return .terminateNow
     }
@@ -202,6 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         render.addItem(withTitle:"Save Render Preset…",action:#selector(savePreset),keyEquivalent:"P").target = self
         render.addItem(withTitle:"Manage Render Presets…",action:#selector(managePresets),keyEquivalent:"").target = self
         render.addItem(.separator())
+        render.addItem(withTitle:"Render Jobs…",action:#selector(renderJobs),keyEquivalent:"J").target = self
         render.addItem(withTitle:"Siri & Shortcuts…",action:#selector(voiceSettings),keyEquivalent:"K").target = self
         let windows = menu("Window")
         windows.addItem(withTitle:"Minimize",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
@@ -218,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @MainActor @objc func updateSettings() { updates.showSettings() }
     #endif
     func validateMenuItem(_ item:NSMenuItem) -> Bool {
+        if item.action == #selector(renderJobs) { return window.attachedSheet == nil && !model.jobsSheet }
         if item.action == #selector(voiceSettings) { return window.attachedSheet == nil && !model.voiceSheet }
         if item.action == #selector(chooseInspection) { return window.attachedSheet == nil && inspection == nil }
         if item.action == #selector(savePreset) || item.action == #selector(managePresets) {
@@ -261,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
     @objc func openScene() { model.choose() }
+    @objc func renderJobs() { model.jobsSheet = true }
     @objc func voiceSettings() { model.voiceSheet = true }
     @objc func savePreset() { model.showPresets(save:true) }
     @objc func managePresets() { model.showPresets(save:false) }

@@ -86,6 +86,7 @@ typedef void (^MRProgress)(NSUInteger completed, MRImage * _Nullable preview);
 + (NSDictionary<NSString *,NSDictionary *> *)options;
 + (NSDictionary<NSString *,NSDictionary *> *)hairFields;
 + (NSDictionary<NSString *,id> *)presetRegistry;
++ (nullable NSDictionary<NSString *,id> *)validatedWorkflow:(NSData *)data error:(NSError **)error;
 + (nullable NSDictionary<NSString *,id> *)validatedPreset:(NSDictionary<NSString *,id> *)document error:(NSError **)error;
 + (NSDictionary<NSString *,NSDictionary *> *)surfaceSockets;
 + (BOOL)hasEXR;
