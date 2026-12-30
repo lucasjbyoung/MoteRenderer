@@ -105,6 +105,8 @@ def window(work):
     elif "--field" in sys.argv:
         subprocess.run([sys.executable,root/"fixtures/interchange.py",work,"--field"],check=True)
         args.extend(["--field",work/"Field.glb"])
+    elif "--workspace" in sys.argv:
+        args.append("--workspace")
     elif "--gallery" in sys.argv:
         args.append("--gallery")
         if "--launch-model" in sys.argv:
@@ -139,7 +141,7 @@ def window(work):
                         out = root / "build/app-captures"
                         out.mkdir(exist_ok=True)
                         path = out / (line.split()[1] + ".png")
-                        target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets","Inspect","LakeSavePreset","LakePresets","Voice","Jobs") else number
+                        target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets","Inspect","LakeSavePreset","LakePresets","Voice","Jobs","Organise","Support") else number
                         # AppKit can assign a sheet its window number before WindowServer
                         # exposes an image. Stay inside mark()'s 950 ms hold.
                         for attempt in range(4):
@@ -158,6 +160,10 @@ def window(work):
                 if proc.poll() is None:
                     proc.kill()
     text = "".join(log)
+    if "--workspace" in sys.argv:
+        assert "Mote app PASS" in text and "Workspace checks PASS" in text
+        print(next(line for line in log if line.startswith("Workspace checks PASS")).strip())
+        sys.exit(0)
     if "--gallery" in sys.argv:
         assert "Mote app PASS" in text and "First drawable" in text
         if "--launch-model" in sys.argv:

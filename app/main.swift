@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @MainActor lazy var updates = UpdateCenter(model:model)
     #endif
     var window: NSWindow!
+    let recentMenu = NSMenu(title:"Open Recent")
     var pending: URL?
     var inspection: SceneInspection?
 
@@ -48,13 +49,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         window.titleVisibility = .hidden
         window.title = "Mote"
         window.isMovableByWindowBackground = true
-        window.minSize = NSSize(width:1020,height:680)
+        window.minSize = NSSize(width:840,height:560)
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenPrimary]
         window.delegate = self
         model.documentWindow = window
         window.contentView = SceneDropView(model:model,size:size)
         window.center()
+        if !model.testing { window.setFrameAutosaveName("MoteWorkspace") }
+        adaptWorkspace()
         window.makeKeyAndOrderFront(nil)
         alignTitlebar()
         NSApp.activate()
@@ -97,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               bar.frame.height < 56 else { return }
         bar.setFrameOrigin(NSPoint(x:6,y:window.frame.height-28-bar.frame.height/2))
     }
-    func windowDidResize(_ notification: Notification) { alignTitlebar() }
+    func windowDidResize(_ notification: Notification) { alignTitlebar(); adaptWorkspace() }
     func windowDidExitFullScreen(_ notification: Notification) { alignTitlebar() }
     func application(_ application:NSApplication,open urls:[URL]) {
         guard let url = urls.first else { return }
@@ -168,6 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         app.addItem(withTitle:"Quit Mote",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let file = menu("File")
         file.addItem(withTitle:"Open Scene…",action:#selector(openScene),keyEquivalent:"o")
+        recentMenu.delegate = self
+        file.addItem(withTitle:"Open Recent",action:nil,keyEquivalent:"").submenu = recentMenu
         file.addItem(withTitle:"Inspect Scene…",action:#selector(chooseInspection),keyEquivalent:"").target = self
         file.addItem(withTitle:"Save Scene As…",action:#selector(saveScene),keyEquivalent:"S")
         file.addItem(.separator())
@@ -202,6 +207,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         edit.addItem(withTitle:"Copy",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
         edit.addItem(withTitle:"Paste",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
         edit.addItem(withTitle:"Select All",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
+        edit.addItem(.separator())
+        edit.addItem(withTitle:"Find…",action:#selector(findScene),keyEquivalent:"f").target = self
+        let replace = edit.addItem(withTitle:"Find and Replace…",action:#selector(replaceScene),keyEquivalent:"f")
+        replace.keyEquivalentModifierMask = [.command,.option]; replace.target = self
+        edit.addItem(withTitle:"Organise Scene…",action:#selector(organiseScene),keyEquivalent:"").target = self
         let view = menu("View")
         view.addItem(withTitle:"Actual Pixels",action:#selector(pixels),keyEquivalent:"9")
         view.addItem(withTitle:"Fit Image",action:#selector(fit),keyEquivalent:"0")
@@ -228,10 +238,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let windows = menu("Window")
         windows.addItem(withTitle:"Minimize",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
         windows.addItem(withTitle:"Zoom",action:#selector(NSWindow.performZoom(_:)),keyEquivalent:"")
+        let sizes = NSMenu(title:"Window Size")
+        windows.addItem(withTitle:"Window Size",action:nil,keyEquivalent:"").submenu = sizes
+        for preset in WorkspaceSize.allCases {
+            sizes.addItem(withTitle:preset.rawValue,action:#selector(resizeWorkspace(_:)),keyEquivalent:"").target = self
+        }
         NSApp.windowsMenu = windows
         let help = menu("Help")
         help.addItem(withTitle:"Mote User Guide",action:#selector(userGuide),keyEquivalent:"?").target = self
         help.addItem(withTitle:"Search Guide Online…",action:#selector(searchGuide),keyEquivalent:"").target = self
+        help.addItem(.separator())
+        for destination in SupportDestination.allCases {
+            help.addItem(withTitle:destination.rawValue,action:#selector(openSupport(_:)),keyEquivalent:"").target = self
+        }
+        help.addItem(.separator())
+        help.addItem(withTitle:"Support & Diagnostics…",action:#selector(showSupport),keyEquivalent:"").target = self
+        for report in SupportReport.allCases {
+            help.addItem(withTitle:report.command,action:#selector(copyReport(_:)),keyEquivalent:"").target = self
+        }
         NSApp.mainMenu = bar
         NSApp.helpMenu = help
     }
@@ -240,6 +264,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @MainActor @objc func updateSettings() { updates.showSettings() }
     #endif
     func validateMenuItem(_ item:NSMenuItem) -> Bool {
+        if item.action == #selector(clearRecentScenes) { return !model.recents.isEmpty }
+        if item.action == #selector(reopenScene(_:)) { return !model.saving && !model.loading && window.attachedSheet == nil }
+        if item.action == #selector(resizeWorkspace(_:)) { return !window.styleMask.contains(.fullScreen) && window.attachedSheet == nil }
+        if item.action == #selector(findScene) { return model.source != nil && window.attachedSheet == nil }
+        if item.action == #selector(replaceScene) || item.action == #selector(organiseScene) {
+            return model.canOrganise && window.attachedSheet == nil
+        }
+        if item.action == #selector(showSupport) { return window.attachedSheet == nil }
         if item.action == #selector(renderJobs) { return window.attachedSheet == nil && !model.jobsSheet }
         if item.action == #selector(voiceSettings) { return window.attachedSheet == nil && !model.voiceSheet }
         if item.action == #selector(chooseInspection) { return window.attachedSheet == nil && inspection == nil }
@@ -328,8 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func frameView() { if model.exploring { model.frameView() } }
     @objc func pixels() { if !model.exploring { model.zoomPixels() } }
     @objc func fit() { model.fit() }
-    @objc func left() { model.showLeft.toggle() }
-    @objc func right() { model.showRight.toggle() }
+    @objc func left() { model.toggleLeft() }
+    @objc func right() { model.toggleRight() }
     @objc func examples() { model.showExamples.toggle() }
     @objc func appearance() {
         NSApp.appearance = NSAppearance(named:NSApp.appearance?.name == .darkAqua ? .aqua : .darkAqua)

@@ -292,6 +292,14 @@ The [GPL-3.0-or-later Blender scripts](../README.md#licensing) call Blender APIs
 
 ### Standalone macOS app
 
+#### Scene organisation
+
+Optional `label` and `group` strings live directly on authored instances, lights and materials. Keep metadata on those records through native saves and MCP revisions. The decoder validates lengths and segments then reads only physical properties into the renderer. Sort and collapse a separate tree. Preserve the authored order, shot IDs, particle slots, transforms and shader references. Key selection and material choices by type and index even for duplicate labels.
+
+A batch updates copies of the affected arrays and publishes one undo step. Validate physical edits before committing, and reject an invalid label or folder as a unit. Track document revision and render revision separately. A metadata-only change can dirty the document without stopping a render or invalidating the film. Each saved render set keeps the snapshot used to produce it.
+
+Use the active screen for sizing. The same Metal view survives compact layout changes. Below 1060 points show one requested side panel and remember the other for wider windows. Keep local support reports separate from public links. Use a bounded event allowlist, numeric settings, build details and relative times. Never include exception text, scene labels, file URLs, job tokens, account information or hardware identifiers in the debug log.
+
 The [Mac workspace](INTERFACES.md#macos-app) owns one SwiftUI window, an AppKit menu and a MetalKit view. [Workspace](../app/Workspace.swift) publishes UI state on the main thread. The [Objective-C++ bridge](../app/Bridge.mm) decodes immutable scene dictionaries and runs one serial queue with a persistent MetalCache or a fresh CPU renderer. The CLI and app call the same snapshot decoder, [render configuration and batch sizing](../src/render_options.h), [renderer](../src/renderer.h) and [image encoder](../src/output.h). No AppKit or SwiftUI dependency enters the renderer.
 
 The [timing report](INTERFACES.md#performance-and-linear-comparison) uses the published frame and its settings, even after an unsent inspector edit. The app clock starts at submission and includes worker and main queue delays. First preview measures the first intermediate image accepted by the workspace. Drawable presentation is measured separately in window tests. The Metal cache loads the base library on the first renderer request so a persistent worker includes that work in the requesting frame. Library creation, compute pipeline creation and acceleration construction are timed on the submitter. Keep setup counters per frame, including lazy geometry output and displacement work. Reset them on camera restart and charge no creation time on reuse. Driver cache state is unknown.

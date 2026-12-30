@@ -29,6 +29,25 @@ NSDictionary *object(id value,NSString *section) {
     }
     return value;
 }
+// Keep display metadata with authored records, outside renderer data and IDs.
+NSDictionary *namedItem(id value,NSString *section) {
+    auto item=object(value,section);
+    if (!item[@"label"] && !item[@"group"]) return item;
+    auto checkName=[](NSString *s,NSUInteger limit) {
+        check([s isKindOfClass:NSString.class] && s.length && s.length<=limit &&
+              [s rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location==NSNotFound &&
+              [s isEqualToString:[s stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]],
+              "Invalid display name or group component");
+    };
+    if (NSString *label=item[@"label"]) checkName(label,128);
+    if (NSString *group=item[@"group"]) {
+        checkName(group,256);
+        NSArray *parts=[group componentsSeparatedByString:@"/"];
+        check(parts.count<=8,"At most eight nested outline groups");
+        for (NSString *part in parts) checkName(part,64);
+    }
+    return item;
+}
 double scalar(id value) {
     check([value isKindOfClass:[NSNumber class]] &&
           CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID(),"Expected number");
@@ -290,7 +309,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     NSArray *lights=d[@"light"] ? @[d[@"light"]] : array(d[@"lights"] ?: @[]);
     check(!d[@"lights"] || lights.count,"Empty light list");
     for (id item in lights) {
-        auto l=object(item,@"light");
+        auto l=namedItem(item,@"light");
         id kind=l[@"kind"] ?: @"rectangle";
         NSArray *shapes=controls()[@"snapshot"][@"properties"][@"light"][@"oneOf"];
         auto shape=[shapes indexOfObjectPassingTest:^BOOL(NSDictionary *item,NSUInteger,BOOL *) {
@@ -340,13 +359,13 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     MeshReader reader;
     readTextures(s,d[@"textures"],reader);
     for (id item in array(d[@"materials"])) {
-        auto m=object(item,@"materials");
+        auto m=namedItem(item,@"materials");
         NSArray *kinds=controls()[@"snapshot"][@"properties"][@"materials"][@"items"][@"properties"][@"kind"][@"enum"];
         NSUInteger kind=[kinds indexOfObject:m[@"kind"]];
         check(kind!=NSNotFound,"Unknown material kind");
 #ifdef MOTE_PBR
         if (kind==OpenPBR) {
-            check(m.count==1u+!!m[@"inputs"]+!!m[@"nodes"]+!!m[@"uv_set"]+!!m[@"displacement"],"Unexpected OpenPBR parameter");
+            check(m.count==1u+!!m[@"label"]+!!m[@"group"]+!!m[@"inputs"]+!!m[@"nodes"]+!!m[@"uv_set"]+!!m[@"displacement"],"Unexpected OpenPBR parameter");
             s.materials.push_back(GraphReader(s,m).compile());
             continue;
         }
@@ -527,7 +546,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
         Refinement::sharedTriangleLimit : Refinement::instanceLimit;
     NSMutableSet *ids=[NSMutableSet set];
     for (id item in array(d[@"instances"])) {
-        auto a=object(item,@"instances");
+        auto a=namedItem(item,@"instances");
         shot::addID(a[@"id"],ids);
         Instance tr=identity(indexValue(a[@"mesh"]),indexValue(a[@"material"]));
         if (a[@"mask"]) tr.mask=indexValue(a[@"mask"]);

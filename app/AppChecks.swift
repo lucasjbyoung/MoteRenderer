@@ -1668,6 +1668,13 @@ private final class FileDrag: NSObject, NSDraggingInfo {
     func run() async {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
+            if CommandLine.arguments.contains("--workspace") {
+                try await checkWorkspace()
+                print("Mote app PASS")
+                fflush(stdout)
+                NSApp.terminate(nil)
+                return
+            }
             if CommandLine.arguments.contains("--shortcuts") {
                 if CommandLine.arguments.contains("--workflow") { try await checkWorkflowJobs() }
                 else if CommandLine.arguments.contains("--voice") { try await checkVoice() }

@@ -212,6 +212,45 @@ def packed_test():
     print("Packed and JSON mesh arrays, lengths, corrupt data, overrun, index and size limits PASS")
 
 
+def outline_test():
+    from presets import server
+    name = "Cedar 12"
+    group = "Forest/North"
+    doc = json.loads(STUDIO.read_bytes())
+    targets = ["/instances/0", "/materials/0", "/light"]
+    for row in [doc["instances"][0], doc["materials"][0], doc["light"]]:
+        row.update(label=name, group=group)
+    tagged = work/"organised.mote"
+    tagged.write_text(json.dumps(doc))
+    film = render("organised", scene=tagged, spp=8, aovs=True)
+    original = render("automatic", spp=8, aovs=True)
+    geom = (work/"organised/frame.geom").read_bytes()
+    assert film == original and geom == (work/"automatic/frame.geom").read_bytes()
+    with server(work, "--scene", STUDIO) as c:
+        fields = c.call("describe", section="snapshot")["snapshot"]["properties"]
+        for kind in ["instances", "materials", "light", "lights"]:
+            props = fields[kind].get("items",fields[kind])["properties"]
+            assert props["label"]["maxLength"] == 128 and props["group"]["maxLength"] == 256
+        changes = [dict(op="add", path=path+"/"+key, value=value)
+                   for path in targets for key,value in [("label",name),("group",group)]]
+        for key, value in [("label",True),("label",""),("label","a\nb"),("label","x"*129),
+                           ("group","a/ b"),("group","a//b"),("group","x/"*8+"y"),("group","a"*65)]:
+            c.call("edit", scene="studio", changes=[changes[0],dict(op="add",path="/light/"+key,value=value)], error=True)
+        assert not c.call("info")["revisions"]
+        rev = c.call("edit", scene="studio", changes=changes)["revision"]
+        for change in changes:
+            assert c.call("inspect",scene="studio",revision=rev,path=change["path"])["value"] == change["value"]
+        def draw(revision):
+            key = c.call("render",scene="studio",revision=revision,backend="metal",spp=8,aovs="geometry",format="raw")["job"]
+            assert c.wait(key)["state"] == "complete"
+            return c.read(key,"rgba"),c.read(key,"geom")
+        assert draw(rev) == (film,geom)
+        hide = c.call("edit",scene="studio",revision=rev,changes=[
+            dict(op="add",path="/instances/0/mask",value=0),dict(op="add",path="/instances/1/mask",value=0)])["revision"]
+        assert draw(hide)[0] != film and draw(rev) == draw(0)
+    print("Outline metadata, strict groups, bulk visibility and exact ID and colour replay PASS")
+
+
 def clip_mcp_test():
     # This independent session leaves the existing 32-job control suite intact.
     from presets import server
@@ -749,11 +788,11 @@ def controls_test(c, tools):
     assert set(fields["animation"]["properties"])==set("start end step fps frame tracks shutter points".split())
     assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment animation".split())
     assert fields["lights"]["items"] == fields["light"]
-    groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="kind center u v emission intensity radius direction irradiance angle",
+    groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="label group kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
-                  medium="extinction albedo g center size absorption scattering emission density", materials="kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
+                  medium="extinction albedo g center size absorption scattering emission density", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
                   textures="width height tiles space wrap filter bias missing",
-                  meshes="vertices indices uv_sets normals refinement primitive strands", instances="id mesh material transform mask visibility")
+                  meshes="vertices indices uv_sets normals refinement primitive strands", instances="label group id mesh material transform mask visibility")
     if "openpbr" in native:
         assert native["openpbr"]==schema["openpbr"]==c.call("describe",section="openpbr")["openpbr"]
         groups["materials"]+=" inputs nodes uv_set displacement"
@@ -956,9 +995,10 @@ def controls_test(c, tools):
     local = dict(medium=json.loads((ROOT/"fixtures/solstice.mote").read_bytes())["medium"])
     from fog import COLOUR
     local["medium"].update(COLOUR,density={"profile":"billows","scale":1.5})
+    labelled = {k:dict(label="Copper", group="Set/West") for k in ("light", "materials", "instances")}
     for key, names in groups.items():
         covered = set()
-        for doc in (expected, full, weave, refined, layered, daylight, fibres, local):
+        for doc in (expected, full, weave, refined, layered, daylight, fibres, local, labelled):
             rows = doc.get(key, {})
             covered.update(set().union(*rows) if isinstance(rows, list) else set(rows))
         assert set(names.split()) == covered, (key, set(names.split()) ^ covered)
@@ -1349,6 +1389,10 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
         import movie
         movie.test(work,command)
         if "--movie" in sys.argv:
+            sys.exit(0)
+    if "--outline" in sys.argv or len(sys.argv)==1:
+        outline_test()
+        if "--outline" in sys.argv:
             sys.exit(0)
     if "--image-sequence" in sys.argv:
         import image_sequence

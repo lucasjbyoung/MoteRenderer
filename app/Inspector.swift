@@ -3,19 +3,23 @@ import SwiftUI
 struct InspectorGroup<Content: View>: View {
     let title: String
     let icon: String
+    let topic: String
     @ViewBuilder var content: () -> Content
     @State private var expanded = true
     var body: some View {
         VStack(spacing:11) {
-            Button { expanded.toggle() } label: {
-                HStack(spacing:8) {
-                    Image(systemName:icon).font(.system(size:13,weight:.medium)).foregroundStyle(Theme.muted).frame(width:16)
-                    Text(title).font(.system(size:13,weight:.semibold))
-                    Spacer()
-                    Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold)).foregroundStyle(Theme.muted)
-                        .rotationEffect(.degrees(expanded ? 0 : -90))
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            HStack(spacing:6) {
+                Button { expanded.toggle() } label: {
+                    HStack(spacing:8) {
+                        Image(systemName:icon).font(.system(size:13,weight:.medium)).foregroundStyle(Theme.muted).frame(width:16)
+                        Text(title).font(.system(size:13,weight:.semibold)).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Image(systemName:"chevron.down").font(.system(size:10,weight:.semibold)).foregroundStyle(Theme.muted)
+                            .rotationEffect(.degrees(expanded ? 0 : -90))
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                GuideButton(topic:topic)
+            }
             if expanded { content() }
         }.padding(.horizontal,16).padding(.vertical,14)
         Rule()
@@ -178,7 +182,7 @@ struct Inspector: View {
     @ViewBuilder var renderPanel: some View {
         PresetBar(model:model)
         if model.region.active { RegionInspector(model:model) }
-        InspectorGroup(title:"Engine",icon:"cpu") {
+        InspectorGroup(title:"Engine",icon:"cpu",topic:"inspector") {
             HStack(spacing:3) {
                 ForEach(["metal","cpu"],id:\.self) { backend in
                     Button { if shot.backend != backend { set("backend",backend) } } label: {
@@ -197,7 +201,7 @@ struct Inspector: View {
                     .help("Automatically render when settings change")
             }
         }
-        InspectorGroup(title:"Resolution",icon:"aspectratio") {
+        InspectorGroup(title:"Resolution",icon:"aspectratio",topic:"inspector") {
             HStack(spacing:7) {
                 dimension("width")
                 Image(systemName:"multiply").font(.system(size:10)).foregroundStyle(Theme.muted)
@@ -219,7 +223,7 @@ struct Inspector: View {
                 }
             }
         }
-        InspectorGroup(title:"Sampling",icon:"square.stack.3d.up") {
+        InspectorGroup(title:"Sampling",icon:"square.stack.3d.up",topic:"sampling") {
             SettingRow(title:shot.adaptive ? "Max samples" : "Samples") { integer("spp","Samples") }
             HStack(spacing:7) {
                 ForEach([32,128,512,1024],id:\.self) { n in
@@ -258,7 +262,7 @@ struct Inspector: View {
             SettingRow(title:"Seed") { integer("seed","Random seed") }
         }
         if shot.animation != nil { ShutterControls(model:model) }
-        InspectorGroup(title:"Light paths",icon:"point.3.connected.trianglepath.dotted") {
+        InspectorGroup(title:"Light paths",icon:"point.3.connected.trianglepath.dotted",topic:"inspector") {
             SettingRow(title:"Max depth") { integer("depth","Maximum depth") }
             SettingRow(title:"Roulette start") { integer("roulette","Russian roulette start") }
             if shot.backend == "metal" {
@@ -267,7 +271,7 @@ struct Inspector: View {
             }
             SettingRow(title:"Light sampling") { menu("light_sampling","Light sampling") }
         }
-        InspectorGroup(title:"Passes",icon:"square.3.layers.3d") {
+        InspectorGroup(title:"Passes",icon:"square.3.layers.3d",topic:"export") {
             SettingRow(title:"Auxiliary") {
                 Choices(label:"Auxiliary passes",selected:option("aovs").capitalized,names:["None","Geometry","Sampling","All"] + (shot.animation == nil ? [] : ["Motion"])) { value in
                     model.edit(scene:false) { shot in
@@ -323,7 +327,7 @@ struct Inspector: View {
     @ViewBuilder var cameraPanel: some View {
         let cam = shot.camera
         if let position = cam["eye"] as? [Double] {
-            InspectorGroup(title:"Render camera",icon:"video") {
+            InspectorGroup(title:"Render camera",icon:"video",topic:"inspector") {
                 if let stats = model.interiors, let eye = stats["camera_instance"] as? Int {
                     SettingRow(title:"Eye medium") { Text(model.mediumStats?["eye_in_fog"] as? Bool == true ? "Fog" : medium(eye)).lineLimit(1) }
                     if stats["sampled_origin"] as? Bool == true {
@@ -352,7 +356,7 @@ struct Inspector: View {
                     }.frame(width:98)
                 }
             }
-            InspectorGroup(title:"Lens",icon:"camera.aperture") {
+            InspectorGroup(title:"Lens",icon:"camera.aperture",topic:"inspector") {
                 let focus = cam["focus"] as? Double ?? 0
                 let radius = cam["radius"] as? Double ?? 0
                 SettingRow(title:"Focus distance (m)") {
@@ -399,7 +403,7 @@ struct Inspector: View {
     @ViewBuilder func surface(_ i:Int) -> some View {
         let m = shot.materials[i]
         let kind = model.materialKind(i)
-        InspectorGroup(title:model.materialName(i),icon:"circle.lefthalf.filled") {
+        InspectorGroup(title:model.materialName(i),icon:"circle.lefthalf.filled",topic:"selection") {
             HStack {
                 Swatch(material:m)
                 Text(kind == "Hair" ? "Hair dye" : kind).foregroundStyle(Theme.subtle)
@@ -457,7 +461,7 @@ struct Inspector: View {
         }
     }
     @ViewBuilder var fogPanel: some View {
-        InspectorGroup(title:"Fog",icon:"cloud.fog") {
+        InspectorGroup(title:"Fog",icon:"cloud.fog",topic:"local-fog") {
             SettingRow(title:"Region") {
                 Choices(label:"Fog region",selected:model.fogMode,names:["Off","Local","Global"],change:model.setFogMode)
             }
@@ -473,7 +477,7 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
-            InspectorGroup(title:"Density",icon:"square.grid.3x3") {
+            InspectorGroup(title:"Density",icon:"square.grid.3x3",topic:"density") {
                 SettingRow(title:"Profile") {
                     Choices(label:"Fog density profile",selected:model.fogProfile,
                             names:["Uniform","Bank","Billows"],change:model.setFogProfile)
@@ -490,7 +494,7 @@ struct Inspector: View {
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                 }
             }
-            InspectorGroup(title:"Fog colour",icon:"paintpalette") {
+            InspectorGroup(title:"Fog colour",icon:"paintpalette",topic:"fog-colour") {
                 ForEach(["absorption","scattering","emission"],id:\.self) { key in
                     axis(key.capitalized+"  ·  R, G, B",model.fog?[key] as? [Double] ?? [0,0,0],range:0...1e6) {
                         model.fogField(key,$0)
@@ -499,7 +503,7 @@ struct Inspector: View {
                 Text("Added per metre. Absorption removes light, scattering redirects it and emission adds a glow. Set Extinction to 0 for RGB alone.")
                     .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
             }
-            InspectorGroup(title:"Fog box",icon:"cube.transparent") {
+            InspectorGroup(title:"Fog box",icon:"cube.transparent",topic:"local-fog") {
                 axis("Centre  ·  X, Y, Z",center) { model.fogField("center",$0) }
                 axis("Size  ·  metres",size,range:0.001...1e6) { model.fogField("size",$0) }
                 if let eye = model.mediumStats?["eye_in_fog"] as? Bool {
@@ -518,7 +522,7 @@ struct Inspector: View {
             let kind = lamp["kind"] as? String ?? "rectangle"
             let sun = kind == "sun"
             let point = kind == "point"
-            InspectorGroup(title:model.lightName(i),icon:sun ? "sun.max" : "lightbulb") {
+            InspectorGroup(title:model.lightName(i),icon:sun ? "sun.max" : "lightbulb",topic:"selection") {
                 let power = sun ? "irradiance" : (point ? "intensity" : "emission")
                 if sun {
                     axis("Towards sun  ·  X, Y, Z",lamp["direction"] as! [Double]) { xyz in
@@ -545,7 +549,7 @@ struct Inspector: View {
             }
         case .particle(let i):
             if let points = shot.particles, let ids = points["ids"] as? NSArray, ids.count>i {
-                InspectorGroup(title:"Point " + String(describing:ids[i]),icon:"sparkles") {
+                InspectorGroup(title:"Point " + String(describing:ids[i]),icon:"sparkles",topic:"animation") {
                     SettingRow(title:"Source row") {
                         ValueField(title:"Source row",value:Double(i+1),range:1...Double(ids.count)) {
                             model.select(.particle(Int($0)-1))
@@ -600,7 +604,7 @@ struct Inspector: View {
             if let mesh = item["mesh"] as? Int, let meshes = shot.scene["meshes"] as? NSArray,
                let group = (meshes[mesh] as? Record)?["strands"] as? Record,
                let counts = group["counts"] as? NSArray, let points = group["points"] as? NSArray {
-                InspectorGroup(title:"Strands",icon:"scribble.variable") {
+                InspectorGroup(title:"Strands",icon:"scribble.variable",topic:"hair") {
                     let segments = points.count-counts.count
                     let strands = counts.count == 1 ? "1 strand" : "\(counts.count.formatted()) strands"
                     let spans = segments == 1 ? "1 segment" : "\(segments.formatted()) segments"
@@ -641,17 +645,19 @@ struct Inspector: View {
                     }
                 }
             }
-            InspectorGroup(title:model.objectName(i),icon:"cube") {
+            InspectorGroup(title:model.objectName(i),icon:"cube",topic:"selection") {
                 let groom = model.isGroom(i)
                 let choices = shot.materials.indices.filter {
                     groom ? model.materialKind($0) != "Dielectric" : model.materialKind($0) != "Hair"
                 }
                 SettingRow(title:"Material") {
-                    Choices(label:"Material",selected:model.materialName(index),names:choices.map(model.materialName)) { v in
-                        if let key = choices.first(where:{model.materialName($0)==v}) {
-                            model.edit { s in var items = s.instances; items[i]["material"] = key; s.scene["instances"] = items }
+                    Picker("Material",selection:Binding(get:{index},set:{ key in
+                        model.edit { s in var items = s.instances; items[i]["material"] = key; s.scene["instances"] = items }
+                    })) {
+                        ForEach(choices,id:\.self) { key in
+                            Text(model.materialName(key)+" · #\(key+1)").tag(key)
                         }
-                    }
+                    }.labelsHidden().frame(width:130)
                 }
                 if model.materialKind(index) == "Dielectric" { boundary(i,material:index) }
                 let visibility = item["visibility"] as? Record ?? [:]

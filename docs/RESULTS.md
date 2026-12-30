@@ -3261,3 +3261,41 @@ The [guide](USER_GUIDE.md) contains 53 topics, 37 illustrated. Checked the 55-pa
 ### Field checks
 
 The automated interruption simulates process suspension and loss. Physical sleep and wake, the quit prompt during a real job, macOS banner delivery and revocation, Shortcuts editor confirmation and a run on macOS 15 remain [manual checks](MAC.md#render-jobs-check). Existing jobs retain their original build requirement. Keep the output folder intact. The job list covers local workflows and Shortcuts ranges. Ordinary Render Range, CLI, MCP and host jobs retain their own controls.
+
+## Workspace housekeeping
+
+The tester confirmed the Preview 43 job checks. For Preview 44 on 30 December 2026, used an Apple M5 Max, arm64 macOS 27.4 (26D5036l), Xcode 27.3, Swift 6.4.4 and Python 3.13.12.
+
+### Scene organisation and rendering
+
+Ran `python3 tests/interfaces.py --outline` with the layered and baseline builds. At 160 × 120, 8 spp, seed 42, the Metal Studio film and geometry buffer matched byte for byte across original and labelled scenes, CLI and MCP revision replay. Hiding the two objects changed the film. Invalid names and nested paths failed validation. The registry and native decoder accept optional labels and groups without touching shot IDs.
+
+Ran `make test`, `make scan-swift` and `python3 tests/licensing.py`. The room, thin lens and fog CPU/Metal relative linear L2 errors were 1.04e-6, 3.0e-7 and 4.0e-7. Checked the two PNG previews and RGB half EXR channels. The 64,000 and 19,200 pixel checks passed.
+
+Ran `MOTE_CAPTURE=1 python3 tests/mac_app.py --workspace`. Sunbreak at 1024 × 576, 256 spp, seed 42, Metal Fast showed a first preview at 296.05 ms and completed in 5629.85 ms, including 5372.00 ms GPU shading. The [workspace checks](MAC.md#workspace-checks) measured the following on the main thread. These are individual observations of the operations, excluding display refresh.
+
+| Operation | Development | Signed and extracted |
+| --- | ---: | ---: |
+| Filter 4,205 objects for 254 cedar trees | 6.79 ms | 7.38 ms |
+| Apply Forest/North, rebuild index, sort and collapse | 5.59 ms | 5.91 ms |
+| Replace Cedar with Pine on all 254 | 2.65 ms | 3.18 ms |
+
+The extracted app showed the same scene at 299.42 ms and finished at 6441.72 ms including 6219.73 ms of GPU work. Timings include different background loads. Do not infer a packaging penalty from one run. Checked 840 × 560 sizing, the two panels, Find focus, synthetic duplicate recent names, nested natural order, one-step undo and redo, unchanged film after a rename, native file readback, object visibility, light power, plain material colour and duplicate material names. Checked all three support reports on an isolated pasteboard and the 100-event limit. No report was submitted.
+
+Also used `build/mote-render render` with Metal Stable, 160 × 120, 8 spp, seed 42, raw format and geometry enabled. Assigned the same label and folder to every instance, light and material in Inlay, Motion at frame 25 and Studio with material 0 changed to a default OpenPBR surface. Compared each to its corresponding unlabelled input. All three raw films and geometry buffers matched exactly.
+
+### Private Preview 44
+
+Ran `make test-app`, then `make WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` and `python3 tests/mac_app.py --foreground`. Both suites passed, including Reeds native Undo and Redo and the app, CLI and MCP film comparisons. Ran `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery` for the forest, lake and Drift. Kept Stable 64 spp comparisons separate from the Fast measurements.
+
+The private arm64 build targets macOS 15.0 with standalone OpenUSD, Alembic, the Finder action and the Blender adapter. It omits the layered material SDK, new EXR encoding and Sparkle. Ran `tests/portable_usd.py` and `tests/usd_export.py` on the signed build. Apple accepted it in 41.62 seconds with no issues. Verified the ticket, Gatekeeper, signature, PDF, workflow and scenes after extracting the ZIP. Repeated `python3 tests/mac_app.py --workspace` with the extracted bundle.
+
+On the extracted build ran the Shortcuts, ranges, workflows, voice actions, Finder action and handoff tests plus the separate `tests/mac_app.py` inspection, gallery, USD export and Finder Print checks. All passed. The 48-frame workflow matched the CLI, MCP and four review pages. The gallery test reported peak child RSS of 538.8 MiB.
+
+Opened the local signed copy on Sunbreak. ⌘F focused the outline and Cedar narrowed 4,205 objects to 254. Escape cleared it. ⌥⌘F opened Find and Replace. After entering Cedar and Pine, Select Matches showed 254 selected and Apply to 254. Cancel preserved the finished 256 spp frame and original names. Help showed the three report destinations and copy commands. Support & Diagnostics identified build 44.
+
+The [guide](USER_GUIDE.md) now covers 57 topics, 40 illustrated. Checked the 14 distinct Mac topic links, both source MCP bundles, the two contents pages, bookmarks, text bounds, links and all 59 rendered PDF pages. Matched all 44 website assets to the generated guide and ran all 39 site tests.
+
+### Limits
+
+Groups organise the outline within each category. They have no transform. Replacement targets literal display names. Older readers reject scenes with these optional fields and interchange formats can lose them. Animation can override base edits. The diagnostic log contains session events only. Multi-display window restoration, VoiceOver, very large outlines and runtime on macOS 15 still need field checks.

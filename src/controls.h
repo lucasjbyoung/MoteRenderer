@@ -66,7 +66,12 @@ inline NSDictionary *controls() {
             return @{@"type":@"array",@"minItems":@3,@"maxItems":@3,
                      @"items":@{@"type":@"number",@"minimum":@0},@"description":desc};
         };
+        NSDictionary *displayName=@{@"type":@"string",@"minLength":@1,@"maxLength":@128,
+            @"description":@"Optional display name, up to 128 UTF-16 units. Omit for automatic naming. Independent of shot ID."};
+        NSDictionary *folder=@{@"type":@"string",@"minLength":@1,@"maxLength":@256,
+            @"description":@"Optional outline path, up to eight /-separated names of 64 UTF-16 units each, 256 total. Omit for root. Does not transform geometry."};
         NSDictionary *lightFields=@{
+            @"label":displayName,@"group":folder,
             @"kind":option(@[@"rectangle",@"point",@"sun"],@"Emitter shape. Rectangle when omitted."),
             @"center":vector(@"Rectangle or point centre in metres."),@"u":vector(@"First half-edge in metres."),
             @"v":vector(@"Orthogonal second half-edge. Emission faces u cross v."),
@@ -82,6 +87,7 @@ inline NSDictionary *controls() {
             NSMutableDictionary *fields=[@{@"kind":@{@"const":kind}} mutableCopy];
             for (NSString *key in [[required stringByAppendingFormat:@" %@",extra] componentsSeparatedByString:@" "])
                 if (key.length && ![key isEqual:@"kind"]) fields[key]=lightFields[key];
+            fields[@"label"]=displayName; fields[@"group"]=folder;
             return record(required,fields);
         };
         NSMutableDictionary *light=[record(@"",lightFields) mutableCopy];
@@ -171,6 +177,7 @@ inline NSDictionary *controls() {
             @"normal_y":option(@[@"positive",@"negative"],@"Positive green points along increasing V. Negative reverses it before normalization. Requires normal map."),
             @"strength":@{@"type":@"number",@"minimum":@0,@"maximum":@8,@"default":@1,@"description":@"Normal XY scale. Zero disables the map."}}};
         NSMutableDictionary *material=[record(@"kind color",@{
+            @"label":displayName,@"group":folder,
             @"emission":strength(@"Two-sided diffuse mesh radiance. Defaults to black. Up to 1e20."),
             @"maps":maps,@"kind":@{@"type":@"string",@"enum":@[@"diffuse",@"conductor",@"dielectric",@"hair"]},
             @"color":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1},
@@ -289,6 +296,7 @@ inline NSDictionary *controls() {
                            @{@"required":@[@"primitive"],@"maxProperties":@1},
                            @{@"required":@[@"strands"],@"maxProperties":@1}];
         NSDictionary *instance=record(@"mesh material",@{
+            @"label":displayName,@"group":folder,
             @"id":@{@"type":@"string",@"minLength":@1,@"maxLength":@128,
                     @"description":@"Unique shot identity. Use /instances/@ID for reorder-safe animation targets."},
             @"mesh":index,@"material":index,

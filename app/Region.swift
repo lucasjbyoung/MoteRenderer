@@ -128,7 +128,7 @@ extension Workspace {
         invalidate()
         region.context = image
         markContext()
-        region.stale = partial || completed?.shot.revision != shot.revision
+        region.stale = partial || completed?.shot.renderRevision != shot.renderRevision
         panel = .render; showRight = true; comparing = false; pass = .beauty
     }
     func setRegion(_ box: FilmBox?, record: Bool = true) {
@@ -175,7 +175,7 @@ struct RegionInspector: View {
     @ObservedObject var model: Workspace
     var q: RegionQuality { model.quality }
     var body: some View {
-        InspectorGroup(title:"Render Region",icon:"viewfinder") {
+        InspectorGroup(title:"Render Region",icon:"viewfinder",topic:"render-region") {
             if let b = model.region.box {
                 HStack {
                     Text("\(b.width*q.factor) × \(b.height*q.factor) px")

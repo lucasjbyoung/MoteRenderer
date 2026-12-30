@@ -12,11 +12,11 @@ private struct Header: View {
             }.padding(.trailing,6)
             VerticalRule().frame(height:20)
             HStack(spacing:4) {
-                Tool("sidebar.left","Toggle scene outline (⌘1)") { model.showLeft.toggle() }
+                Tool("sidebar.left","Toggle scene outline (⌘1)") { model.toggleLeft() }
                 Tool("folder","Open scene (⌘O)") { model.choose() }
             }
             Spacer()
-            Tool("sidebar.right","Toggle inspector (⌘2)") { model.showRight.toggle() }
+            Tool("sidebar.right","Toggle inspector (⌘2)") { model.toggleRight() }
             VerticalRule().frame(height:20)
             Menu {
                 if model.region.active {
@@ -77,7 +77,7 @@ private struct Header: View {
                 if !model.recents.isEmpty {
                     Divider()
                     ForEach(model.recents.prefix(10),id:\.self) { url in
-                        Button(url.lastPathComponent) { model.open(url) }
+                        Button(url.lastPathComponent) { model.open(url) }.help(url.path)
                     }
                 }
                 Divider()
@@ -93,12 +93,12 @@ private struct Header: View {
                 HStack(spacing:7) {
                     Image(systemName:"cube").foregroundStyle(Theme.muted)
                     Text(model.title).font(.system(size:14,weight:.semibold))
-                        .lineLimit(1).truncationMode(.middle).frame(maxWidth:230)
+                        .lineLimit(1).truncationMode(.middle).frame(maxWidth:model.compact ? 106 : 230)
                         .fixedSize(horizontal:false,vertical:true)
                     if model.modified { Circle().fill(Theme.accent).frame(width:6,height:6).help("Unsaved scene edits") }
                     Image(systemName:"chevron.down").font(.system(size:9,weight:.bold)).foregroundStyle(Theme.muted)
                 }
-            }.flatMenu().help("Open a recent scene or example")
+            }.flatMenu().offset(x:model.compact ? -63 : 0).help("Open a recent scene or example")
         }
     }
 }
@@ -135,9 +135,9 @@ private struct ViewControls: View {
             Button { adjust.toggle() } label: {
                 HStack(spacing:6) {
                     Image(systemName:"sun.max").font(.system(size:14))
-                    Text(String(format:"%+.1f EV",model.exposure)).font(Theme.label.monospacedDigit())
+                    if !model.compact { Text(String(format:"%+.1f EV",model.exposure)).font(Theme.label.monospacedDigit()) }
                 }.foregroundStyle(model.exposure == 0 ? Theme.subtle : Theme.accent)
-            }.buttonStyle(.plain).disabled(model.pass != .beauty).help("Display exposure")
+            }.buttonStyle(.plain).disabled(model.pass != .beauty).help(String(format:"Display exposure · %+.1f EV",model.exposure)).accessibilityLabel("Display exposure")
                 .popover(isPresented:$adjust,arrowEdge:.bottom) {
                     VStack(alignment:.leading,spacing:10) {
                         HStack {
@@ -394,7 +394,7 @@ struct WorkspaceView: View {
             Header(model:model)
             Rule()
             HStack(spacing:0) {
-                if model.showLeft && model.source != nil {
+                if model.leftVisible && model.source != nil {
                     Outline(model:model).id(model.source)
                     VerticalRule()
                 }
@@ -410,7 +410,7 @@ struct WorkspaceView: View {
                         }
                     }
                 }
-                if model.showRight && model.source != nil {
+                if model.rightVisible && model.source != nil {
                     VerticalRule()
                     if model.exploring { NavigationInspector(model:model) }
                     else { Inspector(model:model).id(model.source) }
@@ -458,6 +458,8 @@ struct WorkspaceView: View {
         }
         .sheet(item:$model.stageExport) { SceneExportSheet(model:model,session:$0) }
         .sheet(item:$model.finishing) { FinishSheet(session:$0,model:model) }
+        .sheet(item:$model.organiser) { request in OrganiserSheet(model:model,request:request) }
+        .sheet(isPresented:$model.supportSheet) { SupportSheet(model:model) }
         .sheet(isPresented:$model.jobsSheet) { JobsSheet(model:model) }
         .sheet(isPresented:$model.voiceSheet) { VoiceSheet(model:model) }
         .sheet(isPresented:$model.presetSheet) { PresetSheet(model:model) }

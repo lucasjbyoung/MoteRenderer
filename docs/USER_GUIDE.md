@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 43 | Render Jobs edition
+30 December 2026 | Preview 44 | Workspace edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -12,6 +12,17 @@ Follow the morning light through the trees, look for reflections on a mountain l
 3. Choose **Export** and save a PNG. If you start a second render, Export still refers to the last completed image until the replacement finishes.
 
 > In Sunbreak, select Fog and switch to Off to see which shadows come from the trees. Press Command-Z to restore the mist. Command-3 toggles the examples.
+
+## Arrange your workspace
+<!-- workspace | Start | Compact | Sunbreak in a small window. The outline and inspector can take turns beside the image. -->
+
+Drag any edge or corner to resize Mote. Changing the window size leaves your render resolution alone.
+
+1. Choose **Window > Window Size** for **Compact**, **Standard** or **Large**. Mote remembers your window between launches.
+2. Press **Command-1** for the outline and **Command-2** for the inspector. Below 1,060 points wide, they share the space. Press **Command-3** to hide the examples.
+3. Use **File > Open Recent** to reopen a file. **Clear Menu** clears the history, including the list under the scene title. Your files stay on disk.
+
+> Click the question mark beside an inspector section for online help. **Help > Mote User Guide** opens the bundled PDF in a packaged build.
 
 ## Open a scene or model
 <!-- import | Start | NativeFBX | Arcade.fbx in Native FBX. Hiding a box around the camera lets daylight reach the arches. -->
@@ -45,6 +56,17 @@ In **Alpenglow**, choose **Mainsail** in the outline or click the red sail in a 
 3. Choose a light in the outline. Change its position or output and render again. Enable **Live updates** to restart automatically after a short pause between edits.
 
 > Save Scene As writes a .mote copy with the camera, resolution, lights and materials. Save render settings in a separate preset so you can reuse them on other scenes.
+
+## Organise a scene
+<!-- organise | Scene | Organise | Previewing a name change for trees in Sunbreak. The selected rows determine which names change. -->
+
+Press **Command-F** to filter the outline by name, group or type. Use the arrows to sort. The original scene order and animation IDs stay intact.
+
+1. Press **Option-Command-F** for **Find and Replace**. In Sunbreak, find **Cedar** and replace it with **Pine**. Check the preview, then use **Select Matches** or Command-click individual rows.
+2. Click **Apply**. To group items, open **Edit > Organise Scene**, filter for Pine and select the matches. Enter **Forest/North** and apply. Expand both folders in Objects.
+3. The Action menu can hide objects, scale light power or adjust plain material colours. **Command-Z** undoes the whole batch. Use **File > Save Scene As** to keep the changes.
+
+> Right-click a single item to rename it. Animated channels can override base values. Use Preview 44 or newer for .mote files with custom names and groups.
 
 ## Render glass inside glass
 <!-- nested-glass | Materials | Stillwater | Stillwater with Lagoon selected. The inspector shows the refractive index on each side of the boundary. -->
@@ -100,6 +122,24 @@ Select **Fog** in **Sunbreak**. Keep the region **Local**. The **Density** profi
 3. Choose **Uniform** to clear the profile. Undo to restore it. Save a scene copy to keep the shape and scale.
 
 > Scale multiplies absorption, scattering and emission together. A **Custom** grid comes from a scene file. You can adjust its scale. Changing the profile replaces its cells.
+
+## Set the camera and render controls
+<!-- inspector | Rendering | reference -->
+
+Choose **Render** for image size and sampling. Choose **Camera** for framing and focus. Enter a value and press Return. Each question mark opens the relevant online chapter.
+
+### Engine and resolution
+Use **Metal GPU** on a supported Mac. **CPU** provides a reference image. Turn off **Live updates** to make several edits before pressing Command-R. Resolution changes the output pixel count. Lock the aspect ratio to scale both dimensions together. Zoom changes only the display.
+
+### Framing and focus
+**Position** moves the eye in scene coordinates. A wider **Horizontal FOV** shows more of the scene. **Shift X** and **Shift Y** move the framing without tilting the camera. To orbit and adopt a new angle, use **Explore** and **Use View**.
+
+A **Pupil radius** of zero gives a pinhole camera. Set **Focus distance** in metres before increasing the radius for depth of field. A larger pupil makes out-of-focus areas softer and may need more samples. The near and far clips cut off primary visibility. Zero disables a plane. A nonzero far clip must be beyond the near clip.
+
+### Light paths
+**Max depth** caps the path length. Too small a value can make glass or indirect lighting look dark. **Roulette start** sets when probabilistic termination can begin. **Stable** hit order resolves equal-distance triangles consistently on Metal. Try it for overlapping surfaces or exact replays.
+
+> For repeatable tests, keep the same scene, size, engine, seed and sample settings. Copy those controls from **Help > Copy Render Settings**.
 
 ## Balance quality and time
 <!-- sampling | Rendering | LakeProgress | The status bar shows samples accumulating on the lake in Alpenglow. -->
@@ -303,6 +343,17 @@ Use **File → Export** for images, regions, render sets, frame ranges and 3D fi
 
 > A cancelled or failed export keeps the previous result. A successful save or export replaces it. Opening another scene clears it.
 
+## Get help and send feedback
+<!-- support | Start | Support | Review system details, settings and the recent debug log before sharing a report. -->
+
+Use **Help > Support & Diagnostics** to check the information you want to share. Choose **Refresh** for an updated snapshot.
+
+1. Choose **System Info** for the build, Mac and GPU details. **Render Settings** includes current controls and timings for the last completed full image.
+2. **Debug Log** shows up to 100 recent workspace events. Copy a report here or directly from **Help**. Mote drops the log when you quit.
+3. **Report a Bug** opens a public GitHub form. Describe the steps and attach only what you want to publish. **Send Feedback** opens the public roadmap for ideas and votes.
+
+> Mote sends no report automatically. Remove private details from your description and attachments. For security problems use **Help > Report a Security Issue**.
+
 ## Reuse a preset in automation
 <!-- automation | Pipeline | DriftRender | Drift at 2048 × 1152, 1,024 spp and seed 42. The preset you supply controls the output settings. -->
 
@@ -372,9 +423,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 43 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 44 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 43**. If missing, enable it in **Customise**. Check for **Preview 43** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 44**. If missing, enable it in **Customise**. Check for **Preview 44** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -386,7 +437,7 @@ Launch Preview 43 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 43 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 44 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -770,7 +821,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 43. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 44. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

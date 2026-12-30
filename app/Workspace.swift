@@ -4,7 +4,7 @@ import Metal
 
 typealias Record = [String:Any]
 
-enum Selection: Equatable {
+enum Selection: Hashable {
     case camera, fog, light(Int), object(Int), material(Int), particle(Int)
 }
 
@@ -21,6 +21,7 @@ enum Pass: Int, CaseIterable, Identifiable {
 struct Shot {
     var scene: Record
     var revision = 0
+    var renderRevision = 0
     var options: Record
     var settings: Record {
         var settings = options
@@ -142,9 +143,14 @@ final class Workspace: ObservableObject {
     private var renderAfterFog = false
     @Published private(set) var surfaceDraft: [Int:Record]?
     enum SceneEdit: Equatable {
-        case change, applyHair(Int)
+        case change, applyHair(Int), batch(BatchEdit)
+        var metadata:Bool {
+            if case .batch(let edit) = self { return edit.isMetadata }
+            return false
+        }
         var name:String {
             if case .applyHair = self { return "Apply Hair" }
+            if case .batch(let edit) = self { return edit.rawValue }
             return "Scene Edit"
         }
     }
@@ -204,7 +210,53 @@ final class Workspace: ObservableObject {
     @Published private(set) var completed: ResultFrame?
     @Published private(set) var previous: ResultFrame?
     @Published private(set) var preview: MRImage?
-    @Published private(set) var phase = "Opening scene"
+    let activity = ActivityLog()
+    @Published private(set) var phase = "Opening scene" {
+        didSet { if oldValue != phase { activity.record(phase) } }
+    }
+    @Published var organiser:OrganiserRequest?
+    @Published var supportSheet = false
+    @Published var compact = false
+    @Published var preferOutline = false
+    var leftVisible:Bool { showLeft && (!compact || !showRight || preferOutline) }
+    var rightVisible:Bool { showRight && (!compact || !showLeft || !preferOutline) }
+    func toggleLeft() { showLeft = !leftVisible }
+    func toggleRight() { showRight = !rightVisible }
+    @Published var findRequest = 0
+    @Published var sceneOrder = SceneOrder.original
+    @Published var outlineVersion = 0
+    private var cachedEntries:[SceneEntry]?
+    var originalInstances:[Record] { original?.instances ?? [] }
+    func refreshOutline() {
+        cachedEntries = nil
+        outlineVersion += 1
+    }
+    var sceneEntries:[SceneEntry] {
+        if let cachedEntries { return cachedEntries }
+        let demo = exampleName, instances = shot.instances, lights = shot.lights, materials = shot.materials
+        let meshes = shot.scene["meshes"] as? [Record] ?? []
+        var rows = [SceneEntry]()
+        rows.reserveCapacity(instances.count + lights.count + materials.count)
+        for (i,item) in instances.enumerated() {
+            let mesh = meshes[item["mesh"] as! Int]
+            let shape = mesh["strands"] != nil ? "Strands" : (mesh["primitive"] as? String)?.capitalized ?? "Mesh"
+            rows.append(SceneEntry(kind:.object,index:i,name:objectTitle(i,item,demo),
+                group:item["group"] as? String ?? "",detail:shape,visible:item["mask"] as? Int != 0))
+        }
+        for (i,item) in lights.enumerated() {
+            rows.append(SceneEntry(kind:.light,index:i,name:lightName(i),group:item["group"] as? String ?? "",
+                detail:(item["kind"] as? String ?? "rectangle").capitalized,visible:true))
+        }
+        for (i,item) in materials.enumerated() {
+            let mapped = (item["maps"] as? Record)?["color"] != nil
+            let k = item["kind"] as? String ?? ""
+            let kind = k == "open_pbr_surface" ? "OpenPBR" : k.capitalized
+            rows.append(SceneEntry(kind:.material,index:i,name:materialTitle(i,item,demo,kind),
+                group:item["group"] as? String ?? "",detail:mapped ? kind+" map" : kind,visible:true))
+        }
+        cachedEntries = rows
+        return rows
+    }
     @Published private(set) var rendering = false
     @Published private(set) var loading = false
     @Published private(set) var saving = false
@@ -299,27 +351,31 @@ final class Workspace: ObservableObject {
     @Published var selection: Selection? { didSet { strandPick = nil } }
     @Published var panel = Panel.render
     @Published var pass = Pass.beauty
-    @Published var error: String?
+    @Published var error: String? { didSet { if error != nil { activity.record("Operation failed") } } }
     @Published var exposure = 0.0
     @Published var zoom = 1.0
     @Published var pixelZoom = 1.0
     @Published var pan = CGSize.zero
     @Published var comparing = false
     @Published var split = 0.5
-    @Published var showLeft = true
-    @Published var showRight = true
+    @Published var showLeft = true { didSet { if showLeft { preferOutline = true } } }
+    @Published var showRight = true { didSet { if showRight { preferOutline = false } } }
     @Published var showExamples = true
     @Published var live = true {
         didSet { if !live { pending?.cancel(); pending = nil } }
     }
     @Published var lastOutput: ExportReceipt?
     var lastExport: URL? { lastOutput?.url }
-    @Published var recents = NSDocumentController.shared.recentDocumentURLs
+    @Published var recents = CommandLine.arguments.contains("--app-test") ? [] : NSDocumentController.shared.recentDocumentURLs
+    func clearRecentScenes() {
+        if !testing { NSDocumentController.shared.clearRecentDocuments(nil) }
+        recents = []
+    }
     var title: String { source?.deletingPathExtension().lastPathComponent ?? "Mote" }
     var exampleName: String? { Self.examples.contains(title) && source == Self.example(title) ? title : nil }
     // Never label a new pose with the previous film's boundaries.
     private var matchingFilm: MRImage? {
-        guard !exploring, let film = completed, film.shot.revision == shot.revision,
+        guard !exploring, let film = completed, film.shot.renderRevision == shot.renderRevision,
               film.shot.options["time"] as? Double == shot.options["time"] as? Double else { return nil }
         return film.image
     }
@@ -382,36 +438,40 @@ final class Workspace: ObservableObject {
     var useGeometry: Bool { ["geometry","motion","all"].contains(shot.options["aovs"] as? String ?? "") }
     var isAtelier: Bool { ["Atelier","Jade","Inlay"].contains(exampleName ?? "") }
 
-    func objectName(_ i: Int) -> String {
+    func objectName(_ i:Int) -> String { objectTitle(i,shot.instances[i],exampleName) }
+    private func objectTitle(_ i:Int,_ item:Record,_ demo:String?) -> String {
+        if let label = item["label"] as? String { return label }
         if objectLabels.indices.contains(i) { return objectLabels[i] }
-        if ["Plume","Tresses","Tidepool","Stillwater","Solstice"].contains(exampleName ?? ""), let name = shot.instances[i]["id"] as? String { return name }
-        if isAtelier {
+        if ["Atelier","Jade","Inlay"].contains(demo ?? ""), i < 10 {
             return ["Backdrop","Left plinth","Left trim","Right plinth","Right trim","Fluted vase","Glass bowl","Brass sphere","Clay sphere","Small sphere"][i]
         }
-        if exampleName == "Orbit" { return ["Backdrop","Iris","Coral","Satellite"][i] }
-        if exampleName == "Studio" { return ["Floor","Pyramid"][i] }
-        return "Object \(i+1)"
+        if demo == "Orbit", i < 4 { return ["Backdrop","Iris","Coral","Satellite"][i] }
+        if demo == "Studio", i < 2 { return ["Floor","Pyramid"][i] }
+        return item["id"] as? String ?? "Object \(i+1)"
     }
-    func materialName(_ i: Int) -> String {
+    func materialName(_ i:Int) -> String { materialTitle(i,shot.materials[i],exampleName,materialKind(i)) }
+    private func materialTitle(_ i:Int,_ item:Record,_ demo:String?,_ kind:String) -> String {
+        if let label = item["label"] as? String { return label }
         if materialLabels.indices.contains(i) {
             return "\(materialLabels[i]) · \(i+1)"
         }
-        if exampleName == "Solstice", i < 6 { return ["Azure","Air","Brass","Slate","Backdrop","Stone"][i] }
-        if exampleName == "Stillwater", i < 5 { return ["Crystal","Lagoon","Bubble","Slate","Backdrop"][i] }
-        if exampleName == "Tidepool", i < 5 { return ["Lagoon","Amber","Pearl","Slate","Backdrop"][i] }
-        if exampleName == "Tresses", i < 4 { return ["Amber","Pearl","Ink","Backdrop"][i] }
-        if isAtelier {
-            return ["Midnight","Slate","Brass",exampleName == "Atelier" ? "Clear glass" : "Jade glass",
-                    exampleName == "Inlay" ? "Porcelain" : "Terracotta","Linen"][i]
+        if demo == "Solstice", i < 6 { return ["Azure","Air","Brass","Slate","Backdrop","Stone"][i] }
+        if demo == "Stillwater", i < 5 { return ["Crystal","Lagoon","Bubble","Slate","Backdrop"][i] }
+        if demo == "Tidepool", i < 5 { return ["Lagoon","Amber","Pearl","Slate","Backdrop"][i] }
+        if demo == "Tresses", i < 4 { return ["Amber","Pearl","Ink","Backdrop"][i] }
+        if ["Atelier","Jade","Inlay"].contains(demo ?? ""), i < 6 {
+            return ["Midnight","Slate","Brass",demo == "Atelier" ? "Clear glass" : "Jade glass",
+                    demo == "Inlay" ? "Porcelain" : "Terracotta","Linen"][i]
         }
-        return "\(materialKind(i)) \(i+1)"
+        return "\(kind) \(i+1)"
     }
     func materialKind(_ i: Int) -> String {
         let k = shot.materials[i]["kind"] as? String ?? ""
         return k == "open_pbr_surface" ? "OpenPBR" : k.capitalized
     }
     func lightName(_ i: Int) -> String {
-        if isAtelier { return ["Key light","Rim light","Top light"][i] }
+        if let label = shot.lights[i]["label"] as? String { return label }
+        if isAtelier, i < 3 { return ["Key light","Rim light","Top light"][i] }
         switch shot.lights[i]["kind"] as? String {
         case "sun": return "Sun \(i+1)"
         case "point": return "Point light \(i+1)"
@@ -531,6 +591,8 @@ final class Workspace: ObservableObject {
                     triangleCount = counts.triangles; segmentCount = counts.segments; strandEnds = counts.ends
                     basis = CGSize(width:next.width,height:next.height)
                     savedRevision = 0; modified = false; source = url
+                    refreshOutline()
+                    activity.record("Scene opened")
                     loading = false; completed = nil; previous = nil; lastOutput = nil
                     exposure = 0; fit(); pass = .beauty; comparing = false
                     undoStack.removeAll(); redoStack.removeAll()
@@ -1108,8 +1170,11 @@ final class Workspace: ObservableObject {
         // Recheck the pending sockets against the new scene and keep a queued render.
         let draft = surfaceDraft, submit = renderAfterSurface
         body(&shot)
-        if scene { revision += 1; shot.revision = revision }
-        changed()
+        if scene {
+            revision += 1; shot.revision = revision
+            if !action.metadata { shot.renderRevision = revision }
+        }
+        changed(metadata:action.metadata)
         if let draft {
             renderAfterSurface = submit
             validateSurface(draft)
@@ -1129,6 +1194,7 @@ final class Workspace: ObservableObject {
             surfaceDraft = nil; renderAfterSurface = false
             return
         }
+        let metadata = (redo ? redoAction : undoAction)?.metadata == true
         if redo {
             guard let next = redoStack.popLast() else { return }
             undoStack.append((shot,next.action)); shot = next.shot
@@ -1136,7 +1202,7 @@ final class Workspace: ObservableObject {
             guard let prior = undoStack.popLast() else { return }
             redoStack.append((shot,prior.action)); shot = prior.shot
         }
-        changed()
+        changed(metadata:metadata)
     }
     func applyPreset(_ preset: RenderPreset?) {
         guard let original else { return }
@@ -1164,7 +1230,13 @@ final class Workspace: ObservableObject {
             shot.scene["instances"] = list
         }
     }
-    private func changed() {
+    private func changed(metadata:Bool = false) {
+        refreshOutline()
+        if metadata {
+            modified = shot.revision != savedRevision
+            activity.record("Scene organisation changed")
+            return
+        }
         if case .material(let i) = selection, !shot.materials.indices.contains(i) { selection = nil }
         modified = shot.revision != savedRevision
         if exploring {
@@ -1283,7 +1355,14 @@ final class Workspace: ObservableObject {
                     saving = false
                     if file == source {
                         lastOutput = receipt
-                        if type == .mote { savedRevision = saved; modified = shot.revision != saved }
+                        if type == .mote {
+                            savedRevision = saved; modified = shot.revision != saved
+                            if !testing {
+                                NSDocumentController.shared.noteNewRecentDocumentURL(url)
+                                recents = NSDocumentController.shared.recentDocumentURLs
+                            }
+                        }
+                        activity.record("Output saved")
                     }
                 }
             } catch {

@@ -24,3 +24,14 @@ for marker in (
         continue
     raise AssertionError(marker)
 print('Guide chapter metadata PASS')
+
+# Keep all macOS inspector links pointing at a real searchable topic.
+import re
+from guide import chapters
+topics = {chapter["id"] for chapter in chapters()["chapters"]}
+app = Path(__file__).resolve().parents[1]/"app"
+links = {link for file in app.glob("*.swift")
+         for link in re.findall(r'\btopic:\s*"([a-z-]+)"',file.read_text())}
+assert {"organise","support","inspector","hair","density","render-region"} <= links
+assert links <= topics, links-topics
+print("Mac help links PASS",len(links))

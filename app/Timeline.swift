@@ -60,7 +60,7 @@ struct ShutterControls: View {
         update(window)
     }
     var body: some View {
-        InspectorGroup(title:"Shutter",icon:"camera.aperture") {
+        InspectorGroup(title:"Shutter",icon:"camera.aperture",topic:"animation") {
             SettingRow(title:"Motion blur") {
                 Toggle("Motion blur",isOn:Binding(get:{ settings != nil },set:{
                     update($0 ? ["open":-0.25,"close":0.25,"slices":8,"pattern":"stratified"] : nil)

@@ -85,6 +85,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                           "offset": integer(0, 2**31-1), "limit": integer(1, 1024)}, ["scene"]),
         "mote_edit": ("Apply ordered edits to a private copy. add inserts an array item (/- appends) or new key. "
                       "replace and remove require an existing field. dry_run validates only. "
+                      "Organise instances, lights and materials with optional label and slash-separated group fields. Keep IDs unchanged. "
                       "Pass the returned revision explicitly to inspect, edit, validate or render.",
                       {**source, "changes": dict(type="array", items=change, minItems=1, maxItems=256),
                        "dry_run": {"type": "boolean", "default": False}}, ["scene", "changes"]),

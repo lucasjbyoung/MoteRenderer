@@ -72,25 +72,55 @@ struct Swatch: View {
 
 struct Outline: View {
     @ObservedObject var model: Workspace
-    @State private var objects = true
-    @State private var lights = true
-    @State private var materials = true
     @State private var search = false
     @State private var query = ""
+    @State private var closed = Set<String>()
+    @State private var sections = [SceneKind:[SceneTree.Row]]()
+    @State private var counts = [SceneKind:Int]()
     @FocusState private var focus: Bool
-    func include(_ name: String) -> Bool { query.isEmpty || name.localizedCaseInsensitiveContains(query) }
+    func include(_ name:String) -> Bool { query.isEmpty || name.localizedCaseInsensitiveContains(query) }
+    func refresh() {
+        let matches = model.sceneEntries.filter { $0.matches(query) }
+        let groups = Dictionary(grouping:matches,by:\.kind)
+        counts = groups.mapValues(\.count)
+        sections = groups.mapValues {
+            SceneTree.rows($0,kind:$0[0].kind,order:model.sceneOrder,closed:closed)
+        }
+    }
+    func toggle(_ key:String) {
+        if !closed.insert(key).inserted { closed.remove(key) }
+        refresh()
+    }
+    func startSearch() {
+        search = true
+        DispatchQueue.main.async { focus = true }
+    }
+    func clear() { query = ""; search = false }
     var body: some View {
         VStack(spacing:0) {
-            HStack {
+            HStack(spacing:3) {
                 if search {
                     TextField("Filter scene",text:$query).textFieldStyle(.plain).focused($focus)
-                        .onExitCommand { search = false; query = "" }
+                        .onExitCommand { clear() }
                 } else {
                     Text("Scene").font(.system(size:14,weight:.semibold))
                 }
-                Spacer()
-                Tool(search ? "xmark" : "magnifyingglass",search ? "Clear filter" : "Filter scene",size:13) {
-                    search.toggle(); query = ""; focus = search
+                Spacer(minLength:0)
+                Menu {
+                    Picker("Sort by",selection:$model.sceneOrder) {
+                        ForEach(SceneOrder.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.inline)
+                    Divider()
+                    Button("Expand All") { closed.removeAll(); refresh() }
+                    Button("Collapse All") { closed = Set(SceneKind.allCases.map(\.rawValue)); refresh() }
+                } label: {
+                    Image(systemName:"arrow.up.arrow.down").frame(width:22,height:27)
+                }.flatMenu().help("Sort scene items or expand groups").accessibilityLabel("Outline order")
+                Tool("checklist","Organise scene and edit multiple items",size:14) {
+                    model.organiser = OrganiserRequest(filter:query,plan:BatchPlan(action:.folder))
+                }.disabled(!model.canOrganise)
+                Tool(search ? "xmark" : "magnifyingglass",search ? "Clear filter" : "Filter scene (⌘F)",size:13) {
+                    if search { clear() } else { startSearch() }
                 }
             }.padding(.leading,17).padding(.trailing,9).frame(height:45)
             Rule()
@@ -105,9 +135,7 @@ struct Outline: View {
                     if include("Fog") {
                         OutlineRow(label:"Fog",selected:model.selection == .fog,action:{ model.select(.fog) }) {
                             Image(systemName:"cloud.fog").foregroundStyle(Theme.accent)
-                        } trailing: {
-                            Text(model.fogMode).font(Theme.label).foregroundStyle(Theme.muted)
-                        }
+                        } trailing: { Text(model.fogMode).font(Theme.label).foregroundStyle(Theme.muted) }
                     }
                     if let first = model.pointOrder.first, include("Particles") {
                         OutlineRow(label:"Particles",selected:{
@@ -119,57 +147,73 @@ struct Outline: View {
                             Text(model.pointOrder.count.formatted()).font(Theme.label).foregroundStyle(Theme.muted)
                         }
                     }
-                    let items = model.shot.instances
-                    GroupLabel(label:"Objects",count:items.count,expanded:$objects).padding(.top,8)
-                    if objects {
-                        ForEach(items.indices,id:\.self) { i in
-                            if include(model.objectName(i)) {
-                                let visible = items[i]["mask"] as? Int != 0
-                                OutlineRow(label:model.objectName(i),selected:model.selection == .object(i),
-                                           action:{ model.select(.object(i)) }) {
-                                    Image(systemName:"cube").font(.system(size:13)).foregroundStyle(Theme.muted)
-                                } trailing: {
-                                    Button {
-                                        model.toggleVisibility(i)
-                                    } label: {
-                                        Image(systemName:visible ? "eye" : "eye.slash")
-                                            .font(.system(size:12)).foregroundStyle(Theme.muted)
-                                            .frame(width:21,height:25).contentShape(Rectangle())
-                                    }.buttonStyle(.plain).disabled(model.exploring).help(visible ? "Hide from all rays" : "Show object")
-                                        .accessibilityLabel("\(visible ? "Hide" : "Show") \(model.objectName(i))")
-                                }.opacity(visible ? 1 : 0.52)
-                            }
-                        }
-                    }
-                    let lamps = model.shot.lights
-                    if !lamps.isEmpty {
-                        GroupLabel(label:"Lights",count:lamps.count,expanded:$lights).padding(.top,8)
-                        if lights {
-                            ForEach(lamps.indices,id:\.self) { i in
-                                if include(model.lightName(i)) {
-                                    OutlineRow(label:model.lightName(i),selected:model.selection == .light(i),
-                                               action:{ model.select(.light(i)) }) {
-                                        Image(systemName:lamps[i]["kind"] as? String == "sun" ? "sun.max" : "lightbulb")
-                                            .foregroundStyle(Theme.gold)
-                                    } trailing: { }
+                    ForEach(SceneKind.allCases,id:\.self) { kind in
+                        if let count = counts[kind] {
+                            GroupLabel(label:kind.rawValue,count:count,expanded:Binding(
+                                get:{ !closed.contains(kind.rawValue) },set:{ _ in toggle(kind.rawValue) }))
+                                .padding(.top,8)
+                            if !closed.contains(kind.rawValue) {
+                                ForEach(sections[kind] ?? []) { row in
+                                    if let entry = row.entry {
+                                        item(entry).padding(.leading,CGFloat(row.depth)*9)
+                                    } else {
+                                        Button { toggle(row.id) } label: {
+                                            HStack(spacing:6) {
+                                                Image(systemName:closed.contains(row.id) ? "chevron.right" : "chevron.down")
+                                                    .font(.system(size:10)).frame(width:10)
+                                                Image(systemName:"folder").foregroundStyle(Theme.accent)
+                                                Text(row.title).lineLimit(1)
+                                                Spacer(minLength:0)
+                                                Text("\(row.count)").foregroundStyle(Theme.muted)
+                                            }.font(Theme.label).padding(.leading,12+CGFloat(row.depth)*9)
+                                                .padding(.trailing,10).frame(height:29).contentShape(Rectangle())
+                                        }.buttonStyle(.plain).help(row.id)
+                                    }
                                 }
                             }
                         }
                     }
-                    let surfaces = model.shot.materials
-                    GroupLabel(label:"Materials",count:surfaces.count,expanded:$materials).padding(.top,8)
-                    if materials {
-                        ForEach(surfaces.indices,id:\.self) { i in
-                            if include(model.materialName(i)) {
-                                OutlineRow(label:model.materialName(i),selected:model.selection == .material(i),
-                                           action:{ model.select(.material(i)) }) {
-                                    Swatch(material:surfaces[i])
-                                } trailing: { }
-                            }
-                        }
+                    if counts.isEmpty && !include("Render camera") && !include("Fog") &&
+                        (model.pointOrder.isEmpty || !include("Particles")) {
+                        Text("No matching items").foregroundStyle(Theme.muted).padding()
                     }
                 }.padding(.horizontal,8).padding(.vertical,9)
             }
         }.frame(width:212).background(Theme.base)
+        .onAppear { refresh(); if model.findRequest > 0 { startSearch() } }
+        .onChange(of:model.outlineVersion) { refresh() }
+        .onChange(of:model.sceneOrder) { refresh() }
+        .onChange(of:query) { if !query.isEmpty { closed.removeAll() }; refresh() }
+        .onChange(of:model.findRequest) { if model.findRequest > 0 { startSearch() } }
+        .onChange(of:focus) { if focus { model.findRequest = 0 } }
+    }
+    func item(_ row:SceneEntry) -> some View {
+        OutlineRow(label:row.name,selected:model.selection == row.id,action:{ model.select(row.id) }) {
+            switch row.kind {
+            case .object:Image(systemName:"cube").foregroundStyle(Theme.muted)
+            case .light:Image(systemName:row.detail == "Sun" ? "sun.max" : "lightbulb").foregroundStyle(Theme.gold)
+            case .material:
+                let list = model.shot.materials
+                if list.indices.contains(row.index) { Swatch(material:list[row.index]) }
+            }
+        } trailing: {
+            if row.kind == .object {
+                Button { model.toggleVisibility(row.index) } label: {
+                    Image(systemName:row.visible ? "eye" : "eye.slash").font(.system(size:12))
+                        .foregroundStyle(Theme.muted).frame(width:21,height:25).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(model.exploring)
+                    .help(row.visible ? "Hide from all rays" : "Show object")
+                    .accessibilityLabel("\(row.visible ? "Hide" : "Show") \(row.name)")
+            }
+        }.opacity(row.visible ? 1 : 0.52).help(row.path + " · " + row.detail)
+        .contextMenu {
+            Button("Rename…") { model.organise(row) }.disabled(!model.canOrganise)
+            Button("Move to Group…") {
+                model.organiser = OrganiserRequest(scope:row.kind,focused:row.id,plan:BatchPlan(action:.folder,group:row.group))
+            }.disabled(!model.canOrganise)
+            Button("Edit \(row.kind.rawValue)…") {
+                model.organiser = OrganiserRequest(scope:row.kind,filter:query,plan:BatchPlan(action:.folder))
+            }.disabled(!model.canOrganise)
+        }
     }
 }

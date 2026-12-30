@@ -92,7 +92,7 @@ struct NavigationInspector: View {
             ScrollView {
                 VStack(spacing:0) {
                     if let image = model.completed?.image {
-                        InspectorGroup(title:"Last render",icon:"photo") {
+                        InspectorGroup(title:"Last render",icon:"photo",topic:"diagnostics") {
                             StillFrame(image:image)
                                 .aspectRatio(CGFloat(image.width)/CGFloat(image.height),contentMode:.fit)
                                 .frame(maxWidth:.infinity,maxHeight:148)
@@ -101,13 +101,13 @@ struct NavigationInspector: View {
                                 .accessibilityLabel("Last completed render")
                         }
                     }
-                    InspectorGroup(title:"Framing",icon:"viewfinder") {
+                    InspectorGroup(title:"Framing",icon:"viewfinder",topic:"explore") {
                         frameButton("Entire scene","square.stack.3d.up") { model.moveView(["frame":"scene"]) }
                         if case .object(let i) = model.selection {
                             frameButton(model.objectName(i),"cube") { model.frameView() }
                         }
                     }
-                    InspectorGroup(title:"Fine adjustments",icon:"slider.horizontal.3") {
+                    InspectorGroup(title:"Fine adjustments",icon:"slider.horizontal.3",topic:"explore") {
                         nudge("Yaw","yaw","5°",-5,5,"left","right")
                         nudge("Pitch","pitch","5°",-5,5,"down","up")
                         nudge("Pan X","pan_x","2%",-0.02,0.02,"left","right")
@@ -115,7 +115,7 @@ struct NavigationInspector: View {
                         nudge("Dolly","dolly","1.1×",1.1,1/1.1,"backward","forward")
                     }
                     if let camera = model.viewPose?.camera, let eye = camera["eye"] as? [Double] {
-                        InspectorGroup(title:"Free camera",icon:"video") {
+                        InspectorGroup(title:"Free camera",icon:"video",topic:"explore") {
                             SettingRow(title:"Eye  ·  X, Y, Z") {
                                 Text(eye.map { String(format:"%.3g",$0) }.joined(separator:"   "))
                                     .font(Theme.label.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)

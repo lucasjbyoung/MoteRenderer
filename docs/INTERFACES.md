@@ -79,9 +79,9 @@ The favourite, thumbnail and status choice live under `~/Library/Application Sup
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 43** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 44** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 43 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 43** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 44 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 44** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -111,6 +111,24 @@ python3 tools/mote_mcp.py --scene build/Sunbreak.mote --scene build/Alpenglow.mo
 Ask your agent to render Sunbreak at 1024 × 576 with `mote_render`, Metal, 256 spp and seed 42. Set `/medium/extinction` to zero with `mote_edit` and compare at the same settings. For Alpenglow inspect `/materials/0/ior` before changing the interface. For Drift compare frames 1, 24 and 48 using `time`. The [session limits](#mcp) cover all three at the bundled size. To render 2048 × 1152 through MCP, set `--max-pixels 2359296` when starting the server. Keep the existing scene and job limits.
 
 ## macOS app
+
+### Workspace, search and support
+
+Use **File → Open Recent** to see up to ten recent documents. Duplicate leaf names show parent folders and each full path is available on hover. Reopening a scene uses the ordinary validation, conversion and unsaved-edit checks. **Clear Menu** clears Mote's recent-document history. Drag a corner or edge to resize. **Window → Window Size** offers Compact, Standard and Large. Below 1060 points the two side panels share a slot. Use ⌘1 or ⌘2 to choose a panel. ⌘3 toggles the examples.
+
+**Edit → Find** (⌘F) searches the outline by partial name, type or group. Sort within folders in scene order, ascending or descending natural name order, or by type. **Find and Replace** (⌥⌘F) previews literal name substitutions. **Organise Scene** edits only selected matching rows. Use Command-click, Shift-click or Select Matches. Check the selection count before applying. Right-click a row to rename or move it. A batch makes one scene undo step. Exit Explore or Render Region and wait for pending validation before bulk editing.
+
+- Use **Move to Group** with a path like `Forest/North`. Each category has a separate hierarchy. **Remove from Group** moves to its root. **Reset Names** restores automatic display names.
+- Hide or show whole instances. Show restores the original nonzero mask or 255. Light power actions multiply rectangle emission, sun irradiance or point intensity by 0.5 or 2. Material edits move the base colour of plain diffuse and conductor materials 20% towards black or white. Colour maps, other shader types and particle arrays are excluded. Check animation overrides before rendering a range.
+- Every instance, light (including singular `light`) and material accepts optional `label` and `group`. Omission means automatic naming and root placement. Names allow 128 UTF-16 units. Group paths allow up to eight slash-separated components of 64 units each and 256 overall. Use non-empty trimmed text without control characters. Save as .mote and reopen with Preview 44 or newer. Groups have no effect on transforms. Interchange exports do not guarantee any outline metadata.
+- **CLI and MCP**. Inspect `mote-render schema` or `mote_describe` with section `snapshot`. In a .mote record set `"label":"Cedar 1","group":"Forest/North"` and run `mote-render validate Scene.mote`. For a revision without those fields pass the following changes to `mote_edit`, then use `mote_inspect` on the returned revision. Use replace for existing fields or remove to reset. Do not change animation IDs.
+
+```json
+[{"op":"add","path":"/instances/0/label","value":"Cedar 1"},
+ {"op":"add","path":"/instances/0/group","value":"Forest/North"}]
+```
+
+**Help → Support & Diagnostics** previews copies of system info, current core render controls and recent full-frame timings, or a session log of up to 100 workspace events. **Copy System Info**, **Copy Render Settings** and **Copy Debug Log** write directly to the local pasteboard. Review the text before sharing. Debug events use elapsed time and predefined states. No Console stream or crash report is collected. **Report a Bug** opens a public GitHub form. **Send Feedback** opens the roadmap. Use the separate private link for suspected security problems. Question marks open online help. The bundled PDF stays available offline.
 
 Build with `make app` and run `open build/Mote.app`. Use `open -a "$PWD/build/Mote.app" fixtures/studio.mote` to open an existing document through macOS. The app has one workspace. The document menu lists recent files and the bundled examples. Drag a supported file from Finder onto the image. A border and filename identify the first file Mote will open. Move out of the window to cancel. Finish any export or open sheet before dropping another scene. The same import and unsaved-edit prompts apply as with ⌘O. A malformed snapshot leaves the previous scene and completed image available.
 
@@ -344,7 +362,7 @@ python3 tools/mcp_config.py json --scene build/mesh-examples/Spiral.stl
 
 ### Native Alembic
 
-With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 43 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
+With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 44 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
 
 ```sh
 build/mote-render import-abc Sail.abc --report
@@ -353,7 +371,7 @@ build/mote-render render build/sail.mote --backend metal --spp 32 --output build
 python3 tools/mote_mcp.py --scene Sail.abc
 ```
 
-In Preview 43, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
+In Preview 44, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
 
 `build/mote-render import-abc Sail.abc --mode animation --seconds 0.5 --fps 24 > build/gust.mote`
 
@@ -1091,7 +1109,7 @@ With either helper available, call `mote_describe` with `{"section":"export_scen
 
 **One package.** For [USDZ](USD.md#usdz-export) pass `{"scene":"studio","format":"usdz"}` to `mote_export_scene`. The plan lists only `Scene.usdz` in `files`. The `maps` count describes the embedded PNGs. Review losses before requesting `dry_run: false`. Fetch file 0 until `next` is null. Keep the bytes in order, including the final page. A revision remains frozen even if you later edit the source. With no USD helper the server omits all three USD formats.
 
-**Full shot.** In Preview 43 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
+**Full shot.** In Preview 44 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
 
 With a USD helper, `mote_describe` and tool discovery expose the boolean `animated` (default false). Start the server with `--scene fixtures/motion.mote`. Try `{"scene":"motion","format":"usdc","animated":true}` and check `animation.start`, `end`, `step`, the `fps` numerator and denominator, `tracks`, `keys` and `vectors`. A full shot has `time: null`. The `time` override and `animated: true` are exclusive. A single-frame USD report has `animation: null`. Keep the same revision and use the retrieval steps above. [Supported tracks and limits](USD.md#animated-scene-export) apply at preflight and delivery.
 
