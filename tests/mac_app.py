@@ -77,7 +77,7 @@ def window(work):
     start = time.monotonic()
     log = []
     args = [bundle / "Contents/MacOS/Mote", "--app-test"]
-    mesh_check = next((flag for flag in ("--alembic","--polygon","--wavefront","--package","--flag") if flag in sys.argv),None)
+    mesh_check = next((flag for flag in ("--alembic","--polygon","--wavefront","--package","--flag","--vdb") if flag in sys.argv),None)
     if "--inspect" in sys.argv:
         source = Path(sys.argv[sys.argv.index("--inspect")+1]).resolve(strict=True)
         shutil.copyfile(source, work/"Mosaic Study.mote")
@@ -210,6 +210,10 @@ def window(work):
         assert len(scene["textures"])==3 and scene["textures"]==expected["textures"]
         assert scene["meshes"]==expected["meshes"] and scene["camera"]==expected["camera"]
         direct(work,"mosaic",work/"mosaic.mote",backend="metal",spp=32,seed=42,aovs="geometry")
+        return
+    if mesh_check=="--vdb":
+        assert "OpenVDB preview, Exact refusal, scale, reset and render PASS" in text
+        print("Nimbus OpenVDB PASS")
         return
     if mesh_check=="--flag":
         assert "Flag height 2 → 2.25 → 2 m PASS" in text
@@ -449,7 +453,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--gallery","--region","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--inspect")):
+        if any(opt in sys.argv for opt in ("--gallery","--region","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--vdb","--inspect")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

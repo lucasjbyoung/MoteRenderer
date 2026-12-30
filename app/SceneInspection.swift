@@ -13,7 +13,7 @@ struct InspectionFile {
     static let formats = [
         "mote":"Mote scene", "ply":"Stanford PLY", "stl":"STL", "3ds":"3D Studio",
         "obj":"Wavefront OBJ", "fbx":"FBX", "gltf":"glTF", "glb":"Binary glTF",
-        "abc":"Alembic", "blend":"Blender", "usd":"USD", "usda":"USD ASCII",
+        "vdb":"OpenVDB", "abc":"Alembic", "blend":"Blender", "usd":"USD", "usda":"USD ASCII",
         "usdc":"USD Crate", "usdz":"USDZ package"
     ]
     static let previewLimit = 8 * 1024 * 1024
@@ -33,6 +33,7 @@ struct InspectionFile {
         case "blend": return "Requires Blender. Open in Mote to review the conversion before importing."
         case "usd","usda","usdc": return "Open in Mote to choose the USD reader. Referenced files may be loaded."
         case "usdz": return "Choose Open with OpenUSD in Mote for a self-contained package up to 128 MiB."
+        case "vdb": return "Open in Mote to select one scalar density grid and check its size."
         case "abc": return "Open in Mote to select a pose from a supported Alembic cache."
         default: return "Keep any companion files nearby. Open in Mote to review materials, dimensions and import warnings."
         }

@@ -578,6 +578,12 @@ inline NSDictionary *controls() {
             @"view":result[@"import_3ds"][@"view"],
             @"normals":option(@[@"flat",@"smooth"],@"Use triangle winding or smooth across exactly coincident vertices.")
         };
+        auto vdb=commonImport();
+        [vdb removeObjectForKey:@"textures"];
+        vdb[@"grid"]=@{@"type":@"string",@"minLength":@1,@"maxLength":@128,@"default":@"density",
+                      @"description":@"Exact name of a float or double scalar field to interpret as density."};
+        vdb[@"sampling"]=option(@[@"fit",@"exact"],@"Fit averages axes above 64 cells. Exact rejects reduction. Source limit 256 per axis.");
+        result[@"import_vdb"]=vdb;
         auto abc=commonImport();
         [abc removeObjectForKey:@"textures"];
         abc[@"mode"]=option(@[@"pose",@"animation"],@"One static pose or an entire constant-topology polygon cache. Seconds select the initial playhead.");

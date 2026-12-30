@@ -54,6 +54,12 @@
             <key>LSItemContentTypes</key><array><string>com.autodesk.mac.fbx</string><string>com.bambulab.fbx</string></array>
         </dict>
         <dict>
+            <key>CFBundleTypeName</key><string>OpenVDB</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>org.openvdb.vdb</string></array>
+        </dict>
+        <dict>
             <key>CFBundleTypeName</key><string>Alembic</string>
             <key>CFBundleTypeRole</key><string>Viewer</string>
             <key>LSHandlerRank</key><string>Alternate</string>
@@ -98,6 +104,13 @@
     </array>
     <key>UTImportedTypeDeclarations</key>
     <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>org.openvdb.vdb</string>
+            <key>UTTypeDescription</key><string>OpenVDB volume</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>vdb</string></array></dict>
+        </dict>
         <dict>
             <key>UTTypeIdentifier</key><string>com.autodesk.3ds</string>
             <key>UTTypeDescription</key><string>3D Studio model</string>

@@ -21,7 +21,7 @@ for key in ["CFBundleVersion","CFBundleShortVersionString"] {
 if air {
     precondition(parent["CFBundleShortVersionString"] as? String == "0.1."+build)
     let types = parent["CFBundleDocumentTypes"] as! [[String:Any]]
-    precondition(types.count == 14 && types[0]["LSItemContentTypes"] as! [String] == ["com.moterenderer.scene"])
+    precondition(types.count == 15 && types[0]["LSItemContentTypes"] as! [String] == ["com.moterenderer.scene"])
     precondition(types[0]["LSHandlerRank"] as? String == "Owner")
     precondition(types.dropFirst().allSatisfy {
         $0["LSHandlerRank"] as? String == "None" && $0["CFBundleTypeRole"] as? String == "Viewer"
@@ -58,7 +58,7 @@ let scene = "com.moterenderer.scene"
 let catalogue = try dictionary(URL(fileURLWithPath:"app/Info.plist"))["CFBundleDocumentTypes"] as! [[String:Any]]
 let supported = catalogue.flatMap { $0["LSItemContentTypes"] as! [String] }
 let receiving = parent["CFBundleDocumentTypes"] as! [[String:Any]]
-precondition(catalogue.count == 14 && Set(supported).count == 17)
+precondition(catalogue.count == 15 && Set(supported).count == 18 && supported.contains("org.openvdb.vdb"))
 precondition(Set(supported) == Set(receiving.flatMap { $0["LSItemContentTypes"] as! [String] }))
 for identifier in supported {
     precondition(matches([[identifier]]),identifier)
@@ -86,7 +86,7 @@ for file in shaders {
     let original = try Data(contentsOf:app.appendingPathComponent("Contents/"+resources+"/"+file))
     precondition(bytes == original)
 }
-print("Finder activation for 14 scene types and three aliases, rejection, sandbox and shader resources PASS")
+print("Finder activation for 15 scene types and three aliases, rejection, sandbox and shader resources PASS")
 
 // Resolve a real file the same way as the action's public.file-url branch.
 // On a Mac without registered model types, the system can assign dyn.* IDs.

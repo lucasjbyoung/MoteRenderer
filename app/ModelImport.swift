@@ -12,7 +12,7 @@ struct ModelConversion {
 final class ModelImport: ObservableObject, Identifiable {
     let url: URL
     static let formats = ["3ds":"3D Studio","obj":"Wavefront OBJ","gltf":"glTF","glb":"Binary glTF",
-                          "ply":"Stanford PLY","stl":"STL"]
+                          "ply":"Stanford PLY","stl":"STL","vdb":"OpenVDB"]
     static let bridgeFormats = ["blend":"Blender","fbx":"FBX","abc":"Alembic","usd":"USD","usda":"USD ASCII","usdc":"USD Crate","usdz":"USDZ"]
     static let extensions = (Array(formats.keys) + bridgeFormats.keys).sorted()
     let external: Bool
@@ -24,6 +24,7 @@ final class ModelImport: ObservableObject, Identifiable {
         return zip(bounds[1],bounds[0]).map { $0 - $1 }
     }
     var nativeOBJ: Bool { !external && url.pathExtension.lowercased() == "obj" }
+    var nativeVDB: Bool { !external && url.pathExtension.lowercased() == "vdb" }
     var nativeABC: Bool { !external && url.pathExtension.lowercased() == "abc" }
     @Published private(set) var seconds: Double?
     func sample(_ time: Double) {
@@ -60,7 +61,7 @@ final class ModelImport: ObservableObject, Identifiable {
         let fields = external ? MREngine.sceneOptions() : MREngine.importOptions(file:url.path)
         registry = fields
         settings = fields.compactMapValues { $0["default"] as? String }
-        if !external || nativeFBX { start() }
+        if (!external && !nativeVDB) || nativeFBX { start() }
     }
     func start() {
         started = true
@@ -82,7 +83,7 @@ final class ModelImport: ObservableObject, Identifiable {
         if key == "view" { camera = 0 }
         if key == "mode" && value == "pose" { settings["fps"] = "24" }
         settings[key] = value
-        refresh()
+        if started { refresh() }
     }
     func relink(_ material:Int,to replacement:URL?) {
         links[NSNumber(value:material)] = replacement?.path
@@ -136,7 +137,7 @@ final class ModelImport: ObservableObject, Identifiable {
                 settings["width"] = max(1,Int(min(480,300*aspect).rounded()))
                 settings["height"] = max(1,Int(min(300,480/aspect).rounded()))
                 let session = try MRViewport(scene:scene,settings:settings)
-                let image = try self.engine.preview(session,pose:session.initial,samples:32)
+                let image = try self.engine.preview(session,pose:session.initial,samples:self.nativeVDB ? 128 : 32)
                 DispatchQueue.main.async {
                     guard self.generation == token else { return }
                     self.converted = ModelConversion(scene:scene,report:report,image:image,elapsed:elapsed)
@@ -184,8 +185,8 @@ struct ImportSheet: View {
                         if !session.started {
                             VStack(spacing:12) {
                                 Image(systemName:"cube.transparent").font(.system(size:38,weight:.light))
-                                Text("Preview a static scene").font(.headline)
-                                Text("Load the scene, then choose a camera and lighting.")
+                                Text(session.nativeVDB ? "Preview a volume" : "Preview a static scene").font(.headline)
+                                Text(session.nativeVDB ? "Load a scalar grid as fog with studio lighting." : "Load the scene, then choose a camera and lighting.")
                                     .font(.callout).foregroundStyle(Theme.subtle)
                             }.foregroundStyle(.white).padding(16)
                         } else if let image = session.converted?.image {
@@ -202,6 +203,9 @@ struct ImportSheet: View {
                         Label("Only open files from sources you trust.",systemImage:"lock.shield")
                             .font(Theme.label).foregroundStyle(Theme.subtle)
                     } else {
+                        if session.nativeVDB {
+                            volumeStats
+                        } else {
                         HStack {
                             let meshes = report["meshes"] as? Int ?? 0
                             let triangles = (report["visible_triangles"] ?? report["instanced_triangles"] ?? report["triangles"]) as? Int ?? 0
@@ -220,6 +224,7 @@ struct ImportSheet: View {
                             Spacer()
                             Text(materials == 1 ? "1 material" : "\(materials) materials")
                         }.font(Theme.label).foregroundStyle(Theme.subtle)
+                        }
                         if let size = session.dimensions {
                             HStack(spacing:8) {
                                 dimension("Width",axis:"X",metres:size[0])
@@ -254,7 +259,9 @@ struct ImportSheet: View {
                 }.padding(19)
                 VerticalRule()
                 VStack(alignment:.leading,spacing:session.nativeABC ? 10 : 14) {
-                    if session.nativePolygon {
+                    if session.nativeVDB {
+                        volumeOptions
+                    } else if session.nativePolygon {
                         polygonOptions
                     } else if session.nativeABC {
                         alembicOptions
@@ -327,11 +334,13 @@ struct ImportSheet: View {
             Rule()
             HStack(spacing:12) {
                 if session.started {
-                    Button("Reset") { session.reset() }.buttonStyle(.plain).foregroundStyle(Theme.subtle)
+                    Button("Reset") { gridName = "density"; session.reset() }.buttonStyle(.plain).foregroundStyle(Theme.subtle)
                 }
                 Spacer()
                 Button("Cancel") { model.importer = nil }.keyboardShortcut(.cancelAction)
-                if session.started {
+                if session.nativeVDB && gridName != session.settings["grid"] {
+                    Button("Load Preview") { loadGrid() }.disabled(gridName.isEmpty || session.busy).keyboardShortcut(.defaultAction)
+                } else if session.started {
                     Button("Import Scene") { model.accept(session) }.keyboardShortcut(.defaultAction)
                         .disabled(session.busy || session.error != nil || session.converted == nil)
                 } else {
@@ -355,6 +364,53 @@ struct ImportSheet: View {
             .accessibilityElement(children:.ignore)
             .accessibilityLabel(title+", "+axis+" axis").accessibilityValue(value)
             .help(title+" along Mote’s "+axis+" axis, in metres after conversion.")
+    }
+    @State private var gridName = "density"
+    private func loadGrid() {
+        session.set("grid",gridName)
+        if !session.started { session.start() }
+    }
+    @ViewBuilder var volumeStats: some View {
+        if let src = report["source_resolution"] as? [Int], let dst = report["resolution"] as? [Int] {
+            HStack {
+                Label(src.map(String.init).joined(separator:" × "),systemImage:"square.stack.3d.up")
+                Image(systemName:"arrow.right")
+                Text(dst.map(String.init).joined(separator:" × "))
+                Spacer()
+                Text("\((report["active_voxels"] as? Int ?? 0).formatted()) active")
+            }.font(Theme.label).foregroundStyle(Theme.subtle).monospacedDigit()
+        }
+    }
+    @ViewBuilder var volumeOptions: some View {
+        HStack {
+            Label("Density grid",systemImage:"cloud").font(.headline)
+            Spacer()
+            GuideButton(topic:"openvdb")
+        }
+        HStack {
+            TextField("Grid name",text:$gridName)
+                .textFieldStyle(.roundedBorder).accessibilityLabel("Grid name")
+                .onSubmit { if !gridName.isEmpty && !session.busy { loadGrid() } }
+            if let grids = report["grids"] as? [String], grids.count > 1 {
+                Menu("Grids") {
+                    ForEach(grids,id:\.self) { name in
+                        Button(name) { gridName = name; loadGrid() }
+                    }
+                }.fixedSize()
+            }
+        }.disabled(session.busy)
+        Group {
+            choice("sampling","Sampling",["Fit","Exact"])
+            choice("units","Units",["Metres","Centimetres","Millimetres","Inches","Feet"])
+            choice("up_axis","Up axis",["Y up","Z up"])
+            choice("view","Camera",["Perspective","Front","Top"])
+        }.disabled(session.busy || gridName != session.settings["grid"])
+        Rule()
+        Text("Fit averages axes longer than 64 cells. Choose Exact to keep every cell or stop if the grid is too large.")
+            .font(Theme.body).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
+        Text("One density field only. Use Fog to adjust the result after import.")
+            .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+        Spacer(minLength:0)
     }
     @ViewBuilder var polygonOptions: some View {
         let stl = session.url.pathExtension.lowercased() == "stl"

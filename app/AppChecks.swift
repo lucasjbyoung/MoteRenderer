@@ -1598,6 +1598,36 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         }
         print("USD export strict preflight, edited frame and reopen PASS")
     }
+    func checkVolume() async throws {
+        guard let session = model.importer, session.nativeVDB else { throw AppError("Expected OpenVDB import") }
+        try require(!session.started && session.converted == nil,"Should wait for Load Preview")
+        session.start()
+        try await wait("Grid preview") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
+        guard let first = session.converted, let size = session.dimensions else {
+            throw AppError(session.error ?? "Missing volume preview")
+        }
+        try require(first.report["resolution"] as? [Int] == [64,58,64] && first.elapsed > 0,"Nimbus grid")
+        print(String(format:"Import time Nimbus %.2f ms",first.elapsed*1000))
+        try await settle()
+        try await mark("Volume")
+        session.set("sampling","exact")
+        try await wait("Exact grid") { !session.busy }
+        try require(session.error?.contains("64 cells") == true && session.dimensions == nil,"Expected reduction refusal")
+        model.accept(session)
+        try require(model.importer === session,"Accepted a stale preview")
+        session.reset()
+        try await wait("Reset grid") { !session.busy }
+        session.set("units","cm")
+        try await wait("Grid units") { !session.busy }
+        try require(abs((session.dimensions?[1] ?? 0)*100-size[1]) < 0.000001,"Incorrect grid scale")
+        session.reset()
+        try await wait("Restore volume") { !session.busy }
+        try require(session.dimensions == size,"Restore volume")
+        model.accept(session)
+        _ = try await finished("Nimbus")
+        try require(model.completed?.importSeconds != nil,"Missing volume import time")
+        print("OpenVDB preview, Exact refusal, scale, reset and render PASS")
+    }
     func checkFlag() async throws {
         guard let session = model.importer, session.nativeABC else { throw AppError("Expected Flag import") }
         try await wait("Flag preview") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
@@ -1731,13 +1761,14 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             if CommandLine.arguments.contains("--alembic") || CommandLine.arguments.contains("--polygon")
                 || CommandLine.arguments.contains("--package") || CommandLine.arguments.contains("--inspect")
                 || CommandLine.arguments.contains("--finder-handoff") || CommandLine.arguments.contains("--gltf-export")
-                || CommandLine.arguments.contains("--wavefront") || CommandLine.arguments.contains("--flag") {
+                || CommandLine.arguments.contains("--wavefront") || CommandLine.arguments.contains("--vdb") || CommandLine.arguments.contains("--flag") {
                 if CommandLine.arguments.contains("--polygon") { try await checkPolygon() }
                 else if CommandLine.arguments.contains("--gltf-export") { try await modelRoundTrip() }
                 else if CommandLine.arguments.contains("--finder-handoff") { try await checkHandoff() }
                 else if CommandLine.arguments.contains("--inspect") { try await checkInspection() }
                 else if CommandLine.arguments.contains("--package") { try await checkPackage() }
                 else if CommandLine.arguments.contains("--wavefront") { try await checkWavefront() }
+                else if CommandLine.arguments.contains("--vdb") { try await checkVolume() }
                 else if CommandLine.arguments.contains("--flag") { try await checkFlag() }
                 else { try await checkCache() }
                 print("Mote app PASS")

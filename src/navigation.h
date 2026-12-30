@@ -13,7 +13,12 @@ inline NSMutableDictionary *resolvedOptions(NSString *section,NSDictionary *args
         id value=args[key] ?: spec[@"default"];
         if (!value) continue;
         if (spec[@"enum"]) check([spec[@"enum"] containsObject:value],"Unknown control value");
-        else {
+        else if ([spec[@"type"] isEqual:@"string"]) {
+            check([value isKindOfClass:NSString.class] && [value length]>0 &&
+                  [value length]<=[spec[@"maxLength"] unsignedIntegerValue] &&
+                  [value rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location==NSNotFound,
+                  "Expected a nonempty control string within the length limit");
+        } else {
             check([value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID(),
                   "Expected numeric control");
             double v=[value doubleValue];

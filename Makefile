@@ -271,7 +271,7 @@ build/ufbx/ufbx.c build/ufbx/ufbx.h: | check-ufbx
 build/ufbx.o: build/ufbx/ufbx.c build/ufbx/ufbx.h Makefile
 	clang -std=c99 -O2 -ffp-contract=off -DUFBX_REAL_IS_FLOAT -c $< -o $@
 
-MODEL_HEADERS = src/movie.h src/scene_export.h src/model_export.h src/gltf_export.h src/obj_export.h src/polygon_export.h src/polygon_import.h src/alembic_import.h src/fbx_import.h build/ufbx/ufbx.h src/particles.h src/motion.h src/exposure.h src/animation.h src/sequence.h src/contact_sheet.h src/image_sequence.h src/frame_job.h src/finish.h src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
+MODEL_HEADERS = src/movie.h src/scene_export.h src/model_export.h src/gltf_export.h src/obj_export.h src/polygon_export.h src/polygon_import.h src/alembic_import.h src/vdb_import.h src/cache_reader.h src/fbx_import.h build/ufbx/ufbx.h src/particles.h src/motion.h src/exposure.h src/animation.h src/sequence.h src/contact_sheet.h src/image_sequence.h src/frame_job.h src/finish.h src/scene_import.h src/preset.h src/studio_reader.h src/studio_io.h src/navigation.h src/model_io.h src/wavefront.h src/gltf_data.h src/gltf_material.h src/gltf_scene.h src/import_model.h src/image.h
 MOVIE_LIBS = -framework AVFoundation -framework CoreVideo -framework CoreMedia
 CLI_SRC = $(MODEL_HEADERS) src/render_options.h src/controls.h src/comparison.h src/geometry_output.h src/cli.mm src/snapshot.mm src/output.h $(CORE) $(METAL) Makefile
 build/mote-render: build/ufbx.o $(CLI_SRC) $(PBR_DEPS)
@@ -286,6 +286,24 @@ build/mote-render-usd: build/usd-export.o build/ufbx.o $(CLI_SRC) $(if $(PBR_SRC
 	$(CXX) $(FLAGS) $(PBR_FLAGS) -DMOTE_USD src/cli.mm src/snapshot.mm $(filter %.o,$^) -o $@ -lusd_usdImaging $(USD_LIBS) $(LIBS) $(MOVIE_LIBS)
 
 BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
+VDB_SDK ?= $(CURDIR)/build/sdk/vdb
+VDB_ROOT = $(VDB_SDK)/install
+VDB_LIBS = $(VDB_ROOT)/lib/libopenvdb.a $(VDB_ROOT)/lib/libtbb.a $(VDB_ROOT)/lib/libzstd.a
+VDB_FLAGS = -std=c++20 -O2 -ffp-contract=off -DNDEBUG -arch arm64 -mmacosx-version-min=15.0 -isystem "$(VDB_ROOT)/include"
+.PHONY: openvdb test-openvdb
+openvdb:
+	bash tools/build_openvdb.sh
+	$(MAKE) build/mote-vdb
+
+build/mote-vdb: src/vdb_reader.mm $(VDB_LIBS)
+	$(CXX) $(VDB_FLAGS) -fobjc-arc $^ -framework Foundation -lz -o $@
+
+build/vdb-fixtures: fixtures/volume.cpp $(VDB_LIBS)
+	$(CXX) $(VDB_FLAGS) $^ -lz -o $@
+
+test-openvdb: build/mote-render build/mote-vdb build/vdb-fixtures
+	BLENDER=/unavailable python3 tests/interfaces.py --vdb
+
 ABC_SDK ?= $(CURDIR)/build/sdk/alembic
 ABC_ROOT = $(ABC_SDK)/install
 .PHONY: alembic test-alembic

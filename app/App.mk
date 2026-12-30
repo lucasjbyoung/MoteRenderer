@@ -48,6 +48,9 @@ app: build/app/Inspect
 endif
 
 .PHONY: app app-usd test-app
+ifeq ($(WITH_VDB),1)
+app: build/mote-vdb
+endif
 ifeq ($(WITH_ALEMBIC),1)
 app: build/mote-abc
 endif
@@ -64,7 +67,12 @@ app: build/app/Mote build/app/examples.stamp build/app/Mote.icns app/Display.met
 ifeq ($(WITH_FINDER),1)
 	python3 tools/finder_action.py
 endif
-	rm -f $(APP_DIR)/MacOS/mote-render-usd $(APP_DIR)/MacOS/mote-abc
+	rm -f $(APP_DIR)/MacOS/mote-render-usd $(APP_DIR)/MacOS/mote-abc $(APP_DIR)/MacOS/mote-vdb
+	rm -rf $(APP_DIR)/Resources/OpenVDB
+ifeq ($(WITH_VDB),1)
+	cp build/mote-vdb $(APP_DIR)/MacOS/
+	cp -R "$(VDB_ROOT)/licenses" $(APP_DIR)/Resources/OpenVDB
+endif
 	rm -f $(APP_DIR)/Resources/Alembic.txt $(APP_DIR)/Resources/Imath.md $(APP_DIR)/Resources/Alembic-notices.txt
 ifeq ($(WITH_ALEMBIC),1)
 	cp build/mote-abc $(APP_DIR)/MacOS/
@@ -141,7 +149,10 @@ guide-captures:
 	python3 fixtures/arcade.py build/Arcade.fbx
 	BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx
 	$(MAKE) alembic
-	$(MAKE) WITH_ALEMBIC=1 app-usd
+	$(MAKE) openvdb
+	$(MAKE) WITH_ALEMBIC=1 WITH_VDB=1 app-usd build/vdb-fixtures
+	build/vdb-fixtures build/guide-cache
+	BLENDER=/unavailable MOTE_CAPTURE=Volume python3 tests/mac_app.py --vdb build/guide-cache/Nimbus.vdb
 	python3 fixtures/mosaic.py build/guide-cache
 	BLENDER=/unavailable MOTE_CAPTURE=Mosaic python3 tests/mac_app.py --package build/guide-cache/Mosaic.usdz
 	build/mote-render-usd snapshot build/guide-cache/Mosaic.usdz >build/guide-cache/Mosaic.mote

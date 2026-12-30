@@ -3583,3 +3583,54 @@ Repeated the gallery in the extracted app. First heated preview 1013 ms, GPU 9.6
 ### Thermal limits
 
 One local box, one linear remap or fixed cell temperatures. Density-driven heat follows moving density. Independently supplied temperatures remain in box coordinates. No fluid or combustion simulation, spectral emission, direct volume light sampling, external volume grid importer or host volume translation. The extra GPU work is sensitive to cell count, scattering, view and tile layout. The 64³ grid can show steps in bright regions.
+
+## OpenVDB import
+
+30 December 2026 · Preview 50 · Apple M5 Max, arm64, macOS 27.4 (26D5036l), Xcode 27.3 (27C47), Apple Clang 21.0.0, Swift 6.4.4 and Python 3.13.12. See the [reader pins and licence review](DEPENDENCIES.md#openvdb-reader), [conversion method](DESIGN.md#openvdb-conversion), [interface](INTERFACES.md#openvdb-import) and [desktop procedure](MAC.md#openvdb-check).
+
+### Grid verification
+
+Built the static SDK with `JOBS=12 bash tools/build_openvdb.sh` and the separate C++20 reader with `make build/mote-vdb`. The reader links only system libraries on this machine. No Blender, host or OpenVDB runtime installation is needed to use the packaged reader. The host-free renderer still builds without the optional SDK. A CLI copied without its reader gave an actionable error for .vdb.
+
+- `make test-openvdb` and `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --vdb` passed. Repeated the suite in the isolated portable checkout without the layered material or EXR SDKs. [Original fixtures](../fixtures/volume.cpp) use the pinned upstream writer. The independent reference specifies native cells and the expected box without using a VDB decoder. It shares the preview camera, lights and hidden framing mesh.
+- Plume’s active indices run from (−2,−1,2) to (0,0,3). After 2, 3 and 4 metre voxel spacing, a 90° Z rotation and translation, the box centre is (7.5,−4,20) with local sizes (6,6,8) m. Its three nonzero values are 0.25, 0.75 and 1.5. At 96 × 60, 32 spp, seed 42, direct and native linear RGBA matched byte for byte on each backend. CPU versus Metal RGB relative L2 was 4.79316 × 10⁻⁷.
+- Switching to the reflected double grid, Z up and centimetres reversed X into [0.5, 0.125] with −90° X rotation. Two constant active tiles around an empty tile represented 1,024 active voxels. Reducing 65 cells to 64 retained the reference integral of 6 within 10⁻⁶. Exact refused reduction. Oversize input and bounds, invalid values, nonzero inactive data or background, empty and zero fields, vector and level-set fields, shear, frustum and truncated input all failed.
+- Launched the generated Scene MCPB and a separate server with `--vdb-grid`. Verified control discovery, defaults, non-default readback, bad edits, dry run and a new revision. Removing the source did not change replay. Both Metal films matched CLI output exactly.
+
+### Nimbus benchmark
+
+Generated with `build/vdb-fixtures build/guide-cache` then ran `python3 bench/openvdb.py`. Nimbus was 457,027 bytes in this run. The active bounds span 103 × 58 × 72 with 92,369 active voxels. Fit produced a 64 × 58 × 64 field in a 5.665 × 3.19 × 3.96 m box. The 1,539,605-byte native snapshot includes 60,049 occupied cells. The automatic render layout was dense at 950,272 bytes. This example demonstrates supported conversion, not large production cache throughput.
+
+| Development build | Measurement |
+|---|---:|
+| CLI import wall, five processes | 193.34, 193.19, 193.76, 190.16, 184.07 ms |
+| Median import and peak RSS | 193.19 ms, 23.2 MiB |
+| Separate reader invocation | 72.06 ms, 17.4 MiB |
+| CPU direct, snapshot, repeated snapshot | 530.43, 450.93, 455.64 ms |
+| Metal direct, snapshot, repeated snapshot | 282.45, 200.16, 185.61 ms |
+
+Import includes process launch, validation and report output. RSS is the maximum reported by macOS `/usr/bin/time -l`, not a sum of simultaneous processes. Render rows use CLI render_ms at 192 × 120, 64 spp and seed 42. Runs overlapped other checks. Direct, saved and repeated frames were byte identical within each backend. Between CPU and Metal, raw RGB relative L2 was 0.00136713 in both development and portable builds. This is a stochastic scattering comparison, separate from the analytic spatial check. A tighter crop made by scaling both film vectors by 0.62 rendered on Metal at 960 × 600, 2,048 spp in 32.24 s under load. EXR readback verified 576,000 RGB pixels, peak 2.44141 and maximum half quantisation error 0.000976562.
+
+### Preview 50 desktop
+
+`BLENDER=/unavailable MOTE_CAPTURE=Volume python3 tests/mac_app.py --vdb build/guide-cache/Nimbus.vdb` passed. The sheet waited for Load Preview. Conversion was 194.66 ms before the 128 spp sheet preview. Exact blocked a stale import, centimetres changed the height by a factor of 100 and Reset recovered the original dimensions. Import Scene delivered 960 × 600, 32 spp on Metal in 174.02 ms, first preview 94.45 ms and GPU 146.57 ms. The desktop timing includes different work from the CLI benchmark.
+
+The additional three-axis test reduced a 67 × 69 × 71 span with one constant tile and a distant voxel to 64³. The integral of 386 was preserved to within 10⁻⁵ and the field retained the 90° Y rotation. A named field with no default density opened via the startup option. A separate mixed file kept its vector field out of the scalar import. Paged transfer of Nimbus after deleting its source preserved the original snapshot bytes. An MCP edit to half density rendered identically to the equivalent native document.
+
+Ran `make test` from the root, including the sphere, indexed room, OpenPBR, CLI, MCP and licensing checks. Reviewed the two control PNGs and the EXR readbacks. `make test-alembic`, `python3 tests/interfaces.py --thermal`, `python3 tests/interfaces.py --fog-velocity`, `make test-cli-usd` and `make -j5 test-record` passed. The final dome CLI half versus upstream usdrecord float RGB relative L2 was 0.00021261. These checks cover existing interoperability, not VDB translation by Hydra.
+
+With `WITH_VDB=1 WITH_ALEMBIC=1 WITH_FINDER=1`, the development window suite passed via `make test-app`. Ran `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery` with real gallery frames and compared Sunbreak, Alpenglow and Drift with CLI and MCP. A window capture initially missed the image sequence sheet. A complete rerun passed. The updated guide covers 63 topics with 46 illustrations, 19 in-app help targets and 65 PDF pages. Reviewed the rendered pages and checked text bounds, bookmarks and links. The website’s 45 tests passed after updating the expected Finder badge.
+
+### Private Preview 50
+
+The arm64 build targets macOS 15.0 and was exercised on 27.4. The package contains the standalone reader, its seven notices, the portable USD reader, Alembic, the Finder action, Blender adapter and the verified guide. The test ZIP includes Nimbus and Two Fields, the latter a copy of the original Plume grid fixture. Signing used Developer ID. Apple accepted the private build in 55.16 s with zero issues. Verified stapling, deep signatures, Gatekeeper, the guide and notices after extracting the 82,875,335-byte archive. No public binary release.
+
+`make -j5 WITH_VDB=1 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide` and `python3 tests/mac_app.py --foreground` passed, including displayed images, edits, native save and reopen controls, and app versus CLI and MCP replay. `make -j4 test-viewer` delivered 597 × 540 and 1196 × 798 Metal colour at 32 spp in upstream Hydra. These are regression checks for the existing viewer and document paths.
+
+The extracted app’s Nimbus test took 342.13 ms to convert. At 960 × 600 and 32 spp it rendered in 217.98 ms including 137.29 ms GPU time. `bench/openvdb.py` with the isolated CLI and `--reader` pointing to the extracted helper verified equal grid values and report data. That helper took 182.01 ms and 17.4 MiB on a separate invocation. The portable CLI used its own adjacent reader for the five imports, with a median of 329.37 ms and peak RSS of 22.1 MiB. Import wall times varied across runs. No speed comparison between signing modes is intended.
+
+The extracted build passed the workspace, 15 Finder document types with three aliases, frame, range, 48-frame workflow and App Shortcuts replay checks. The command tests exercise the intents directly. Spoken recognition and actual Finder interaction are separate manual checks.
+
+### OpenVDB limits
+
+One static density field with bounded source and output dimensions. No channel registration, cache sequence, sparse streaming, direct GPU tree traversal or DCC volume translation. Use trusted files. A process watchdog cannot prevent all allocations inside the decoder. Exact preserves the grid resolution, not double precision. Fit preserves integrated density to rounding and does not promise unchanged optical depth along a given ray. User validation with third-party assets and testing on the deployment minimum remain open.

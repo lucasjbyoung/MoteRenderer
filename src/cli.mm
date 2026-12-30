@@ -64,6 +64,9 @@ mote-render import-ply MESH.ply [--units m|cm|mm|in|ft] [--up-axis y|z]
 mote-render import-stl MESH.stl [--units mm|m|cm|in|ft] [--up-axis z|y]
     [--normals flat|smooth] [--view perspective|front|top] [--report]
     Native static meshes with studio lighting. import-scene explicitly uses Blender for PLY and STL.
+mote-render import-vdb VOLUME.vdb [--grid NAME] [--sampling fit|exact] [--units m|cm|mm|in|ft]
+    [--up-axis y|z] [--view perspective|front|top] [--report]
+    Import one trusted scalar grid as fog. Default density, fit, metres and Y up. Requires mote-vdb.
 mote-render import-abc CACHE.abc [--seconds TIME] [--units m|cm|mm|in|ft] [--up-axis y|z]
     [--normals authored|flat] [--view perspective|front|top] [--report]
     [--mode pose|animation] [--fps 24|25|30|48|50|60|24000/1001|30000/1001|60000/1001]
@@ -193,7 +196,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
         return 0;
     }
     if (argc==2 && action=="--help") { puts(usage); return 0; }
-    if (action=="import-scene" || action=="import-3ds" || action=="import-abc" || action=="import-ply" || action=="import-stl" || action=="import-obj" || action=="import-gltf" || action=="navigate" || action=="strand" || action=="finish") {
+    if (action=="import-scene" || action=="import-3ds" || action=="import-vdb" || action=="import-abc" || action=="import-ply" || action=="import-stl" || action=="import-obj" || action=="import-gltf" || action=="navigate" || action=="strand" || action=="finish") {
         check(argc>=3,usage);
         bool finishing=action=="finish",importing=!finishing && action!="navigate" && action!="strand",report=false;
         fs::path output;
@@ -221,7 +224,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
             NSString *key=[NSString stringWithUTF8String:option.c_str()+2];
             NSDictionary *spec=key?controls()[section][key]:nil;
             check(spec && !args[key],"Unknown or repeated option");
-            if (spec[@"enum"]) {
+            if ([spec[@"type"] isEqual:@"string"]) {
                 NSString *value=[NSString stringWithUTF8String:argv[i]];
                 check(value!=nil,"Invalid option value");
                 args[key]=value;
@@ -582,7 +585,7 @@ static int run(int argc,const char *const *argv,MetalCache *cache=nullptr) {
 #ifdef MOTE_USD
     else if (usdStage()) s=loadStage(argv[2]);
 #endif
-    else throw std::runtime_error("Expected .mote, .3ds, .obj, .abc, .ply, .stl, .fbx, .gltf or .glb scene or use optional USD build for USD stages");
+    else throw std::runtime_error("Expected .mote, .3ds, .obj, .abc, .vdb, .ply, .stl, .fbx, .gltf or .glb scene or use optional USD build for USD stages");
     std::signal(SIGINT,stop);
     std::signal(SIGTERM,stop);
     return drawFrame(std::move(s),options,target,cache,resources(),start,validate,[]{return interrupted!=0;},{},clip.get());

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 49 | Thermal emission edition
+30 December 2026 | Preview 50 | OpenVDB edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -31,7 +31,7 @@ Choose **File > Open Scene** (Command-O) or drop a trusted file onto the image. 
 
 1. Mote opens **FBX** directly, along with static 3DS, OBJ with MTL, glTF and GLB. Keep relative textures beside the model. Check the camera and map warnings.
 2. For a dark FBX exterior, try **Lighting → Daylight**. If a volume became a solid box, set **Camera box → Hide**. Keep it for real walls. Click **Import Scene**.
-3. Open PLY, STL and supported ABC files directly. For USD, USDA, USDC or USDZ, choose **Open with OpenUSD**. Only BLEND requires Blender for **Load Preview**.
+3. Open PLY, STL, VDB and supported ABC files directly. For USD, USDA, USDC or USDZ, choose **Open with OpenUSD**. Only BLEND requires Blender for **Load Preview**.
 
 > **Unknown field far_clip** after a double-click can mean Finder opened an older copy. Check **About Mote** in the Mote menu. Open the latest app and use **Command-O**. Keep the camera settings intact.
 
@@ -420,6 +420,17 @@ A .motepreset file works in the app, CLI and MCP server. From the source tree, r
 
 > MCP runs its own authorised scene catalogue. Changes in the app are available to automation after you export the updated files and register them with the server.
 
+## Import an OpenVDB cloud
+<!-- openvdb | Pipeline | Volume | Nimbus.vdb in the import window. Fit reduces two axes and keeps the cloud’s physical dimensions. -->
+
+Bring one float or double grid into **Fog**. Use trusted .vdb files up to 32 MiB with a zero background and density from 0 to 16. No Blender installation is needed.
+
+1. Open **Nimbus.vdb**. Leave **Density grid** at **density** and click **Load Preview**. For another file, type the exact name or select it from **Grids** after loading.
+2. Check **Units** and **Up axis**. **Fit** averages 103 × 58 × 72 cells down to 64 × 58 × 64. **Exact** stops if any axis exceeds 64. Click **Reset** to return to Fit.
+3. Choose **Import Scene**, then **Fog**. Change **Density scale** and press **Command-R**. Use **File → Save Scene As** to keep the result without the VDB file.
+
+> Input spans up to 256 cells per axis. Temperature and velocity grids stay behind. For MCP run make openvdb, register --scene Nimbus.vdb and ask for mote_import_vdb with dry_run true.
+
 ## Open an Alembic cache
 <!-- alembic | Pipeline | Flag | Flag.abc at 0.0625 seconds. The middle field beneath the preview shows Height Y at 2.25 metres. -->
 
@@ -478,9 +489,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 49 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 50 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 49**. If missing, enable it in **Customise**. Check for **Preview 49** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 50**. If missing, enable it in **Customise**. Check for **Preview 50** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -492,7 +503,7 @@ Launch Preview 49 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 49 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 50 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -585,7 +596,7 @@ A desktop extension (.mcpb) can fill in the launch command for you. Use one of t
 
 ### Share one scene
 
-[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.glb**, **.gltf**, **.obj**, **.ply**, **.stl**, **.abc**, **.usd**, **.usda**, **.usdc** or **.usdz** file. Build **make alembic** for ABC or **make build/mote-render-usd** for USD with the SDK. Reconnect after changes. Launch manually for snapshots over 8 MiB.
+[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.glb**, **.gltf**, **.obj**, **.ply**, **.stl**, **.vdb**, **.abc**, **.usd**, **.usda**, **.usdc** or **.usdz** file. Run **make openvdb** for VDB, **make alembic** for ABC or **make build/mote-render-usd** for USD. Reconnect after changes. Launch manually for snapshots over 8 MiB.
 
 ### Install in Claude Desktop
 
@@ -679,7 +690,7 @@ Start Claude Code in that project. Check **/mcp** and approve the trusted local 
 
 ### Share a different file
 
-The following prints a configuration for one scene. Choose a trusted .mote, .fbx, .obj, .ply, .stl, .abc, .usd, .usda, .usdc or .usdz file. Repeat **--scene** for additional files with distinct stems.
+The following prints a configuration for one scene. Choose a trusted .mote, .fbx, .obj, .ply, .stl, .vdb, .abc, .usd, .usda, .usdc or .usdz file. Repeat **--scene** for additional files with distinct stems.
 
 ```sh
 python3 tools/mcp_config.py json --scene fixtures/tidepool.mote
@@ -876,7 +887,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 49. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 50. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

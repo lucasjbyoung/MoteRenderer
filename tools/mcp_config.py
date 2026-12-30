@@ -12,8 +12,8 @@ def setup(client, scenes):
     args = [str(ROOT/"tools/mote_mcp.py")]
     for path in scenes or [ROOT/"fixtures/studio.mote",ROOT/"fixtures/tidepool.mote"]:
         path = path.expanduser().resolve(strict=True)
-        if not path.is_file() or path.suffix.lower() not in (".mote",".fbx",".abc",".glb",".gltf",".obj",".ply",".stl",".usd",".usda",".usdc",".usdz"):
-            raise ValueError("Choose a trusted .mote, .fbx, .abc, .glb, .gltf, .obj, .ply, .stl, .usd, .usda, .usdc or .usdz file")
+        if not path.is_file() or path.suffix.lower() not in (".mote",".fbx",".vdb",".abc",".glb",".gltf",".obj",".ply",".stl",".usd",".usda",".usdc",".usdz"):
+            raise ValueError("Choose a trusted .mote, .fbx, .vdb, .abc, .glb, .gltf, .obj, .ply, .stl, .usd, .usda, .usdc or .usdz file")
         args.extend(["--scene",str(path)])
     command = sys.executable
     if client=="codex":

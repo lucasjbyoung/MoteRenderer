@@ -533,7 +533,7 @@ final class Workspace: ObservableObject {
         }
         if ext != "mote" && converted == nil {
             guard Self.hasUSD && ["usd","usda","usdc","usdz"].contains(ext) else {
-                error = "Choose a Mote, 3DS, OBJ, glTF, GLB, BLEND, FBX, ABC, PLY, STL or USD scene."
+                error = "Choose a Mote, 3DS, OBJ, glTF, GLB, BLEND, FBX, VDB, ABC, PLY, STL or USD scene."
                 return
             }
             guard (try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize).map({ $0 <= 128*1024*1024 }) == true else {
