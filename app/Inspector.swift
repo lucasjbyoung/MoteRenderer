@@ -289,13 +289,13 @@ struct Inspector: View {
     }
 
     func camera(_ key:String,_ v:Any) { model.edit { s in var c = s.camera; c[key] = v; s.scene["camera"] = c } }
-    func axis(_ name:String,_ xyz:[Double],range:ClosedRange<Double> = -1e6...1e6,change:@escaping ([Double])->Void) -> some View {
+    func axis(_ name:String,_ xyz:[Double],digits:Int = 3,range:ClosedRange<Double> = -1e6...1e6,change:@escaping ([Double])->Void) -> some View {
         VStack(alignment:.leading,spacing:6) {
             Text(name).foregroundStyle(Theme.subtle)
             let labels = name.contains("R, G, B") ? ["Red","Green","Blue"] : ["X","Y","Z"]
             HStack(spacing:5) {
                 ForEach(0..<3,id:\.self) { i in
-                    ValueField(title:"\(name) \(labels[i])",value:xyz[i],digits:3,range:range) {
+                    ValueField(title:"\(name) \(labels[i])",value:xyz[i],digits:digits,range:range) {
                         var next = xyz; next[i] = $0; change(next)
                     }
                 }
@@ -460,6 +460,41 @@ struct Inspector: View {
             }.frame(width:88)
         }
     }
+    private func windPanel(_ flow:Record) -> some View {
+        InspectorGroup(title:"Fog velocity",icon:"wind",topic:"fog-velocity") {
+            axis("Local velocity  ·  X, Y, Z  (m/s)",flow["vector"] as? [Double] ?? [0,0,0],digits:4) { xyz in
+                var next = flow
+                next["vector"] = xyz
+                model.setFogVelocity(next)
+            }
+            SettingRow(title:"Velocity scale") {
+                ValueField(title:"Velocity scale",value:(flow["scale"] as? NSNumber)?.doubleValue ?? 1,
+                           digits:3,range:-100...100) { value in
+                    var next = flow
+                    next["scale"] = value
+                    model.setFogVelocity(next)
+                }.frame(width:88)
+            }.help("Negative values reverse the velocity. Zero keeps the original grid.")
+            if let grid = model.mediumStats?["density"] as? Record, let motion = grid["motion"] as? Record,
+               let stats = motion["velocity"] as? Record, let delta = stats["lower_shift"] as? [Double],
+               let total = stats["source_sum"] as? Double, let lost = stats["escaped_sum"] as? Double {
+                SettingRow(title:"Shift · cells") {
+                    Text(delta.map { String(format:"%.2f",$0) }.joined(separator:"  ")).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                }.help("Uniform shift from the earlier key at this frame. Per-cell motion is extra.")
+                SettingRow(title:"Left the box") {
+                    Text(total > 0 ? String(format:"%.2f%%",100*lost/total) : "—").monospacedDigit()
+                }.help("Fraction of the weighted source density that travelled beyond the box")
+            }
+            HStack {
+                Text((flow["vectors"] as? [Any]).map { "\($0.count.formatted()) cell vectors" } ?? "Uniform velocity")
+                    .font(Theme.label).foregroundStyle(Theme.muted)
+                Spacer()
+                Button("Remove") { model.setFogVelocity(nil) }.controlSize(.small)
+                    .accessibilityLabel("Remove velocity").help("Remove all velocity data and keep density keys")
+            }
+        }.disabled(model.checkingFog)
+    }
     @ViewBuilder var fogPanel: some View {
         InspectorGroup(title:"Fog",icon:"cloud.fog",topic:"local-fog") {
             SettingRow(title:"Region") {
@@ -478,6 +513,7 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
+            if let flow = model.fogVelocity { windPanel(flow) }
             if model.densityTrack != nil { FogAnimation(model:model) }
             InspectorGroup(title:"Orientation",icon:"rotate.3d",topic:"fog-rotation") {
                 axis("Degrees  ·  X, Y, Z",model.fogRotation,range:-360...360,change:model.setFogRotation)
@@ -499,8 +535,10 @@ struct Inspector: View {
                     HStack {
                         Button(model.fogDensity == nil ? "Animate Wisps" : "Animate density") { model.animateFog() }
                             .help("Add density keys at the start and end. Uniform fog switches to Wisps.")
+                        Button("Drift") { model.animateFog(drift:true) }
+                            .help("Move one density key at a constant velocity. Uniform fog switches to Wisps.")
                         Spacer()
-                        GuideButton(topic:"density-motion")
+                        GuideButton(topic:"fog-velocity")
                     }
                 }
                 if let field = model.fogDensity {

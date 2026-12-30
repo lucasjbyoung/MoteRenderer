@@ -1455,6 +1455,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             exercise(work,command)
             if "--fbx" in sys.argv:
                 sys.exit(0)
+        if "--fog-velocity" in sys.argv or len(sys.argv) == 1:
+            import fog_velocity
+            fog_velocity.test(work,command)
+            if "--fog-velocity" in sys.argv:
+                sys.exit(0)
         if "--fog-motion" in sys.argv or len(sys.argv) == 1:
             import fog_motion
             fog_motion.test(work,command)

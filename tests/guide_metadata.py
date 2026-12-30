@@ -32,6 +32,6 @@ topics = {chapter["id"] for chapter in chapters()["chapters"]}
 app = Path(__file__).resolve().parents[1]/"app"
 links = {link for file in app.glob("*.swift")
          for link in re.findall(r'\btopic:\s*"([a-z-]+)"',file.read_text())}
-assert {"organise","support","inspector","hair","density","density-motion","render-region"} <= links
+assert {"organise","support","inspector","hair","density","density-motion","fog-velocity","render-region"} <= links
 assert links <= topics, links-topics
 print("Mac help links PASS",len(links))

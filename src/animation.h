@@ -262,7 +262,13 @@ struct DensityTrack {
     };
     std::vector<Key> keys;
     bool hold=false;
-    void compile(NSDictionary *curve,NSDictionary *medium);
+    bool moving=false;
+    double velocityScale=1;
+    int rateNum=24,rateDen=1;
+    simd_double3 wind={},boxSize={};
+    std::vector<simd_double3> velocities;
+    void compile(NSDictionary *curve,NSDictionary *medium,NSArray *fps);
+    void transport(Snapshot &s,const Key &a,const Key &b,double mix,double frame) const;
     void apply(Snapshot &s,double time) const {
         if (keys.empty()) return;
         auto it=std::upper_bound(keys.begin(),keys.end(),time,
@@ -272,6 +278,7 @@ struct DensityTrack {
         double w=hold || a.time==b.time ? 0. : (time-a.time)/(b.time-a.time);
         check(s.density.size()==a.cells.size(),"Changed density grid");
         s.densityTime={time,a.time,b.time,w,keys.size(),hold};
+        if (moving) return transport(s,a,b,w,time);
         for (size_t i=0;i<a.cells.size();++i) {
             double x=a.cells[i],y=b.cells[i];
             s.density[i]=float(x+(y-x)*w)*s.densityScale;
@@ -315,7 +322,7 @@ struct Clip {
         NSMutableDictionary *scene=[doc mutableCopy];
         [scene removeObjectForKey:@"animation"];
         base=scene;
-        if (a[@"density"]) density.compile(a[@"density"],scene[@"medium"]);
+        if (a[@"density"]) density.compile(a[@"density"],scene[@"medium"],rate);
         NSArray *instances=scene[@"instances"];
         check([instances isKindOfClass:NSArray.class],"Missing animation instances");
         points=readPoints(a[@"points"],scene,start,rate);

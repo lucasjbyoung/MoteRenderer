@@ -223,6 +223,12 @@ struct Snapshot {
         size_t keys=0;
         bool hold=false;
     } densityTime;
+    struct DensityFlow {
+        bool enabled=false;
+        simd_double3 velocity={},lowerShift={},upperShift={};
+        double scale=1,lowerSeconds=0,upperSeconds=0,sourceSum=0,escapedSum=0;
+        size_t vectors=0;
+    } densityFlow;
     bool uniformLights=false;
     bool stableHits=false;
     bool refinedGlass=false;

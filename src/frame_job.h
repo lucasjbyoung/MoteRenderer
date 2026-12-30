@@ -61,6 +61,16 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
                 report[@"motion"]=@{@"frame":@(t.frame),@"lower":@(t.lower),@"upper":@(t.upper),
                     @"mix":@(t.mix),@"interpolation":t.hold?@"hold":@"linear",
                     @"keys":@(t.keys),@"key_bytes":@(t.keys*s.density.size()*sizeof(float))};
+                auto &flow=s.densityFlow;
+                if (flow.enabled) {
+                    NSMutableDictionary *motion=[report[@"motion"] mutableCopy];
+                    motion[@"velocity"]=@{@"vector":shot::triple(flow.velocity),@"scale":@(flow.scale),
+                        @"vector_count":@(flow.vectors),@"vector_bytes":@(flow.vectors*sizeof(simd_double3)),
+                        @"lower_seconds":@(flow.lowerSeconds),@"upper_seconds":@(flow.upperSeconds),
+                        @"lower_shift":shot::triple(flow.lowerShift),@"upper_shift":shot::triple(flow.upperShift),
+                        @"source_sum":@(flow.sourceSum),@"escaped_sum":@(flow.escapedSum)};
+                    report[@"motion"]=motion;
+                }
                 stats[@"density"]=report;
             }
             stats[@"absorption"]=rgb(fog.absorption);

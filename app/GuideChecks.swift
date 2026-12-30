@@ -302,6 +302,13 @@ extension AppChecks {
                     motion?["mix"] as? Double == 0.5 && motion?["key_bytes"] as? Int == 2097152,
                     "Animated forest mist")
         try await mark("ForestMotion")
+        model.enableFogVelocity()
+        model.render()
+        let moving = try await finished("Matched velocity")
+        try require(moving.geometry == lift.geometry && moving.rgba != lift.rgba &&
+                    model.fogVelocity?["vector"] as? [Double] == [0,0.9375,0],"Velocity from key offsets")
+        model.undo()
+        try require(model.fogVelocity == nil && model.shot.time == 25,"Velocity undo")
         model.changeDensityKeys(model.densityKeys,interpolation:"hold")
         model.render()
         let held = try await finished("Held forest")
@@ -321,6 +328,30 @@ extension AppChecks {
         for _ in 0..<5 { model.undo() }
         try require(model.shot.animation == nil && model.fogProfile == "Wisps","Fog history")
         print("Density animation, fractional key, hold, clear and undo PASS")
+        model.animateFog(drift:true)
+        try await wait("forest drift") { !model.checkingFog }
+        try require(model.densityKeys.count == 1,"Drift needs one reference key")
+        lastSample = 0
+        model.seek(25)
+        let drift = try await finished("Forest drift")
+        try await wait("drift drawable") { lastSample == drift.samples && lastPass == 0 }
+        let keyStats = (model.mediumStats?["density"] as? Record)?["motion"] as? Record
+        let flow = keyStats?["velocity"] as? Record
+        try require(drift.rgba == moving.rgba && drift.geometry == forest.geometry &&
+                    flow?["lower_shift"] as? [Double] == [0,4,0] &&
+                    flow?["escaped_sum"] as? Double == 0,"Translated single key")
+        try await mark("ForestWind")
+        model.setFogVelocity(["vector":[0.0,0.9375,0],"scale":-1.0])
+        try await wait("reverse drift") { !model.checkingFog }
+        model.setFogVelocity(nil)
+        try await wait("remove drift") { !model.checkingFog }
+        try require(model.fogVelocity == nil && model.densityKeys.count == 1,"Dropped reference key")
+        model.undo()
+        try require(model.fogVelocity?["scale"] as? Double == -1,"Reverse velocity undo")
+        model.undo()
+        model.undo()
+        try require(model.shot.animation == nil,"Undo drift")
+        print("Velocity alignment, drift, reverse, removal and undo PASS")
         model.undo()
         model.undo()
         model.setFogMode("Off")

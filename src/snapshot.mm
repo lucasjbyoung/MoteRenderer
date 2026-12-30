@@ -240,8 +240,8 @@ void readTextures(Snapshot &s,id textures,MeshReader &reader) {
     }
 }
 }
-void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium) {
-    fields(curve,@[@"keys"],@[@"interpolation"]);
+void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArray *fps) {
+    fields(curve,@[@"keys"],@[@"interpolation",@"velocity"]);
     id mode=curve[@"interpolation"] ?: @"linear";
     hold=[mode isEqual:@"hold"];
     check(hold || [mode isEqual:@"linear"],"Density interpolation must be linear or hold");
@@ -259,6 +259,21 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium) {
     readDensity(field,unscaled);
     size_t n=field.density.size();
     check(n*rows.count<=4194304,"Density keys exceed 4194304 cells (16 MiB)");
+    if (NSDictionary *flow=curve[@"velocity"]) {
+        fields(flow,@[],@[@"vector",@"scale",@"vectors"]);
+        moving=true;
+        rateNum=[fps[0] intValue];
+        rateDen=[fps[1] intValue];
+        boxSize=xyz(medium[@"size"],0,1e20);
+        check(simd_reduce_min(boxSize)>0,"Velocity needs a positive fog size");
+        wind=xyz(flow[@"vector"] ?: @[@0,@0,@0],-1e6,1e6);
+        velocityScale=real(flow[@"scale"] ?: @1,-100,100);
+        if (NSArray *vectors=flow[@"vectors"]) {
+            items(vectors,n);
+            velocities.reserve(n);
+            for (id v in vectors) velocities.push_back(xyz(v,-1e6,1e6));
+        }
+    }
     keys.reserve(rows.count);
     for (NSDictionary *row in rows) {
         fields(row,@[@"time"],@[@"offset",@"weight",@"values"]);
@@ -281,6 +296,70 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium) {
             if (a<m.nx && b<m.ny && c<m.nz) key.cells[a+m.nx*(b+m.ny*c)]=rho*weight;
         }
         keys.push_back(std::move(key));
+    }
+}
+
+// Remap each constant-density cell by its translated overlap with up to
+// eight destination cells. A fixed source order makes collisions repeatable.
+// Always start from keys, including on seeks and subframe shutter samples.
+void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double mix,double frame) const {
+    const auto &m=s.settings.medium;
+    const int nx=int(m.nx),ny=int(m.ny),nz=int(m.nz);
+    auto &flow=s.densityFlow;
+    flow={};
+    flow.enabled=true;
+    flow.scale=velocityScale;
+    flow.velocity=wind;
+    flow.vectors=velocities.size();
+    const simd_double3 dimensions={double(nx),double(ny),double(nz)};
+    auto seconds=[&](const Key &k) { return (frame-k.time)*rateDen/rateNum; };
+    flow.lowerSeconds=seconds(a);
+    flow.upperSeconds=seconds(b);
+    auto shift=[&](simd_double3 v,double dt) { return v*(dt*velocityScale)*dimensions/boxSize; };
+    flow.lowerShift=shift(wind,flow.lowerSeconds);
+    flow.upperShift=shift(wind,flow.upperSeconds);
+    if (velocityScale==0 || (velocities.empty() && simd_reduce_max(simd_abs(wind))==0) ||
+        (flow.lowerSeconds==0 && mix==0)) {
+        for (size_t i=0;i<a.cells.size();++i) {
+            double x=a.cells[i],y=b.cells[i],rho=x+(y-x)*mix;
+            flow.sourceSum+=rho;
+            s.density[i]=float(rho)*s.densityScale;
+        }
+        return;
+    }
+    std::vector<double> accumulated(s.density.size(),0.);
+    auto deposit=[&](const Key &key,double dt,double weight,simd_double3 uniform) {
+        if (weight==0) return;
+        size_t i=0;
+        for (int z=0;z<nz;++z) for (int y=0;y<ny;++y) for (int x=0;x<nx;++x,++i) {
+            double mass=key.cells[i]*weight;
+            if (mass==0) continue;
+            flow.sourceSum+=mass;
+            auto delta=velocities.empty()?uniform:shift(wind+velocities[i],dt);
+            auto p=simd_make_double3(x,y,z)+delta;
+            // Reject off-grid positions before converting to integer indices.
+            if (simd_reduce_min(p)<=-1 || simd_reduce_max(p-dimensions)>=0) {
+                flow.escapedSum+=mass;
+                continue;
+            }
+            int ix=int(std::floor(p.x)),iy=int(std::floor(p.y)),iz=int(std::floor(p.z));
+            double fx=p.x-ix,fy=p.y-iy,fz=p.z-iz;
+            for (int dz=0;dz<=int(fz>0);++dz)
+            for (int dy=0;dy<=int(fy>0);++dy)
+            for (int dx=0;dx<=int(fx>0);++dx) {
+                double part=mass*(dx?fx:1-fx)*(dy?fy:1-fy)*(dz?fz:1-fz);
+                int u=ix+dx,v=iy+dy,w=iz+dz;
+                if (u<0 || u>=nx || v<0 || v>=ny || w<0 || w>=nz) flow.escapedSum+=part;
+                else accumulated[u+nx*(v+ny*w)]+=part;
+            }
+        }
+    };
+    deposit(a,flow.lowerSeconds,1-mix,flow.lowerShift);
+    deposit(b,flow.upperSeconds,mix,flow.upperShift);
+    for (size_t i=0;i<accumulated.size();++i) {
+        float rho=float(accumulated[i]);
+        check(rho<=16,"Velocity concentrates density above 16. Reduce key weights or velocity.");
+        s.density[i]=rho*s.densityScale;
     }
 }
 

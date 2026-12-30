@@ -358,7 +358,18 @@ inline NSDictionary *controls() {
             @"weight":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"default":@1,
                         @"description":@"Fraction of density retained before interpolation. The profile scale applies afterwards."},
             @"values":density[@"properties"][@"values"]});
+        NSDictionary *speed=@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
+            @"items":@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000}};
+        NSMutableDictionary *wind=[speed mutableCopy];
+        wind[@"default"]=@[@0,@0,@0];
+        wind[@"description"]=@"Uniform XYZ velocity in metres per second along local box axes.";
         NSDictionary *fogKeys=record(@"keys",@{
+            @"velocity":record(@"",@{
+                @"vector":wind,
+                @"scale":@{@"type":@"number",@"default":@1,@"minimum":@(-100),@"maximum":@100,
+                    @"description":@"Signed multiplier on vector plus vectors. Zero restores fixed cells."},
+                @"vectors":@{@"type":@"array",@"items":speed,@"minItems":@1,@"maxItems":@262144,
+                    @"description":@"Optional extra XYZ metres per second per source cell, X fastest. Move each key to shutter time before mixing. Empty inflow, discard exits. Unscaled density after transport must not exceed 16."}}),
             @"interpolation":option(@[@"linear",@"hold"],@"Blend matching cell densities at each shutter time or hold the preceding key."),
             @"keys":@{@"type":@"array",@"minItems":@1,@"maxItems":@256,@"items":sample,
                       @"description":@"Requires medium.density. Each key uses the base field or replaces its values for a custom profile. Fixed resolution, at most 4194304 cells across keys."}});
@@ -431,7 +442,7 @@ inline NSDictionary *controls() {
             @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
-            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Supported glass displaces the fog.",
+            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",

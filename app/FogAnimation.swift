@@ -6,7 +6,44 @@ extension Workspace {
     var densityTrack:Record? { shot.animation?["density"] as? Record }
     var densityKeys:[Record] { densityTrack?["keys"] as? [Record] ?? [] }
 
-    func animateFog() {
+    var fogVelocity:Record? { densityTrack?["velocity"] as? Record }
+
+    // A new drift travels one eighth of the local height over the shot.
+    // On a keyed track, match the first offset change when possible.
+    private func initialFlow(_ clip:Record,field:Record,keys:[Record]) -> Record {
+        let size = fog?["size"] as? [Double] ?? [1,1,1]
+        let rate = clip["fps"] as? [Int] ?? [24,1]
+        let fps = Double(rate[0])/Double(rate[1])
+        let duration = Double((clip["end"] as? Int ?? 49) - (clip["start"] as? Int ?? 1))/fps
+        var v = [0.0,min(1e6,size[1]/8/(duration > 0 ? duration : 2)),0]
+        if keys.count > 1 {
+            let first = keys[0]["offset"] as? [Int] ?? [0,0,0]
+            let last = keys[1]["offset"] as? [Int] ?? [0,0,0]
+            let resolution = field["resolution"] as? [Int] ?? (fogProfile == "Billows" ? [64,48,24] :
+                              fogProfile == "Bank" ? [1,64,1] : [64,64,64])
+            let dt = (keyTime(keys[1])-keyTime(keys[0]))/fps
+            if first != last && dt > 0 {
+                for i in 0..<3 {
+                    let speed = Double(last[i]-first[i])*size[i]/Double(resolution[i])/dt
+                    v[i] = min(1e6,max(-1e6,speed))
+                }
+            }
+        }
+        return ["vector":v]
+    }
+    func enableFogVelocity() {
+        guard fogVelocity == nil, let clip = shot.animation, let field = fogDensity else { return }
+        setFogVelocity(initialFlow(clip,field:field,keys:densityKeys))
+    }
+    func setFogVelocity(_ flow:Record?) {
+        guard var clip = shot.animation, var track = densityTrack else { return }
+        track["velocity"] = flow
+        clip["density"] = track
+        var scene = shot.scene
+        scene["animation"] = clip
+        validateFogScene(scene)
+    }
+    func animateFog(drift:Bool = false) {
         guard fogMode == "Local", var box = fog, densityTrack == nil else { return }
         var scene = shot.scene
         var clip = shot.animation ?? ["start":1,"end":49,"tracks":[Record]()]
@@ -14,12 +51,14 @@ extension Workspace {
         let field = fogDensity ?? ["profile":"wisps","scale":1.5]
         box["density"] = field
         var keys:[Record] = [["time":start]]
-        if start != end {
+        if !drift && start != end {
             let height = (field["resolution"] as? [Int])?[1] ?? 64
             keys.append(height == 1 ? ["time":end,"weight":0.5] :
                         ["time":end,"offset":[0,min(8,max(1,height/8)),0]])
         }
-        clip["density"] = ["keys":keys]
+        var track:Record = ["keys":keys]
+        if drift { track["velocity"] = initialFlow(clip,field:field,keys:keys) }
+        clip["density"] = track
         scene["medium"] = box
         scene["animation"] = clip
         validateFogScene(scene)
@@ -136,6 +175,14 @@ struct FogAnimation: View {
                 SettingRow(title:"At playhead") {
                     Text(a == b || w == 0 ? "Key \(a.formatted())" :
                          "\(a.formatted()) → \(b.formatted()) · \(w.formatted(.percent))").monospacedDigit()
+                }
+            }
+            if model.fogVelocity == nil {
+                HStack {
+                    Button("Add velocity") { model.enableFogVelocity() }
+                        .help("Match the first two key offsets, or start a gentle rise along local Y")
+                    Spacer()
+                    GuideButton(topic:"fog-velocity")
                 }
             }
             if keys.indices.contains(index) { controls(keys[index]) }

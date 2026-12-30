@@ -79,9 +79,9 @@ The favourite, thumbnail and status choice live under `~/Library/Application Sup
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 47** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 48** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 47 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 47** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 48 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 48** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -362,7 +362,7 @@ python3 tools/mcp_config.py json --scene build/mesh-examples/Spiral.stl
 
 ### Native Alembic
 
-With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 47 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
+With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 48 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
 
 ```sh
 build/mote-render import-abc Sail.abc --report
@@ -371,7 +371,7 @@ build/mote-render render build/sail.mote --backend metal --spp 32 --output build
 python3 tools/mote_mcp.py --scene Sail.abc
 ```
 
-In Preview 47, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
+In Preview 48, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
 
 `build/mote-render import-abc Sail.abc --mode animation --seconds 0.5 --fps 24 > build/gust.mote`
 
@@ -661,7 +661,7 @@ Rotation is static. The [density inside the box](#density-animation) can change.
 
 ### Density animation
 
-[Preview 47 walkthrough](https://moterenderer.com/guide/#density-motion). Select a local box in **Fog**. **Animate Wisps** changes Uniform to Wisps at scale 1.5. **Animate density** uses the current grid. A still scene gets frames 1–49 at 24 fps. An existing shot keeps its tracks, range, playhead, rate and shutter. The first and last keys use the source field, with a small positive Y offset at the end. A single-layer grid fades to half instead. A one-frame shot starts with one key.
+[Preview 48 walkthrough](https://moterenderer.com/guide/#density-motion). Select a local box in **Fog**. **Animate Wisps** changes Uniform to Wisps at scale 1.5. **Animate density** uses the current grid. A still scene gets frames 1–49 at 24 fps. An existing shot keeps its tracks, range, playhead, rate and shutter. The first and last keys use the source field, with a small positive Y offset at the end. A single-layer grid fades to half instead. A one-frame shot starts with one key.
 
 Set **Playhead** to a frame within the shot, including fractions. **Edit key** selects a key and seeks if it is in range. **Key time** moves that key independently. **Add key** copies the previous sample at a vacant playhead, or the first sample before the track begins. **Delete key** removes one. **Clear** removes the track, retains the timeline and unlocks Profile and Region. Use Undo to reverse a change. The grid scale, storage and orientation stay editable. Save a separate .mote file for Preview 47 or newer.
 
@@ -686,7 +686,33 @@ On an existing shot add just `/animation/density`. Discover the record with `mot
 | keys[].offset | Three integer cell offsets in local X, Y, Z, each −64 to 64. Default [0,0,0]. Crop at the box and fill vacated cells with zero. |
 | keys[].values | Optional replacement for a custom grid only. Same resolution, X fastest, each value 0–16. Omission reads the base profile afresh. |
 
-For a saved scene use `build/mote-render validate shot.mote --time 25`, `render` with the same time or `sequence` for a range. `evaluate shot.mote --time 25` emits a static custom grid. These are fades between aligned samples in one fixed box. No velocity reconstruction, host volume import or volume motion vectors. See [transport](DESIGN.md#density-animation) and [results](RESULTS.md#density-animation).
+For a saved scene use `build/mote-render validate shot.mote --time 25`, `render` with the same time or `sequence` for a range. `evaluate shot.mote --time 25` emits a static custom grid. By default the keys fade at fixed positions. Add [velocity](#fog-velocity) to move the samples before the fade. There is no host volume import or volume motion pass. See [transport](DESIGN.md#density-animation) and [results](RESULTS.md#density-animation).
+
+### Fog velocity
+
+[Preview 48 walkthrough](https://moterenderer.com/guide/#fog-velocity). Select **Sunbreak → Fog → Density → Drift** for one key at the start of the shot. This keeps the current profile or changes Uniform to Wisps at scale 1.5. The default speed lifts the mist by one eighth of the box height over the shot. In **Fog velocity**, set local X, Y and Z in metres per second. Rotate the box to rotate the flow. Set **Velocity scale** to −1 to reverse the motion or 0 to return to the original key interpolation. **Remove** keeps the keys. **Add velocity** on an existing track matches the offset difference of its first two keys if they differ. Save a separate scene for Preview 48 or later.
+
+Register the original `fixtures/solstice.mote` as `solstice` and send this to `mote_edit`.
+
+```json
+{"scene":"solstice","changes":[
+  {"op":"add","path":"/medium/density","value":{"profile":"wisps","scale":1.5}},
+  {"op":"add","path":"/animation","value":{"start":1,"end":49,"frame":25,"tracks":[],
+    "density":{"keys":[{"time":1}],"velocity":{"vector":[0,0.18125,0]}}}}
+]}
+```
+
+For an existing density track add just `/animation/density/velocity`. Discover the fields with `mote_describe` section `snapshot` or `build/mote-render schema`. Inspect defaults with `mote_inspect` view `resolved`. Use these optional fields together or separately.
+
+| Field | Meaning |
+| --- | --- |
+| vector | Local XYZ, default [0,0,0]. Components from −1,000,000 to 1,000,000 m/s. |
+| vectors | One additional XYZ per cell, including empty cells, X fastest. Same component bounds. Addresses the grid after key offsets. The field applies to every key. Author in the snapshot or edit individual vectors via MCP. The app shows the count and preserves the field during uniform edits. |
+| scale | Multiplier on the sum of uniform and per-cell velocities, −100 to 100, default 1. Independent of density scale. |
+
+Validate or render the returned revision at `time` 25 or use `build/mote-render validate shot.mote --time 25`. Read `medium_stats.density.motion.velocity` in validation, job status or the CLI result. Expect `lower_seconds` 1 and `lower_shift` [0,4,0] at the default 24 fps. Lower and upper times are signed seconds from the contributing keys. Shifts show the uniform component in cells. The record includes vector, scale, vector_count and vector_bytes. **Left the box** measures escaped_sum as a fraction of source_sum, before density scale. These sums exclude cells already cropped by a key offset.
+
+Linear moves both fields independently before mixing. Hold moves only the preceding key. Outside the key interval the nearest key keeps travelling. A still shutter uses the playhead, a moving shutter evaluates every pose separately. Cells leave through the boundary with no inflow. Convergent flow above 16 in a destination cell before density scale fails at that pose. Check the whole range. `evaluate` bakes a static field and `sequence --resume` rejects changed velocities. See [method](DESIGN.md#fog-velocity) and [measurements](RESULTS.md#fog-velocity).
 
 ### Fog density
 
@@ -1171,7 +1197,7 @@ With either helper available, call `mote_describe` with `{"section":"export_scen
 
 **One package.** For [USDZ](USD.md#usdz-export) pass `{"scene":"studio","format":"usdz"}` to `mote_export_scene`. The plan lists only `Scene.usdz` in `files`. The `maps` count describes the embedded PNGs. Review losses before requesting `dry_run: false`. Fetch file 0 until `next` is null. Keep the bytes in order, including the final page. A revision remains frozen even if you later edit the source. With no USD helper the server omits all three USD formats.
 
-**Full shot.** In Preview 47 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
+**Full shot.** In Preview 48 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
 
 With a USD helper, `mote_describe` and tool discovery expose the boolean `animated` (default false). Start the server with `--scene fixtures/motion.mote`. Try `{"scene":"motion","format":"usdc","animated":true}` and check `animation.start`, `end`, `step`, the `fps` numerator and denominator, `tracks`, `keys` and `vectors`. A full shot has `time: null`. The `time` override and `animated: true` are exclusive. A single-frame USD report has `animation: null`. Keep the same revision and use the retrieval steps above. [Supported tracks and limits](USD.md#animated-scene-export) apply at preflight and delivery.
 

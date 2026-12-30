@@ -129,7 +129,9 @@ def window(work):
     else:
         with subprocess.Popen(args, env=env, cwd=work,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
-            timer = threading.Timer(210 if capture == "1" else 150, proc.kill)
+            # The illustrated gallery includes two extra 256 spp forest frames for velocity.
+            guide = env.get("MOTE_GUIDE_GALLERY") == "1" and "--gallery" in sys.argv
+            timer = threading.Timer(240 if guide else 210 if capture == "1" else 150, proc.kill)
             timer.start()
             try:
                 for line in proc.stdout:
@@ -178,6 +180,7 @@ def window(work):
         if env.get("MOTE_GUIDE_GALLERY") == "1":
             assert "Gallery guide controls PASS" in text
             assert "Density animation, fractional key, hold, clear and undo PASS" in text
+            assert "Velocity alignment, drift, reverse, removal and undo PASS" in text
         cases = []
         for name in ("Sunbreak","Alpenglow","Drift"):
             path = bundle/"Contents/Resources/Examples"/(name+".mote")

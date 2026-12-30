@@ -16,7 +16,7 @@ LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 # Original large Metal renders and real application windows have distinct sources.
 RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
-SHOTS = {'ForestMotion','ForestRotation','ForestWisps','Compact','Organise','Support','Jobs','Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
+SHOTS = {'ForestWind','ForestMotion','ForestRotation','ForestWisps','Compact','Organise','Support','Jobs','Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
          'Drift','RangeQueue','ContactSheet','ImageSequence','Movie','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
@@ -64,7 +64,7 @@ def chapters():
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
     # Keep pipeline handoff, import and host setup together on Connections.
-    split = next(i for i, item in enumerate(entries) if item['id']=='automation')
+    split = next(i for i, item in enumerate(entries) if item['id']=='usd-export')
     assert 0 < split <= 34 and 0 < len(entries)-split <= 34
     assert all(i >= split for i,item in enumerate(entries)
                if item['group'] in {'Automation','AI clients','AI agents','3D software'})

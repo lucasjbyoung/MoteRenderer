@@ -108,6 +108,11 @@ def exercise(work,command):
     for backend in ("metal","cpu"):
         check("moving-fog",window,backend,80,50,box,2,"motion",8,"--time","25.5",
               "--shutter",'{"open":-1,"close":1,"slices":4,"pattern":"midpoint"}')
+    tinted["animation"]["density"]["velocity"] = dict(vector=[-.1,.18125,.05],scale=-1)
+    window.write_text(json.dumps(tinted))
+    for backend in ("metal","cpu"):
+        check("wind",window,backend,80,50,box,2,"motion",8,"--time","24.5",
+              "--shutter",'{"open":-1,"close":1,"slices":4,"pattern":"stratified"}')
     for args in [["--region","1","2","3"],["--region-scale","2"],["--region","0","0","0","1"],
                  ["--region","0","0","1","1","--region-scale","3"],["--region","-1","0","1","1"],
                  ["--region","1","0","4294967295","1"],["--region","159","119","1","2"],

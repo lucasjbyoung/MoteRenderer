@@ -21,6 +21,9 @@ def resolve(doc, schema):
     if track:
         props = fields["animation"]["properties"]["density"]["properties"]
         track.setdefault("interpolation",props["interpolation"]["default"])
+        if "velocity" in track:
+            for key in ("vector","scale"):
+                track["velocity"].setdefault(key,props["velocity"]["properties"][key]["default"])
         key_fields = props["keys"]["items"]["properties"]
         for sample in track["keys"]:
             for key in ("offset","weight"):
