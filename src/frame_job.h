@@ -75,7 +75,21 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
             }
             stats[@"absorption"]=rgb(fog.absorption);
             stats[@"scattering"]=rgb(fog.scattering);
-            stats[@"emission"]=rgb(fog.emission);
+            auto &heat=s.temperature;
+            bool thermal=heat.kelvin || !heat.values.empty();
+            stats[@"emission"]=rgb(thermal?heat.manual:fog.emission);
+            if (thermal) {
+                float lo=12000,hi=0;
+                auto observe=[&](float k) { if (k>0) { lo=std::min(lo,k); hi=std::max(hi,k); } };
+                if (!fog.nx) observe(heat.kelvin);
+                else for (size_t i=0;i<s.density.size();++i)
+                    if (s.density[i]>0) observe(heat.at(i,s.density[i]));
+                uint slots=layout.sparse?layout.active*64:layout.cells;
+                stats[@"temperature"]=@{@"mode":heat.base?@"density":heat.values.empty()?@"uniform":@"grid",
+                    @"strength":@(heat.strength),@"min_kelvin":@(hi?lo:0.f),@"max_kelvin":@(hi),
+                    @"source_rgb":rgb(heat.source(hi)),@"reference_kelvin":@3000,
+                    @"extra_bytes":@(fog.hotCells?slots*3*sizeof(float):0)};
+            }
             stats[@"total_extinction"]=rgb(fogExtinction(fog));
             stats[@"total_scattering"]=rgb(fogScattering(fog));
             stats[@"rotation"]=rgb(s.fogRotation);

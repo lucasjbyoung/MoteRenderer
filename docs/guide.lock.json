@@ -1,10 +1,10 @@
 {
-  "docs/USER_GUIDE.md": "2c317cce4013a1f7e7284a69b062b3e594513084bf4b994dcf9a2bbab413671f",
-  "tools/guide.py": "034b699dd79fd0bc880dac81c8ff6cee1933c84d37a7ce79037dbf5ae41acaab",
-  "output/pdf/Mote-User-Guide.pdf": "df3c1dfdf9bfb35a1e65ad11e9c54fdfd91880c7c30099cf3bc3fe89b3e05887",
+  "docs/USER_GUIDE.md": "4524e9143fff2c16eda92db9fab8e335f6fe42f82cfd2b51b45748a4f3e62baa",
+  "tools/guide.py": "2913130f461332c1068b64d121e6b96eb0967647e761965cbffff4c317dbac28",
+  "output/pdf/Mote-User-Guide.pdf": "1ec2a191c4812666bcf350613448811e2e970d7976abbeab5165f78e6f72e381",
   "fixtures/Drift-Review.json": "bb76f1c40c671393c5e5320ca656751b6846abd839943908fdd647dbefed453a",
   "tools/mcp_config.py": "a468fe76476340f3af779ed2849a123e4e89e352fda48ddf4290bd86413b548c",
-  "tools/mote_mcp.py": "5ee440b86a3518900462d16a0f9135fd2708e8ed36a9febc4104cfd2457bf4b8",
+  "tools/mote_mcp.py": "14c35a048bdc4fd775d6fea92f91413ec8f1dc706919ac0138876b9dd6a45667",
   "mcp/Mote-Examples.mcpb": "c9cf8bd6a82f23cafab6b53e83c662e7e1b53c92d223dd64ea52851cb184d7c1",
   "mcp/Mote-Scene.mcpb": "b0d321b62b9f7af8a2b06cd28e1dc405727e0c601215b9fb77893661d9992716"
 }

@@ -108,8 +108,16 @@ struct Medium {
     // world-space slab arithmetic, including for explicit identity rotations.
     float4 pivot={}; // xyz world centre, w nonzero for an active inverse.
     float3 axisX={},axisY={},axisZ={}; // Local axes expressed in world space.
+    uint hotCells=0; // Each stored cell carries density followed by thermal RGB.
 };
-static_assert(sizeof(Medium)==176);
+static_assert(sizeof(Medium)==192);
+inline bool thermalFog(LOCAL const Medium &m) {
+#ifdef __METAL_VERSION__
+    return thermalGrid;
+#else
+    return m.hotCells!=0;
+#endif
+}
 inline bool rotatedFog(LOCAL const Medium &m) {
 #ifdef __METAL_VERSION__
     return rotatedDensity;
@@ -147,7 +155,7 @@ inline bool colouredFog(LOCAL const Medium &fog) {
 #ifdef __METAL_VERSION__
     return rgbFog;
 #else
-    return simd_reduce_max(fog.absorption)>0 || simd_reduce_max(fog.scattering)>0 || simd_reduce_max(fog.emission)>0;
+    return thermalFog(fog) || simd_reduce_max(fog.absorption)>0 || simd_reduce_max(fog.scattering)>0 || simd_reduce_max(fog.emission)>0;
 #endif
 }
 inline float3 fogExtinction(LOCAL const Medium &fog) {
@@ -200,7 +208,7 @@ inline uint filmIndex(LOCAL const Settings &s,uint i) {
     if (!s.windowWidth) return i;
     return (s.originY+i/s.windowWidth)*s.width+s.originX+i%s.windowWidth;
 }
-static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==320 && sizeof(AreaLight)==80);
+static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==336 && sizeof(AreaLight)==80);
 
 // Uniform pupil, constant exposure. Focus is measured along the optical axis.
 struct CameraRay { float3 o,d; };

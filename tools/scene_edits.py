@@ -13,6 +13,14 @@ def resolve(doc, schema):
         for key, prop in fields["medium"]["properties"].items():
             if "default" in prop:
                 doc["medium"].setdefault(key,prop["default"].copy())
+        if "temperature" in doc["medium"]:
+            heat = doc["medium"]["temperature"]
+            props = fields["medium"]["properties"]["temperature"]["properties"]
+            heat.setdefault("strength",props["strength"]["default"])
+            if "values" not in heat:
+                heat.setdefault("kelvin",props["kelvin"]["default"])
+            if "base_kelvin" in heat:
+                heat.setdefault("density_range",props["density_range"]["default"].copy())
         if "density" in doc["medium"]:
             density=fields["medium"]["properties"]["density"]["properties"]
             for key in ("scale","storage"):
@@ -109,9 +117,17 @@ def inactive(doc, settings):
         notes["/camera/focus"] = "Pinhole camera."
     if "medium" in doc:
         fog = doc["medium"]
+        heat = fog.get("temperature")
+        glowing = heat is not None
+        if glowing and not heat.get("strength", .25):
+            notes["/medium/temperature"] = "Thermal strength is zero."
+            glowing = False
+        elif glowing and "values" in heat and not any(heat["values"]):
+            notes["/medium/temperature"] = "All cell temperatures are zero."
+            glowing = False
         if not fog["extinction"]:
             notes["/medium/albedo"] = "Zero grey extinction."
-            if not any(any(fog.get(k,[])) for k in ("absorption","scattering","emission")):
+            if not glowing and not any(any(fog.get(k,[])) for k in ("absorption","scattering","emission")):
                 notes["/medium"] = "Zero extinction and emission."
         if not (fog["extinction"] and fog["albedo"]) and not any(fog.get("scattering",[])):
             notes["/medium/g"] = "No phase scattering."

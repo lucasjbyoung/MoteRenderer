@@ -332,7 +332,7 @@ class CpuRenderer final:public Renderer {
         return {g.vertices.data(),g.indices.data(),g.meshes.data(),g.instances.data(),scene.materials.data(),
                 scene.lights.data(),attributes.slots.data(),attributes.corners.data(),
                 scene.surfaces.atlas.images.data(),scene.surfaces.atlas.offsets.data(),
-                scene.surfaces.atlas.pixels.data(),sky.data(),frame.medium.tiled?tiles.data():scene.density.data(),
+                scene.surfaces.atlas.pixels.data(),sky.data(),tiles.empty()?scene.density.data():tiles.data(),
 #ifdef MOTE_PBR
                 scene.surfaces.program.empty()?nullptr:scene.surfaces.program.data(),
 #endif
@@ -365,10 +365,8 @@ public:
     explicit CpuRenderer(Snapshot s):Renderer(prepareCPU(std::move(s))),world(scene.geometry),previous(size),next(size),
         current(scene.policy.ceiling?size:0),updated(current.size()) {
         DensityLayout layout(scene);
-        if (layout.sparse) {
-            tiles=layout.pack(scene);
-            frame.medium.tiled=layout.active?1:2;
-        }
+        if (layout.sparse || frame.medium.hotCells) tiles=layout.pack(scene);
+        if (layout.sparse) frame.medium.tiled=layout.active?1:2;
     }
 };
 // One submitter per cache. New snapshots may outlive their cache or one another.

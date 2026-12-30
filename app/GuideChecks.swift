@@ -341,6 +341,24 @@ extension AppChecks {
                     flow?["lower_shift"] as? [Double] == [0,4,0] &&
                     flow?["escaped_sum"] as? Double == 0,"Translated single key")
         try await mark("ForestWind")
+        model.addFogHeat()
+        model.render()
+        let hot = try await finished("Forest heat")
+        try await wait("temperature drawable") { lastSample == hot.samples && lastPass == 0 }
+        let heat = model.mediumStats?["temperature"] as? Record
+        try require(hot.rgba != drift.rgba && hot.geometry == drift.geometry &&
+                    heat?["mode"] as? String == "density" && heat?["max_kelvin"] as? Int == 2200,
+                    "Temperature source or geometry")
+        try await mark("ForestHeat")
+        model.setFogHeat(["strength":0.0,"kelvin":2200.0,"base_kelvin":1200.0])
+        model.render()
+        let cold = try await finished("Heat disabled")
+        try require(cold.rgba == drift.rgba && cold.geometry == drift.geometry,"Zero heat changed film")
+        model.undo()
+        try require(model.fogHeat?["strength"] as? Double == 0.25,"Restore thermal emission")
+        model.undo()
+        try require(model.fogHeat == nil && model.fogVelocity != nil,"Undo thermal emission")
+        print("Thermal emission, velocity, zero strength and undo PASS")
         model.setFogVelocity(["vector":[0.0,0.9375,0],"scale":-1.0])
         try await wait("reverse drift") { !model.checkingFog }
         model.setFogVelocity(nil)

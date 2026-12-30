@@ -1,5 +1,6 @@
 #pragma once
 #include "trace.h"
+#include "temperature.h"
 #include "geometry.h"
 #include <vector>
 #include <stdexcept>
@@ -212,6 +213,7 @@ struct Snapshot {
     std::vector<Material> materials;
     std::vector<AreaLight> lights;
     Settings settings{};
+    FogTemperature temperature;
     std::vector<float> density;
     float3 fogRotation={}; // Fixed-axis X, Y, Z degrees, for inspection.
     std::string densityProfile="uniform";
@@ -307,7 +309,9 @@ struct Snapshot {
                   "Fog RGB coefficients must be between 0 and 1000000");
         check(fog.bounded || !colouredFog(fog),"RGB fog needs a local box");
         bool activeFog=fog.extinction>0 || colouredFog(fog);
-        bool emissive=simd_reduce_max(fog.emission)>0;
+        check(!fog.hotCells || (fog.nx && (temperature.values.empty() || temperature.values.size()==density.size())),
+              "Temperature grid requires matching density");
+        bool emissive=fog.hotCells || simd_reduce_max(fog.emission)>0;
         for (auto m:materials) {
             check(finite3(m.emission) && simd_reduce_min(m.emission)>=0 && simd_reduce_max(m.emission)<=1.e20f &&
                   (m.kind==Diffuse || simd_reduce_max(m.emission)==0),"Invalid mesh radiance");
@@ -363,9 +367,9 @@ struct Snapshot {
 
 // The scene remains in authored order for edits, validation and camera probes.
 // A single FP32 buffer holds a directory followed by zero-padded 4³ tiles.
-// Positive word offsets (at most 4096 + 64³) and 24-bit skip codes are exact.
+// Positive word offsets (at most 4096 + 4 × 64³) and 24-bit skip codes are exact.
 struct DensityLayout {
-    uint cells=0,active=0,tiles=0;
+    uint cells=0,active=0,tiles=0,stride=1;
     bool sparse=false;
     std::vector<float> offsets;
     // Occupancy alone overestimates the benefit for scattered or oblique rays.
@@ -391,6 +395,7 @@ struct DensityLayout {
     explicit DensityLayout(const Snapshot &s) {
         if (s.density.empty()) return;
         auto &m=s.settings.medium;
+        stride=m.hotCells?4:1;
         cells=uint(s.density.size());
         tiles=((m.nx+3)>>2)*((m.ny+3)>>2)*((m.nz+3)>>2);
         offsets.resize(tiles);
@@ -398,21 +403,21 @@ struct DensityLayout {
         for (uint z=0;z<m.nz;++z) for (uint y=0;y<m.ny;++y) for (uint x=0;x<m.nx;++x,++i) {
             if (s.density[i]==0) continue;
             auto &entry=offsets[densityTile(m,x,y,z)];
-            if (!entry) entry=float(tiles+64*active++);
+            if (!entry) entry=float(tiles+64*stride*active++);
         }
         sparse=s.densityStorage=="sparse" || (s.densityStorage=="auto" && cells>=4096 &&
-            4*active<=tiles && tiles+64*active<cells && (!active || coherent(m,s.settings.camera)));
+            4*active<=tiles && tiles+64*active*stride<cells*stride && (!active || coherent(m,s.settings.camera)));
     }
-    uint words() const { return sparse?tiles+64*active:cells; }
+    uint words() const { return sparse?tiles+64*active*stride:cells*stride; }
     std::vector<float> pack(const Snapshot &s) const {
-        check(sparse,"Expected tiled density");
+        check(sparse || stride==4,"Expected tiled or thermal density");
         auto &m=s.settings.medium;
-        std::vector<float> packed=offsets;
-        packed.resize(words());
+        std::vector<float> packed(words());
+        if (sparse) std::copy(offsets.begin(),offsets.end(),packed.begin());
         // An empty tile stores the number of additional consecutive empty
         // tiles along +X,-X,+Y,-Y,+Z,-Z. At most 15 per direction.
         uint nx=(m.nx+3)>>2,ny=(m.ny+3)>>2,nz=(m.nz+3)>>2;
-        for (uint tile=0;tile<tiles;++tile) if (!offsets[tile]) {
+        for (uint tile=0;sparse && tile<tiles;++tile) if (!offsets[tile]) {
             uint code=0;
             auto runs=[&](uint c,uint n,uint stride,uint shift) {
                 uint plus=0,minus=0;
@@ -427,8 +432,14 @@ struct DensityLayout {
         }
         uint i=0;
         for (uint z=0;z<m.nz;++z) for (uint y=0;y<m.ny;++y) for (uint x=0;x<m.nx;++x,++i) {
-            if (s.density[i]>0)
-                packed[uint(offsets[densityTile(m,x,y,z)])+densityLane(x,y,z)]=s.density[i];
+            float rho=s.density[i];
+            if (!rho) continue;
+            uint address=sparse?uint(offsets[densityTile(m,x,y,z)])+stride*densityLane(x,y,z):stride*i;
+            packed[address]=rho;
+            if (m.hotCells) {
+                auto source=s.temperature.source(s.temperature.at(i,rho));
+                for (int c=0;c<3;++c) packed[address+1+c]=source[c];
+            }
         }
         return packed;
     }

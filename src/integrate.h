@@ -99,9 +99,12 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         if (fog.bounded && colouredFog(fog)) {
             FogSpan span=fogSpan(fog,o,d,startT,boundary);
             if (span.length>0) {
-                // All coefficients share the same multiplier. In density
-                // coordinates the source and free-flight law are homogeneous.
-                float lengthInFog=densityLength(fog,data.density,span);
+                float lengthInFog;
+                if (thermalFog(fog)) {
+                    float3 glow=vec(0);
+                    lengthInFog=traceDensity<true>(fog,data.density,span,-1,glow);
+                    result+=weight*glow;
+                } else lengthInFog=densityLength(fog,data.density,span);
                 float step=fogFlight(fog,lengthInFog,key,depth,weight,result);
                 if (step<lengthInFog)
                     flight=span.start+(griddedFog(fog)?walkDensity(fog,data.density,span,step):step);

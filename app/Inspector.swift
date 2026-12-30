@@ -460,6 +460,76 @@ struct Inspector: View {
             }.frame(width:88)
         }
     }
+    private func thermalNumber(_ heat:Record,_ key:String,_ title:String,_ fallback:Double,
+                               _ range:ClosedRange<Double> = 1000...12000) -> some View {
+        SettingRow(title:title) {
+            ValueField(title:title,value:(heat[key] as? NSNumber)?.doubleValue ?? fallback,
+                       digits:key == "strength" ? 5 : 1,range:range) { value in
+                var next=heat
+                next[key]=value
+                model.setFogHeat(next)
+            }.frame(width:96)
+        }
+    }
+    private func heatPanel(_ heat:Record) -> some View {
+        let ramp=heat["base_kelvin"] != nil
+        let limits=heat["density_range"] as? [Double] ?? [0,1]
+        return InspectorGroup(title:"Thermal emission",icon:"flame",topic:"thermal") {
+            if let grid=heat["values"] as? [Any] {
+                Text("\(grid.count.formatted()) fixed temperatures · K")
+                    .font(Theme.label).foregroundStyle(Theme.subtle)
+            } else {
+                if model.fogDensity != nil {
+                    SettingRow(title:"Source") {
+                        Choices(label:"Temperature source",selected:ramp ? "Density" : "Uniform",names:["Uniform","Density"]) { mode in
+                            guard (mode == "Density") != ramp else { return }
+                            var next=heat
+                            if ramp {
+                                next.removeValue(forKey:"base_kelvin")
+                                next.removeValue(forKey:"density_range")
+                            } else { next["base_kelvin"]=1200.0 }
+                            model.setFogHeat(next)
+                        }
+                    }
+                }
+                if ramp { thermalNumber(heat,"base_kelvin","Start · K",1200) }
+                thermalNumber(heat,"kelvin",ramp ? "End · K" : "Temperature · K",2200)
+                if ramp {
+                    HStack {
+                        ForEach(0..<2,id:\.self) { i in
+                            VStack(alignment:.leading,spacing:5) {
+                                Text(i==0 ? "Start density" : "End density").font(Theme.label).foregroundStyle(Theme.subtle)
+                                ValueField(title:i==0 ? "Start density" : "End density",value:limits[i],digits:3,range:0...256) { value in
+                                    var pair=limits, next=heat
+                                    pair[i]=value
+                                    next["density_range"]=pair
+                                    model.setFogHeat(next)
+                                }
+                            }
+                        }
+                    }.help("Map the final density to kelvin. End density must exceed Start density.")
+                }
+            }
+            thermalNumber(heat,"strength","Strength",0.25,0...256)
+                .help("Luminance per metre at 3000 K and unit density. Set zero to keep only manual RGB emission.")
+            HStack {
+                if let stats=model.mediumStats?["temperature"] as? Record,
+                   let low=stats["min_kelvin"] as? Double, let high=stats["max_kelvin"] as? Double,
+                   let rgb=stats["source_rgb"] as? [Double] {
+                    let peak=max(rgb.max() ?? 0,1e-20)
+                    RoundedRectangle(cornerRadius:4).fill(Color(.sRGBLinear,red:rgb[0]/peak,green:rgb[1]/peak,blue:rgb[2]/peak))
+                        .frame(width:19,height:14)
+                    Text(high==0 ? "No hot cells" : low==high ? String(format:"%.0f K",high) :
+                            String(format:"%.0f – %.0f K",low,high)).monospacedDigit()
+                }
+                Spacer()
+                Button("Remove") { model.setFogHeat(nil) }.controlSize(.small)
+                    .accessibilityLabel("Remove thermal emission")
+            }.font(Theme.label).help("Occupied temperature range and hottest source hue. Remove keeps the fog and RGB emission.")
+            Text("Higher temperatures change both colour and brightness. Lower Strength to preserve highlights.")
+                .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+        }.disabled(model.checkingFog)
+    }
     private func windPanel(_ flow:Record) -> some View {
         InspectorGroup(title:"Fog velocity",icon:"wind",topic:"fog-velocity") {
             axis("Local velocity  ·  X, Y, Z  (m/s)",flow["vector"] as? [Double] ?? [0,0,0],digits:4) { xyz in
@@ -513,6 +583,15 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
+            if let heat=model.fogHeat { heatPanel(heat) }
+            else {
+                SettingRow(title:"Thermal emission") {
+                    Button("Add heat") { model.addFogHeat() }.controlSize(.small)
+                        .help("Add blackbody emission to this fog. A grid maps density to temperature.")
+                    GuideButton(topic:"thermal")
+                }.padding(.horizontal,16).padding(.vertical,10).disabled(model.checkingFog)
+                Rule()
+            }
             if let flow = model.fogVelocity { windPanel(flow) }
             if model.densityTrack != nil { FogAnimation(model:model) }
             InspectorGroup(title:"Orientation",icon:"rotate.3d",topic:"fog-rotation") {
@@ -529,7 +608,7 @@ struct Inspector: View {
                 SettingRow(title:"Profile") {
                     Choices(label:"Fog density profile",selected:model.fogProfile,
                             names:["Uniform","Bank","Billows","Wisps"],change:model.setFogProfile)
-                        .disabled(model.densityTrack != nil)
+                        .disabled(model.densityTrack != nil || model.fogHeat?["values"] != nil)
                 }
                 if model.densityTrack == nil {
                     HStack {

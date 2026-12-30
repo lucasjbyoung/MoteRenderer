@@ -790,14 +790,14 @@ def controls_test(c, tools):
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="label group kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
-                  medium="extinction albedo g center size rotation absorption scattering emission density", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
+                  medium="extinction albedo g center size rotation absorption scattering emission density temperature", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
                   textures="width height tiles space wrap filter bias missing",
                   meshes="vertices indices uv_sets normals refinement primitive strands", instances="label group id mesh material transform mask visibility")
     if "openpbr" in native:
         assert native["openpbr"]==schema["openpbr"]==c.call("describe",section="openpbr")["openpbr"]
         groups["materials"]+=" inputs nodes uv_set displacement"
     for name, keys in groups.items():
-        assert set(fields[name].get("items", fields[name])["properties"]) == set(keys.split())
+        assert set(fields[name].get("items", fields[name])["properties"]) == set(keys.split()), name
     assert schema["limits"]["max_pixels"] == 1048576
     assert c.call("describe",section="comparison")["comparison"]==schema["comparison"]==native["comparison"]
     assert tools["mote_compare"]["inputSchema"]["properties"]["region"]==native["comparison"]["region"]
@@ -990,11 +990,12 @@ def controls_test(c, tools):
     from daylight import edited_lights, glowing_material
     daylight = dict(light=edited_lights(),materials=[glowing_material()])
     fibres = dict(meshes=PRIMITIVES+[dict(strands=GROUP)],materials=[edited_hair()])
-    # fog.exercise edits and replays the local fields. Keep the original
+    # fog.exercise and thermal.test edit and replay local fields. Keep the
     # global-medium test above to exercise omitted bounds as well.
     local = dict(medium=json.loads((ROOT/"fixtures/solstice.mote").read_bytes())["medium"])
     from fog import COLOUR
-    local["medium"].update(COLOUR,rotation=[12,-25,18],density={"profile":"wisps","scale":1.5,"storage":"sparse"})
+    local["medium"].update(COLOUR,rotation=[12,-25,18],density={"profile":"wisps","scale":1.5,"storage":"sparse"},
+                           temperature=dict(kelvin=3000,strength=.5,base_kelvin=1200,density_range=[0,3]))
     labelled = {k:dict(label="Copper", group="Set/West") for k in ("light", "materials", "instances")}
     for key, names in groups.items():
         covered = set()
@@ -1454,6 +1455,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             from native_fbx import exercise
             exercise(work,command)
             if "--fbx" in sys.argv:
+                sys.exit(0)
+        if "--thermal" in sys.argv or len(sys.argv) == 1:
+            import thermal
+            thermal.test(work,command)
+            if "--thermal" in sys.argv:
                 sys.exit(0)
         if "--fog-velocity" in sys.argv or len(sys.argv) == 1:
             import fog_velocity

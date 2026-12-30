@@ -3515,3 +3515,71 @@ In the extracted build the Sunbreak drift render at frame 25 took 280 ms to firs
 ### Velocity limits
 
 The renderer translates the supplied cells in straight lines and clips them at the local box. It does not simulate fluid forces. Fractional overlap can soften edges. A mismatched pair of keys can still show two features, and a convergent flow may reach the density guard between valid endpoints. The app edits the uniform velocity and the multiplier. Supply the optional individual cell vectors through scene data, the CLI or MCP. Motion preparation and packing run on CPU. Metal traces each evaluated field. No moving bounds, overlapping media, OpenVDB reader, time-varying velocity grid or volumetric motion pass.
+
+## Thermal emission
+
+30 December 2026 · Private Preview 49. The owner confirmed all Preview 48 checks. Apple M5 Max, arm64 macOS 27.4 (26D5036l), Xcode 27.3, Apple clang 21.0.0, Swift 6.4.4 and Python 3.13.12. [Method](DESIGN.md#thermal-emission) · [controls and agent example](INTERFACES.md#thermal-emission) · [desktop check](MAC.md#thermal-emission-check).
+
+### Colour and transport
+
+Ran `python3 bench/thermal.py --cie build/cie.csv --observer-only` using the pinned [CIE 1931 two-degree observer](DEPENDENCIES.md#temperature-reference) separately from the renderer. The benchmark integrates all 471 wavelengths at 1 nm intervals, normalises at 3000 K, and applies the same linear Rec.709 gamut rule. It compares the result with the compiled lookup at all 11,001 integer temperatures from 1000 to 12000 K. A first fit using analytic X, Y and Z gave about 6% relative RGB error at 1000 K. Keeping the integrated Y and using the Krystek chromaticity reduced this to 0.646%. The test caps both peak relative errors at 0.8% to leave room for rounding while catching the earlier failure.
+
+| Quantity | Median | Worst | At 2200 K |
+| --- | ---: | ---: | ---: |
+| Linear RGB vector distance divided by reference norm | 0.1245% | 0.6687% at 1001 K | 0.0584% |
+| Absolute relative Y error | 0.1042% | 0.6815% at 1001 K | 0.0796% |
+
+This measures the source approximation under one observer and gamut rule. Exposure, display and the physical properties of a particular flame are outside that comparison.
+
+- Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --thermal` on the layered build and an isolated baseline targeting macOS 15 without OpenPBR or OpenEXR. The [reference](../tests/thermal.py) composes sources from back to front, independently of the forward transport walk. Used 16 × 16, 8 spp, seed 42, a nearly axial one-metre segment, absorption [0,0.4,1.2] per metre, manual RGB emission [0.02,0.04,0.08] and sky [0.11,0.16,0.31]. Checked a uniform 3000 K source, eight cells in both orders including unheated layers and an empty sparse field. Worst absolute channel error was 1.681 × 10⁻⁷ or less on both backends. The 3 × 10⁻⁶ bound covers FP32 source rounding, integration, accumulation and the small ray slant.
+- Turned a four-cell box 90° about Z. The key moves 1 m/s along local X at 2 fps. The centre ray at frame 2 sees only sky. Four midpoints from frame 1 to 3 sample density 0.75, 0.25, 0 and 0. The ramp gives 3000 and 1800 K in the two lit samples. Replacing it with a fixed map gives 2200 K in both, even though the maximum occupied temperature at the playhead is 4000 K. The density-only and camera-track paths agree. Static evaluation at 1.25 replays the timed film exactly.
+- Checked CLI and stdio MCP discovery, invalid combinations, disabled controls, resolved defaults, single-cell edits, five distinct revisions and byte-identical frozen replay on each backend. The [documented edit](INTERFACES.md#thermal-emission) at frame 25 matched the Solstice Heat scene exactly in raw colour and geometry at 128 × 80, 16 spp on Metal. Validation also distinguishes purely thermal emission at zero extinction from an inactive medium.
+- Repeated `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog` and `python3 tests/interfaces.py --region` in both builds. The rotated, sparse hot slab over an emissive OpenPBR surface had maximum absolute channel errors of 2.529 × 10⁻⁷ Metal and 3.432 × 10⁻⁷ CPU in the layered build. The 2× region through moving, rotated RGB Wisps matched the full film crop on both backends at frame 24.5, four stratified shutter samples, 8 spp and Stable hits.
+- `MTL_DEBUG_LAYER=1 python3 bench/density_capacity.py` filled every density cell and lit just the last one at 3000 K. A 16 × 16 film looked down the last XY column at 8 spp with zero extinction. The 64³ dense and fully occupied sparse buffers gave a maximum absolute error of 4.843 × 10⁻⁸ on CPU and Metal. MCP read the last two temperatures, turned off cell 262143, returned the exact white background and replayed the original revision. Also retained density-only paging and the 6.25%, 25% and 100% optical depth checks.
+
+### Solstice temperature benchmark
+
+Ran `python3 bench/thermal.py --before PREVIOUS/mote-render --cie build/cie.csv` with the matching Preview 48 executable and shaders. Frame 25, 24 fps, one key at 1, local Y velocity 0.18125 m/s, Wisps 64³ at scale 1.5, seed 42, geometry enabled. Uniform used 2200 K. The ramp covered 1200 to 2200 K across scaled densities 0 to 1. Both used strength 0.25.
+
+CPU at 80 × 50, 16 spp and Metal at 480 × 300, 64 spp each reproduced the previous unheated frame with and without a disabled ramp. Geometry stayed fixed across modes. Uniform and ramp changed the raw image independently. Dense and sparse ramps were byte-identical. Alternated order in fresh Metal processes with one warm-up sweep and five measured sweeps. Values are medians. Render includes setup and readback. The table uses the run after the other suites finished. During two earlier runs alongside other tests, dense ramp GPU medians were 530 and 787 ms. These timings describe this machine and workload.
+
+| Source | Grid bytes | GPU beauty ms | Load ms | Render ms |
+| --- | ---: | ---: | ---: | ---: |
+| No temperature | 1,048,576 | 404.542 | 12.446 | 522.905 |
+| Uniform | 1,048,576 | 474.783 | 12.528 | 571.618 |
+| Density ramp, dense | 4,194,304 | 625.475 | 13.508 | 724.440 |
+| Density ramp, sparse | 638,976 | 853.056 | 14.996 | 967.132 |
+
+The dense ramp added 3 MiB to the working field. Sparse stored 608 active tiles plus 4096 directory words. It saved 84.8% of the dense ramp's buffer but was slower on this scattering scene. Auto chose dense. These counts exclude scene copies, temperature inputs, temporary packing, allocator overhead and additional shutter poses.
+
+### Ember and Sunbreak
+
+- Generate the [Ember study](../fixtures/ember.py) with `python3 fixtures/ember.py > build/Ember.mote`. A sculpted 64³ density field rises from a copper bowl. Temperature spans 1700 to 3240 K over densities 0 to 1.18 with strength 11. Metal rendered 864 × 864 at 512 spp, seed 42, geometry, PNG and OpenEXR in 15.06 s render and 15.27 s total with other tests active. The half-float RGB peak was 13.89. Cell structure remains visible in the upper plume.
+- Ran `build/mote-render sequence` and `export-movie` on the heated Sunbreak shot at 768 × 432, 96 spp, seed 42, Fast, raw, no AOVs. Checked all 49 distinct films, the 0 to 8 cell displacement and the 2200 K maximum at every frame. The H.264 movie was 49 frames at 24 fps, 2.042 s. Reviewed frames 1, 13, 25, 37 and 49. These are local renders.
+- Replayed the extracted Sunbreak Heat and Solstice Heat scenes at frame 13.5 with four shutter midpoints spanning ±0.5 frame, 224 × 126. Also replayed Ember at 320 × 320. The development and portable CLI builds produced identical raw Metal colour and geometry for all three at 32 spp, Stable, seed 42.
+
+### Cross-backend reflection check
+
+Compared those three films with CPU renders before display conversion. Raw RGB relative L2 was 0.002679 for Ember, 9.56 × 10⁻⁶ for Solstice Heat and 3.36 × 10⁻⁷ for Sunbreak Heat. All instance, material and light IDs agreed. Two Sunbreak pixels had different triangle IDs. The other triangle IDs agreed.
+
+The largest CPU to Metal difference in Ember was 0.4391 linear red at (142,229) on the copper bowl. At 320 × 320, masking all five surfaces with `mask: 0` left a relative L2 of 5.72 × 10⁻⁷ and a maximum channel difference of 1.82 × 10⁻⁵ or less. On the original scene `--region 134 221 16 16` gave relative L2 0.00861 at 32 spp and 0.00226 at 2048 spp. Peak channel difference fell to 0.07164.
+
+As a control, [the benchmark](../bench/thermal.py) sets both endpoints to 3000 K and strength to 1 on the same region at 512 spp. Comparing that ordered cell integral with the original manual RGB source on **each** device gave relative L2 of 8.30 × 10⁻⁸ CPU and 1.81 × 10⁻⁷ Metal or less. Comparing CPU to Metal with manual emission alone gave 0.00225. This isolates a residual difference involving surface paths. The test does not establish its exact cause or guarantee matching glints across devices.
+
+### Desktop and integration
+
+- `make -j4 test` passed after updating both fog field inventories to include temperature. The original sphere, indexed room, thin lens and fog CPU to Metal relative linear L2 values were 0.00005036, 0.00000104, 0.00000030 and 0.00000040. Inspected both PNGs and checked their half-float RGB EXRs. Also ran `MTL_DEBUG_LAYER=1 build/boundaries`, `python3 tests/interfaces.py --minify --stress`, `python3 bench/sparse.py --rounds 1` and the source licence and MCP bundle checks.
+- With `WITH_ALEMBIC=1 WITH_FINDER=1`, ran `make test-app`, `make app-usd check-release-guide` and `python3 tests/mac_app.py --foreground`. Both desktop runs reached Galleria surface MCP replay. The keyboard checks had a focused window.
+- Ran `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery`. At frame 25 in Sunbreak, adding a 1200 to 2200 K ramp with strength 0.25 to Drift changed colour while preserving geometry. Zero strength restored the original linear colour and geometry exactly. Undo restored the ramp and then removed it while retaining velocity. The development run took 6.09 s for the heated frame at 1024 × 576 and 256 spp.
+- `make test-record`, `make test-cli-usd` and `make test-viewer` passed. Upstream Hydra delivered 597 × 540 Metal frames at 32 spp and live edits. The optional PyOpenGL NumPy handler was unavailable. The isolated Blender 5.3.1 `test-blender` run used the existing CLI and checked animation and final output. These are regression checks for the shared renderer. They do not establish host volume support.
+- Reviewed the [illustrated guide](USER_GUIDE.md), 62 topics with 45 captures and 18 inspector help links. Checked all 64 PDF pages, page 18 in detail, text bounds, bookmarks, both contents pages, topic links, and byte identity in the signed app. The website build passed all 44 tests.
+
+### Private Preview 49
+
+Arm64, deployment target macOS 15.0, tested on 27.4. The portable app includes the OpenUSD reader, Alembic, Finder action, Blender adapter and PDF. Layered OpenPBR and OpenEXR are development options. Apple accepted the private Developer ID app in 57.31 s with zero reported issues. The 80,281,222-byte archive passed extraction, signature, stapling, Gatekeeper and example identity checks. No public binary release.
+
+Repeated the gallery in the extracted app. First heated preview 1013 ms, GPU 9.65 s and total 10.51 s while other suites were active. Search found 254 trees among 4205 objects in 7.29 ms. Finder handoff, inspection, workspace, App Intents, Shortcuts, 48 workflow frames, USD export and Print checks passed. In the signed local window checked Add heat in a uniform box, then Drift and Add heat. Changed End · K to 2350 and observed live rendering. Undo restored 2200, then removed heat and velocity separately.
+
+### Thermal limits
+
+One local box, one linear remap or fixed cell temperatures. Density-driven heat follows moving density. Independently supplied temperatures remain in box coordinates. No fluid or combustion simulation, spectral emission, direct volume light sampling, external volume grid importer or host volume translation. The extra GPU work is sensitive to cell count, scattering, view and tile layout. The 64³ grid can show steps in bright regions.

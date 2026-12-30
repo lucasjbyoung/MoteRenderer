@@ -60,7 +60,7 @@ struct MetalCache::Impl {
     }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
-    Pipeline layeredMeasured[4096]={};
+    Pipeline layeredMeasured[8192]={};
     Pipeline displacement=nil;
     void loadLayered(ShaderSetup &setup) {
         if (!layeredLibrary) {
@@ -99,7 +99,7 @@ struct MetalCache::Impl {
         return pipe;
     }
 #endif
-    Pipeline basic[512]={},measuredPipeline[2048]={},compactPipeline=nil,geometryPipeline[8]={};
+    Pipeline basic[1024]={},measuredPipeline[4096]={},compactPipeline=nil,geometryPipeline[8]={};
     Geometry sourceGeometry;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
@@ -191,7 +191,7 @@ class MetalRenderer final:public Renderer {
         } else {
             check(!extended(),"Mapped Metal scenes require sample tracking");
             auto &cached=context->basic[variant>>3];
-            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&4088));
+            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&8184));
             pipe=cached;
         }
         dispatch(enc,pipe,size);
@@ -240,11 +240,17 @@ public:
         }
         if (!scene.density.empty()) {
             DensityLayout layout(scene);
-            if (layout.sparse) {
+            if (layout.sparse || frame.medium.hotCells)
                 density=context->device.upload(layout.pack(scene));
+            else density=context->device.upload(scene.density);
+            if (layout.sparse) {
                 frame.medium.tiled=layout.active?1:2;
                 variant|=1024;
-            } else density=context->device.upload(scene.density);
+            }
+            if (frame.medium.hotCells) {
+                variant|=4096;
+                puts("Mote Metal temperature grid");
+            }
             variant|=512;
             printf("Mote Metal fog density cells=%zu bytes=%zu storage=%s active_tiles=%u/%u\n",
                    scene.density.size(),size_t(density.length),layout.sparse?"sparse":"dense",layout.active,layout.tiles);

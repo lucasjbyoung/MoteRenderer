@@ -64,6 +64,42 @@ float3 vector3(id value) {
     NSArray *a=array(value,3);
     return vec(scalar(a[0]),scalar(a[1]),scalar(a[2]));
 }
+void readTemperature(Snapshot &s,id value) {
+    auto &m=s.settings.medium;
+    check(m.bounded,"Temperature requires a local box");
+    auto spec=object(value,@"medium.temperature");
+    auto &heat=s.temperature;
+    heat.manual=m.emission;
+    auto kelvin=[](id k) {
+        double n=scalar(k);
+        check(n>=1000 && n<=12000,"Expected temperature from 1000 to 12000 K");
+        return float(n);
+    };
+    double scale=scalar(spec[@"strength"] ?: @0.25);
+    check(scale>=0 && scale<=256,"Expected thermal strength from 0 to 256");
+    heat.strength=float(scale);
+    if (spec[@"values"]) {
+        check(!spec[@"kelvin"] && !spec[@"base_kelvin"] && !spec[@"density_range"] && m.nx,
+              "Temperature values require density and accept strength only");
+        heat.values.reserve(s.density.size());
+        for (id k in array(spec[@"values"],s.density.size()))
+            heat.values.push_back(scalar(k)==0 ? 0 : kelvin(k));
+    } else {
+        heat.kelvin=kelvin(spec[@"kelvin"] ?: @2200);
+        if (spec[@"base_kelvin"]) {
+            check(m.nx,"Temperature ramp needs density");
+            heat.base=kelvin(spec[@"base_kelvin"]);
+            auto range=array(spec[@"density_range"] ?: @[@0,@1],2);
+            double low=scalar(range[0]),high=scalar(range[1]);
+            check(low>=0 && high<=256 && float(low)<float(high),"Expected increasing density range within 0 to 256");
+            heat.low=float(low);
+            heat.high=float(high);
+        } else check(!spec[@"density_range"],"density_range requires base_kelvin");
+    }
+    if (!heat.strength) return;
+    if (heat.base || !heat.values.empty()) m.hotCells=1;
+    else m.emission+=heat.source(heat.kelvin);
+}
 // Bake deterministic dimensionless multipliers once per snapshot. Transport
 // sees the same flat field for presets and artist-authored data.
 void readDensity(Snapshot &s,id value) {
@@ -517,6 +553,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
         r.medium.scattering=coefficient(@"scattering");
         r.medium.emission=coefficient(@"emission");
         if (m[@"density"]) readDensity(s,m[@"density"]);
+        if (m[@"temperature"]) readTemperature(s,m[@"temperature"]);
     }
     MeshReader reader;
     readTextures(s,d[@"textures"],reader);

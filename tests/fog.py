@@ -118,6 +118,21 @@ def layered_slab(work, command):
             error=max(abs(x-expected[i%4]) for i,x in enumerate(rgb) if i%4!=3)
             print("Density over OpenPBR",name,backend,"maximum error",error)
             assert error<1e-6
+    # The turned sparse slab now emits in its occupied half. Check the
+    # layered specialization independently of the surface-only pipeline.
+    doc["medium"]["temperature"]=dict(base_kelvin=1200,kelvin=3000,strength=.5)
+    path.write_text(json.dumps(doc))
+    for backend in ("metal","cpu"):
+        target=work/("layered-heat-"+backend)
+        command("render",path,"--backend",backend,"--spp","8","--depth","1",
+                "--format","raw","--output",target)
+        ref=[v-.5*h*math.expm1(-t)/t for v,h,t in zip(expected,
+             [1.769931078,.8447036743,.2706384659],[.6,.8,1])]
+        rgb=array("f",(target/"frame.rgba").read_bytes())
+        error=max(abs(x-ref[i%4]) for i,x in enumerate(rgb) if i%4!=3)
+        print("Thermal fog over OpenPBR",backend,"maximum error",error)
+        assert error<1e-6
+    del doc["medium"]["temperature"]
     del doc["medium"]["rotation"]
     doc["medium"]["size"]=[2,2,1]
     del doc["medium"]["density"]
@@ -170,7 +185,7 @@ def session(work,command,rotations):
                 return dict(op="replace",path=field,value=value)
             spec = c.call("describe",section="snapshot")["snapshot"]["properties"]["medium"]
             assert spec == json.loads(command("schema"))["snapshot"]["properties"]["medium"]
-            assert set(spec["properties"]) == set(fog) | set(COLOUR) | {"density","rotation"}
+            assert set(spec["properties"]) == set(fog) | set(COLOUR) | {"density","rotation","temperature"}
             resolved=call("inspect",path="/medium",view="resolved")["value"]
             rotation=spec["properties"]["rotation"]
             assert resolved["rotation"]==rotation["default"]==[0,0,0]

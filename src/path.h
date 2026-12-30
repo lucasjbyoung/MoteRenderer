@@ -314,7 +314,9 @@ inline float skipVacuum(LOCAL DensityAxis &a,uint runs,float other,float limit) 
 }
 // A negative target requests the entire line integral of relative density.
 // Otherwise invert that integral, returning a geometric distance or the exit.
-inline float walkDensity(LOCAL const Medium &m,READ float *grid,FogSpan span,float target) {
+template<bool Emitting>
+inline float traceDensity(LOCAL const Medium &m,READ float *grid,FogSpan span,float target,LOCAL float3 &glow) {
+    uint stride=thermalFog(m)?4:1;
     if (span.length<=0) return 0;
     if (tiledFog(m) && m.tiled==2) return target<0?0:span.length;
     float3 d=span.direction;
@@ -327,7 +329,7 @@ inline float walkDensity(LOCAL const Medium &m,READ float *grid,FogSpan span,flo
     for (uint i=0;i<m.nx+m.ny+m.nz;++i) {
         float end=fmin(span.length,fmin(x.next,fmin(y.next,z.next)));
         uint ix=uint(x.cell),iy=uint(y.cell),iz=uint(z.cell);
-        uint address=ix+m.nx*(iy+m.ny*iz);
+        uint address=stride*(ix+m.nx*(iy+m.ny*iz));
         if (tiledFog(m)) {
             float entry=grid[densityTile(m,ix,iy,iz)];
             if (entry<=0) {
@@ -339,9 +341,18 @@ inline float walkDensity(LOCAL const Medium &m,READ float *grid,FogSpan span,flo
                 if (t>=span.length) break;
                 continue;
             }
-            address=uint(entry)+densityLane(ix,iy,iz);
+            address=uint(entry)+stride*densityLane(ix,iy,iz);
         }
         float rho=grid[address];
+        if (Emitting && rho>0 && end>t) {
+            // Attenuate each local source by the column in front of it.
+            // The ordinary RGB source still integrates once in fogFlight.
+            float3 source=vec(grid[address+1],grid[address+2],grid[address+3]);
+            float3 sigma=fogExtinction(m);
+            float ds=rho*(end-t);
+            glow+=beer(sigma,sum)*source*vec(emissionLength(sigma.x,ds),
+                emissionLength(sigma.y,ds),emissionLength(sigma.z,ds));
+        }
         float cumulative=sum+rho*(end-t);
         if (target>=0 && target<cumulative) return t+(target-sum)/rho;
         sum=cumulative;
@@ -352,6 +363,10 @@ inline float walkDensity(LOCAL const Medium &m,READ float *grid,FogSpan span,flo
         t=end;
     }
     return target<0?sum:span.length;
+}
+inline float walkDensity(LOCAL const Medium &m,READ float *grid,FogSpan span,float target) {
+    float3 unused=vec(0);
+    return traceDensity<false>(m,grid,span,target,unused);
 }
 inline float densityLength(LOCAL const Medium &m,READ float *grid,FogSpan span) {
     return griddedFog(m)?walkDensity(m,grid,span,-1):span.length;

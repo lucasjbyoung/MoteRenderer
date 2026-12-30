@@ -902,7 +902,7 @@ final class Workspace: ObservableObject {
         } else {
             next.removeValue(forKey:"center")
             next.removeValue(forKey:"size")
-            for key in ["absorption","scattering","emission","density","rotation"] { next.removeValue(forKey:key) }
+            for key in ["absorption","scattering","emission","density","rotation","temperature"] { next.removeValue(forKey:key) }
         }
         setFog(mode == "Off" ? nil : next)
     }
@@ -912,6 +912,17 @@ final class Workspace: ObservableObject {
         if degrees == [0,0,0] { next.removeValue(forKey:"rotation") }
         else { next["rotation"]=degrees }
         setFog(next)
+    }
+    var fogHeat:Record? { fog?["temperature"] as? Record }
+    func setFogHeat(_ heat:Record?) {
+        guard var next=fog, fogMode == "Local" else { return }
+        next["temperature"]=heat
+        setFog(next)
+    }
+    func addFogHeat() {
+        var heat:Record=["kelvin":2200.0,"strength":0.25]
+        if fogDensity != nil { heat["base_kelvin"]=1200.0 }
+        setFogHeat(heat)
     }
     var fogDensity:Record? { fog?["density"] as? Record }
     var fogProfile:String { (fogDensity?["profile"] as? String)?.capitalized ?? "Uniform" }
@@ -923,9 +934,14 @@ final class Workspace: ObservableObject {
         fogField("density",field)
     }
     func setFogProfile(_ name:String) {
-        guard var next = fog, fogMode == "Local", name != fogProfile, densityTrack == nil else { return }
+        guard var next = fog, fogMode == "Local", name != fogProfile, densityTrack == nil, fogHeat?["values"] == nil else { return }
         if name == "Uniform" {
             next.removeValue(forKey:"density")
+            if var heat=fogHeat {
+                heat.removeValue(forKey:"base_kelvin")
+                heat.removeValue(forKey:"density_range")
+                next["temperature"]=heat
+            }
         } else {
             var field:Record = ["profile":name.lowercased(), "scale":fogDensity?["scale"] as? Double ?? 1]
             field["storage"]=fogDensity?["storage"]

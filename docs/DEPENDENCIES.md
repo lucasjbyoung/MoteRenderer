@@ -11,6 +11,12 @@ The [security workflow](../.github/workflows/codeql.yml) uses two GitHub Actions
 
 The Swift job uses `make scan-swift` to compile the app and Finder sources to objects with the system SDK. It skips linking and fetching optional or third-party libraries. These checks require no signing credentials, DCC installations or uploaded scenes.
 
+## Temperature reference
+
+The [temperature integrator](../src/temperature.h) uses our own implementation of Planck’s law with the [second radiation constant](https://physics.nist.gov/cuu/Constants/Table/allascii.txt) and the luminance fit in equation 4 and table 1 of [Wyman, Sloan and Shirley, 2013](https://cwyman.org/papers/jcgt13_xyzApprox.pdf). Chromaticity follows [Krystek, 1985](https://doi.org/10.1002/col.5080100109), with the published rational coefficients cross-checked against [Colour’s documentation](https://colour.readthedocs.io/en/latest/_modules/colour/temperature/krystek1985.html). No sample code, matching-function table or library ships with Mote.
+
+For the optional independent benchmark use CIE 2019, [Colour-matching functions of CIE 1931 standard colorimetric observer](https://www.cie.co.at/datatable/cie-1931-colour-matching-functions-2-degree-observer), International Commission on Illumination, Vienna, DOI 10.25039/CIE.DS.xvudnb9b. The [metadata](https://files.cie.co.at/Publications-datasets/CIE_xyz_1931_2deg.csv_metadata.json) specifies CC BY-SA 4.0 and SHA-256 `fa663e3535a7e0763a745993a1f0a192eb0275ac46ad2d1befd7626841e713c1`. Keep the original CSV under ignored build/. It is only an independent measurement input. No redistribution, embedding or table fitting in the build.
+
 ## Active build
 
 [Render Mote Frame](INTERFACES.md#render-mote-frame) uses Apple's system [App Intents file type](https://developer.apple.com/documentation/appintents/intentfile) and [progress protocol](https://developer.apple.com/documentation/appintents/progressreportingintent). Mac app builds require the selected Xcode toolchain's Swift compiler, vtool and appintentsmetadataprocessor. Only the generated catalogue ships inside the app. Keep toolchain outputs in build/. The CLI, MCP server and Finder action have no App Intents dependency.

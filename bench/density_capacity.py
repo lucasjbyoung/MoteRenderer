@@ -88,6 +88,54 @@ def capacity(folder):
     replay(paths[4],films[4])
 
 
+def thermal_capacity(folder):
+    # Aim the whole film down the last XY column. Only the very last cell
+    # emits, testing both the maximum sparse word offset and lane 63.
+    path = fixture(folder,64)
+    scene = json.loads(path.read_bytes())
+    scene["camera"]["eye"] = [.5-1/128,.5-1/128,2]
+    scene.update(width=16,height=16)
+    fog = scene["medium"]
+    fog.update(extinction=0,temperature=dict(values=[0]*(64**3-1)+[3000],strength=1))
+    expected = [1+c/64 for c in (1.769931078,.8447036743,.2706384659)]
+    refs = {}
+    for storage in ("dense","sparse"):
+        fog["density"]["storage"] = storage
+        path.write_text(json.dumps(scene))
+        for backend in ("cpu","metal"):
+            label = f"capacity-{storage}-{backend}"
+            film,_ = draw(folder,path,label,16,16,8,backend=backend,quiet=True)
+            report = json.loads((folder/label/"result.json").read_bytes())["medium_stats"]
+            assert report["temperature"]["extra_bytes"]==12*64**3
+            assert report["density"]["render_bytes"]==16*64**3+(16384 if storage=="sparse" else 0)
+            assert refs.setdefault(backend,film)==film
+            error = max(abs(v-expected[i%4]) for i,v in enumerate(array("f",film[0])) if i%4!=3)
+            assert error<2e-6,error
+            print(label,"last cell, max error",error)
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",path],
+                          cwd=folder,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
+        c = Client(proc)
+        c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},
+                                 clientInfo=dict(name="thermal-capacity",version="1")))
+        c.send("notifications/initialized",notify=True)
+        key = "/medium/temperature/values"
+        last = c.call("inspect",scene=path.stem,path=key,offset=64**3-2)
+        assert last["next"] is None and last["value"]==[0,3000]
+        rev = c.call("edit",scene=path.stem,changes=[dict(op="replace",path=key+"/262143",value=0)])["revision"]
+        for version in (rev,0):
+            job = c.call("render",scene=path.stem,revision=version,backend="metal",format="raw",
+                         spp=8,seed=42,aovs="geometry")["job"]
+            assert c.wait(job)["state"]=="complete"
+            assert c.read(job,"geom")==refs["metal"][1]
+            data = c.read(job,"rgba")
+            if version==0:
+                assert data==refs["metal"][0]
+            else:
+                assert all(v==1 for v in array("f",data))
+        print("Final temperature page, dark edit and exact original MCP replay PASS")
+
+
 if __name__=="__main__":
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         capacity(Path(tmp))
+        thermal_capacity(Path(tmp))

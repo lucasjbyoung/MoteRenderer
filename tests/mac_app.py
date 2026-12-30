@@ -181,6 +181,7 @@ def window(work):
             assert "Gallery guide controls PASS" in text
             assert "Density animation, fractional key, hold, clear and undo PASS" in text
             assert "Velocity alignment, drift, reverse, removal and undo PASS" in text
+            assert "Thermal emission, velocity, zero strength and undo PASS" in text
         cases = []
         for name in ("Sunbreak","Alpenglow","Drift"):
             path = bundle/"Contents/Resources/Examples"/(name+".mote")

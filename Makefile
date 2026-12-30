@@ -63,7 +63,7 @@ endif
 
 
 SHADING = src/fibre.h src/integrate.h src/moments.h src/program.h src/surface_types.h src/tables.h src/shading.h
-CORE = $(SHADING) src/refine.h src/material_network.h src/environment.h src/sky_input.h src/image.h src/attributes.h src/renderer.h src/scene.h src/interiors.h src/geometry.h src/trace.h src/transport.h src/path.h
+CORE = $(SHADING) src/temperature.h src/refine.h src/material_network.h src/environment.h src/sky_input.h src/image.h src/attributes.h src/renderer.h src/scene.h src/interiors.h src/geometry.h src/trace.h src/transport.h src/path.h
 METAL = src/renderer.mm src/metal.h src/path.metal
 
 build/mesh: src/mesh.mm src/output.h src/fixture.h $(CORE) $(METAL) Makefile

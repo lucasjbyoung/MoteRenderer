@@ -111,7 +111,22 @@ inline NSDictionary *controls() {
             @"values":@{@"type":@"array",@"minItems":@1,@"maxItems":@262144,
                         @"items":@{@"type":@"number",@"minimum":@0,@"maximum":@16},
                         @"description":@"Custom only. One multiplier per cell from the lower corner, X fastest, then Y, then Z."}});
+        NSDictionary *thermal=record(@"",@{
+            @"kelvin":@{@"type":@"number",@"minimum":@1000,@"maximum":@12000,@"default":@2200,
+                @"description":@"Uniform temperature or high-density endpoint in K. Omit with values."},
+            @"strength":@{@"type":@"number",@"minimum":@0,@"maximum":@256,@"default":@0.25,
+                @"description":@"Relative luminance per metre at 3000 K and unit density. Zero disables thermal emission."},
+            @"base_kelvin":@{@"type":@"number",@"minimum":@1000,@"maximum":@12000,
+                @"description":@"Enable linear temperature mapping from this low-density endpoint to kelvin. Requires a grid."},
+            @"density_range":@{@"type":@"array",@"minItems":@2,@"maxItems":@2,
+                @"items":@{@"type":@"number",@"minimum":@0,@"maximum":@256},@"default":@[@0,@1],
+                @"description":@"Increasing scaled densities for the two temperatures. Clamp outside. Only with base_kelvin."},
+            @"values":@{@"type":@"array",@"minItems":@1,@"maxItems":@262144,
+                @"items":@{@"anyOf":@[@{@"const":@0},@{@"type":@"number",@"minimum":@1000,@"maximum":@12000}]},
+                @"description":@"Fixed local temperatures, X fastest. One per density cell, 0 for dark. Use with strength only."}
+        });
         NSDictionary *medium=record(@"extinction albedo g",@{
+            @"temperature":thermal,
             @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Smooth nested glass requires bounded fog. Omit both box fields for global fog."},
             @"center":vector(@"World centre in metres. Requires size. Inside a supported solid, glass displaces fog."),
             @"size":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"exclusiveMinimum":@0},
@@ -442,7 +457,7 @@ inline NSDictionary *controls() {
             @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
-            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Supported glass displaces the fog.",
+            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Temperature reports mode, strength, active kelvin range, hottest source RGB and extra render bytes. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",
