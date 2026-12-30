@@ -3179,3 +3179,44 @@ Run `make test-blender-animation`, included in `make -j5 test-blender`. [The fix
 ### Limits
 
 Only one range per app process. Keep the original build, system, device, access and output files for resume. Recovery is explicit. Completion counts can lag at process exit until the next verification. Unfinished jobs retain their source data locally. The tests cover a read-only directory and process exit, leaving physical sleep and wake, system privacy prompts, Siri, cloud file providers and operation on macOS 15 for separate checks.
+
+## Siri and App Shortcuts
+
+30 December 2026 · Preview 42 · Apple M5 Max · arm64 macOS 27.4 (26D5036l) · Xcode 27.3 · Swift 6.4.4 · Python 3.13.12. The user confirmed Preview 41. Physical sleep and wake remain a separate check.
+
+### Local actions and replay
+
+- `python3 tests/voice_shortcuts.py` checks the two [App Shortcuts](INTERFACES.md#app-shortcuts) in the packaged Xcode metadata, including four English phrase templates, parameter count, authentication policies and output types. It launches two fresh app processes with an isolated library and invokes the Swift actions. Both ran without opening a workspace. Saving a favourite left the status opt-in off in the gallery test. The background check enabled status first and kept it on through favourite removal.
+- Studio 160 × 120 and Drift 512 × 288 at frame 22.5 used Metal Draft, 8 spp and no auxiliary passes. Studio kept its original size. Drift started at 1024 × 576. The action returned a fresh PNG matching the proof. A separate render through the same path exposed linear float RGBA. Both buffers matched the independent CLI and MCP requests byte for byte. After removing the source files, a second launch reproduced Drift exactly. Empty, invalid, unapproved, stale and revoked requests failed. The test removed its own saved scene and status marker.
+- `MOTE_CAPTURE=Voice python3 tests/mac_app.py --gallery` opened the settings from the Render menu with ⇧⌘K. ⌘Return saved Sunbreak. Checked the thumbnail against a second render, preserved the full-resolution workspace and confirmed live app range reporting. The first attempt after the timings popover lost keyboard focus. The test now routes the two key equivalents through the actual menu and attached sheet before opening the popover. Sunbreak, Alpenglow and Drift retained exact Stable film and geometry replay through CLI and MCP.
+- The portable build targets macOS 15.0 and contains the Finder extension, Alembic and 33 relocated OpenUSD libraries. It omits the layered SDKs, new EXR encoding and Sparkle. The development build includes OpenEXR and layered materials. Both use the same scene, render preset and output contract. The macOS choices only control local action access. Reproduction through CLI and MCP takes an explicit scene and render settings.
+
+### Renderer and delivery checks
+
+- `make test`, `make scan-swift`, `python3 tests/licensing.py` and `python3 tests/interfaces.py --queue` passed. The original control, room, thin lens and fog CPU–Metal linear relative L2 values were 0.00005036, 0.00000104, 0.00000030 and 0.00000040. Inspected both PNGs and verified the RGB half EXR headers and readbacks. No tolerance changes.
+- `python3 bench/queue.py` ran Drift 1–37 by 3 at 320 × 180, Metal Stable, 64 spp and seed 42 in 1344.25 ms including setup. The estimate after six frames was 641.08 ms with 590.01 ms remaining. Restoring frame 22 with 12 verified neighbours took 309.85 ms. The linear RGBA film and PNG were exact. Review pages took 81.70 and 26.60 ms.
+- Generated the shared guide with `python3 tools/guide.py` using the new sheet and the Preview 42 Finder capture. Reviewed the 54 PDF pages including the detailed settings page. Checked titles, outlines, text bounds, contents destinations and online links. Website import verified 39 assets across 52 topics. All 37 local website tests passed.
+- Xcode extracted an invalid icon name for the first favourite tile without a diagnostic. A new AppKit check on the exported symbols correctly rejected that build. Changed the favourite to `photo.artframe` and checked it alongside `chart.bar.fill`. Discarded the first archive for delivery and repeated private signing and notarisation.
+- The first `make -j5 test-app` run lost focus at the region drag. The complete baseline and OpenUSD runs of `python3 tests/mac_app.py --foreground` passed with the test window selected from Window → Mote. This included the original drag, resize, undo, detail and cancellation checks, and the CLI and MCP comparisons. After the icon correction repeated `make scan-swift` and `make -j5 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide`.
+- `python3 tests/shortcuts.py` and `python3 tests/shortcut_ranges.py` retained single-frame and range replay. For Drift 1–23 by 2 the development build reused two frames and reported completion 631.58 ms after resume. The new progress action reported paused, running, interrupted, failed and complete states without the scene, preset or folder. Tested multiple active jobs with a constructed pair and an independently held lock for the second owner.
+- Searched for Mote in a blank macOS Shortcuts editor. Both new actions appeared alongside the existing seven. Removed the empty test shortcut and confirmed the original count. This verifies catalogue discovery on the development machine with multiple local builds present. It does not identify which copy handled a spoken command.
+
+### Private Preview 42
+
+Apple accepted the corrected private app in 44.88 s with zero reported issues. Verified the stapled ticket, Gatekeeper assessment and the bundled guide after unpacking. The signed portable USD reader and export tests passed, including relocated maps, SDK archives, linear replay, loss approval and paged MCP output.
+
+Ran `python3 tests/voice_shortcuts.py --bundle <extracted-app>` three times. These are wall times for the App Intent call through the returned PNG. They exclude loading the app and recognition by Siri. The first two renders follow the proof in a warm process. The last render runs in a fresh process with the original sources removed.
+
+| Metal Draft at 8 spp | Run 1 | Run 2 | Run 3 | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Studio 160 × 120 | 31.69 ms | 30.88 ms | 29.81 ms | 30.88 ms |
+| Drift 512 × 288 | 156.52 ms | 153.91 ms | 179.52 ms | 156.52 ms |
+| Drift after relaunch | 185.02 ms | 164.05 ms | 161.63 ms | 164.05 ms |
+
+The median second launch through exit was 651.86 ms including the additional raw render and opt-out tests. The corrected development build took 44.72, 229.17 and 228.21 ms for the three individual actions while other checks ran. The portable development build took 44.19, 199.34 and 213.60 ms. Scheduling and caches varied. These measurements do not establish a performance difference between builds.
+
+The extracted build also passed `tests/shortcuts.py`, `tests/shortcut_ranges.py`, `swift tests/finder_action.swift` and the Blender-disabled handoff test. Confirmed all nine actions in the packaged metadata. The extracted app passed Blender-disabled inspection, the gallery, USD export and Finder Print checks. The local copy passed signature, staple and Gatekeeper checks. Opened Sunbreak and used ⇧⌘K in this copy. The accessibility tree showed Use Current Scene with ⌘Return, no saved favourite and Allow render status off. Left both permissions unchanged.
+
+### Remaining checks
+
+Spoken Siri recognition, the returned snippet in Siri, actual locked-device enforcement, VoiceOver speech and an upgrade on the minimum OS remain unverified. The proof caps the film size. It does not bound geometry or scene setup time. The status action covers the running workspace and local Shortcuts ranges. Use the originating interface for separate CLI, MCP and host jobs. The favourite and status permission are local preferences with no remote write path.

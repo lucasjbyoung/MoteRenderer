@@ -40,6 +40,14 @@ Serialize controls and progress updates separately from rendering. The worker ke
 
 The activity allows system sleep. Mote does not install a launch agent, override energy preferences or silently restart work. A job runs in the Mac app process. Only one Shortcuts range runs per process. The command line, MCP server and host adapters keep independent job lifetimes.
 
+## App Shortcuts and local preferences
+
+Keep the two parameterless [App Shortcuts](https://developer.apple.com/documentation/appintents/appshortcutsprovider) independent. Both request local device authentication and run in the existing app process without activating the workspace. Their registration survives opt-out. Run-time checks enforce the choice separately for each action. Avoid a catch-all natural language renderer that could resolve the wrong scene or dispatch an expensive job.
+
+A favourite is one frozen copy of the current full camera scene, including its authored animation time. Validate by rendering a proof with Draft before committing. Write the scene bytes and proof to the same private property list atomically. Match the previous ID when replacing or clearing it. Use the proof only in the settings sheet. On invocation re-render the frozen scene, verify the ID still matches and return a generic PNG filename. Cap the long side at 512 with proportional integer rounding and no upscaling. Avoid modifying the frustum, changing the playhead, retaining a source path or starting a file converter. The cap limits the film, while geometry and scene setup still cost real time.
+
+Status starts with a separate opt-in. Sample the live workspace on the main actor. Use the range store's normal lock and interruption rules for Shortcuts jobs. Prefer running jobs and identify the source of each count. If several ranges are active, ask the user to choose a job in Shortcuts. Keep the spoken result free of scene names, paths, identifiers and error details. Both actions are read-only from the caller's perspective. CLI and MCP keep their explicit inputs and separate access scopes.
+
 ## Output timing
 
 Store the URL and monotonic write duration together per workspace. Commit the pair only after a successful write for the same document. Opening another scene clears it. The [status bar](../app/Window.swift) owns the reveal and copy actions. The [timing report](../app/Timings.swift) may include the duration, never the path. Render time remains tied to the completed frame independently. The CLI keeps machine-readable output stable by logging the duration on stderr. MCP measures wall time through subprocess completion and output registration. File bytes stay deterministic.

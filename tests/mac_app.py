@@ -139,7 +139,7 @@ def window(work):
                         out = root / "build/app-captures"
                         out.mkdir(exist_ok=True)
                         path = out / (line.split()[1] + ".png")
-                        target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets","Inspect","LakeSavePreset","LakePresets") else number
+                        target = int(line.split()[2]) if line.split()[1] in ("Timings","SavePreset","Presets","Inspect","LakeSavePreset","LakePresets","Voice") else number
                         # AppKit can assign a sheet its window number before WindowServer
                         # exposes an image. Stay inside mark()'s 950 ms hold.
                         for attempt in range(4):
@@ -162,6 +162,7 @@ def window(work):
         assert "Mote app PASS" in text and "First drawable" in text
         if "--launch-model" in sys.argv:
             assert "Cancelled initial model preview" in text
+        assert "Keyboard favourite and unchanged workspace PASS" in text
         assert "13 total, both review pages PASS" in text
         assert "Partial contact sheet, preserved diagnosis and retry PASS" in text
         assert "Movie direct 4444" in text and "playhead and cancel PASS" in text

@@ -747,7 +747,10 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                 try require(model.pointOrder.count == 40000 && model.shot.time == 24,"Particle playhead")
             }
             try await mark(name)
-            if name == Workspace.opening { try await checkTimings(image) }
+            if name == Workspace.opening {
+                if galleryCheck { try await checkVoiceSheet() }
+                try await checkTimings(image)
+            }
             if galleryCheck {
                 // Keep interactive timing separate from strict equal-distance hit replay.
                 let live = model.live
@@ -1666,7 +1669,8 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         do {
             try require(folder.lastPathComponent.hasPrefix("mote-app-"),"Expected test scratch directory")
             if CommandLine.arguments.contains("--shortcuts") {
-                if CommandLine.arguments.contains("--ranges") { try await shortcutRanges() }
+                if CommandLine.arguments.contains("--voice") { try await checkVoice() }
+                else if CommandLine.arguments.contains("--ranges") { try await shortcutRanges() }
                 else { try await shortcutFrames() }
                 print("Mote shortcuts PASS")
                 fflush(stdout)

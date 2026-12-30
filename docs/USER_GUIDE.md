@@ -1,6 +1,6 @@
 # Mote User Guide
 
-29 December 2026 | Preview 41 | Range automation edition
+30 December 2026 | Preview 42 | App Shortcuts edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -372,9 +372,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 41 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 42 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 41**. If missing, enable it in **Customise**. Check for **Preview 41** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 42**. If missing, enable it in **Customise**. Check for **Preview 42** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -386,7 +386,7 @@ Launch Preview 41 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 41 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 42 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -419,6 +419,17 @@ Pass the updated job to **Get Mote Contact Sheet**, then **Quick Look**. Each pa
 In **Control Mote Render** choose **Pause After Frame** or **Cancel**. Both keep finished frames. After quitting Mote mid-render, look for **interrupted**. Select **Resume** on the same Mac and build. Mote verifies the range and fills the gaps.
 
 > Keep the output folder intact. Mote saves private copies of the scene and preset until the job completes. If a frame has changed, restore the original or start a fresh job.
+
+## Set up Siri and Shortcuts
+<!-- siri | Automation | Voice | The saved Sunbreak preview and the separate render status switch in Mote. -->
+
+Save one favourite for a quick render, or ask how a render is going. Each action is off until you enable it in Mote. Keep your Mac unlocked.
+
+1. Open **Sunbreak**. Choose **Render > Siri & Shortcuts** (Shift-Command-K). Click **Use Current Scene** to keep a private copy including the current frame. Later edits leave the copy unchanged.
+2. In Shortcuts, run **Preview Mote Favourite**. Expect a fresh Draft PNG up to 512 pixels on its longest edge. With Siri enabled in English, try “Preview my favourite in Mote”.
+3. Turn on **Allow render status**. Run **Check Mote Progress** or try “Check my render in Mote”. For individual jobs, choose **Get Mote Render Status** in Shortcuts.
+
+> **Remove** deletes the favourite copy. Turn off the status switch separately. The actions can remain visible while disabled. Voice recognition still needs testing on a Siri-enabled Mac.
 
 ## Connect an AI agent
 <!-- agent-setup | AI agents | reference -->
@@ -748,7 +759,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 41. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 42. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

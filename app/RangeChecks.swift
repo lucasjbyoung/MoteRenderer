@@ -56,6 +56,14 @@ extension AppChecks {
             throw AppError("Timed out waiting for first frame")
         }
         let query = RenderJobQuery()
+        let voice = VoiceLibrary()
+        try voice.allowStatus(true)
+        defer { try? voice.allowStatus(false) }
+        func spoken(_ state:String) async throws {
+            let report = try await CheckMoteProgress().perform().value ?? ""
+            try require(report.contains(state) && report.contains("of 12") && !report.contains("Drift") &&
+                        !report.contains("Dailies") && !report.contains(folder.path),"Wrong spoken status \(report)")
+        }
         let before = try await query.suggestedEntities()
         if !CommandLine.arguments.contains("--restart") {
             try require(before.isEmpty,"Expected empty job list")
@@ -69,6 +77,7 @@ extension AppChecks {
             _ = try await control(job,.pause)
             let paused = try await status(job,wait:15)
             try require(paused.state == "paused" && paused.completed > 0 && paused.completed < 12,"After frame")
+            try await spoken("paused")
             try await sheet(job).write(to:url("partial.png"))
             try await reject("off step") { _ = try await frame(job,2) }
             try await reject("missing frame") { _ = try await frame(job,23) }
@@ -89,10 +98,15 @@ extension AppChecks {
         }
         if CommandLine.arguments.contains("--another-owner") {
             try require(before.count == 1 && before[0].state == "running","Active job discovery")
+            try await spoken("running")
+            let active = try ShortcutRanges.status(before[0].id)
+            try require(CheckMoteProgress.report(workspace:nil,jobs:[active,active]).contains("Choose a job"),
+                        "Ambiguous render status")
             try await reject("second owner") { _ = try await control(before[0],.resume) }
             return
         }
         try require(before.count == 1 && before[0].state == "interrupted","Interrupted job discovery")
+        try await spoken("interrupted")
         let job = before[0]
         let selected = try await query.entities(for:[UUID(),job.id])
         try require(selected.count == 1 && selected[0].id == job.id,"Entity lookup")
@@ -110,6 +124,7 @@ extension AppChecks {
         _ = try await control(job,.resume)
         let failed = try await status(job,wait:15)
         try require(failed.state == "failed" && failed.error.contains("verification"),"Integrity error \(failed.error)")
+        try await spoken("failed")
         try require(try Data(contentsOf:file) == invalid,"Overwrote a changed file")
         try first.write(to:file,options:.atomic)
         let time = ProcessInfo.processInfo.systemUptime
@@ -119,6 +134,7 @@ extension AppChecks {
         try require(result.state == "complete" && result.completed == 12 && result.percent == 100 &&
                     result.reused >= job.completed && result.failed == 0 && result.error.isEmpty,
                     "Recovery \(result.state) \(result.error)")
+        try await spoken("complete")
         try await reject("completed job") { _ = try await control(job,.resume) }
         try await frame(job,23,raw:true).data.write(to:url("last.rgba"))
         try await sheet(job).write(to:url("complete.png"))

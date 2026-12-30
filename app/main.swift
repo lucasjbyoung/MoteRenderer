@@ -201,6 +201,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         render.addItem(.separator())
         render.addItem(withTitle:"Save Render Preset…",action:#selector(savePreset),keyEquivalent:"P").target = self
         render.addItem(withTitle:"Manage Render Presets…",action:#selector(managePresets),keyEquivalent:"").target = self
+        render.addItem(.separator())
+        render.addItem(withTitle:"Siri & Shortcuts…",action:#selector(voiceSettings),keyEquivalent:"K").target = self
         let windows = menu("Window")
         windows.addItem(withTitle:"Minimize",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
         windows.addItem(withTitle:"Zoom",action:#selector(NSWindow.performZoom(_:)),keyEquivalent:"")
@@ -216,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @MainActor @objc func updateSettings() { updates.showSettings() }
     #endif
     func validateMenuItem(_ item:NSMenuItem) -> Bool {
+        if item.action == #selector(voiceSettings) { return window.attachedSheet == nil && !model.voiceSheet }
         if item.action == #selector(chooseInspection) { return window.attachedSheet == nil && inspection == nil }
         if item.action == #selector(savePreset) || item.action == #selector(managePresets) {
             return model.canShowPresets && window.attachedSheet == nil
@@ -258,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return true
     }
     @objc func openScene() { model.choose() }
+    @objc func voiceSettings() { model.voiceSheet = true }
     @objc func savePreset() { model.showPresets(save:true) }
     @objc func managePresets() { model.showPresets(save:false) }
     static let guideSite = URL(string:"https://moterenderer.com/guide/")!

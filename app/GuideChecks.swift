@@ -24,6 +24,7 @@ extension AppChecks {
         range.run(model,at:url,resume:false)
         try await wait("Warm range") { range.done >= 2 || !range.busy }
         try require(range.busy && range.record["eta_ms"] as? Double != nil,"Missing estimate")
+        try require(CheckMoteProgress.workspace(model)?.contains("app range") == true,"Range status")
         range.stop(afterFrame:true)
         try await wait("Pause") { !range.busy }
         try require(range.canResume && range.failed == 0,"No partial range")

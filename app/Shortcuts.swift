@@ -57,7 +57,7 @@ enum ShortcutFrame {
     }
 
     static func render(_ file:IntentFile,preset:String,frame:Double?,progress:Progress,
-                       inspect:((MRImage) throws -> Void)? = nil) async throws -> IntentFile {
+                       maximumEdge:Int? = nil,inspect:((MRImage) throws -> Void)? = nil) async throws -> IntentFile {
         let job = Ticket()
         progress.cancellationHandler = { job.cancel() }
         defer { progress.cancellationHandler = nil }
@@ -66,7 +66,8 @@ enum ShortcutFrame {
                 queue.async {
                     continuation.resume(with:Result {
                         try autoreleasepool {
-                            try execute(file,preset:preset,frame:frame,progress:progress,job:job,inspect:inspect)
+                            try execute(file,preset:preset,frame:frame,progress:progress,job:job,
+                                        maximumEdge:maximumEdge,inspect:inspect)
                         }
                     })
                 }
@@ -75,7 +76,7 @@ enum ShortcutFrame {
     }
 
     private static func execute(_ file:IntentFile,preset:String,frame:Double?,progress:Progress,
-                                job:MRJob,inspect:((MRImage) throws -> Void)?) throws -> IntentFile {
+                                job:MRJob,maximumEdge:Int?,inspect:((MRImage) throws -> Void)?) throws -> IntentFile {
         guard !job.cancelled, !progress.isCancelled else { throw CancellationError() }
         guard let item = PresetLibrary().items.first(where:{ $0.name == preset }) else {
             throw AppError("Preset unavailable. Choose an existing Mote preset.")
@@ -83,6 +84,17 @@ enum ShortcutFrame {
         var settings = item.settings
         settings["aovs"] = "none"
         let scene = try Workspace.snapshot(readData(file))
+        if let maximumEdge {
+            let shot = Shot(scene:scene,options:settings)
+            guard (1...16384).contains(shot.width), (1...16384).contains(shot.height) else {
+                throw AppError("Invalid preview dimensions.")
+            }
+            let longest = max(shot.width,shot.height)
+            if longest > maximumEdge {
+                settings["width"] = max(1,(shot.width * maximumEdge + longest / 2) / longest)
+                settings["height"] = max(1,(shot.height * maximumEdge + longest / 2) / longest)
+            }
+        }
         let total = Int64(settings["spp"] as! Int) + 1
         progress.totalUnitCount = total
         let image = try MREngine().render(scene,settings:settings,job:job,

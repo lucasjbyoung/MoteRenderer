@@ -22,6 +22,21 @@ def verify(app):
             and "com.apple.link.systemProtocol.ProgressReporting" in action["systemProtocols"]
             and params["frame"]["isOptional"] and params["preset"]["dynamicOptionsSupport"]):
         raise ValueError("Incomplete Render Mote Frame action")
+    # Xcode emits 2 for requiresLocalDeviceAuthentication. Verify the actual
+    # extracted policies as well as discovery, phrase interpolation and types.
+    tiles = {s["actionIdentifier"]: s for s in catalog["autoShortcuts"]}
+    voice = {"PreviewMoteFavourite": ("Preview my favourite in ", action["outputType"]),
+             "CheckMoteProgress": ("Check my render in ", params["preset"]["valueType"])}
+    for name, (prompt, output_type) in voice.items():
+        tile = tiles[name]
+        phrases = [p["key"] for p in tile["phraseTemplates"]]
+        spec = catalog["actions"][name]
+        if not (spec["isDiscoverable"] and not spec["openAppWhenRun"] and not spec["parameters"]
+                and spec["authenticationPolicy"] == 2 and spec["outputType"] == output_type
+                and tile["shortTitle"]["key"] and tile["systemImageName"]
+                and prompt + "${applicationName}" in phrases and len(set(phrases)) == 2
+                and all(p.count("${applicationName}") == 1 for p in phrases)):
+            raise ValueError(f"Incomplete App Shortcut {name}")
     entity = catalog["entities"]["MoteRenderJob"]
     fields = {p["identifier"] for p in entity["properties"]}
     query = catalog["queries"]["RenderJobQuery"]
