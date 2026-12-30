@@ -3690,3 +3690,35 @@ On the extracted app, Nimbus took 82.28 ms to import. Cinder took 279.95 ms with
 ### Volume limits in Preview 51
 
 The CPU stages, decodes and resamples the whole sequence before rendering. The renderer retains fixed resolution, one medium and one common transform. Velocity is piecewise constant per key and cannot follow changing trajectories between samples. Lost outflow never returns and a density above 16 after motion is an explicit error. The density-weighted RGB merge cannot retain the spatial ordering of sources inside a coarse cell. No staggered face sampling, fluid simulation, sparse file streaming, volume export or DCC volume translation. Tests use authored files and the development OS. Production simulations and execution on macOS 15 remain unverified.
+
+## Sparse OpenVDB transfer
+
+30 December 2026 · Source after private Preview 51 · Same M5 Max, macOS 27.4, Xcode 27.3 and [reader libraries](DEPENDENCIES.md#openvdb-reader) as the [Cinder benchmark](#cinder-benchmark). No public scene or control changes. The signed Preview 51 archive retains its original dense transfer.
+
+### Import measurements
+
+Ran `python3 bench/vdb_scale.py --cli NEW/mote-render --before BEFORE/mote-render` three times with isolated arm64 macOS 15 deployment builds, no layered SDK and no optional EXR. BEFORE used the Preview 51 implementation. Both builds had their own reader and shader sources. Same 35 × 42 × 26 Cinder fields, normalized temperature, strength 2, world velocity, one-frame spacing, first frame at 192 × 120, 64 spp and seed 42. Each row reports median wall time and median peak resident size from macOS time -l. The import command includes staging, its child reader, validation and writing a complete scene. Each peak is a single-process measure. Reader and parent lifetimes can overlap.
+
+| Samples | Earlier import ms / MiB | New import ms / MiB | New reader ms / MiB | Transfer bytes | New draw ms / MiB |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 111.71 / 22.27 | 94.46 / 18.95 | 28.42 / 18.52 | 691,711 | 140.00 / 36.55 |
+| 5 | 420.27 / 64.89 | 333.48 / 52.06 | 93.85 / 51.94 | 3,471,823 | 225.52 / 64.41 |
+| 13 | 1060.13 / 147.64 | 824.87 / 109.14 | 223.60 / 109.11 | 9,026,083 | 400.22 / 119.52 |
+
+At 13 samples import time fell by 22.2% and peak resident size by 26.1%. The earlier first draw took 403.71 ms at 119.47 MiB. This test shows savings on import. It provides little evidence of a difference in rendering speed.
+
+The 13-key scene still takes 13,365,527 bytes and exceeds the default MCP document budget. Dense .mote decoding and GPU work are unchanged. Preserve the 524,288-cell cap. Fourteen copies still failed with empty stdout. The reader holds all input trees during inspection and releases each one after converting its sample. [Representation and checks](DESIGN.md#sparse-openvdb-transfer).
+
+### Replay and desktop checks
+
+Every saved scene and first Metal film matched the earlier implementation byte for byte. At four-frame spacing the full 13-key report and the CPU and Metal films at 1, 8.5 and 49 also matched their respective originals at 128 × 80, 32 spp and seed 42. The three times produced distinct images per backend. A separate mixed-version check used the new importer and the earlier dense helper. It produced the same 13,368,016-byte report. `python3 bench/vdb_motion.py --reader build/mote-vdb` retained 7.52 × 10⁻⁶ relative linear RGB L2 at 8.5 and exact repeats per backend. `python3 bench/openvdb.py` reproduced the Nimbus control.
+
+Ran `MTL_DEBUG_LAYER=1 make test-openvdb` with the layered SDK and `make test-openvdb` in the plain build. Cold → Ember → Cold compared the compact response with direct dense output for every field, including reduced radiance, vector holes and completely empty endpoints. A local test reader supplied duplicates, reversed, negative, out-of-bounds, Boolean, fractional and text indices, a truncated density array, bad dimensions and excess occupancy. Each failed before scene output. `make -j6 test`, `make test-cli-usd test-alembic` and `make WITH_VDB=1 WITH_FINDER=1 WITH_ALEMBIC=1 app-usd check-release-guide` passed. Inspected the sphere and room previews and EXR headers. Half-float readbacks passed at peaks 3.48438 and 10.
+
+The signed Preview 51 file picker also opened Cinder-01 and selected 02–05 together. Choosing Kelvin for normalized input blocked import. Normalized 1200–3200 K, strength 0.25 and vel unlocked the shot at 24 fps. The timeline covered 1–17 at spacing four. The inspector at frame 10 reported 38,220 temperatures and 38,220 vectors after the 960 × 600, 32 spp Metal render. A later window inspection of the separate finished scene timed out. Its CLI and MCPB results are recorded [above](#cinder-desktop).
+
+The optimized development app passed `BLENDER=/unavailable python3 tests/mac_app.py --vdb build/guide-cache/Nimbus.vdb` and the Cinder-01.vdb variant. Three additional Cinder runs with the upstream USD helper took 181.69, 186.67 and 198.78 ms to convert the five samples. Separately, from accepting the prepared import to the first presented beauty drawable took 469.63, 466.37 and 475.85 ms. This interval includes workspace preparation. It excludes the preview sheet and its conversion. The app revisited 8.5 after frame 17 at 960 × 600, 32 spp, with identical RGBA in each run.
+
+The full development window rerun via `make WITH_ALEMBIC=1 WITH_FINDER=1 WITH_VDB=1 test-app` timed out waiting for the Edit menu key window. The initial foreground retry timed out waiting for Sunbreak presentation. Both suites had passed on the original Preview 51 build.
+
+After the other tests finished, the development app with the USD helper completed Sunbreak at 1024 × 576 and 256 spp in 6.11 s in a direct launch. The automated window check still timed out waiting for the final Metal drawable. The isolated foreground launch and a fresh control run against the unchanged signed Preview 51 app also timed out there. The control completed the same render in 7.55 s. The timeout is reproducible without the transfer change. The cause remains open. Keep the key-window and final-presentation assertions intact for a repeat on an active desktop.

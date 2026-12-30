@@ -1,4 +1,4 @@
-# Technical decisions · 2026-12-29
+# Technical decisions · 2026-12-30
 
 ## Single-file USD delivery
 
@@ -320,6 +320,14 @@ For each axis let n be the active span and d the destination span, min(n,64). In
 Align all selected channels and all samples by comparing the transformed origin and three unit points to within 10⁻¹⁰ source units. Use the union of active density indices for one framing rig and one local grid. Density-only tiles keep the interval fast path. For aligned fields expand active tiles in index order and sample the other grids at the same coordinates, up to 16,777,216 active source voxels across the shot. Empty density contributes neither energy nor momentum. World velocities are vectors, so translation drops out. Transform index velocities by the source Jacobian before converting units and projecting onto the corrected box basis. Fit divides integrated momentum by density. Unresolved counterflows can cancel.
 
 For an overlap fraction w and density ρ, accumulate wρ times the unit-strength Planck RGB. Divide by accumulated density for the packed source. This conserves the integrated linear source before absorption and rounding. The representative K readback averages just the hot mass. A dark fraction contributes to the density denominator of RGB. Never reconstruct the radiance of a mixture from its displayed temperature. The same rule applies to key interpolation, collisions, bake and shutter evaluation. Only `follow` tracks allocate these extra CPU arrays. The Metal ABI, sampling dimensions and sparse traversal remain unchanged. [Sequence results](RESULTS.md#openvdb-channels-and-sequences).
+
+### Sparse OpenVDB transfer
+
+The [importer](../src/vdb_import.h) requests a compact response on the private helper connection. Direct reader calls default to the original dense representation. For each sample the [reader](../src/vdb_reader.mm) can emit the increasing linear offsets of every nonzero **destination density**, with the same offsets for all present fields. Choose after reflection and Fit. Empty density has zero density-weighted emission and momentum. Positive values that would vanish on conversion to float still fail. Even an entirely empty key retains its fields, including radiance after reduction.
+
+Use offsets only below half occupancy and when their worst-case size saves space. Budget seven bytes per index plus 16 bytes for the field. Each missing scalar saves two bytes and each missing triple saves eight. Release the trees for a sample once its numbers are copied. All trees still need to fit during initial inspection for common support.
+
+Validate the resolution, aggregate size, offset order, integer bounds and field lengths before expansion. Share the immutable zero vector across holes. Restore the public arrays before the normal scene validation, edits or render. Neither the private offsets nor the request flag becomes part of a scene, report or agent setting. [Measurements and remaining costs](RESULTS.md#sparse-openvdb-transfer).
 
 ### Density grids
 

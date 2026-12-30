@@ -154,6 +154,7 @@ int main(int argc,char **argv) {
     warm->tree().setValue(Coord(),3000.f);
     jet->tree().setValue(Coord(),Vec3s(2,0,0));
     channels("Ember",wide,warm,jet);
+    channels("Cold",FloatGrid::create(),FloatGrid::create(),Vec3SGrid::create());
 
     // Original rolling flame study. Growing active bounds and changing velocity.
     for (int frame=0;frame<5;++frame) {

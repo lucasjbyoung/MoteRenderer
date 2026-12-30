@@ -1626,8 +1626,20 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             try await mark("Cinder")
             session.volumeTab = 2
             try await mark("CinderTiming")
+            let accepted=ProcessInfo.processInfo.systemUptime
+            var firstDrawable:Double?
+            let previous=model.presented
+            model.presented = { [weak self] samples,pass in
+                previous?(samples,pass)
+                if firstDrawable == nil && self?.model.source == session.url && pass == 0 && samples > 0 {
+                    firstDrawable=ProcessInfo.processInfo.systemUptime-accepted
+                }
+            }
+            defer { model.presented=previous }
             model.accept(session)
             let start = try await finished("Cinder start")
+            try await wait("Cinder drawable") { firstDrawable != nil }
+            print(String(format:"Cinder accept to first drawable %.2f ms",firstDrawable!*1000))
             try require(model.densityKeys.count == 5 && model.fogVelocity != nil && model.fogHeat != nil,"Incomplete track")
             model.seek(8.5)
             let middle = try await finished("Cinder middle")

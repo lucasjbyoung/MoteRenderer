@@ -2,6 +2,38 @@
 #include "cache_reader.h"
 
 namespace mote::exchange::vdb {
+// Rebuild the public dense arrays before snapshot validation. Empty cells
+// carry no heat, radiance or velocity in the density-weighted conversion.
+inline NSDictionary *expandSample(NSDictionary *sample,NSArray *resolution,size_t cells) {
+    check([sample isKindOfClass:NSDictionary.class] && [sample[@"resolution"] isEqual:resolution],
+          "Inconsistent OpenVDB sample resolution");
+    NSArray *indices=sample[@"occupied"];
+    if (!indices) return sample;
+    check([indices isKindOfClass:NSArray.class] && indices.count*2<cells,"Invalid OpenVDB occupancy");
+    std::vector<size_t> offsets;
+    offsets.reserve(indices.count);
+    for (NSNumber *n in indices) {
+        check([n isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)n)!=CFBooleanGetTypeID() &&
+              n.doubleValue==n.unsignedIntegerValue && n.unsignedIntegerValue<cells &&
+              (offsets.empty() || offsets.back()<n.unsignedIntegerValue),"Invalid OpenVDB cell index");
+        offsets.push_back(n.unsignedIntegerValue);
+    }
+    NSMutableDictionary *expanded=[sample mutableCopy];
+    [expanded removeObjectForKey:@"occupied"];
+    NSArray *zeroVector=@[@0,@0,@0];
+    for (NSString *key in @[@"values",@"temperatures",@"radiance",@"vectors"]) {
+        NSArray *packed=sample[key];
+        if (!packed && ![key isEqual:@"values"]) continue;
+        check([packed isKindOfClass:NSArray.class] && packed.count==offsets.size(),"Invalid packed OpenVDB field");
+        id zero=([key isEqual:@"radiance"] || [key isEqual:@"vectors"])?(id)zeroVector:@0;
+        auto full=[NSMutableArray arrayWithCapacity:cells];
+        for (size_t i=0,j=0;i<cells;++i)
+            [full addObject:j<offsets.size() && offsets[j]==i ? packed[j++] : zero];
+        expanded[key]=[full copy];
+    }
+    return expanded;
+}
+
 inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
     auto options=model.options;
     bool hot=options[@"temperature_grid"]!=nil,flow=options[@"velocity_grid"]!=nil;
@@ -21,12 +53,25 @@ inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
     check(files.count<=15,"Expected at most 16 files");
     int end=start+(files.count?int(files.count)*spacing:duration-1);
     check(end<=1000000,"Last frame exceeds 1000000");
-    auto json=[NSJSONSerialization dataWithJSONObject:options options:0 error:nullptr];
+    NSMutableDictionary *request=[options mutableCopy];
+    request[@"sparse_transfer"]=@YES;
+    auto json=[NSJSONSerialization dataWithJSONObject:request options:0 error:nullptr];
     auto data=runCacheReader(model,cancelled,@[options[@"grid"],[@(model.scale) stringValue],
                                               options[@"up_axis"],options[@"sampling"],
                                               [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]],true,files);
-    check([data[@"additional"] count]==files.count && hot==(data[@"temperatures"]!=nil) &&
+    NSArray *extra=data[@"additional"];
+    check((!extra || [extra isKindOfClass:NSArray.class]) && extra.count==files.count && hot==(data[@"temperatures"]!=nil) &&
           flow==(data[@"vectors"]!=nil),"OpenVDB reader version mismatch");
+    NSArray *resolution=data[@"resolution"];
+    check([resolution isKindOfClass:NSArray.class] && resolution.count==3,"Missing OpenVDB resolution");
+    size_t cells=1;
+    for (NSNumber *axis in resolution) {
+        check([axis isKindOfClass:NSNumber.class] && axis.intValue>=1 && axis.intValue<=64 &&
+              axis.doubleValue==axis.intValue,"Invalid OpenVDB resolution");
+        cells*=axis.intValue;
+    }
+    check(cells*(extra.count+1)<=524288,"OpenVDB frames exceed 524288 output cells in total");
+    data=expandSample(data,resolution,cells);
     check([data[@"bounds"] count]==2,"Missing OpenVDB bounds");
     for (NSArray *p in data[@"bounds"])
         model.bounds.include(double3{[p[0] doubleValue],[p[1] doubleValue],[p[2] doubleValue]});
@@ -57,8 +102,8 @@ inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
     auto summaries=[NSMutableArray array];
     if (files.count || flow) {
         auto keys=[NSMutableArray array];
-        auto samples=[@[data] arrayByAddingObjectsFromArray:data[@"additional"] ?: @[]];
-        for (NSDictionary *sample in samples) {
+        for (NSUInteger i=0;i<=extra.count;++i) {
+            NSDictionary *sample=i?expandSample(extra[i-1],resolution,cells):data;
             NSNumber *time=@(start+int(keys.count)*spacing);
             NSMutableDictionary *key=[@{@"time":time} mutableCopy];
             if (keys.count) for (NSString *field in @[@"values",@"temperatures",@"radiance",@"vectors"])

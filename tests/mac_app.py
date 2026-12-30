@@ -214,6 +214,9 @@ def window(work):
     if mesh_check=="--vdb":
         if model.name=="Cinder-01.vdb":
             assert "OpenVDB channels, sequence, subframe replay and removal PASS" in text
+            for line in log:
+                if line.startswith("Cinder accept to first drawable "):
+                    print(line.rstrip())
             print("Cinder OpenVDB PASS")
             return
         assert "OpenVDB preview, Exact refusal, scale, reset and render PASS" in text

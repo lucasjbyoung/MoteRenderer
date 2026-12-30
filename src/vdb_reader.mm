@@ -157,11 +157,22 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
         if (!it.isTileValue() || field.empty()) integrate(box,*it);
         else for (Coord c:box) integrate(CoordBBox(c,c),*it);
     }
-    auto values=[NSMutableArray arrayWithCapacity:cells];
+    // Only the bundled importer requests this representation. Keep the
+    // standalone response dense, and avoid index overhead on filled grids.
+    // An index costs up to seven JSON bytes. Empty scalar fields cost two
+    // each and a vector eight. Pack only when that saves space.
+    size_t occupied=std::count_if(sum.begin(),sum.end(),[](double d){return d!=0;});
+    size_t stride=2+(frame.heat?2:0)+(frame.heat && n!=dst?8:0)+(frame.velocity?8:0);
+    bool sparse=[options[@"sparse_transfer"] boolValue] && occupied*2<cells &&
+                7*occupied+16<stride*(cells-occupied);
+    auto offsets=sparse?[NSMutableArray arrayWithCapacity:occupied]:nil;
+    auto values=[NSMutableArray arrayWithCapacity:sparse?occupied:cells];
     auto temperatures=[NSMutableArray array],radiance=[NSMutableArray array],vectors=[NSMutableArray array];
     float peak=0;
     double maxK=0,maxSpeed=0;
     for (size_t i=0;i<cells;++i) {
+        if (sparse && sum[i]==0) continue;
+        if (sparse) [offsets addObject:@(i)];
         float sample=float(sum[i]);
         require(sum[i]==0 || sample>0,"OpenVDB density underflows float precision");
         peak=std::max(peak,sample);
@@ -186,9 +197,10 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
         @"source_resolution":indices(n),@"resolution":indices(dst),@"reduced":@(n!=dst),
         @"active_voxels":@(grid.activeVoxelCount()),@"active_tiles":@(frame.tiles),
         @"peak":@(peak),@"values":values} mutableCopy];
+    if (sparse) result[@"occupied"]=offsets;
     if (frame.heat) {
         result[@"temperatures"]=temperatures;
-        if (radiance.count) result[@"radiance"]=radiance;
+        if (n!=dst) result[@"radiance"]=radiance;
         result[@"peak_kelvin"]=@(maxK);
     }
     if (frame.velocity) {
@@ -271,7 +283,8 @@ NSDictionary *readVolume(int argc,char **argv) {
     auto samples=[NSMutableArray array];
     bool nonzero=false;
     size_t visits=0;
-    for (const auto &f:frames) {
+    bool floatGrid=frames.front().density->isType<FloatGrid>();
+    for (auto &f:frames) @autoreleasepool {
         if (f.heat || f.velocity) {
             visits+=f.density->activeVoxelCount();
             require(visits<=16777216,"OpenVDB channel sampling exceeds 16777216 active voxels");
@@ -281,12 +294,13 @@ NSDictionary *readVolume(int argc,char **argv) {
                                                 :sample(*gridPtrCast<DoubleGrid>(f.density));
         nonzero|=[data[@"peak"] doubleValue]>0;
         [samples addObject:data];
+        f=Sample{}; // The common transform and support are already fixed.
     }
     require(nonzero,"OpenVDB density contains only zeroes");
     NSMutableDictionary *result=[samples.firstObject mutableCopy];
     result[@"grids"]=available;
     result[@"grid"]=selected;
-    result[@"value_type"]=frames.front().density->isType<FloatGrid>()?@"float":@"double";
+    result[@"value_type"]=floatGrid?@"float":@"double";
     if (count>1) result[@"additional"]=[samples subarrayWithRange:NSMakeRange(1,count-1)];
     return result;
 }

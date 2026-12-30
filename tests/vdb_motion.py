@@ -2,6 +2,7 @@
 import json
 import math
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -10,12 +11,57 @@ from mcp_client import Client
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def transfer(work,read):
+    """Compare the private sparse response against an independent dense decode."""
+    reader=ROOT/"build/mote-vdb"
+    flags=("--temperature-grid","temperature","--velocity-grid","vel")
+    inputs=[work/"Cold.vdb",work/"Ember.vdb",work/"Cold.vdb"]
+    result=read("Cold",*flags,"--next",inputs[1],"--next",inputs[2])
+    doc=result["snapshot"]
+    opts=result["report"]["settings"]
+    assert "sparse_transfer" not in opts and "occupied" not in result["report"]
+    def invoke(settings):
+        return json.loads(subprocess.check_output([reader,inputs[0],"density","1","y","fit",
+                                                   json.dumps(settings),*inputs[1:]]))
+    dense=invoke(opts)
+    compact=invoke(dict(opts,sparse_transfer=True))
+    assert compact["occupied"]==[] and compact["additional"][1]["occupied"]==[]
+    assert compact["additional"][0]["occupied"]==[i for i,d in enumerate(dense["additional"][0]["values"]) if d]
+    assert "occupied" not in dense
+    keys=doc["animation"]["density"]["keys"]
+    medium=doc["medium"]
+    fields=dict(values=medium["density"]["values"],temperatures=medium["temperature"]["values"],
+                radiance=medium["temperature"]["radiance"],vectors=doc["animation"]["density"]["velocity"]["vectors"])
+    for expected,actual in zip([dense,*dense["additional"]],[fields,*keys[1:]],strict=True):
+        assert all(expected[k]==actual[k] for k in fields)
+
+    # Substitute an isolated sibling reader to test the boundary before allocation.
+    folder=work/"bad-transfer"
+    folder.mkdir()
+    cli=folder/"mote-render"
+    shutil.copy2(ROOT/"build/mote-render",cli)
+    stub=folder/"mote-vdb"
+    stub.write_text('#!/bin/sh\nexec /bin/cat "${0%/*}/reply.json"\n')
+    stub.chmod(0o755)
+    base=dict(resolution=[8,1,1],occupied=[1,4],values=[.5,1])
+    for override,msg in [({"occupied":idx},"cell index") for idx in
+                         ([1,1],[4,1],[-1,4],[1,8],[True,4],[1.5,4],["1",4])]+[
+            (dict(values=[1]),"packed"),(dict(resolution=[64,1,65]),"resolution"),
+            (dict(occupied=[0,1,2,3]),"occupancy")]:
+        (folder/"reply.json").write_text(json.dumps(dict(base,**override)))
+        p=subprocess.run([cli,"import-vdb",inputs[1]],capture_output=True,timeout=20)
+        assert p.returncode==1 and not p.stdout and msg.encode() in p.stderr,p.stderr
+    print("Sparse OpenVDB transfer, empty reduced keys, dense identity and invalid offsets PASS")
+
+
 def test(work, command):
     def volume(name):
         return work/(name+".vdb")
 
     def read(name,*args):
         return json.loads(command("import-vdb",volume(name),"--report",*args))
+
+    transfer(work,read)
 
     heat=("--temperature-grid","temperature")
     vel=("--velocity-grid","vel")

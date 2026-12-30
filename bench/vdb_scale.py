@@ -11,6 +11,7 @@ root=Path(__file__).resolve().parents[1]
 parser=argparse.ArgumentParser()
 parser.add_argument("--cli",type=Path,default=root/"build/mote-render")
 parser.add_argument("--reader",type=Path)
+parser.add_argument("--before",type=Path,help="Check the scene and first film against a previous CLI and its sibling reader")
 args=parser.parse_args()
 reader=args.reader or args.cli.with_name("mote-vdb")
 files=[root/f"build/guide-cache/Cinder-{i:02}.vdb" for i in range(1,6)]
@@ -30,6 +31,32 @@ def measure(label,path,*cmd):
     print(f"{label} {wall:.2f} ms, {peak/2**20:.2f} MiB",end="   ")
 
 
+def check_motion(folder,cmd):
+    # Keep the longer motion comparison outside the first-frame timing.
+    earlier=None
+    for label,program in (("old",args.before),("new",args.cli)):
+        request=[program,*cmd[1:],"--frame-step","4","--report"]
+        wire=subprocess.check_output(request,timeout=60)
+        if earlier is not None:
+            assert wire==earlier,"Changed report or scene at four-frame spacing"
+        earlier=wire
+        path=folder/(label+".mote")
+        path.write_bytes(subprocess.check_output(request[:-1],timeout=60))
+        for backend in ("metal","cpu"):
+            films=[]
+            for t in (1,8.5,49):
+                output=folder/(label+backend+str(t))
+                subprocess.run([program,"render",path,"--backend",backend,"--time",str(t),
+                    "--width","128","--height","80","--spp","32","--seed","42","--output",output,
+                    "--format","raw"],capture_output=True,check=True,timeout=60)
+                film=(output/"frame.rgba").read_bytes()
+                assert len(film)==128*80*16 and film not in films
+                if label=="new":
+                    assert film==(folder/("old"+backend+str(t))/"frame.rgba").read_bytes()
+                films.append(film)
+    print("13 samples, four-frame spacing, exact earlier report and CPU and Metal films at 1, 8.5 and 49")
+
+
 with tempfile.TemporaryDirectory(dir=root/"build") as tmp:
     folder=Path(tmp)
     for count in (1,5,13,14):
@@ -42,7 +69,9 @@ with tempfile.TemporaryDirectory(dir=root/"build") as tmp:
             print("14 samples refused at the aggregate limit, no scene emitted")
             continue
         print(count,"sample(s)",end="   ")
-        measure("reader",folder/"grid.json",reader,files[0],"density","1","y","fit",json.dumps(settings),*later)
+        response=folder/"grid.json"
+        measure("reader",response,reader,files[0],"density","1","y","fit",
+                json.dumps(dict(settings,sparse_transfer=True)),*later)
         path=folder/"scene.mote"
         measure("import",path,*cmd)
         output=folder/f"draw-{count}"
@@ -50,10 +79,27 @@ with tempfile.TemporaryDirectory(dir=root/"build") as tmp:
                 "--format","raw","--backend","metal","--width","192","--height","120","--spp","64","--seed","42")
         doc=json.loads(path.read_bytes())
         assert len(doc["animation"]["density"]["keys"])==count
-        assert doc["medium"]["density"]["values"]==json.loads((folder/"grid.json").read_bytes())["values"]
-        print(path.stat().st_size,"bytes")
+        grid=json.loads(response.read_bytes())
+        values=doc["medium"]["density"]["values"]
+        if "occupied" in grid:
+            assert grid["occupied"]==[i for i,d in enumerate(values) if d>0]
+            assert [values[i] for i in grid["occupied"]]==grid["values"]
+        else:
+            assert values==grid["values"]
+        print("transfer",response.stat().st_size,"scene",path.stat().st_size,"bytes")
+        if args.before:
+            ref=folder/"old.mote"
+            measure("earlier import",ref,args.before,*cmd[1:])
+            assert ref.read_bytes()==path.read_bytes(),"Changed snapshot"
+            old=folder/f"old-{count}"
+            measure("earlier draw",folder/"old.log",args.before,"render",ref,"--time","1","--output",old,
+                    "--format","raw","--backend","metal","--width","192","--height","120","--spp","64","--seed","42")
+            assert (old/"frame.rgba").read_bytes()==(output/"frame.rgba").read_bytes(),"Changed raw film"
+            print("exact earlier snapshot and first film")
         if count==5:
             film=(output/"frame.rgba").read_bytes()
         elif count==13:
             assert film==(output/"frame.rgba").read_bytes(),"Changed first image with identical support"
+            if args.before:
+                check_motion(folder,cmd)
     print("5 and 13 sample first films identical")

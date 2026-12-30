@@ -254,7 +254,7 @@ For MCP, start the server with `--scene fixtures/motion.mote`. Preflight `mote_e
 
 With the USD helper in your checkout, ask your agent to run `mote_export_scene` on a named scene or revision, review the plan, repeat with `dry_run: false` and retrieve every file with `mote_export_file`. See [CLI and MCP examples](docs/INTERFACES.md#usd-scene-export) and [remaining formats](ROADMAP.md#scene-export-and-interchange).
 
-[OpenVDB density](docs/INTERFACES.md#openvdb-import) uses an optional reader. To build the reader and generate the original Nimbus cloud, run
+[OpenVDB density](docs/INTERFACES.md#openvdb-import) uses an optional reader. The [source build after Preview 51](docs/RESULTS.md#sparse-openvdb-transfer) skips empty cells when moving sparse samples from the reader into Mote. Saved scenes, MCP revisions and the import limits stay the same. To build the reader and generate the original Nimbus cloud, run
 
 ```sh
 make openvdb
