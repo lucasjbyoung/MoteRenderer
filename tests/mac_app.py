@@ -312,7 +312,8 @@ def window(work):
         direct(work,"colour-fog",work/"colour-fog.mote",**glass)
         direct(work,"billows",work/"billows.mote",**glass)
         direct(work,"wisps",work/"wisps.mote",**glass)
-        replay(work,[(name,solstice,glass) for name in ("solstice","clear","colour-fog","billows","wisps")])
+        direct(work,"rotated",work/"rotated.mote",**glass)
+        replay(work,[(name,solstice,glass) for name in ("solstice","clear","colour-fog","billows","wisps","rotated")])
         direct(work,"dyed",work/"dyed.mote",**settings)
         replay(work,[("plume",plume,settings),("thicker",plume,settings),
                      ("tresses",tresses,settings),("dyed",work/"reeds.mote",settings)])
@@ -378,11 +379,13 @@ def replay(work, cases):
             client.send("notifications/initialized", notify=True)
             for name, scene, settings in cases:
                 revision = 0
-                if name in ("billows","wisps"):
-                    field=dict(profile=name,scale=1.5)
-                    if name=="wisps":
+                if name in ("billows","wisps","rotated"):
+                    field=dict(profile="billows" if name=="billows" else "wisps",scale=1.5)
+                    if name!="billows":
                         field["storage"]="sparse"
                     edits = [dict(op="add",path="/medium/density",value=field)]
+                    if name=="rotated":
+                        edits.append(dict(op="add",path="/medium/rotation",value=[12,-25,18]))
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/(name+".mote")).read_bytes())
                 if name == "colour-fog":

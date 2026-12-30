@@ -11,6 +11,7 @@ using namespace metal;
 #include <simd/simd.h>
 #include <cmath>
 using simd::float3;
+using simd::float4;
 using simd::double3;
 using simd::length;
 using simd::length_squared;

@@ -902,9 +902,16 @@ final class Workspace: ObservableObject {
         } else {
             next.removeValue(forKey:"center")
             next.removeValue(forKey:"size")
-            for key in ["absorption","scattering","emission","density"] { next.removeValue(forKey:key) }
+            for key in ["absorption","scattering","emission","density","rotation"] { next.removeValue(forKey:key) }
         }
         setFog(mode == "Off" ? nil : next)
+    }
+    var fogRotation:[Double] { fog?["rotation"] as? [Double] ?? [0,0,0] }
+    func setFogRotation(_ degrees:[Double]) {
+        guard var next=fog, fogMode == "Local" else { return }
+        if degrees == [0,0,0] { next.removeValue(forKey:"rotation") }
+        else { next["rotation"]=degrees }
+        setFog(next)
     }
     var fogDensity:Record? { fog?["density"] as? Record }
     var fogProfile:String { (fogDensity?["profile"] as? String)?.capitalized ?? "Uniform" }

@@ -104,16 +104,22 @@ def layered_slab(work, command):
         print("RGB fog over OpenPBR",backend,"maximum error",error)
         assert error<1e-6
     # Preserve the one-metre optical length with a void and a dense half.
-    doc["medium"]["density"]=dict(profile="custom",resolution=[1,1,8],values=[2]*4+[0]*4,storage="sparse")
-    path.write_text(json.dumps(doc))
-    for backend in ("metal","cpu"):
-        target=work/("layered-grid-"+backend)
-        command("render",path,"--backend",backend,"--spp","8","--depth","1",
-                "--format","raw","--output",target)
-        rgb=array("f",(target/"frame.rgba").read_bytes())
-        error=max(abs(x-expected[i%4]) for i,x in enumerate(rgb) if i%4!=3)
-        print("Density over OpenPBR",backend,"maximum error",error)
-        assert error<1e-6
+    # For the second field, turn its one-metre X axis into world Z.
+    # Ignoring rotation would follow a half-metre slab at constant density.
+    for name,turn,shape,size in (("grid",0,[1,1,8],[2,2,1]),("turned",90,[8,1,1],[1,2,.5])):
+        doc["medium"].update(size=size,rotation=[0,turn,0],density=dict(
+            profile="custom",resolution=shape,values=[2]*4+[0]*4,storage="sparse"))
+        path.write_text(json.dumps(doc))
+        for backend in ("metal","cpu"):
+            target=work/("layered-"+name+"-"+backend)
+            command("render",path,"--backend",backend,"--spp","8","--depth","1",
+                    "--format","raw","--output",target)
+            rgb=array("f",(target/"frame.rgba").read_bytes())
+            error=max(abs(x-expected[i%4]) for i,x in enumerate(rgb) if i%4!=3)
+            print("Density over OpenPBR",name,backend,"maximum error",error)
+            assert error<1e-6
+    del doc["medium"]["rotation"]
+    doc["medium"]["size"]=[2,2,1]
     del doc["medium"]["density"]
     del doc["medium"]["absorption"],doc["medium"]["emission"]
     surface["inputs"] = dict(transmission_weight=1,transmission_depth=.62,transmission_color=[.4,.6,.83])
@@ -137,6 +143,15 @@ def exercise(work, command):
     rgb_furnace(work,command)
     if "openpbr=1" in command("info"):
         layered_slab(work,command)
+    # Keep each run below the real per-session job and revision caps.
+    session(work,command,False)
+    rotated=work/"turns"
+    rotated.mkdir()
+    session(rotated,command,True)
+    print("Local fog validation, field effects, geometry and exact CLI/MCP replay PASS")
+
+
+def session(work,command,rotations):
     path = ROOT/"fixtures/solstice.mote"
     doc = json.loads(path.read_bytes())
     probe = work/"haze.mote"
@@ -155,8 +170,17 @@ def exercise(work, command):
                 return dict(op="replace",path=field,value=value)
             spec = c.call("describe",section="snapshot")["snapshot"]["properties"]["medium"]
             assert spec == json.loads(command("schema"))["snapshot"]["properties"]["medium"]
-            assert set(spec["properties"]) == set(fog) | set(COLOUR) | {"density"}
+            assert set(spec["properties"]) == set(fog) | set(COLOUR) | {"density","rotation"}
             resolved=call("inspect",path="/medium",view="resolved")["value"]
+            rotation=spec["properties"]["rotation"]
+            assert resolved["rotation"]==rotation["default"]==[0,0,0]
+            assert rotation["items"]=={"type":"number","minimum":-360,"maximum":360}
+            def turn(angles):
+                return dict(op="add",path="/medium/rotation",value=angles)
+            for bad in ([0,0],[0,0,0,0],["0",0,0],[False,0,0],[0,360.001,0],[-361,1,0],None):
+                call("edit",changes=[turn(bad)],error=True)
+            call("edit",changes=[dict(op="remove",path="/medium/size"),dict(op="remove",path="/medium/center"),
+                                change("/medium/extinction",0),turn([0,0,0])],error=True)
             for key in COLOUR:
                 assert resolved[key]==spec["properties"][key]["default"]==[0,0,0]
                 for bad in ([-1,0,0],[1,2],[0,False,1],[0,0,1e7]):
@@ -192,6 +216,43 @@ def exercise(work, command):
 
             original,geometry = render(0,"metal","initial")
             cpu,cpu_geometry = render(0,"cpu","initial")
+            def density(value):
+                return dict(op="add",path="/medium/density",value=value)
+            cells=dict(profile="custom",resolution=[2,1,2],values=[0,3,0,1])
+            if rotations:
+                changes=[dict(op="add",path="/medium/"+k,value=v) for k,v in COLOUR.items()]
+                for i,angles in enumerate(([0,0,0],[-360,360,0])):
+                    revision=call("edit",changes=[turn(angles)])["revision"]
+                    assert render(revision,"metal",f"identity-{i}")==[original,geometry]
+                for eye,rho in (([0,3.45,-.5],1),([0,-.55,-.5],0),([2,3.45,-.5],0)):
+                    rev=call("edit",changes=[turn([0,0,90]),density(cells),change("/camera/eye",eye)])["revision"]
+                    stats=call("validate",revision=rev)["medium_stats"]
+                    assert stats["rotation"]==[0,0,90]
+                    assert stats["density"]["eye_density"]==rho and stats["eye_in_fog"]==bool(rho)
+                    for got,want in zip(stats["lower"]+stats["upper"],[-1.45,-1.85,-1.9,1.45,4.75,.02]):
+                        assert abs(got-want)<1e-6
+                angles=[12,-25,18]
+                base=call("edit",changes=changes+[density(dict(profile="wisps",scale=1.5,storage="sparse"))])["revision"]
+                rev=call("edit",revision=base,changes=[turn(angles)])["revision"]
+                assert call("inspect",path="/medium/rotation",revision=rev)["value"]==angles
+                assert call("validate",revision=rev)["medium_stats"]["rotation"]==angles
+                before=render(base,"metal","unturned")
+                rotated=render(rev,"metal","rotated")
+                assert rotated[1]==geometry and rotated[0]!=before[0]
+                ref,ids=render(rev,"cpu","rotated")
+                assert ids==cpu_geometry
+                floats=array("f",ref)
+                error=math.sqrt(sum((a-b)**2 for a,b in zip(floats,array("f",rotated[0])))/
+                                sum(a*a for i,a in enumerate(floats) if i%4!=3))
+                print("Rotated RGB Wisps CPU/Metal relative linear L2",error)
+                assert error<1.e-4
+                dense=call("edit",revision=rev,changes=[change("/medium/density/storage","dense")])["revision"]
+                assert render(dense,"metal","turn-dense")==rotated
+                assert render(dense,"cpu","turn-dense")==[ref,ids]
+                assert render(rev,"metal","turn-repeat")==rotated
+                assert render(0,"metal","repeat")==[original,geometry]
+                return
+
             a,b = array("f",cpu),array("f",original)
             error = math.sqrt(sum((x-y)**2 for x,y in zip(a,b))/sum(x*x for i,x in enumerate(a) if i%4!=3))
             print(f"Solstice CPU/Metal linear RGB relative L2 {error:.8g}")
@@ -231,9 +292,6 @@ def exercise(work, command):
             assert density_spec["storage"]["enum"]==["auto","dense","sparse"]
             assert density_spec["storage"]["default"]=="auto"
             assert call("validate")["medium_stats"]["density"]["profile"]=="uniform"
-            def density(value):
-                return dict(op="add",path="/medium/density",value=value)
-            cells=dict(profile="custom",resolution=[2,1,2],values=[0,3,0,1])
             for bad in (None,{},dict(profile="mist"),dict(profile="bank",values=[1]),
                         dict(profile="billows",scale=16.01),dict(profile="bank",scale=-1),
                         dict(profile="bank",scale=True),dict(profile="custom"),
@@ -303,4 +361,3 @@ def exercise(work, command):
         finally:
             proc.stdin.close()
             assert proc.wait(timeout=10)==0
-    print("Local fog validation, field effects, geometry and exact CLI/MCP replay PASS")

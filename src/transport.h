@@ -104,8 +104,25 @@ struct Medium {
     float3 absorption={},scattering={},emission={};
     uint nx=0,ny=0,nz=0; // Zero for uniform density. X varies fastest.
     uint tiled=0; // Runtime layout in the former padding. 0 dense, 1 sparse, 2 all empty.
+    // A turned field uses centred local bounds. Otherwise keep the original
+    // world-space slab arithmetic, including for explicit identity rotations.
+    float4 pivot={}; // xyz world centre, w nonzero for an active inverse.
+    float3 axisX={},axisY={},axisZ={}; // Local axes expressed in world space.
 };
-static_assert(sizeof(Medium)==112);
+static_assert(sizeof(Medium)==176);
+inline bool rotatedFog(LOCAL const Medium &m) {
+#ifdef __METAL_VERSION__
+    return rotatedDensity;
+#else
+    return m.pivot.w!=0;
+#endif
+}
+inline float3 fogVector(LOCAL const Medium &m,float3 v) {
+    return vec(dot(m.axisX,v),dot(m.axisY,v),dot(m.axisZ,v));
+}
+inline float3 fogPoint(LOCAL const Medium &m,float3 p) {
+    return rotatedFog(m) ? fogVector(m,p-m.pivot.xyz) : p;
+}
 inline bool tiledFog(LOCAL const Medium &fog) {
 #ifdef __METAL_VERSION__
     return sparseDensity;
@@ -140,10 +157,15 @@ inline float3 fogScattering(LOCAL const Medium &fog) {
     return fog.scattering+fog.extinction*fog.albedo;
 }
 
-// Clip a finite ray segment to one axis-aligned medium. Parallel rays
+// Clip in box coordinates. Rotation preserves distance, so never normalise
+// the transformed direction or rescale the ray parameter. Parallel rays
 // use a half-open interval and never form a reciprocal of signed zero.
-struct FogSpan { float start,length; };
+struct FogSpan { float start,length; float3 origin={},direction={}; };
 inline FogSpan fogSpan(LOCAL const Medium &m,float3 o,float3 d,float start,float end) {
+    if (rotatedFog(m)) {
+        o=fogPoint(m,o);
+        d=fogVector(m,d);
+    }
     for (uint k=0;k<3;++k) {
         if (d[k]==0) {
             if (o[k]<m.lower[k] || o[k]>=m.upper[k]) return {};
@@ -153,7 +175,7 @@ inline FogSpan fogSpan(LOCAL const Medium &m,float3 o,float3 d,float start,float
             end=fmin(end,fmax(a,b));
         }
     }
-    return {start,fmax(0.f,end-start)};
+    return {start,fmax(0.f,end-start),o,d};
 }
 // A zero ceiling leaves the default fixed-budget pipeline untouched.
 // With a nonzero ceiling and zero noise, measure all samples without adaptation.
@@ -178,7 +200,7 @@ inline uint filmIndex(LOCAL const Settings &s,uint i) {
     if (!s.windowWidth) return i;
     return (s.originY+i/s.windowWidth)*s.width+s.originX+i%s.windowWidth;
 }
-static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==256 && sizeof(AreaLight)==80);
+static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==320 && sizeof(AreaLight)==80);
 
 // Uniform pupil, constant exposure. Focus is measured along the optical axis.
 struct CameraRay { float3 o,d; };

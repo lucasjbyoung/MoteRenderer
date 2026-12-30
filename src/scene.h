@@ -176,6 +176,32 @@ struct GlassAnalysis {
     GlassLayers layers;
     const char *fallback;
 };
+inline float3 fogExtent(const Medium &m) {
+    return simd_abs(m.axisX)*m.upper.x+simd_abs(m.axisY)*m.upper.y+simd_abs(m.axisZ)*m.upper.z;
+}
+// Compute the rigid frame once on the host. Exact quarter turns keep
+// parallel rays parallel at the half-open boundaries.
+inline void orientFog(Medium &m,float3 center,float3 radius,float3 degrees) {
+    auto sine=[](double a) {
+        if (std::remainder(a,180.)==0) return 0.;
+        return std::sin(a*M_PI/180.);
+    };
+    double sx=sine(degrees.x),sy=sine(degrees.y),sz=sine(degrees.z);
+    double cx=sine(90.+degrees.x),cy=sine(90.+degrees.y),cz=sine(90.+degrees.z);
+    if (cx*cy==1 && cy*cz==1 && sx==0 && sy==0 && sz==0) {
+        m.pivot={};
+        m.lower=center-radius;
+        m.upper=center+radius;
+        return;
+    }
+    m.pivot={center.x,center.y,center.z,1};
+    // Columns of Rz Ry Rx. Dot products apply the transpose.
+    m.axisX=vec(cz*cy,sz*cy,-sy);
+    m.axisY=vec(cz*sy*sx-sz*cx,sz*sy*sx+cz*cx,cy*sx);
+    m.axisZ=vec(cz*sy*cx+sz*sx,sz*sy*cx-cz*sx,cy*cx);
+    m.lower=-radius;
+    m.upper=radius;
+}
 struct Snapshot;
 namespace interiors { inline GlassAnalysis analyse(const Snapshot &); }
 struct Snapshot {
@@ -187,6 +213,7 @@ struct Snapshot {
     std::vector<AreaLight> lights;
     Settings settings{};
     std::vector<float> density;
+    float3 fogRotation={}; // Fixed-axis X, Y, Z degrees, for inspection.
     std::string densityProfile="uniform";
     std::string densityStorage="auto";
     float densityScale=1;
@@ -240,6 +267,12 @@ struct Snapshot {
         if (fog.bounded)
             check(finite3(fog.lower) && finite3(fog.upper) && finite3(fog.upper-fog.lower) &&
                   simd_reduce_min(fog.upper-fog.lower)>0,"Fog size must be positive and representable at its centre");
+        if (fog.pivot.w) {
+            float3 radius=fogExtent(fog),center=fog.pivot.xyz;
+            check(fog.bounded && finite3(center-radius) && finite3(center+radius) &&
+                  simd_reduce_min((center+radius)-(center-radius))>0,
+                  "Rotated fog bounds must be representable");
+        }
         check(!fog.tiled,"Expected unpacked scene density");
         if (fog.nx || fog.ny || fog.nz || !density.empty()) {
             check(densityStorage=="auto" || densityStorage=="dense" || densityStorage=="sparse","Unknown density storage");
@@ -328,14 +361,16 @@ struct DensityLayout {
     // the full axial extent from the pinhole frustum's four corner slopes.
     static bool coherent(const Medium &m,const Camera &c) {
         if (c.radius>0 || simd_reduce_max(fogScattering(m))>0) return false;
+        float3 forward=m.pivot.w ? fogVector(m,c.forward) : c.forward;
         uint axis=0;
-        for (uint i=1;i<3;++i) if (fabs(c.forward[i])>fabs(c.forward[axis])) axis=i;
+        for (uint i=1;i<3;++i) if (fabs(forward[i])>fabs(forward[axis])) axis=i;
         uint n[]={m.nx,m.ny,m.nz};
         if (n[axis]<32) return false;
         float3 size=m.upper-m.lower;
         for (int y:{-1,1}) for (int x:{-1,1}) {
             auto d=c.forward+(x+c.shiftX)*c.right+(y+c.shiftY)*c.up;
-            if (d[axis]*c.forward[axis]<=0) return false;
+            if (m.pivot.w) d=fogVector(m,d);
+            if (d[axis]*forward[axis]<=0) return false;
             for (uint i=0;i<3;++i)
                 if (i!=axis && fabs(d[i])*size[axis]*n[i]>fabs(d[axis])*size[i]) return false;
         }

@@ -101,19 +101,19 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             if (span.length>0) {
                 // All coefficients share the same multiplier. In density
                 // coordinates the source and free-flight law are homogeneous.
-                float lengthInFog=densityLength(fog,data.density,o,d,span);
+                float lengthInFog=densityLength(fog,data.density,span);
                 float step=fogFlight(fog,lengthInFog,key,depth,weight,result);
                 if (step<lengthInFog)
-                    flight=span.start+(griddedFog(fog)?walkDensity(fog,data.density,o,d,span,step):step);
+                    flight=span.start+(griddedFog(fog)?walkDensity(fog,data.density,span,step):step);
                 fog.albedo=1; // freeFlight already applied the RGB collision weight.
             }
         } else if (fog.extinction>0) {
             FogSpan span=fog.bounded?fogSpan(fog,o,d,startT,boundary):FogSpan{0,boundary};
             if (fog.bounded && fog.albedo==0)
-                weight*=exp(-fog.extinction*densityLength(fog,data.density,o,d,span));
+                weight*=exp(-fog.extinction*densityLength(fog,data.density,span));
             else if (span.length>0) {
                 float step=-log(1-dimension(key,388+depth))/fog.extinction;
-                if (griddedFog(fog)) step=walkDensity(fog,data.density,o,d,span,step);
+                if (griddedFog(fog)) step=walkDensity(fog,data.density,span,step);
                 if (step<span.length) flight=span.start+step;
             }
         }

@@ -314,10 +314,11 @@ inline float skipVacuum(LOCAL DensityAxis &a,uint runs,float other,float limit) 
 }
 // A negative target requests the entire line integral of relative density.
 // Otherwise invert that integral, returning a geometric distance or the exit.
-inline float walkDensity(LOCAL const Medium &m,READ float *grid,float3 o,float3 d,FogSpan span,float target) {
+inline float walkDensity(LOCAL const Medium &m,READ float *grid,FogSpan span,float target) {
     if (span.length<=0) return 0;
     if (tiledFog(m) && m.tiled==2) return target<0?0:span.length;
-    float3 p=o+span.start*d;
+    float3 d=span.direction;
+    float3 p=span.origin+span.start*d;
     DensityAxis x=densityAxis(m.lower.x,m.upper.x,m.nx,p.x,d.x,span.length);
     DensityAxis y=densityAxis(m.lower.y,m.upper.y,m.ny,p.y,d.y,span.length);
     DensityAxis z=densityAxis(m.lower.z,m.upper.z,m.nz,p.z,d.z,span.length);
@@ -352,14 +353,14 @@ inline float walkDensity(LOCAL const Medium &m,READ float *grid,float3 o,float3 
     }
     return target<0?sum:span.length;
 }
-inline float densityLength(LOCAL const Medium &m,READ float *grid,float3 o,float3 d,FogSpan span) {
-    return griddedFog(m)?walkDensity(m,grid,o,d,span,-1):span.length;
+inline float densityLength(LOCAL const Medium &m,READ float *grid,FogSpan span) {
+    return griddedFog(m)?walkDensity(m,grid,span,-1):span.length;
 }
 // Explicit light connections account for survival analytically. A local
 // medium only contributes on the part of the shadow segment inside it.
 inline float3 shadowBeer(LOCAL const Medium &fog,READ float *grid,float3 sigma,float3 p,float3 l,float distance) {
     if (!fog.bounded || (!fog.extinction && !colouredFog(fog))) return beer(sigma+fog.extinction,distance);
-    float lengthInBox=densityLength(fog,grid,p,l,fogSpan(fog,p,l,0,distance));
+    float lengthInBox=densityLength(fog,grid,fogSpan(fog,p,l,0,distance));
     if (colouredFog(fog)) return beer(sigma,distance)*beer(fogExtinction(fog),lengthInBox);
     return beer(sigma,distance)*exp(-fog.extinction*lengthInBox);
 }

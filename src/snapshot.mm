@@ -356,9 +356,13 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             check(m[@"center"] && m[@"size"],"Local fog requires both center and size");
             float3 center=vector3(m[@"center"]),radius=vector3(m[@"size"])*.5f;
             r.medium.bounded=1;
-            r.medium.lower=center-radius;
-            r.medium.upper=center+radius;
-        }
+            if (m[@"rotation"]) {
+                NSArray *angles=array(m[@"rotation"],3);
+                for (id angle in angles) check(std::abs(scalar(angle))<=360,"Fog rotation outside -360 to 360 degrees");
+                s.fogRotation=vector3(angles);
+            }
+            orientFog(r.medium,center,radius,s.fogRotation);
+        } else check(!m[@"rotation"],"Fog rotation requires center and size");
         auto coefficient=[&](NSString *key) {
             if (!m[key]) return vec(0);
             check(r.medium.bounded,"RGB fog requires center and size");

@@ -33,12 +33,13 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
     if (fog.bounded || fog.extinction>0) {
         auto &camera=s.settings.camera;
         bool clear=glassAt(glass.layers,camera.eye)==0;
-        bool inBox=!fog.bounded || (simd_reduce_min(camera.eye-fog.lower)>=0 && simd_reduce_min(fog.upper-camera.eye)>0);
+        float3 eye=fogPoint(fog,camera.eye);
+        bool inBox=!fog.bounded || (simd_reduce_min(eye-fog.lower)>=0 && simd_reduce_min(fog.upper-eye)>0);
         float rho=inBox?1.f:0.f;
         if (fog.nx && inBox) {
             auto cell=[&](uint axis,uint n) {
                 float width=(fog.upper[axis]-fog.lower[axis])/n;
-                return std::min(n-1,uint((camera.eye[axis]-fog.lower[axis])/width));
+                return std::min(n-1,uint((eye[axis]-fog.lower[axis])/width));
             };
             rho=s.density[cell(0,fog.nx)+fog.nx*(cell(1,fog.ny)+fog.ny*cell(2,fog.nz))];
         }
@@ -59,8 +60,9 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
             stats[@"emission"]=rgb(fog.emission);
             stats[@"total_extinction"]=rgb(fogExtinction(fog));
             stats[@"total_scattering"]=rgb(fogScattering(fog));
-            stats[@"lower"]=@[@(fog.lower.x),@(fog.lower.y),@(fog.lower.z)];
-            stats[@"upper"]=@[@(fog.upper.x),@(fog.upper.y),@(fog.upper.z)];
+            stats[@"rotation"]=rgb(s.fogRotation);
+            stats[@"lower"]=rgb(fog.pivot.w ? fog.pivot.xyz-fogExtent(fog) : fog.lower);
+            stats[@"upper"]=rgb(fog.pivot.w ? fog.pivot.xyz+fogExtent(fog) : fog.upper);
         }
         return stats;
     }

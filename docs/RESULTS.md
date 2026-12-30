@@ -3347,3 +3347,81 @@ On the extracted app, `tests/mac_app.py --workspace` filtered 4,205 objects to 2
 ### Limits
 
 The grid size excludes the editable dense snapshot, CPU staging, other scene resources and transient buffers. No sparse file reader, overlapping media, field rotation, motion or velocity data yet. The same one-box and 64-cell per axis limits apply. Earlier builds reject Wisps and explicit storage fields. A scene omitting storage continues to work with the existing profiles.
+
+## Fog rotation
+
+30 December 2026 · Private Preview 46. The owner confirmed all Preview 45 checks. Ran on an Apple M5 Max with arm64 macOS 27.4 (26D5036l), Xcode 27.3, Swift 6.4.4 and Python 3.13.12.
+
+[Local fog](INTERFACES.md#local-fog) now turns about its centre, including custom cells. CPU and Metal apply the same inverse rotation to the ray before clipping. Scalar distances stay in metres for shadow connections, free flights and glass boundaries. The command and MCP inspection results include the authored angles, enclosing world bounds and density at the camera in the rotated field. No new random dimensions. The first turn can compile a separate Metal pipeline. The shared medium grew from 112 to 176 bytes and settings from 256 to 320 bytes.
+
+### Optical checks
+
+Ran `MTL_DEBUG_LAYER=1 build/boundaries`. A 0.25 m slab turned 60° around Y gives 0.5 m on each leg of the camera and sun path. With extinction 0.8 per metre the reference is 0.75 × exp(−0.8). For four layers of relative density [0, 1, 0, 4], clipping the primary halfway through the slab leaves 1/8 density metre on that leg and 5/8 on the point-light connection. All three checks use the existing 1e−6 absolute tolerance.
+
+| Case | Reference | CPU | Metal |
+| --- | ---: | ---: | ---: |
+| Rotated absorber, sun | 0.33699672 | 0.33699670 | 0.33699671 |
+| Clipped layers, point | 0.41160873 | 0.41160944 | 0.41160945 |
+| Same layers, sparse | 0.41160873 | 0.41160944 | 0.41160945 |
+
+Tested parallel rays on both half-open faces after a quarter turn. A separate 9 × 7 × 11 field at [0.75, −0.25, 0.5] turns [28, −37, 19] degrees. The independent reference reverses the three axes individually in double precision and clips against every cell. Over 4,096 rays and 2,258 inverse flights, maximum integral error was 3.99e−6. The 1e−5 bound for this comparison allows for single-precision projection at grazing cell faces. Dense and sparse results were identical. The existing 65,536-ray, 14,065-flight sparse check still passed with its original bounds.
+
+Ran `python3 tests/interfaces.py --fog` and `--region` with and without the layered SDK. Solstice with RGB fog, Sparse Wisps at scale 1.5, [12, −25, 18] degrees, 80 × 50, 32 spp and seed 42 gave CPU/Metal linear RGB relative L2 of 7.62e−5 against the existing 1e−4 limit. Turning changed colour and preserved geometry. Checked discovery, defaults, malformed and global edits, quarter-turn camera density, enclosing bounds, explicit zero and full turns, revision replay, storage switches and exact 2× adaptive crops. The CLI and MCP films matched byte for byte. Two independent MCP sessions keep the expanded suite within the existing 32-job limit.
+
+Ran `python3 bench/density_capacity.py` and `python3 bench/sparse.py --before BEFORE/mote-render` with the previous executable and matching shaders. The capacity check kept a maximum error of 1.74e−7 and replayed both ends of the paged field. All seven storage comparisons passed, including scattered cells, oblique rays and Wisps.
+
+### GPU timings
+
+Ran `python3 bench/fog_rotation.py --before BEFORE/mote-render` against 1863148 with its matching shaders. Solstice with Wisps at 1.5, seed 42, 80 × 50 at 16 spp on CPU and 480 × 300 at 64 spp on Metal. Each backend reproduced its own previous raw colour and geometry for both omitted and explicit zero angles. Turning [12, −25, 18] kept geometry identical and gave byte-identical Dense and Sparse colour.
+
+The first implementation used a uniform branch in the Metal shader. The table shows why we revisited it. These are GPU shading times in ms for that prototype, taking the median of six measured frames per case after warm-up and reversing the order on alternate runs. Times exclude process startup and scene preparation.
+
+| Solstice | First run | After desktop checks | After all tests |
+| --- | ---: | ---: | ---: |
+| Previous Dense | 389.20 | 169.99 | 363.15 |
+| Dense, angles omitted | 414.21 | 190.22 | 446.37 |
+| Dense, explicit zero | 417.64 | 198.78 | 438.89 |
+| Dense, rotated | 412.45 | 197.48 | 452.88 |
+| Sparse, rotated | 604.27 | 283.44 | 596.81 |
+
+Compared the branch with Metal function constant 11, using matching portable builds and 10 alternating pairs per case after warm-up. The first two runs overlapped other workloads and the specialised version won 9 and 3 of the 10 unturned Dense pairs respectively. With the other tests finished, it won 9/10 Dense (457.23 → 363.56 ms), 8/10 Sparse (579.37 → 545.99 ms) and 7/10 rotated Dense (446.40 → 405.55 ms). Uniform was split 5/10 (274.90 → 280.14 ms). Films matched exactly for each pair. The result supports specialising the turn for grid workloads. It does not establish a universal speedup.
+
+The final build uses bit 2048 only for active, non-identity turns. The maximum cache sizes in pipeline references are 512 basic, 2,048 measured and 4,096 layered. Creation stays lazy. Under Metal API validation, the first observed turned absorber, dense and sparse pipeline setup times were 1.02, 1.27 and 1.10 s. These are setup costs under validation, separate from shading. The layered 90° check turns a one-metre X axis onto world Z, with a vacuum half and a double-density half. Against the one-metre analytic reference with RGB absorption and emission over unit OpenPBR radiance, maximum errors were 1.57e−7 on both backends.
+
+Repeated the Solstice benchmark twice on the final implementation after all other Mote tests finished. Same settings, alternating order and warm-up as above. Both CPU and Metal passed the raw film and geometry checks in each run.
+
+| Final comparison | Run 1, ms | Run 2, ms |
+| --- | ---: | ---: |
+| Previous Dense | 169.34 | 305.27 |
+| Dense, angles omitted | 166.95 | 401.46 |
+| Dense, explicit zero | 163.86 | 402.42 |
+| Dense, rotated | 192.27 | 473.08 |
+| Sparse, rotated | 280.26 | 574.53 |
+
+The first run put unturned Dense in the same range as the previous build (163–171 vs 166–171 ms). In the second run individual samples jumped mid-test, including in the reference. The unturned samples rounded to 163, 166, 413, 407, 396 and 415 ms versus 165, 228, 179, 382, 525 and 404 ms previously. This leaves uncertainty about performance under load. The turned Dense medians were 15% and 18% higher than unturned in these scenes. Turning changes the path through the field, so this includes a change in shading workload. Sparse reduced field bytes and cost more GPU time in both runs.
+
+### Desktop and integration
+
+Ran `make test` from the root. A first run under concurrent rendering hit the MCP stock test's ten-second limit. `python3 tests/interfaces.py --stock` passed in isolation. The next run caught a stale control inventory. Updated the expected medium fields and the example used for coverage, then passed the complete suite with unchanged timeouts and thresholds. This includes `python3 tests/licensing.py` with the five Blender API scripts. Inspected both previews and checked 64,000 and 19,200 RGB half pixels in the EXRs. Relative linear L2 for room, thin lens and fog was 1.04e−6, 3.0e−7 and 4.0e−7 respectively.
+
+Ran `make scan-swift`, `make test-record` and `make test-cli-usd` with the standalone SDKs. Verified Hydra edits, primvars, actual Metal commands, usdrecord films and the stage reader. These are regression tests. Importing a rotated USD volume remains separate work. Ran `python3 tests/interfaces.py --minify --stress` with and without the optional material SDK and `--hits --stress` on the baseline. The 192 × 96 smooth-glass controls matched the constant reference in all 32 Metal repeats for each filter.
+
+Ran `make WITH_ALEMBIC=1 WITH_FINDER=1 test-app`, then `make WITH_ALEMBIC=1 WITH_FINDER=1 app-usd check-release-guide`, the development Finder action and handoff, and `python3 tests/mac_app.py --foreground`. The foreground launcher twice timed out waiting for a key window for the Reeds Edit menu. After closing a second development instance and selecting the isolated test window, native Undo and Redo passed. Both desktop builds saved the turned Solstice scene and matched the CLI film and an independent MCP edit. Reset removed the key and restored the original sparse colour and geometry. Undo restored the angles.
+
+Ran `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery`. On the initial build with Sparse Wisps at scale 1.5, rotating Sunbreak 12° about Z changed the mist and preserved the geometry film. The 1024 × 576, 256 spp shot took 8.22 s including 8.02 s GPU shading, with a 168 KiB field. This is one window run, separate from the alternating benchmark.
+
+The [guide](USER_GUIDE.md) has 59 topics, 42 illustrated. Ran `make check-guide` and the release checks. Inspected all 61 rendered PDF pages and checked titles, links, bookmarks, text bounds, 15 app help targets and both source bundles. All 41 website tests passed.
+
+### Private Preview 46
+
+The private arm64 package targets macOS 15.0. It includes standalone OpenUSD, Alembic, the Finder action, Blender adapter and PDF. It omits the optional layered SDK, new EXR encoding and Sparkle. Ran `tests/portable_usd.py` and `tests/usd_export.py` against the signed build. Apple accepted the initial submission in 43.69 s and the final specialised build in 53.68 s with zero reported issues. Both were private. The final archive contains the same rotation and geometry headers as the verified source. Verified the stapled ticket, Gatekeeper, extracted app and scenes. This is a local test build.
+
+On the first extracted copy, `python3 tests/mac_app.py --workspace` matched 254 trees among 4,205 objects in 10.11 ms. The Finder action, handoff, inspection, Shortcuts, range recovery, workflows and voice action suites passed, including 48 frames and four review pages. Voice action tests invoke the actions programmatically and do not measure speech recognition.
+
+Repeated the gallery against that first package with `MOTE_GUIDE_GALLERY=1`. The same rotated Sunbreak shot took 9.28 s (8.86 s GPU) during regression testing. Peak child RSS across the gallery was 932.3 MiB. The separate Stable Sunbreak, Alpenglow and Drift checks matched the CLI and MCP. The USD export and Print document checks passed. Verified the local copy's signature, ticket, Finder action and PDF.
+
+Repeated the root suite, Metal boundary checks, isolated portable and layered fog and region suites, hit-order and filter stress tests, storage benchmarks, OpenUSD regressions and desktop runs with the final code. Repeated the signed worker, export, Finder, workspace, Shortcuts, workflow, voice action and gallery checks. On the final extracted build the same search took 8.09 ms. The first gallery run peaked at 873.3 MiB child RSS. The rotated Sunbreak shot took 21.72 s (11.73 s to first preview, 9.79 s GPU). The unturned Sparse Wisps immediately before it took 11.25 s (1.15 s to first preview, 9.76 s GPU). After relaunching the same extracted app the turn took 8.52 s (0.25 s to first preview, 8.34 s GPU), against 8.49 s unturned (0.29 s to first preview, 8.32 s GPU). The long first preview is consistent with pipeline preparation. Its timing includes other setup and does not isolate compilation. No driver cache was cleared.
+
+### Limits
+
+One static box, up to 64 cells on each axis. Rotation is rigid. No scale, shear, moving density, overlapping volumes, OpenVDB exchange or velocity interpolation. Earlier previews reject an authored rotation, even [0, 0, 0]. Orientation → Reset removes the key. Keep the original scene if you need to reopen it in an earlier preview.

@@ -276,6 +276,14 @@ extension AppChecks {
                     (model.mediumStats?["density"] as? Record)?["render_bytes"] as? Int == 172032,
                     "Forest wisps grid")
         try await mark("ForestWisps")
+        model.setFogRotation([0,0,12])
+        model.render()
+        let slope = try await finished("Forest rotation")
+        try await wait("rotated drawable") { lastSample == slope.samples && lastPass == 0 }
+        try require(model.fogRotation == [0,0,12] && slope.rgba != ribbons.rgba &&
+                    slope.geometry == forest.geometry,"Rotated forest mist")
+        try await mark("ForestRotation")
+        model.undo()
         model.undo()
         model.undo()
         model.setFogMode("Off")

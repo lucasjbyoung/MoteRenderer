@@ -79,9 +79,9 @@ The favourite, thumbnail and status choice live under `~/Library/Application Sup
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 45** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 46** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 45 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 45** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 46 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 46** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -120,7 +120,7 @@ Use **File → Open Recent** to see up to ten recent documents. Duplicate leaf n
 
 - Use **Move to Group** with a path like `Forest/North`. Each category has a separate hierarchy. **Remove from Group** moves to its root. **Reset Names** restores automatic display names.
 - Hide or show whole instances. Show restores the original nonzero mask or 255. Light power actions multiply rectangle emission, sun irradiance or point intensity by 0.5 or 2. Material edits move the base colour of plain diffuse and conductor materials 20% towards black or white. Colour maps, other shader types and particle arrays are excluded. Check animation overrides before rendering a range.
-- Every instance, light (including singular `light`) and material accepts optional `label` and `group`. Omission means automatic naming and root placement. Names allow 128 UTF-16 units. Group paths allow up to eight slash-separated components of 64 units each and 256 overall. Use non-empty trimmed text without control characters. Save as .mote and reopen with Preview 45 or newer. Groups have no effect on transforms. Interchange exports do not guarantee any outline metadata.
+- Every instance, light (including singular `light`) and material accepts optional `label` and `group`. Omission means automatic naming and root placement. Names allow 128 UTF-16 units. Group paths allow up to eight slash-separated components of 64 units each and 256 overall. Use non-empty trimmed text without control characters. Save as .mote and reopen with Preview 46 or newer. Groups have no effect on transforms. Interchange exports do not guarantee any outline metadata.
 - **CLI and MCP**. Inspect `mote-render schema` or `mote_describe` with section `snapshot`. In a .mote record set `"label":"Cedar 1","group":"Forest/North"` and run `mote-render validate Scene.mote`. For a revision without those fields pass the following changes to `mote_edit`, then use `mote_inspect` on the returned revision. Use replace for existing fields or remove to reset. Do not change animation IDs.
 
 ```json
@@ -362,7 +362,7 @@ python3 tools/mcp_config.py json --scene build/mesh-examples/Spiral.stl
 
 ### Native Alembic
 
-With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 45 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
+With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 46 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
 
 ```sh
 build/mote-render import-abc Sail.abc --report
@@ -371,7 +371,7 @@ build/mote-render render build/sail.mote --backend metal --spp 32 --output build
 python3 tools/mote_mcp.py --scene Sail.abc
 ```
 
-In Preview 45, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
+In Preview 46, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
 
 `build/mote-render import-abc Sail.abc --mode animation --seconds 0.5 --fps 24 > build/gust.mote`
 
@@ -591,7 +591,7 @@ Other configurations, including rough glass, concave meshes, solid OpenPBR inter
 
 ### Local fog
 
-[Solstice](../fixtures/solstice.mote) contains a single grey scattering box. In the scene list choose **Fog**. Switch **Region** between Off, Local and Global. Local defaults to centre (0, 1, 0) and size (4, 2, 4) metres when adding a new box. Adjust the six coordinates in the selection inspector. Press Return to commit a number, Command-R to render and Command-Z to undo. Save the scene to preserve the atmosphere. Render presets do not replace scene media.
+[Solstice](../fixtures/solstice.mote) contains a single grey scattering box. In the scene list choose **Fog**. Switch **Region** between Off, Local and Global. Local defaults to centre (0, 1, 0) and size (4, 2, 4) metres when adding a new box. Adjust the centre, size and optional [orientation](#fog-rotation) in the selection inspector. Press Return to commit a number, Command-R to render and Command-Z to undo. Save the scene to preserve the atmosphere. Render presets do not replace scene media.
 
 ```json
 "medium": {
@@ -603,7 +603,8 @@ Other configurations, including rough glass, concave meshes, solid OpenPBR inter
 | Snapshot path | Meaning |
 | --- | --- |
 | `/medium/center` | World-space X, Y, Z in metres. Supply with size. |
-| `/medium/size` | Full axis-aligned lengths in metres. Each must remain positive at the given centre in single precision. |
+| `/medium/size` | Full local X, Y and Z lengths in metres. Keep extents representable in single precision. |
+| `/medium/rotation` | Local only. Three angles in degrees around the box centre. Each is in [-360, 360]. Defaults to [0, 0, 0]. |
 | `/medium/extinction` | Grey extinction in inverse metres. Set to zero to leave only any added RGB effects. |
 | `/medium/albedo` | Scattering fraction of grey extinction from 0 (absorb only) to 1 (scatter only). |
 | `/medium/g` | Henyey–Greenstein anisotropy from −0.95 to 0.95. Zero is isotropic, positive is forward. |
@@ -616,9 +617,9 @@ For **Local** fog, the **Fog colour** rows are optional linear RGB triples. Each
 | `/medium/scattering` | Extra scattering per metre. Uses the same `g` as the grey component. |
 | `/medium/emission` | Isotropic radiance emitted per metre. Works even when extinction is zero. |
 
-The box report includes these three rows and the sums `total_extinction = extinction + absorption + scattering` and `total_scattering = extinction × albedo + scattering`. **Off** clears the medium. Switching to **Global** removes the bounds, RGB rows and density field. Undo restores the prior configuration.
+The box report includes these three rows and the sums `total_extinction = extinction + absorption + scattering` and `total_scattering = extinction × albedo + scattering`. **Off** clears the medium. Switching to **Global** removes the bounds, orientation, RGB rows and density field. Undo restores the prior configuration.
 
-Omit both box fields, all RGB fields and `density` for global fog, which excludes dielectric glass and attenuates all infinite light. Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Compatible [nested glass](#nested-glass) displaces the mist. Active local fog with unsupported glass, or any fog with an OpenPBR solid interior, fails validation. No volume exchange with a host or USD, overlapping boxes or sparse file formats. Geometry passes ignore fog.
+Omit both box fields, `rotation`, all RGB fields and `density` for global fog, which excludes dielectric glass and attenuates all infinite light. Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Compatible [nested glass](#nested-glass) displaces the mist. Active local fog with unsupported glass, or any fog with an OpenPBR solid interior, fails validation. No volume exchange with a host or USD, overlapping boxes or sparse file formats. Geometry passes ignore fog.
 
 ```sh
 build/mote-render validate fixtures/solstice.mote
@@ -644,9 +645,23 @@ For [the guide example](https://moterenderer.com/guide/#fog-colour), inspect `/m
 
 Run `mote_validate` and `mote_render` on the returned revision at 480 × 300, 256 spp and seed 42. Expect `total_extinction` near `[0.40,0.27,0.25]` and `total_scattering` near `[0.1488,0.1788,0.2188]`. To reproduce with the CLI, save the edited scene and substitute its path in the render command above.
 
+### Fog rotation
+
+In **Fog → Orientation**, edit X, Y and Z in degrees. Each turn follows the right-hand rule about a fixed world axis through `center`. Apply X first, then Y, then Z. Positive Z turns +X towards +Y. **Reset** clears only the orientation. The app omits the key after a reset. Save a scene copy for Preview 46 or later.
+
+For the CLI, add `"rotation":[12,-25,18]` inside `medium` in a copy of Solstice. Validate and render that file with the commands above. For MCP, start at revision 0 and send this to `mote_edit`.
+
+```json
+{"scene":"solstice","changes":[{"op":"add","path":"/medium/rotation","value":[12,-25,18]},{"op":"add","path":"/medium/density","value":{"profile":"wisps","scale":1.5,"storage":"sparse"}}]}
+```
+
+Use `mote_inspect` on `/medium/rotation` and `mote_validate` on the returned revision. Render that revision, then check `medium_stats` in `mote_status` or CLI `result.json`. The reported `rotation` holds the authored angles at FP32 precision. The `lower` and `upper` corners describe an enclosing world box. A camera inside these bounds can still lie outside the tilted volume. Check `eye_in_fog` and `density.eye_density` for the actual local cell, including displacement by glass. The field keeps its original cell order and dimensions. Coefficients stay per metre. To restore the original orientation, remove `/medium/rotation` in a new edit.
+
+Rotation is static. There is no host volume exchange or animation of this field yet. See [transport](DESIGN.md#fog-rotation) and [checks](RESULTS.md#fog-rotation).
+
 ### Fog density
 
-A local box has **Uniform** density by default. **Bank** uses 64 layers that thin towards positive Y. **Billows** uses a 64 × 48 × 24 grid of overlapping lobes. **Wisps** bakes three curved ribbons into 64³ cells. In Solstice choose **Fog → Density → Profile** and change **Density scale**. Press Return, then Command-R. Switching to Uniform removes the field. Command-Z restores it. The box centre and size position the whole grid in world space. [Illustrated example](https://moterenderer.com/guide/#density).
+A local box has **Uniform** density by default. **Bank** uses 64 layers that thin towards local positive Y. **Billows** uses a 64 × 48 × 24 grid of overlapping lobes. **Wisps** bakes three curved ribbons into 64³ cells. In Solstice choose **Fog → Density → Profile** and change **Density scale**. Press Return, then Command-R. Switching to Uniform removes the field. Command-Z restores it. The box centre and size position the whole grid in world space. [Illustrated example](https://moterenderer.com/guide/#density).
 
 Use `mote_describe` with section `snapshot`. On the original Solstice revision call `mote_edit` with the following arguments.
 
@@ -672,7 +687,7 @@ Use the returned revision for `mote_validate`, `mote_render` and `mote_inspect`.
 | `active_tiles`, `tile_count` | Tiles with any positive scaled cell and total 4³ tiles, including partial edges. |
 | `bytes`, `render_bytes` | Original dense field and working field in bytes. Sparse needs four bytes per directory entry plus 256 bytes per active tile. The host scene, temporary packing and Metal allocator overhead are separate. |
 
-Auto requires at least 4,096 cells, at most a quarter of tiles occupied and fewer packed bytes. An empty field meeting these conditions qualifies directly. Other fields also require zero scattering, a pinhole, at least 32 cells along the dominant camera axis and estimated travel of at most one transverse cell per axis across the depth of the box. This heuristic can miss faster layouts. Compare GPU shading on your scene. Forced Sparse may be larger or slower. All three use the same cell values, clipping and sample coordinates. Changing profiles keeps storage until Uniform removes the field. Use Preview 45 or newer for Wisps and explicit storage. [Walkthrough](https://moterenderer.com/guide/#sparse-fog).
+Auto requires at least 4,096 cells, at most a quarter of tiles occupied and fewer packed bytes. An empty field meeting these conditions qualifies directly. Other fields also require zero scattering, a pinhole, at least 32 cells along the dominant camera axis and estimated travel of at most one transverse cell per axis across the depth of the box. This heuristic can miss faster layouts. Compare GPU shading on your scene. Forced Sparse may be larger or slower. All three use the same cell values, clipping and sample coordinates. Changing profiles keeps storage until Uniform removes the field. Use Preview 46 or newer for Wisps and explicit storage. [Walkthrough](https://moterenderer.com/guide/#sparse-fog).
 
 For a custom grid, put this field inside `medium` or supply the inner object as the value of the edit above.
 
@@ -1127,7 +1142,7 @@ With either helper available, call `mote_describe` with `{"section":"export_scen
 
 **One package.** For [USDZ](USD.md#usdz-export) pass `{"scene":"studio","format":"usdz"}` to `mote_export_scene`. The plan lists only `Scene.usdz` in `files`. The `maps` count describes the embedded PNGs. Review losses before requesting `dry_run: false`. Fetch file 0 until `next` is null. Keep the bytes in order, including the final page. A revision remains frozen even if you later edit the source. With no USD helper the server omits all three USD formats.
 
-**Full shot.** In Preview 45 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
+**Full shot.** In Preview 46 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
 
 With a USD helper, `mote_describe` and tool discovery expose the boolean `animated` (default false). Start the server with `--scene fixtures/motion.mote`. Try `{"scene":"motion","format":"usdc","animated":true}` and check `animation.start`, `end`, `step`, the `fps` numerator and denominator, `tracks`, `keys` and `vectors`. A full shot has `time: null`. The `time` override and `animated: true` are exclusive. A single-frame USD report has `animation: null`. Keep the same revision and use the retrieval steps above. [Supported tracks and limits](USD.md#animated-scene-export) apply at preflight and delivery.
 

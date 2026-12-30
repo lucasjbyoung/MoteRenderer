@@ -115,7 +115,10 @@ inline NSDictionary *controls() {
             @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Smooth nested glass requires bounded fog. Omit both box fields for global fog."},
             @"center":vector(@"World centre in metres. Requires size. Inside a supported solid, glass displaces fog."),
             @"size":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"exclusiveMinimum":@0},
-                      @"description":@"Positive full X, Y and Z extents of an axis-aligned box in metres. Requires center."},
+                      @"description":@"Positive full local X, Y and Z extents in metres. Requires center."},
+            @"rotation":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"default":@[@0,@0,@0],
+                          @"items":@{@"type":@"number",@"minimum":@(-360),@"maximum":@360},
+                          @"description":@"Local box only. Right-handed degrees about the centre, fixed world X then Y then Z. Rotates the field with the box."},
             @"density":density,
             @"absorption":fogRGB(@"Local box only. Linear RGB absorption per metre added to the grey medium."),
             @"scattering":fogRGB(@"Local box only. Linear RGB scattering per metre added to the grey medium. Uses g."),
@@ -414,7 +417,7 @@ inline NSDictionary *controls() {
             @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
-            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds lower and upper corners in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Supported glass displaces the fog.",
+            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",

@@ -477,6 +477,16 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
+            InspectorGroup(title:"Orientation",icon:"rotate.3d",topic:"fog-rotation") {
+                axis("Degrees  ·  X, Y, Z",model.fogRotation,range:-360...360,change:model.setFogRotation)
+                HStack {
+                    Text("About the box centre").font(Theme.label).foregroundStyle(Theme.muted)
+                    Spacer()
+                    Button("Reset") { model.setFogRotation([0,0,0]) }
+                        .controlSize(.small).disabled(model.fog?["rotation"] == nil)
+                        .help("Reset fog rotation to zero").accessibilityLabel("Reset fog rotation")
+                }
+            }.help("Turn the box and density together around world X, then Y, then Z. Angles are right-handed.")
             InspectorGroup(title:"Density",icon:"square.grid.3x3",topic:"density") {
                 SettingRow(title:"Profile") {
                     Choices(label:"Fog density profile",selected:model.fogProfile,

@@ -790,7 +790,7 @@ def controls_test(c, tools):
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="label group kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
-                  medium="extinction albedo g center size absorption scattering emission density", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
+                  medium="extinction albedo g center size rotation absorption scattering emission density", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
                   textures="width height tiles space wrap filter bias missing",
                   meshes="vertices indices uv_sets normals refinement primitive strands", instances="label group id mesh material transform mask visibility")
     if "openpbr" in native:
@@ -994,7 +994,7 @@ def controls_test(c, tools):
     # global-medium test above to exercise omitted bounds as well.
     local = dict(medium=json.loads((ROOT/"fixtures/solstice.mote").read_bytes())["medium"])
     from fog import COLOUR
-    local["medium"].update(COLOUR,density={"profile":"billows","scale":1.5})
+    local["medium"].update(COLOUR,rotation=[12,-25,18],density={"profile":"wisps","scale":1.5,"storage":"sparse"})
     labelled = {k:dict(label="Copper", group="Set/West") for k in ("light", "materials", "instances")}
     for key, names in groups.items():
         covered = set()

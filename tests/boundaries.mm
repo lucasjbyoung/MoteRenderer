@@ -106,7 +106,8 @@ static void localFog(MetalCache &cache) {
 
 // Independent reference: clip against every cell in double precision.
 // This deliberately has no stepping state or inverse-density lookup.
-static double cellIntegral(const Snapshot &s,float3 o,float3 d,double start,double end,bool fp32Faces=false) {
+template<class Vector>
+static double cellIntegral(const Snapshot &s,Vector o,Vector d,double start,double end,bool fp32Faces=false) {
     const auto &m=s.settings.medium;
     double sum=0;
     for (uint k=0;k<s.density.size();k++) {
@@ -133,6 +134,72 @@ static double cellIntegral(const Snapshot &s,float3 o,float3 d,double start,doub
         sum+=std::max(0.,b-a)*s.density[k];
     }
     return sum;
+}
+static void rotationTests(MetalCache &cache) {
+    auto s=plate();
+    auto &m=s.settings.medium;
+    m={.8f,0,0,1,{},{}};
+    // A .25 m slab at 60 degrees gives .5 m along each axial leg.
+    orientFog(m,vec(0,0,.5f),vec(2,2,.125f),vec(0,60,0));
+    s.lights={{vec(0,0,1),{},{},vec(piM),SunEmitter}};
+    verify(cache,"Rotated absorber and sun",s,.75*std::exp(-.8),1.e-6,8);
+    m.nx=m.ny=1; m.nz=4;
+    s.density={0,1,0,4};
+    // The camera starts halfway through. It sees 1/8 density metres,
+    // the point-light ray sees 5/8. Check both lookup directions.
+    s.settings.camera.nearClip=.5f;
+    s.lights={{vec(0,0,2),{},{},vec(4*piM),PointEmitter}};
+    verify(cache,"Rotated clipped field",s,.75*std::exp(-.6),1.e-6,8);
+    s.densityStorage="sparse";
+    verify(cache,"Rotated sparse point shadow",s,.75*std::exp(-.6),1.e-6,8);
+    orientFog(m,vec(3,2,1),vec(.5f,1,2),vec(0,0,90));
+    auto d=vec(-0.f,0,-1);
+    check(fogSpan(m,vec(3,1.5f,5),d,0,8).length==4 &&
+          fogSpan(m,vec(3,2.5f,5),d,0,8).length==0,"Turned half-open faces");
+
+    // Invert one fixed-axis turn at a time in double precision. Do not
+    // use the production matrix, local ray or stepping code as truth.
+    auto centre=vec(.75f,-.25f,.5f),turn=vec(28,-37,19);
+    orientFog(m,centre,vec(.75f,1.25f,.625f),turn);
+    auto local=[&](float3 p) {
+        double3 v={p.x,p.y,p.z};
+        for (int i=2;i>=0;--i) {
+            int j=(i+1)%3,k=(i+2)%3;
+            double a=turn[i]*M_PI/180.,x=v[j],y=v[k];
+            v[j]=std::cos(a)*x+std::sin(a)*y;
+            v[k]=std::cos(a)*y-std::sin(a)*x;
+        }
+        return v;
+    };
+    m.nx=9; m.ny=7; m.nz=11;
+    s.density.resize(m.nx*m.ny*m.nz);
+    for (uint i=0;i<s.density.size();++i)
+        s.density[i]=i%9<4 || i/63>=8 ? 0.f : (1+i%4)*.25f;
+    auto packed=DensityLayout(s).pack(s);
+    auto sparse=m; sparse.tiled=1;
+    double worst=0;
+    uint events=0;
+    for (uint i=0;i<4096;++i) {
+        float3 o=vec(4*dimension(i,0)-2,4*dimension(i,1)-2,4*dimension(i,2)-2)+centre;
+        float3 ray=normalize(centre-o+vec(dimension(i,3),dimension(i,4),dimension(i,5))-.5f);
+        float start=.3f*dimension(i,6),end=start+4*dimension(i,7);
+        auto span=fogSpan(m,o,ray,start,end);
+        auto integral=[&](double last) { return cellIntegral(s,local(o-centre),local(ray),start,last); };
+        auto walk=[&](float target) {
+            float x=walkDensity(m,s.density.data(),span,target);
+            check(x==walkDensity(sparse,packed.data(),span,target),"Turned sparse walk differs");
+            return x;
+        };
+        float sum=walk(-1);
+        worst=std::max(worst,std::abs(sum-integral(end)));
+        if (sum>0) {
+            float target=sum*dimension(i,8),t=walk(target);
+            worst=std::max(worst,std::abs(target-integral(double(span.start)+t)));
+            ++events;
+        }
+    }
+    printf("Rotated field 4096 rays, %u inverse flights, max optical error %.9g\n",events,worst);
+    check(events>500 && worst<1.e-5,"Rotated independent intersections");
 }
 static void densityTests(MetalCache &cache) {
     auto s=plate();
@@ -181,11 +248,11 @@ static void densityTests(MetalCache &cache) {
         float start=.75f*dimension(i,6),end=start+4*dimension(i,7);
         auto span=fogSpan(m,o,d,start,end);
         double expected=cellIntegral(s,o,d,start,end);
-        float lengthInFog=walkDensity(m,s.density.data(),o,d,span,-1);
+        float lengthInFog=walkDensity(m,s.density.data(),span,-1);
         maxError=std::max(maxError,std::abs(lengthInFog-expected));
         if (expected>0) {
             float target=.53f*lengthInFog;
-            float t=walkDensity(m,s.density.data(),o,d,span,target);
+            float t=walkDensity(m,s.density.data(),span,target);
             check(t>=0 && t<=span.length,"Grid flight outside segment");
             maxError=std::max(maxError,std::abs(cellIntegral(s,o,d,start,span.start+t)-target));
         }
@@ -218,6 +285,9 @@ static void sparseTests(MetalCache &cache) {
     wide.right=vec(1,0,0);
     wide.up=vec(0,1,0);
     check(DensityLayout(s).sparse,"Expected sparse pinhole");
+    auto sideways=s;
+    orientFog(sideways.settings.medium,vec(0,0,.5f),vec(2,2,.25f),vec(0,90,0));
+    check(!DensityLayout(sideways).sparse,"Auto must consider the local ray direction");
     auto gpu=cache.create(s);
     check(gpu->restartCamera(s.settings.camera) && !gpu->restartCamera(wide),"Auto layout camera change");
     s.densityStorage="dense";
@@ -245,8 +315,8 @@ static void sparseTests(MetalCache &cache) {
             float start=i<2?0:.75f*dimension(i,6),end=i<2?8:start+4*dimension(i,7);
             auto span=fogSpan(m,o,d,start,end);
             auto compare=[&](float target) {
-                auto a=walkDensity(m,s.density.data(),o,d,span,target);
-                auto b=walkDensity(tiled,data.data(),o,d,span,target);
+                auto a=walkDensity(m,s.density.data(),span,target);
+                auto b=walkDensity(tiled,data.data(),span,target);
                 check(a==b,"Sparse walk changed the integral or flight");
                 return b;
             };
@@ -607,6 +677,7 @@ int main() { @autoreleasepool { try {
     sharedEdge();
     subdivision();
     localFog(cache);
+    rotationTests(cache);
     rgbFogTests(cache);
     densityTests(cache);
     sparseTests(cache);
