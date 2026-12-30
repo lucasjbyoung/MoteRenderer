@@ -240,6 +240,67 @@ void readTextures(Snapshot &s,id textures,MeshReader &reader) {
     }
 }
 }
+void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium) {
+    fields(curve,@[@"keys"],@[@"interpolation"]);
+    id mode=curve[@"interpolation"] ?: @"linear";
+    hold=[mode isEqual:@"hold"];
+    check(hold || [mode isEqual:@"linear"],"Density interpolation must be linear or hold");
+    NSArray *rows=curve[@"keys"];
+    check([rows isKindOfClass:NSArray.class] && rows.count && rows.count<=256,
+          "Density needs 1 to 256 keys");
+    check([medium isKindOfClass:NSDictionary.class] && medium[@"center"] && medium[@"size"] &&
+          [medium[@"density"] isKindOfClass:NSDictionary.class],"Density keys require a local fog grid");
+    // Keep the global scale outside the keys, including when it is zero.
+    Snapshot field;
+    auto &m=field.settings.medium;
+    m.bounded=1;
+    NSMutableDictionary *unscaled=[medium[@"density"] mutableCopy];
+    unscaled[@"scale"]=@1;
+    readDensity(field,unscaled);
+    size_t n=field.density.size();
+    check(n*rows.count<=4194304,"Density keys exceed 4194304 cells (16 MiB)");
+    keys.reserve(rows.count);
+    for (NSDictionary *row in rows) {
+        fields(row,@[@"time"],@[@"offset",@"weight",@"values"]);
+        double t=real(row[@"time"]);
+        check(keys.empty() || t>keys.back().time,"Density key times must increase");
+        float weight=float(real(row[@"weight"] ?: @1,0,1));
+        NSArray *offset=items(row[@"offset"] ?: @[@0,@0,@0],3);
+        int dx=integer(offset[0],-64,64),dy=integer(offset[1],-64,64),dz=integer(offset[2],-64,64);
+        NSArray *values=row[@"values"];
+        if (values) {
+            check(field.densityProfile=="custom","Only custom density keys accept values");
+            items(values,n);
+        }
+        Key key{t,std::vector<float>(n)};
+        // Validate even the cells shifted out of the box or at zero weight.
+        size_t i=0;
+        for (uint z=0;z<m.nz;++z) for (uint y=0;y<m.ny;++y) for (uint x=0;x<m.nx;++x,++i) {
+            float rho=values?float(real(values[i],0,16)):field.density[i];
+            uint a=uint(int(x)+dx),b=uint(int(y)+dy),c=uint(int(z)+dz);
+            if (a<m.nx && b<m.ny && c<m.nz) key.cells[a+m.nx*(b+m.ny*c)]=rho*weight;
+        }
+        keys.push_back(std::move(key));
+    }
+}
+
+void shot::DensityTrack::bake(NSMutableDictionary *scene,double frame) const {
+    NSMutableDictionary *medium=[scene[@"medium"] mutableCopy],*grid=[medium[@"density"] mutableCopy];
+    Snapshot field;
+    auto &m=field.settings.medium;
+    m.bounded=1;
+    readDensity(field,grid);
+    field.densityScale=1;
+    apply(field,frame);
+    NSMutableArray *values=[NSMutableArray arrayWithCapacity:field.density.size()];
+    for (float v:field.density) [values addObject:@(double(v))];
+    grid[@"profile"]=@"custom";
+    grid[@"resolution"]=@[@(m.nx),@(m.ny),@(m.nz)];
+    grid[@"values"]=values;
+    medium[@"density"]=grid;
+    scene[@"medium"]=medium;
+}
+
 #ifdef MOTE_PBR
 static NSDictionary *networkRecord(const SurfaceNetwork &network) {
     auto encode=[](const PortMap &values) {

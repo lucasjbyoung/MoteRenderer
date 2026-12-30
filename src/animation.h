@@ -253,6 +253,34 @@ inline Points readPoints(NSDictionary *entry,NSDictionary *scene,int start,NSArr
     return cloud;
 }
 
+// Prebake bounded local samples once per clip. Blend optical coefficients
+// (through their common density multiplier), never transmittance or images.
+struct DensityTrack {
+    struct Key {
+        double time;
+        std::vector<float> cells;
+    };
+    std::vector<Key> keys;
+    bool hold=false;
+    void compile(NSDictionary *curve,NSDictionary *medium);
+    void apply(Snapshot &s,double time) const {
+        if (keys.empty()) return;
+        auto it=std::upper_bound(keys.begin(),keys.end(),time,
+            [](double t,const Key &key){return t<key.time;});
+        const auto &a=it==keys.begin()?keys.front():*(it-1);
+        const auto &b=it==keys.end() || it==keys.begin() || a.time==time ? a : *it;
+        double w=hold || a.time==b.time ? 0. : (time-a.time)/(b.time-a.time);
+        check(s.density.size()==a.cells.size(),"Changed density grid");
+        s.densityTime={time,a.time,b.time,w,keys.size(),hold};
+        for (size_t i=0;i<a.cells.size();++i) {
+            double x=a.cells[i],y=b.cells[i];
+            s.density[i]=float(x+(y-x)*w)*s.densityScale;
+        }
+    }
+    // A CLI frame is a standalone, editable, static v1 grid.
+    void bake(NSMutableDictionary *scene,double frame) const;
+};
+
 // Compile targets and validate all keys once. Only animated tables and rows
 // are copied at evaluation. Static mesh, texture and graph arrays stay shared.
 struct Clip {
@@ -262,13 +290,14 @@ struct Clip {
     double time;
     Shutter shutter;
     Points points;
+    DensityTrack density;
     size_t baseCount;
     bool instancesOnly=true,deforms=false;
     std::vector<Track> tracks;
     explicit Clip(NSDictionary *doc) {
         check([doc isKindOfClass:NSDictionary.class],"Expected a scene with animation");
         NSDictionary *a=doc[@"animation"];
-        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter",@"points"]);
+        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter",@"points",@"density"]);
         if (NSDictionary *window=a[@"shutter"]) {
             fields(window,@[@"open",@"close"],@[@"slices",@"pattern"]);
             shutter.open=real(window[@"open"],-10,10);
@@ -286,6 +315,7 @@ struct Clip {
         NSMutableDictionary *scene=[doc mutableCopy];
         [scene removeObjectForKey:@"animation"];
         base=scene;
+        if (a[@"density"]) density.compile(a[@"density"],scene[@"medium"]);
         NSArray *instances=scene[@"instances"];
         check([instances isKindOfClass:NSArray.class],"Missing animation instances");
         points=readPoints(a[@"points"],scene,start,rate);
@@ -329,11 +359,13 @@ struct Clip {
             } else instance.mask=[value unsignedIntValue];
         }
         points.apply(s.geometry,baseCount,frame);
+        density.apply(s,frame);
         return s;
     }
     Snapshot pose(double frame,bool handle=false) const {
         check(handle || (frame>=start && frame<=end),"Frame outside authored range");
         Snapshot s=decodeSnapshot(sample(frame));
+        density.apply(s,frame);
         if (points.size()) {
             uint64_t faces=0;
             for (const auto &a:s.geometry.instances) faces+=Geometry::primitiveCount(s.geometry.meshes.at(a.mesh));
@@ -348,8 +380,10 @@ struct Clip {
     NSDictionary *at(double frame) const {
         check(frame>=start && frame<=end,"Frame outside authored range");
         NSDictionary *result=sample(frame);
-        if (!points.size()) return result;
+        if (!points.size() && density.keys.empty()) return result;
         NSMutableDictionary *doc=[result mutableCopy];
+        if (!density.keys.empty()) density.bake(doc,frame);
+        if (!points.size()) return doc;
         NSMutableArray *rows=[doc[@"instances"] mutableCopy];
         auto axis=[](float3 v){ return @[@(v.x),@(v.y),@(v.z)]; };
         for (const auto &p:points.particles) { @autoreleasepool {

@@ -3425,3 +3425,46 @@ Repeated the root suite, Metal boundary checks, isolated portable and layered fo
 ### Limits
 
 One static box, up to 64 cells on each axis. Rotation is rigid. No scale, shear, moving density, overlapping volumes, OpenVDB exchange or velocity interpolation. Earlier previews reject an authored rotation, even [0, 0, 0]. Orientation → Reset removes the key. Keep the original scene if you need to reopen it in an earlier preview.
+
+## Density animation
+
+30 December 2026 · Private Preview 47. The owner confirmed all Preview 46 checks. Apple M5 Max, arm64 macOS 27.4 (26D5036l), Xcode 27.3, Apple clang 21.0.0, Swift 6.4.4 and Python 3.13.12. [Design](DESIGN.md#density-animation) · [CLI, Mac and MCP controls](INTERFACES.md#density-animation).
+
+### Density and shutter integrals
+
+Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-motion` in the layered checkout and a separate macOS 15.0 deployment build without OpenPBR or OpenEXR. The 16 × 16, 8 spp, seed 42 test looks through one metre of pure absorber at a constant sky. Four equal cells along Z, extinction 0.8 per metre, no scattering. The maximum raw transmission error on each backend in each build was 3.50 × 10⁻⁸ or less. The 2 × 10⁻⁶ guard covers single-precision arithmetic, summation and less than 10⁻⁸ deviation from unit path length.
+
+- At frame 0 use four midpoint shutter samples over [−1,1]. Keys at −1, 0.25 and 1 have densities 0, 0.5 and 2. Compare with the mean of exp(−0.8ρ) at ρ = 0.1, 0.3, 0.5 and 1.5. Exercise both the native retime path and a camera track forcing full pose evaluation.
+- A second shutter check used a completely empty sparse field at frame 0, with density 2 at −1 and 1. All four subframes contained fog. Both backends agreed with the independent mean transmission within 1.65 × 10⁻⁸. A separate zero-scale bake retained all unscaled values.
+- Checked negative and fractional frames, holds, endpoint clamping, signed offsets, zero padding, custom overrides, invalid and duplicate keys, discarded invalid cells, 16 Wisps keys accepted and 17 rejected. For the rotated 2³ grid, Dense, Sparse and static evaluation matched byte for byte on each backend.
+- Paused a five-frame range, refused a modified key on resume, then restored the shot and compared every frame with a separate render. MCP discovery, resolved defaults, malformed edits, a successful multi-field edit, playhead statistics and two immutable revisions matched the corresponding CLI records and raw films.
+- Ran the [documented MCP edit](INTERFACES.md#density-animation) on Solstice. Frame 25 at 128 × 80, 16 spp on Metal reproduced the supplied Solstice Lift example exactly in RGBA and geometry.
+
+### Solstice through five frames
+
+Ran `python3 bench/fog_motion.py --before build/preview47/before/build/mote-render` with 3f84b93 and its matching shaders. Wisps at scale 1.5 with offsets [0,0,0] at frame 1 and [0,8,0] at frame 49. Seed 42, frames 1, 13, 25, 37 and 49. CPU 80 × 50 at 16 spp and Metal 480 × 300 at 64 spp. For each backend the unshifted key matched both static builds. All five colour films differed from each other, while geometry stayed identical. Dense, Sparse and separately evaluated static grids matched exactly at every frame.
+
+| Storage | Render grid at endpoints | Render grid between keys | Median load | Median GPU beauty | Median render |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dense | 1,048,576 B | 1,048,576 B | 13.34 ms | 345.13 ms | 453.50 ms |
+| Sparse | 172,032 B | 275,200 B | 13.44 ms | 579.46 ms | 672.66 ms |
+
+One untimed Metal sweep followed by three timed sweeps of five fresh CLI processes per layout. Alternated layout order. The 2,097,152 bytes of native keys are separate from the render grid. Blending the two fields raises occupancy from 19,722 to 38,092 cells and 608 to 1,011 of 4,096 tiles. Sparse saved memory but cost more GPU time in this scattering shot. Auto retains Dense. These medians describe one machine and scene. The build ran alongside Swift compilation for part of the benchmark.
+
+### Desktop and regression checks
+
+- Ran `make test`, `MTL_DEBUG_LAYER=1 build/boundaries`, `python3 tests/interfaces.py --minify --stress`, `python3 bench/density_capacity.py` and `python3 bench/sparse.py --rounds 1`. All seven occupancy and view cases kept exact raw geometry and colour. The occupancy run is a correctness check only. The root suite includes source licence checks for all five Blender API scripts. Inspected both PNG controls and their three-channel half-float EXR headers. The 320 × 200 and 160 × 120 round trips had maximum quantisation errors 0.000975132 and 0.00389194.
+- Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog` and `python3 tests/interfaces.py --region` in both builds. The added 2× region through sparse, rotated RGB fog at 25.5 frames used four shutter midpoints across a density key. Beauty, geometry and motion agreed exactly with a crop on each backend.
+- Ran `make test-record`, `make test-cli-usd` and `make test-viewer`. The upstream viewer delivered 597 × 540 Metal films at 32 spp, including live Reeds, Enamel and Relief edits and resets. The optional PyOpenGL NumPy handler was unavailable. Viewer tests passed. `make test-blender` passed with Blender 5.3.1 in isolated background sessions, including animation, multilayer EXR and MCP replay. These check existing integrations only. They do not establish host volume support.
+- With `WITH_ALEMBIC=1 WITH_FINDER=1`, ran `make test-app` and `make app-usd check-release-guide`. Checked the native Edit menu with the test window active. Ran the [gallery test](MAC.md#density-animation-check) with guide capture enabled. Repeated ForestMotion after replacing an unavailable system icon. In Sunbreak at 1024 × 576, 256 spp, Sparse Wisps scale 1.5, frame 25 changed colour and retained the static geometry. Hold restored static colour exactly. The repeated frame showed its first preview after 308 ms and completed in 7.88 s under concurrent test load. Adding, retiming and clearing a key and undoing the full edit sequence passed. An independent CLI sequence with Auto storage and seed 42 rendered frames 1, 25 and 49 with identical geometry. Relative linear RGB L2 from frame 1 to 25 was 0.362 and from 1 to 49 was 0.591.
+- The [guide](USER_GUIDE.md) has 60 topics, 43 illustrated and 16 inspector help targets. Ran `make check-guide`, reviewed all 62 rendered PDF pages and checked chapter titles, text bounds, links and bookmarks. Both MCP bundles passed. Corrected the Finder badge expected by the website suite and passed all 42 website tests.
+
+### Private Preview 47
+
+The private arm64 app targets macOS 15.0 with OpenUSD, Alembic, Finder inspection, the Blender adapter and the PDF. The deployment build omits layered OpenPBR, new EXR encoding and Sparkle. Ran `tests/portable_usd.py` and `tests/usd_export.py` on the signed app and reader. Apple accepted the submission in 45.44 s with zero issues. Validated the stapled app after extraction, Gatekeeper, the embedded guide and all packaged examples, including Solstice Lift. The two standalone CLIs matched at frame 25 with Stable hit order. The packaged OpenUSD helper is a reader and scene exporter only.
+
+Ran the native USD app suite with `python3 tests/mac_app.py --foreground`. Both desktop suites completed the Galleria surface MCP replay. On the extracted bundle, the workspace test found 254 trees among 4,205 objects in 12.23 ms. Finder registration and handoff, inspection, Shortcuts, range recovery, the 48-frame workflow and App Shortcuts replay passed. Spoken Siri recognition was outside the test. The packaged gallery, CLI and MCP scene replays, USD export controls and Print open and export checks passed. The packaged app rendered the animated forest at 1024 × 576, 256 spp, with a 331 ms preview, 9.12 s GPU time and 9.28 s total. These are single renders and depend on machine load.
+
+### Limits
+
+One fixed local box and one scalar density field. The renderer interpolates each cell independently. The two bright bands in the middle Sunbreak frame show how a fade can differ from transporting a single plume. No velocity field, moving bounds, overlap, OpenVDB, host volume translation or volumetric motion vectors. The 16 MiB ceiling counts native key samples only. Clip preparation, interpolation and packing run on the CPU. Metal traces the evaluated fields. Private tests ran on macOS 27.4. Runtime behaviour on 15.0 remains unverified.

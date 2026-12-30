@@ -894,7 +894,7 @@ final class Workspace: ObservableObject {
         surfaceQueue.asyncAfter(deadline:.now()+0.06,execute:task)
     }
     func setFogMode(_ mode:String) {
-        guard mode != fogMode else { return }
+        guard mode != fogMode, densityTrack == nil else { return }
         var next:Record = fog ?? ["extinction":0.14,"albedo":0.92,"g":0.15]
         if mode == "Local" {
             next["center"] = [0.0,1,0]
@@ -923,7 +923,7 @@ final class Workspace: ObservableObject {
         fogField("density",field)
     }
     func setFogProfile(_ name:String) {
-        guard var next = fog, fogMode == "Local", name != fogProfile else { return }
+        guard var next = fog, fogMode == "Local", name != fogProfile, densityTrack == nil else { return }
         if name == "Uniform" {
             next.removeValue(forKey:"density")
         } else {
@@ -944,9 +944,12 @@ final class Workspace: ObservableObject {
         setFog(next)
     }
     private func setFog(_ value:Record?) {
-        guard !exploring && !loading && !checkingFog && source != nil && surfaceDraft == nil else { return }
         var candidate = shot.scene
         candidate["medium"] = value
+        validateFogScene(candidate)
+    }
+    func validateFogScene(_ candidate:Record) {
+        guard !exploring && !loading && !checkingFog && source != nil && surfaceDraft == nil else { return }
         let token = generation
         pending?.cancel()
         checkingFog = true
@@ -963,7 +966,12 @@ final class Workspace: ObservableObject {
                     self.error = problem.localizedDescription
                     return
                 }
-                self.edit { $0.scene["medium"] = value }
+                // A concurrent outline rename need not invalidate a render.
+                // Only publish the fields checked by this edit.
+                self.edit {
+                    $0.scene["medium"] = candidate["medium"]
+                    $0.scene["animation"] = candidate["animation"]
+                }
                 if submit { self.render() }
             }
         }

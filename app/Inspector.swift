@@ -464,6 +464,7 @@ struct Inspector: View {
         InspectorGroup(title:"Fog",icon:"cloud.fog",topic:"local-fog") {
             SettingRow(title:"Region") {
                 Choices(label:"Fog region",selected:model.fogMode,names:["Off","Local","Global"],change:model.setFogMode)
+                    .disabled(model.densityTrack != nil)
             }
             if let fog = model.fog {
                 fogNumber(fog,"extinction","Extinction · /m",0...1e6)
@@ -477,6 +478,7 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
+            if model.densityTrack != nil { FogAnimation(model:model) }
             InspectorGroup(title:"Orientation",icon:"rotate.3d",topic:"fog-rotation") {
                 axis("Degrees  ·  X, Y, Z",model.fogRotation,range:-360...360,change:model.setFogRotation)
                 HStack {
@@ -491,6 +493,15 @@ struct Inspector: View {
                 SettingRow(title:"Profile") {
                     Choices(label:"Fog density profile",selected:model.fogProfile,
                             names:["Uniform","Bank","Billows","Wisps"],change:model.setFogProfile)
+                        .disabled(model.densityTrack != nil)
+                }
+                if model.densityTrack == nil {
+                    HStack {
+                        Button(model.fogDensity == nil ? "Animate Wisps" : "Animate density") { model.animateFog() }
+                            .help("Add density keys at the start and end. Uniform fog switches to Wisps.")
+                        Spacer()
+                        GuideButton(topic:"density-motion")
+                    }
                 }
                 if let field = model.fogDensity {
                     SettingRow(title:"Density scale") {

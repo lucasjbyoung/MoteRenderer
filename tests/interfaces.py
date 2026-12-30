@@ -785,7 +785,7 @@ def controls_test(c, tools):
     exposed = tools["mote_sequence"]["inputSchema"]["properties"]
     assert {k:v for k,v in native["sequence"].items() if k!="time"} == {
         k:v for k,v in exposed.items() if k in native["sequence"]}
-    assert set(fields["animation"]["properties"])==set("start end step fps frame tracks shutter points".split())
+    assert set(fields["animation"]["properties"])==set("start end step fps frame tracks shutter points density".split())
     assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment animation".split())
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="label group kind center u v emission intensity radius direction irradiance angle",
@@ -1454,6 +1454,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             from native_fbx import exercise
             exercise(work,command)
             if "--fbx" in sys.argv:
+                sys.exit(0)
+        if "--fog-motion" in sys.argv or len(sys.argv) == 1:
+            import fog_motion
+            fog_motion.test(work,command)
+            if "--fog-motion" in sys.argv:
                 sys.exit(0)
         if "--fog" in sys.argv or len(sys.argv) == 1:
             from fog import exercise

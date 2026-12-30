@@ -102,6 +102,12 @@ def exercise(work,command):
     window.write_text(json.dumps(tinted))
     for backend in ("metal","cpu"):
         check("rotated",window,backend,80,50,box,2,"all",32,"--noise-permille","50")
+    tinted["animation"] = dict(start=1,end=49,tracks=[],density=dict(keys=[
+        dict(time=1),dict(time=25.5,offset=[0,8,0]),dict(time=49,weight=0)]))
+    window.write_text(json.dumps(tinted))
+    for backend in ("metal","cpu"):
+        check("moving-fog",window,backend,80,50,box,2,"motion",8,"--time","25.5",
+              "--shutter",'{"open":-1,"close":1,"slices":4,"pattern":"midpoint"}')
     for args in [["--region","1","2","3"],["--region-scale","2"],["--region","0","0","0","1"],
                  ["--region","0","0","1","1","--region-scale","3"],["--region","-1","0","1","1"],
                  ["--region","1","0","4294967295","1"],["--region","159","119","1","2"],

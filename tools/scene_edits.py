@@ -17,6 +17,14 @@ def resolve(doc, schema):
             density=fields["medium"]["properties"]["density"]["properties"]
             for key in ("scale","storage"):
                 doc["medium"]["density"].setdefault(key,density[key]["default"])
+    track = doc.get("animation",{}).get("density")
+    if track:
+        props = fields["animation"]["properties"]["density"]["properties"]
+        track.setdefault("interpolation",props["interpolation"]["default"])
+        key_fields = props["keys"]["items"]["properties"]
+        for sample in track["keys"]:
+            for key in ("offset","weight"):
+                sample.setdefault(key,key_fields[key]["default"])
     light = fields["light"]["properties"]
     for row in ([doc["light"]] if "light" in doc else doc.get("lights",[])):
         kind = row.setdefault("kind",light["kind"]["default"])
@@ -105,7 +113,8 @@ def inactive(doc, settings):
         if not (fog["extinction"] and fog["albedo"]) and not any(fog.get("scattering",[])):
             notes["/medium/g"] = "No phase scattering."
         density = fog.get("density", {})
-        if density.get("scale",1)==0 or ("values" in density and not any(density["values"])):
+        animated = "density" in doc.get("animation",{})
+        if density.get("scale",1)==0 or (not animated and "values" in density and not any(density["values"])):
             notes["/medium"] = "All cell densities are zero."
     for i,row in enumerate(doc["materials"]):
         if row["kind"]=="hair" and row.get("melanin")==0:

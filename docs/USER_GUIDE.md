@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 46 | Fog rotation edition
+30 December 2026 | Preview 47 | Animated fog edition
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -144,6 +144,17 @@ Use **Fog → Orientation** to follow a hillside or angle a shaft of mist across
 3. Click **Reset** in Orientation to clear all three angles. **Command-Z** restores the turn. Choose **Save Scene As** to keep a separate copy.
 
 > Enter degrees from -360 to 360. Mote applies X, then Y, then Z around fixed world axes. A positive Z angle turns X towards Y. Open scenes with rotation in Preview 46 or newer.
+
+## Animate fog density
+<!-- density-motion | Lighting | ForestMotion | Frame 25 in Sunbreak. The mist is halfway between two Wisps grids, with eight cells of upward offset on the last key. -->
+
+Fade fog in a fixed box. Mote blends density before tracing light, including at the sample times inside an open shutter.
+
+1. Open **Sunbreak**, select **Fog** and click **Animate Wisps** under Density. With a profile already selected, click **Animate density**. A still scene gets keys at frames 1 and 49.
+2. Enter **25** in **Playhead**. Press Return. Look for **50%** under **At playhead**. Switch from **Linear** to **Hold** and render to see only the earlier key.
+3. Switch back, click **Add key** and set **Weight** to 0.25. Press Return and **Command-R**. **Edit key** selects a key. Set **Offset** in whole cells along the box axes. Save a scene copy.
+
+> Add key copies the preceding key. Clear removes all density keys and keeps the timeline. Use Preview 47 or later. Offsets crop at the edges. They do not simulate wind.
 
 ## Set the camera and render controls
 <!-- inspector | Rendering | reference -->
@@ -445,9 +456,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 46 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 47 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 46**. If missing, enable it in **Customise**. Check for **Preview 46** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 47**. If missing, enable it in **Customise**. Check for **Preview 47** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -459,7 +470,7 @@ Launch Preview 46 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 46 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 47 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -843,7 +854,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 46. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 47. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

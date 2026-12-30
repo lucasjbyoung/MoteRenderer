@@ -349,7 +349,21 @@ inline NSDictionary *controls() {
                                     @"Unit XYZW orientations at origin. Default identity."),
             @"births":column(time,@"Inclusive birth times in frames. Default always born."),
             @"deaths":column(time,@"Exclusive death times in frames. Default no death.")});
+        NSDictionary *sample=record(@"time",@{
+            @"time":@{@"type":@"number",@"minimum":@(-1000000),@"maximum":@1000000,
+                      @"description":@"Frame time, strictly increasing. Endpoint samples hold beyond the keys."},
+            @"offset":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"default":@[@0,@0,@0],
+                        @"items":@{@"type":@"integer",@"minimum":@(-64),@"maximum":@64},
+                        @"description":@"Whole cells along local X, Y, Z. Clip at the box and fill vacated cells with zero."},
+            @"weight":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"default":@1,
+                        @"description":@"Fraction of density retained before interpolation. The profile scale applies afterwards."},
+            @"values":density[@"properties"][@"values"]});
+        NSDictionary *fogKeys=record(@"keys",@{
+            @"interpolation":option(@[@"linear",@"hold"],@"Blend matching cell densities at each shutter time or hold the preceding key."),
+            @"keys":@{@"type":@"array",@"minItems":@1,@"maxItems":@256,@"items":sample,
+                      @"description":@"Requires medium.density. Each key uses the base field or replaces its values for a custom profile. Fixed resolution, at most 4194304 cells across keys."}});
         NSDictionary *animation=record(@"start end tracks",@{
+            @"density":fogKeys,
             @"start":frame,@"end":frame,@"step":stride,@"frame":time,@"shutter":shutter,@"points":points,
             @"fps":@{@"type":@"array",@"minItems":@2,@"maxItems":@2,@"default":@[@24,@1],
                      @"items":integer(1,1000000,nil,@"Frame rate numerator then denominator.")},
@@ -417,7 +431,7 @@ inline NSDictionary *controls() {
             @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
-            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Supported glass displaces the fog.",
+            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",

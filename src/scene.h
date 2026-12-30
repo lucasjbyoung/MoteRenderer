@@ -217,6 +217,12 @@ struct Snapshot {
     std::string densityProfile="uniform";
     std::string densityStorage="auto";
     float densityScale=1;
+    // Playhead metadata only. The renderer receives one ordinary density grid.
+    struct DensityTime {
+        double frame=0,lower=0,upper=0,mix=0;
+        size_t keys=0;
+        bool hold=false;
+    } densityTime;
     bool uniformLights=false;
     bool stableHits=false;
     bool refinedGlass=false;

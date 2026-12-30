@@ -177,6 +177,7 @@ def window(work):
         assert "Sequence preview, renumber, collision and linear export PASS" in text
         if env.get("MOTE_GUIDE_GALLERY") == "1":
             assert "Gallery guide controls PASS" in text
+            assert "Density animation, fractional key, hold, clear and undo PASS" in text
         cases = []
         for name in ("Sunbreak","Alpenglow","Drift"):
             path = bundle/"Contents/Resources/Examples"/(name+".mote")

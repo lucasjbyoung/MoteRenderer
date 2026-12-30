@@ -244,6 +244,12 @@ extension AppChecks {
         model.select(.fog)
         try require(model.fogMode == "Local","Forest mist")
         try await mark("ForestFog")
+        model.animateFog()
+        try await wait("animate uniform fog") { !model.checkingFog }
+        try require(model.fogProfile == "Wisps" && model.densityKeys.count == 2 &&
+                    model.densityKeys.last?["offset"] as? [Int] == [0,8,0],"Animate Wisps")
+        model.undo()
+        try require(model.fogDensity == nil && model.shot.animation == nil,"Undo Animate Wisps")
         for (key,rgb) in [("absorption",[0.022,0.009,0.002]),("scattering",[0.002,0.005,0.009]),
                           ("emission",[0.002,0.0006,0.0002])] {
             model.fogField(key,rgb)
@@ -284,6 +290,37 @@ extension AppChecks {
                     slope.geometry == forest.geometry,"Rotated forest mist")
         try await mark("ForestRotation")
         model.undo()
+        model.animateFog()
+        try await wait("forest keys") { !model.checkingFog }
+        try require(model.densityKeys.count == 2 && model.shot.time == 1,"Missing density keys")
+        lastSample = 0
+        model.seek(25)
+        let lift = try await finished("Forest motion")
+        try await wait("moving fog drawable") { lastSample == lift.samples && lastPass == 0 }
+        let motion = (model.mediumStats?["density"] as? Record)?["motion"] as? Record
+        try require(lift.rgba != ribbons.rgba && lift.geometry == ribbons.geometry &&
+                    motion?["mix"] as? Double == 0.5 && motion?["key_bytes"] as? Int == 2097152,
+                    "Animated forest mist")
+        try await mark("ForestMotion")
+        model.changeDensityKeys(model.densityKeys,interpolation:"hold")
+        model.render()
+        let held = try await finished("Held forest")
+        try require(held.rgba == ribbons.rgba,"Hold must preserve the first field")
+        model.addDensityKey()
+        try await wait("insert key") { !model.checkingFog }
+        try require(model.densityKeys.count == 3,"Missing middle key")
+        var keys = model.densityKeys
+        keys[1]["time"] = 26.5
+        keys[1]["weight"] = 0.6
+        model.changeDensityKeys(keys)
+        try await wait("edit key") { !model.checkingFog }
+        try require(model.densityKeys[1]["time"] as? Double == 26.5,"Key retime")
+        model.changeDensityKeys([])
+        try await wait("clear fog keys") { !model.checkingFog }
+        try require(model.densityTrack == nil && model.shot.time == 25,"Lost timeline")
+        for _ in 0..<5 { model.undo() }
+        try require(model.shot.animation == nil && model.fogProfile == "Wisps","Fog history")
+        print("Density animation, fractional key, hold, clear and undo PASS")
         model.undo()
         model.undo()
         model.setFogMode("Off")
