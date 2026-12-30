@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 54 | Fire colour
+30 December 2026 | Preview 55 | Aurora
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -199,6 +199,17 @@ Choose **Blackbody** for a physically based glow or map temperature to your own 
 3. Set **Strength** for brightness. Save a scene copy for Preview 54 or later. Choose **Blackbody** to remove the ramp or **Command-Z** to undo an edit.
 
 > Baked RGB means the source colours have already been mixed. Change Strength or reopen the original temperatures. Ask an agent to try the Iris ramp and compare it with Blackbody at the same seed.
+
+## Emit light without smoke
+<!-- independent-light | Lighting | Aurora | Aurora above the lake. Every cell in the box has zero smoke density. -->
+
+Use **Independent** for a glow that stays visible in clear air. Smoke still absorbs light wherever it crosses the view.
+
+1. Open **Studies → Aurora** and select **Fog**. Under **Thermal emission**, check how many cells emit without smoke.
+2. Change **Weighting** to **Density** and press **Command-R**. The curtains of light and their reflections disappear. The stars remain.
+3. Choose **Independent** and render again. Adjust **Strength** for brightness or edit **Fire colour** to change the palette. Save a copy for Preview 55 or later.
+
+> The source still matters. A density ramp uses smoke to choose the temperature. Uniform heat can light the entire box. Aurora uses a temperature map to draw the curtains.
 
 ## Set the camera and render controls
 <!-- inspector | Rendering | reference -->
@@ -533,9 +544,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 54 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 55 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 54**. If missing, enable it in **Customise**. Check for **Preview 54** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 55**. If missing, enable it in **Customise**. Check for **Preview 55** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -547,7 +558,7 @@ Launch Preview 54 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 54 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 55 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -931,7 +942,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 54. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 55. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

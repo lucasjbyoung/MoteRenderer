@@ -344,14 +344,18 @@ inline float traceDensity(LOCAL const Medium &m,READ float *grid,FogSpan span,fl
             address=uint(entry)+stride*densityLane(ix,iy,iz);
         }
         float rho=grid[address];
-        if (Emitting && rho>0 && end>t) {
+        if (Emitting && (rho>0 || m.hotCells==2) && end>t) {
             // Attenuate each local source by the column in front of it.
             // The ordinary RGB source still integrates once in fogFlight.
             float3 source=vec(grid[address+1],grid[address+2],grid[address+3]);
             float3 sigma=fogExtinction(m);
-            float ds=rho*(end-t);
-            glow+=beer(sigma,sum)*source*vec(emissionLength(sigma.x,ds),
-                emissionLength(sigma.y,ds),emissionLength(sigma.z,ds));
+            // The entry transmittance always uses the preceding column.
+            // In independent mode integrate by physical length with the
+            // cell's local extinction. At zero density this gives j * ds.
+            float ds=m.hotCells==2 ? end-t : rho*(end-t);
+            float3 localSigma=m.hotCells==2 ? sigma*rho : sigma;
+            glow+=beer(sigma,sum)*source*vec(emissionLength(localSigma.x,ds),
+                emissionLength(localSigma.y,ds),emissionLength(localSigma.z,ds));
         }
         float cumulative=sum+rho*(end-t);
         if (target>=0 && target<cumulative) return t+(target-sum)/rho;

@@ -38,7 +38,7 @@ def slab(layers,strength,colours=RGB):
 def thin_source(backend,doc,film,compare):
     # Keep the light emitted per metre constant while the hot layer thins.
     # This gives a reference for an independent source in front of or behind
-    # absorbing smoke. Only the positive-density cases can realise it today.
+    # absorbing smoke. Exercise both the legacy limit and the actual independent source.
     power=[.5,1,.25]
     def reference(rho,front,lit=True):
         result=[]
@@ -73,6 +73,18 @@ def thin_source(backend,doc,film,compare):
             else:
                 # A finite ramp cannot generate light in an empty tile.
                 assert vacuum[0]-array("f",data)[0]>.24
+            # Repeat with fixed power at every density, including exactly
+            # zero. Both tiles must survive even when one only emits.
+            ramp[-1]["rgb"]=power
+            doc["medium"]["temperature"]["weighting"]="independent"
+            independent,stats=film(backend,name+"-independent")
+            errors.append(compare(independent,reference(rho,front)))
+            assert stats["density"]["active_tiles"]==2
+            assert stats["density"]["directory_bytes"]==8
+            assert stats["density"]["payload_bytes"]==2048
+            assert stats["temperature"]["light_only_cells"]==(0 if rho else 4)
+            grid["storage"]="dense"
+            assert independent==film(backend,name+"-dense")[0]
         assert offsets[0]>offsets[1]>offsets[2] and offsets[2]<3e-6,offsets
         print("Thin hot layer",backend,"front" if front else "back","vacuum offsets",offsets)
     doc["medium"]=original
@@ -179,6 +191,42 @@ def test(work,command):
         errors.append(compare(empty,SKY))
         assert stats["temperature"]["max_kelvin"]==stats["temperature"]["extra_bytes"]==0
         thin_source(backend,doc,film,compare)
+        # Constant heat emits through a fully empty grid. Manual emission
+        # and absorption must still vanish. Preserve a four-cell gap.
+        medium["temperature"]=dict(kelvin=3000,strength=.5,weighting="independent")
+        independent,stats=film(backend,"vacuum")
+        errors.append(compare(independent,[a+.5*b for a,b in zip(SKY,RGB[3000])]))
+        assert stats["temperature"]["light_only_cells"]==8
+        assert stats["density"]["active_cells"]==0
+        assert stats["temperature"]["weighting"]=="independent"
+        grid.update(resolution=[1,1,16],values=[0]*16)
+        medium["temperature"]=dict(values=[1200]+[0]*14+[3600],strength=1,
+                                   colour_ramp=RAMP,weighting="independent")
+        gap,stats=film(backend,"vacuum-gap")
+        errors.append(compare(gap,[a+b/16 for a,b in zip(SKY,[1,.375,2])]))
+        assert stats["density"]["active_tiles"]==2 and stats["temperature"]["light_only_cells"]==2
+        assert stats["density"]["render_bytes"]==2064
+        grid["storage"]="dense"
+        assert film(backend,"vacuum-gap-dense")[0]==gap
+        grid["storage"]="sparse"
+        medium["temperature"]["strength"]=0
+        assert film(backend,"vacuum-muted")[0]==empty
+        # Density can select temperature without also scaling the light.
+        # The front half has density 1/2 (green), the back is clear (red).
+        medium["temperature"]=dict(base_kelvin=1200,kelvin=3600,colour_ramp=RAMP,
+                                   strength=.25,weighting="independent")
+        grid.update(values=[0]*8+[1]*8,scale=.5)
+        expected=[]
+        for c,mu in enumerate(ABSORB):
+            back=SKY[c]+.125*COLOURS[1200][c]
+            front=.5*SOURCE[c]+.25*COLOURS[2400][c]
+            length=-math.expm1(-mu*.25)/(.5*mu) if mu else .5
+            expected.append(back*math.exp(-mu*.25)+front*length)
+        mapped,stats=film(backend,"independent-remap")
+        errors.append(compare(mapped,expected))
+        assert stats["temperature"]["light_only_cells"]==8
+        assert stats["temperature"]["max_kelvin"]==2400
+        del grid["scale"]
         # A 90 degree turn moves local X along world Y. At frame 2 the
         # camera sees no heat, but the two earlier shutter poses do.
         eye[1]=-.5
@@ -238,6 +286,14 @@ def test(work,command):
         # Reconstructing from the transported 3000 K would give a different colour.
         heat=medium["temperature"]
         assert baked_stats["temperature"]["response"]=="baked"
+        # The upper endpoint survives mass normalisation at a fractional
+        # frame even if the double ratio is 1000000.0000000001.
+        heat["radiance"][0][0]=1e6
+        hot["values"][2]=0
+        limit=json.loads(command("evaluate",save(),"--time","0.06"))
+        assert limit["medium"]["temperature"]["radiance"][0][0]==1e6
+        hot["values"][2]=3
+        heat["radiance"][0][0]=1
         heat["colour_ramp"]=RAMP
         command("validate",save(),fail=True)
         del heat["radiance"]
@@ -253,6 +309,35 @@ def test(work,command):
         baked.write_text(command("evaluate",save(),"--time","1"))
         assert "colour_ramp" not in json.loads(baked.read_bytes())["medium"]["temperature"]
         assert mapped==film(backend,"mapped-follow-baked",source=baked)
+        # Follow is volume weighted, independent of the original mass ratio,
+        # profile scale and density-only key weight. Check an exact collision,
+        # a quarter-frame overlap and the four ordered shutter poses.
+        heat["weighting"]="independent"
+        medium["density"]["scale"]=0
+        clip=doc["animation"]
+        clip["density"]["keys"][0]["weight"]=0
+        hot["values"]=[0]*4
+        expected=[a+.25*b for a,b in zip(SKY,[1,.375,2])]
+        independent,report=film(backend,"vacuum-follow",t=1)
+        errors.append(compare(independent,expected))
+        assert report["temperature"]["light_only_cells"]==1
+        assert report["density"]["active_cells"]==0
+        baked.write_text(command("evaluate",save(),"--time","1"))
+        field=json.loads(baked.read_bytes())["medium"]
+        assert field["temperature"]["weighting"]=="independent"
+        assert field["temperature"]["radiance"][1]==[.5,.1875,1]
+        assert independent==film(backend,"vacuum-bake",source=baked)
+        clip["shutter"]=dict(open=-.5,close=.5,slices=4,pattern="midpoint")
+        moving,_=film(backend,"vacuum-shutter",t=1)
+        # Overlap with the centre cell averages 3/4 at the four midpoints.
+        errors.append(compare(moving,[a+.75*(b-a) for a,b in zip(SKY,expected)]))
+        # A true over-limit collision cannot be saved as baked RGB.
+        del clip["shutter"]
+        heat.pop("colour_ramp")
+        heat.update(values=[1200,0,1200,0],radiance=[[1e6,0,0],cold,[1e6,0,0],cold])
+        clip["density"].update(keys=[dict(time=0)],velocity=dict(vectors=[[2,0,0],cold,[-2,0,0],cold]))
+        command("evaluate",save(),"--time","0")
+        command("evaluate",save(),"--time","1",fail=True)
         medium["density"]=grid
         print("Two-source thermal mix",backend,"maximum absolute error",error)
         print("Thermal slab",backend,"maximum absolute error",max(errors))
@@ -277,16 +362,18 @@ def agent(work,path,command,film):
             schema=c.call("describe",section="snapshot")["snapshot"]
             assert schema==json.loads(command("schema"))["snapshot"]
             fields=schema["properties"]["medium"]["properties"]["temperature"]["properties"]
-            assert set(fields)=={"strength","kelvin","base_kelvin","density_range","values","radiance","colour_ramp"}
+            assert set(fields)=={"strength","kelvin","base_kelvin","density_range","values","radiance","colour_ramp","weighting"}
+            assert fields["weighting"]["enum"]==["density","independent"]
+            assert fields["weighting"]["default"]=="density"
             ramp=fields["colour_ramp"]
             assert (ramp["minItems"],ramp["maxItems"])==(2,16)
             assert set(ramp["x-mote-presets"])=={"Copper","Lagoon","Iris"}
             def inspect(r):
                 return call("inspect",revision=r,path=key,view="resolved")["value"]
-            assert inspect(0)==dict(kelvin=2200,strength=.25)
+            assert inspect(0)==dict(kelvin=2200,strength=.25,weighting="density")
             def change(value):
                 return [dict(op="replace",path=key,value=value)]
-            for invalid in (dict(kelvin=900),dict(strength=True),dict(values=[0]),
+            for invalid in (dict(weighting=True),dict(weighting="off"),dict(kelvin=900),dict(strength=True),dict(values=[0]),
                             dict(radiance=[[0,0,0]]*4),dict(values=[2000]*4,radiance=[[0,-1,0]]*4)):
                 call("edit",changes=change(invalid),error=True)
             edits=[dict(kelvin=3000,strength=.5,base_kelvin=1200),
@@ -294,7 +381,7 @@ def agent(work,path,command,film):
                    dict(values=[0,1800,0,0],strength=1)]
             for i,edit in enumerate(edits,1):
                 assert call("edit",revision=i-1,changes=change(edit))["revision"]==i
-                assert inspect(i)==(dict(edit,density_range=[0,1]) if i==1 else edit)
+                assert inspect(i)==dict(edit,weighting="density",**({"density_range":[0,1]} if i==1 else {}))
             assert call("edit",revision=3,changes=[dict(op="replace",path=key+"/values/1",value=4000)])["revision"]==4
             assert inspect(4)["values"][1]==4000
             assert "/medium" not in call("validate",revision=0)["inactive"]
@@ -343,6 +430,23 @@ def agent(work,path,command,film):
                     assert data==film(backend,f"ramp-{len(films)}",source=snapshot)
                     films.append(data)
                 assert len(set(films))==3 and films[1]==films[3] and films[0]==films[4]
+            off=call("edit",revision=3,changes=[dict(op="add",path="/medium/density/scale",value=0)])["revision"]
+            lit=call("edit",revision=off,changes=[dict(op="add",path=key+"/weighting",value="independent")])["revision"]
+            assert inspect(off)["weighting"]=="density" and inspect(lit)["weighting"]=="independent"
+            assert "/medium" in call("validate",revision=off)["inactive"]
+            assert "/medium" not in call("validate",revision=lit)["inactive"]
+            for backend in ("cpu","metal"):
+                films=[]
+                for rev in (off,lit,off):
+                    job=call("render",revision=rev,backend=backend,spp=8,seed=42,format="raw",aovs="none")["job"]
+                    info=c.wait(job)["medium_stats"]["temperature"]
+                    assert info["light_only_cells"]==(1 if rev==lit else 0)
+                    snapshot.write_bytes(c.snapshot("thermal",rev))
+                    data=c.read(job,"rgba")
+                    assert data==film(backend,f"weighting-{len(films)}",source=snapshot)
+                    films.append(data)
+                assert films[0]==films[2]!=films[1]
+            print("Independent thermal weighting, validation, empty cells and frozen MCP replay PASS")
             print("Fire colour stops, nested edits, follow, shutter, CLI and MCP replay PASS")
         finally:
             proc.stdin.close()

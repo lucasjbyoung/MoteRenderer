@@ -52,6 +52,8 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
             DensityLayout layout(s);
             stats[@"density"]=@{@"profile":@(s.densityProfile.c_str()),@"scale":@(s.densityScale),
                 @"storage":@(s.densityStorage.c_str()),@"layout":!layout.cells?@"uniform":layout.sparse?@"sparse":@"dense",
+                @"directory_bytes":@(layout.sparse?layout.tiles*sizeof(float):0),
+                @"payload_bytes":@((layout.words()-(layout.sparse?layout.tiles:0))*sizeof(float)),
                 @"render_bytes":@(layout.words()*sizeof(float)),@"active_tiles":@(layout.active),@"tile_count":@(layout.tiles),
                 @"resolution":@[@(fog.nx),@(fog.ny),@(fog.nz)],@"active_cells":@(active),
                 @"bytes":@(s.density.size()*sizeof(float)),@"eye_density":@(clear?rho:0.f)};
@@ -84,13 +86,14 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
                 auto observe=[&](float k) { if (k>0) { lo=std::min(lo,k); hi=std::max(hi,k); } };
                 if (!fog.nx) observe(heat.kelvin);
                 else for (size_t i=0;i<s.density.size();++i)
-                    if (s.density[i]>0) {
+                    if (s.density[i]>0 || heat.independent) {
                         auto k=heat.at(i,s.density[i]);
                         if (k>hi) hottest=i;
                         observe(k);
                     }
                 uint slots=layout.sparse?layout.active*64:layout.cells;
                 stats[@"temperature"]=@{@"mode":heat.base?@"density":heat.values.empty()?@"uniform":@"grid",
+                    @"weighting":heat.independent?@"independent":@"density",@"light_only_cells":@(layout.lightOnly),
                     @"response":heat.baked?@"baked":heat.ramp.empty()?@"blackbody":@"ramp",
                     @"stops":@(heat.ramp.size()),@"strength":@(heat.strength),@"min_kelvin":@(hi?lo:0.f),@"max_kelvin":@(hi),
                     @"source_rgb":rgb(heat.radiance.empty() || !hi?heat.source(hi):heat.radiance[hottest]*heat.strength),@"reference_kelvin":@3000,

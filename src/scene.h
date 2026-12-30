@@ -368,7 +368,7 @@ struct Snapshot {
 // A single FP32 buffer holds a directory followed by zero-padded 4³ tiles.
 // Positive word offsets (at most 4096 + 4 × 64³) and 24-bit skip codes are exact.
 struct DensityLayout {
-    uint cells=0,active=0,tiles=0,stride=1;
+    uint cells=0,active=0,tiles=0,stride=1,lightOnly=0;
     bool sparse=false;
     std::vector<float> offsets;
     // Occupancy alone overestimates the benefit for scattered or oblique rays.
@@ -400,7 +400,10 @@ struct DensityLayout {
         offsets.resize(tiles);
         uint i=0;
         for (uint z=0;z<m.nz;++z) for (uint y=0;y<m.ny;++y) for (uint x=0;x<m.nx;++x,++i) {
-            if (s.density[i]==0) continue;
+            if (s.density[i]==0) {
+                if (m.hotCells!=2 || simd_reduce_max(s.temperature.cellSource(i,0))==0) continue;
+                ++lightOnly;
+            }
             auto &entry=offsets[densityTile(m,x,y,z)];
             if (!entry) entry=float(tiles+64*stride*active++);
         }
@@ -432,7 +435,10 @@ struct DensityLayout {
         uint i=0;
         for (uint z=0;z<m.nz;++z) for (uint y=0;y<m.ny;++y) for (uint x=0;x<m.nx;++x,++i) {
             float rho=s.density[i];
-            if (!rho) continue;
+            if (!rho && m.hotCells!=2) continue;
+            // In a sparse grid an empty directory entry contains a skip
+            // code. Never treat that word as a payload address.
+            if (sparse && !offsets[densityTile(m,x,y,z)]) continue;
             uint address=sparse?uint(offsets[densityTile(m,x,y,z)])+stride*densityLane(x,y,z):stride*i;
             packed[address]=rho;
             if (m.hotCells) {

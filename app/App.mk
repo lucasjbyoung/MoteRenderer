@@ -119,7 +119,7 @@ app-portable-usd: app $(PORTABLE_OUT)/mote-render-usd
 test-portable-usd: app-portable-usd
 	python3 tests/portable_usd.py
 
-build/app/examples.stamp: app/examples.py fixtures/wild.py fixtures/atelier.py fixtures/inlay.py fixtures/plume.py fixtures/tresses.py fixtures/studio.mote fixtures/motion.mote fixtures/particles.mote fixtures/tidepool.mote fixtures/stillwater.mote fixtures/solstice.mote fixtures/atmosphere.py fixtures/ember.py build/mote-render
+build/app/examples.stamp: app/examples.py fixtures/wild.py fixtures/atelier.py fixtures/inlay.py fixtures/plume.py fixtures/tresses.py fixtures/studio.mote fixtures/motion.mote fixtures/particles.mote fixtures/tidepool.mote fixtures/stillwater.mote fixtures/solstice.mote fixtures/atmosphere.py fixtures/ember.py fixtures/aurora.py build/mote-render
 	mkdir -p build/app/examples
 	python3 app/examples.py build/app/examples
 	touch $@

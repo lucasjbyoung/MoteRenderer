@@ -172,6 +172,11 @@ def window(work):
         direct(work,"ember",scene,**opts)
         direct(work,"lagoon",work/"lagoon.mote",**opts)
         replay(work,[(name,scene,opts) for name in ("ember","lagoon")])
+        assert "Aurora light-only field, density switch and undo PASS" in text
+        sky=bundle/"Contents/Resources/Examples/Aurora.mote"
+        opts=dict(backend="metal",spp=64,seed=42,aovs="geometry",hit_order="stable")
+        direct(work,"aurora",sky,**opts)
+        replay(work,[(name,sky,opts) for name in ("aurora","night")])
         return
     if "--workspace" in sys.argv:
         assert "Mote app PASS" in text and "Workspace checks PASS" in text
@@ -387,7 +392,7 @@ def direct(work, name, scene, **settings):
         scene, program = frozen, cli
     subprocess.run([program, "render", scene, "--format", "all", "--output", dest, *opts],
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
-    exts = ["rgba","geom"] if name in ("external","Sunbreak","Alpenglow","Drift") else ["rgba"]
+    exts = ["rgba","geom"] if name in ("external","Sunbreak","Alpenglow","Drift","aurora") else ["rgba"]
     if name == "baseline":
         exts += ["png", "geom"]
         if (dest / "frame.exr").exists():
@@ -426,6 +431,9 @@ def replay(work, cases):
                         edits.append(dict(op="add",path="/medium/rotation",value=[12,-25,18]))
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/(name+".mote")).read_bytes())
+                if name == "night":
+                    edits=[dict(op="remove",path="/medium/temperature/weighting")]
+                    revision=client.call("edit",scene=scene.stem,changes=edits)["revision"]
                 if name == "lagoon":
                     props=client.call("describe",section="snapshot")["snapshot"]["properties"]
                     heat=props["medium"]["properties"]["temperature"]["properties"]
@@ -478,7 +486,7 @@ def replay(work, cases):
                 job = client.call("render", scene=scene.stem, revision=revision, format="raw", **settings)["job"]
                 result = client.wait(job)
                 assert result["state"] == "complete", result
-                for ext in (["rgba", "geom"] if name in ("baseline","plume","Sunbreak","Alpenglow","Drift") else ["rgba"]):
+                for ext in (["rgba", "geom"] if name in ("baseline","plume","Sunbreak","Alpenglow","Drift","aurora") else ["rgba"]):
                     assert client.read(job, ext) == (work/(name+"."+ext)).read_bytes(), (name, ext)
                 print(name, "app equals MCP PASS")
         finally:

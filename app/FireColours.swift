@@ -43,6 +43,12 @@ struct FireStop: Equatable {
 }
 
 extension Workspace {
+    var independentHeat:Bool { fogHeat?["weighting"] as? String == "independent" }
+    func setIndependentHeat(_ enabled:Bool) {
+        guard var heat=fogHeat, independentHeat != enabled else { return }
+        heat["weighting"] = enabled ? "independent" : nil
+        setFogHeat(heat)
+    }
     var fireStops: [FireStop] { FireStop.decode(fogHeat?["colour_ramp"]) }
     var bakedFire: Bool {
         fogHeat?["radiance"] != nil || densityKeys.contains { $0["radiance"] != nil }

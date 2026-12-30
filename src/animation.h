@@ -264,7 +264,7 @@ struct DensityTrack {
     };
     std::vector<Key> keys;
     bool hold=false;
-    bool moving=false,follow=false,bakedRadiance=false;
+    bool moving=false,follow=false,bakedRadiance=false,independent=false;
     double velocityScale=1;
     int rateNum=24,rateDen=1;
     simd_double3 wind={},boxSize={};

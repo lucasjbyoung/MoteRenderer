@@ -133,6 +133,20 @@ def layered_slab(work, command):
         error=max(abs(x-ref[i%4]) for i,x in enumerate(rgb) if i%4!=3)
         print("Thermal fog over OpenPBR",backend,"maximum error",error)
         assert error<1e-6
+    # Turned local +X points away from the camera. The back half emits
+    # through the entire foreground column despite having no smoke.
+    doc["medium"]["temperature"]=dict(values=[0]*4+[3000]*4,strength=.5,weighting="independent")
+    path.write_text(json.dumps(doc))
+    ref=[v+.25*h*math.exp(-t) for v,h,t in zip(expected,
+         [1.769931078,.8447036743,.2706384659],[.6,.8,1])]
+    for backend in ("metal","cpu"):
+        target=work/("layered-independent-"+backend)
+        command("render",path,"--backend",backend,"--spp","8","--depth","1",
+                "--format","raw","--output",target)
+        rgb=array("f",(target/"frame.rgba").read_bytes())
+        error=max(abs(x-ref[i%4]) for i,x in enumerate(rgb) if i%4!=3)
+        print("Independent fog over OpenPBR",backend,"maximum error",error)
+        assert error<1e-6
     del doc["medium"]["temperature"]
     del doc["medium"]["rotation"]
     doc["medium"]["size"]=[2,2,1]

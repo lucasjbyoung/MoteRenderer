@@ -112,6 +112,7 @@ inline NSDictionary *controls() {
                         @"items":@{@"type":@"number",@"minimum":@0,@"maximum":@16},
                         @"description":@"Custom only. One multiplier per cell from the lower corner, X fastest, then Y, then Z."}});
         NSDictionary *thermal=record(@"",@{
+            @"weighting":option(@[@"density",@"independent"],@"Density scales thermal light by the final smoke density. Independent integrates light per metre, including cells without smoke. Temperature mapped from density still uses density to choose kelvin. Uniform boxes have unit density."),
             @"colour_ramp":@{@"type":@"array",@"minItems":@2,@"maxItems":@16,
                 @"x-mote-presets":@{
                     @"Lagoon":@[@{@"kelvin":@1200,@"rgb":@[@0,@0,@0]},
@@ -143,7 +144,7 @@ inline NSDictionary *controls() {
             @"radiance":@{@"type":@"array",@"minItems":@1,@"maxItems":@262144,
                 @"items":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
                     @"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1000000}},
-                @"description":@"Optional density-weighted linear RGB per cell before strength. Overrides the source hue and intensity for mixtures. Requires values."},
+                @"description":@"Optional linear RGB per cell before strength and weighting. Overrides the source hue and intensity for mixtures. Requires values."},
             @"values":@{@"type":@"array",@"minItems":@1,@"maxItems":@262144,
                 @"items":@{@"anyOf":@[@{@"const":@0},@{@"type":@"number",@"minimum":@1000,@"maximum":@12000}]},
                 @"description":@"Local temperatures, X fastest. One per density cell, 0 for dark. Representative K for mixed sources."}
@@ -406,7 +407,7 @@ inline NSDictionary *controls() {
         wind[@"default"]=@[@0,@0,@0];
         wind[@"description"]=@"Uniform XYZ velocity in metres per second along local box axes.";
         NSDictionary *fogKeys=record(@"keys",@{
-            @"temperature_transport":option(@[@"fixed",@"follow"],@"Follow moves per-cell heat with density and mixes linear emission. Requires medium.temperature.values. Optional temperatures and radiance per key."),
+            @"temperature_transport":option(@[@"fixed",@"follow"],@"Follow moves per-cell heat with the flow and mixes linear emission by mass or, for independent sources, by volume. Requires medium.temperature.values. Optional temperatures and radiance per key."),
             @"velocity":record(@"",@{
                 @"vector":wind,
                 @"scale":@{@"type":@"number",@"default":@1,@"minimum":@(-100),@"maximum":@100,

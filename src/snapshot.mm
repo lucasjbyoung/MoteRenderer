@@ -70,6 +70,9 @@ void readTemperature(Snapshot &s,id value) {
     auto spec=object(value,@"medium.temperature");
     auto &heat=s.temperature;
     heat.manual=m.emission;
+    id weighting=spec[@"weighting"] ?: @"density";
+    heat.independent=[weighting isEqual:@"independent"];
+    check(heat.independent || [weighting isEqual:@"density"],"Expected density or independent thermal weighting");
     auto kelvin=[](id k) {
         double n=scalar(k);
         check(n>=1000 && n<=12000,"Expected temperature from 1000 to 12000 K");
@@ -117,7 +120,10 @@ void readTemperature(Snapshot &s,id value) {
         } else check(!spec[@"density_range"],"density_range requires base_kelvin");
     }
     if (!heat.strength) return;
-    if (heat.base || !heat.values.empty()) m.hotCells=1;
+    // A spatially constant independent source also needs an ordered
+    // walk when extinction varies. Without a grid the density is one.
+    if (heat.independent && m.nx) m.hotCells=2;
+    else if (heat.base || !heat.values.empty()) m.hotCells=1;
     else m.emission+=heat.source(heat.kelvin);
 }
 // Bake deterministic dimensionless multipliers once per snapshot. Transport
@@ -321,6 +327,7 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
     if (follow) {
         readTemperature(field,medium[@"temperature"]);
         check(!field.temperature.values.empty(),"Follow needs per-cell temperatures");
+        independent=field.temperature.independent;
         boxSize=xyz(medium[@"size"],0,1e20);
         check(simd_reduce_min(boxSize)>0,"Follow needs positive fog size");
     }
@@ -443,7 +450,10 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
         size_t i=0;
         for (int z=0;z<nz;++z) for (int y=0;y<ny;++y) for (int x=0;x<nx;++x,++i) {
             double mass=key.cells[i]*weight;
-            if (mass==0) continue;
+            // Key weight and profile scale only affect smoke. A light can
+            // move through empty cells, including a whole zero-density key.
+            if (mass==0 && (!independent || (key.temperatures[i]==0 &&
+                simd_reduce_max(key.radiance[i])==0))) continue;
             flow.sourceSum+=mass;
             auto &vectors=key.vectors.empty()?velocities:key.vectors;
             auto delta=vectors.empty()?uniform:shift(wind+vectors[i],dt);
@@ -458,7 +468,8 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
             for (int dz=0;dz<=int(fz>0);++dz)
             for (int dy=0;dy<=int(fy>0);++dy)
             for (int dx=0;dx<=int(fx>0);++dx) {
-                double part=mass*(dx?fx:1-fx)*(dy?fy:1-fy)*(dz?fz:1-fz);
+                auto overlap=[&](double v) { return v*(dx?fx:1-fx)*(dy?fy:1-fy)*(dz?fz:1-fz); };
+                double part=overlap(mass);
                 int u=ix+dx,v=iy+dy,w=iz+dz;
                 if (u<0 || u>=nx || v<0 || v>=ny || w<0 || w>=nz) flow.escapedSum+=part;
                 else {
@@ -466,10 +477,11 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
                     accumulated[j]+=part;
                     if (follow) {
                         auto rgb=key.radiance[i];
-                        mixed[j].light+=simd_double3{rgb.x,rgb.y,rgb.z}*part;
+                        double fraction=independent?overlap(weight):part;
+                        mixed[j].light+=simd_double3{rgb.x,rgb.y,rgb.z}*fraction;
                         if (key.temperatures[i]>0) {
-                            mixed[j].hot+=part;
-                            mixed[j].kelvin+=part*key.temperatures[i];
+                            mixed[j].hot+=fraction;
+                            mixed[j].kelvin+=fraction*key.temperatures[i];
                         }
                     }
                 }
@@ -484,8 +496,14 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
         s.density[i]=rho*s.densityScale;
         if (follow) {
             auto &mix=mixed[i];
-            auto rgb=rho>0?mix.light/accumulated[i]:simd_double3{};
+            // A flow collision adds independent light, even in vacuum.
+            // Keep each result representable in a baked scene.
+            auto rgb=independent?mix.light:(rho>0?mix.light/accumulated[i]:simd_double3{});
             s.temperature.radiance[i]=vec(rgb.x,rgb.y,rgb.z);
+            // Check the FP32 value actually written by bake. Dividing a
+            // weighted endpoint by its mass can round up in double.
+            check(simd_reduce_max(s.temperature.radiance[i])<=1e6f,
+                  "Transported cell radiance exceeds 1000000");
             s.temperature.values[i]=mix.hot?float(mix.kelvin/mix.hot):0;
         }
     }
@@ -509,8 +527,10 @@ void shot::DensityTrack::bake(NSMutableDictionary *scene,double frame) const {
         auto temperatures=[NSMutableArray array],radiance=[NSMutableArray array];
         for (float k:field.temperature.values) [temperatures addObject:@(k)];
         for (auto v:field.temperature.radiance) [radiance addObject:@[@(v.x),@(v.y),@(v.z)]];
-        medium[@"temperature"]=@{@"values":temperatures,@"radiance":radiance,
-            @"strength":medium[@"temperature"][@"strength"] ?: @.25};
+        NSMutableDictionary *heat=[@{@"values":temperatures,@"radiance":radiance,
+            @"strength":medium[@"temperature"][@"strength"] ?: @.25} mutableCopy];
+        if (independent) heat[@"weighting"]=@"independent";
+        medium[@"temperature"]=heat;
     }
     scene[@"medium"]=medium;
 }

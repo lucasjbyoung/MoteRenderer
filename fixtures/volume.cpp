@@ -123,6 +123,28 @@ int main(int argc,char **argv) {
         if (flame) { flame->setName("flame"); fields.push_back(flame); }
         file.write(fields);
     };
+    // Two lights on either side of a smoke voxel. Preserve this topology
+    // separately from the temperature and velocity examples inside smoke.
+    {
+        auto smoke=FloatGrid::create(),heat=FloatGrid::create(),mask=FloatGrid::create();
+        auto still=Vec3SGrid::create();
+        for (int z:{-1,1}) {
+            heat->tree().setValue(Coord(0,0,z),3000.f);
+            mask->tree().setValue(Coord(0,0,z),z<0?.25f:.75f);
+        }
+        channels("HaloClear",smoke,heat,still,mask);
+        smoke->tree().setValue(Coord(),1.f);
+        channels("Halo",smoke,heat,still,mask);
+        // Exactly two source voxels per reduced cell. The first light
+        // shares a footprint with the smoke but occupies its other half.
+        heat->clear(); mask->clear();
+        smoke->tree().setValue(Coord(0,0,127),1.f);
+        for (int z:{1,127}) {
+            heat->tree().setValue(Coord(0,0,z),3000.f);
+            mask->tree().setValue(Coord(0,0,z),z==1?1.f:.5f);
+        }
+        channels("HaloWide",smoke,heat,still,mask);
+    }
     auto temp=DoubleGrid::create();
     auto wind=Vec3DGrid::create();
     auto ash=FloatGrid::create();

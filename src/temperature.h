@@ -58,7 +58,7 @@ struct FogTemperature {
     float3 manual={};
     struct Stop { float kelvin; float3 rgb; };
     std::vector<Stop> ramp;
-    bool baked=false;
+    bool baked=false,independent=false;
     // Map before resampling. A cold cell contributes no light even when
     // the first stop is bright. Payloads on Metal remain linear RGB.
     float3 unitSource(float k) const {

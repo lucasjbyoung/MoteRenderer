@@ -492,5 +492,35 @@ extension AppChecks {
         let replay=try await finished("Reopened at 256 spp")
         try require(replay.rgba == tinted.rgba && replay.geometry == tinted.geometry,"Saved ramp changed film")
         print("Fire colour, stop insertion, undo, redo, removal, blackbody and reopen PASS")
+        model.open(Workspace.example("Aurora"))
+        let sky=try await finished("Aurora")
+        model.select(.fog)
+        let report=model.mediumStats?["temperature"] as? Record
+        let density=model.mediumStats?["density"] as? Record
+        try require(model.independentHeat && (report?["light_only_cells"] as? Int ?? 0)>0 &&
+                    density?["active_cells"] as? Int == 0,"Expected light without smoke")
+        try await wait("Aurora displayed") { lastSample == sky.samples && lastPass == 0 }
+        try await mark("Aurora")
+        model.edit(scene:false) {
+            $0.options["hit_order"]="stable"
+            $0.options["spp"]=64
+        }
+        model.render()
+        let stable=try await finished("Aurora stable")
+        try await save("aurora",.rgba)
+        try require(stable.geometry != nil,"Missing Aurora geometry")
+        try stable.geometry!.write(to:folder.appendingPathComponent("aurora.geom"))
+        model.setIndependentHeat(false)
+        model.render()
+        let dim=try await finished("Aurora density")
+        try require(!model.independentHeat && dim.rgba != stable.rgba &&
+                    dim.geometry == stable.geometry,"Weighting changed geometry or failed to disable the curtain")
+        try await save("night",.rgba)
+        model.undo()
+        try require(model.independentHeat,"Undo thermal weighting")
+        model.render()
+        let again=try await finished("Aurora undo")
+        try require(again.rgba == stable.rgba && again.geometry == stable.geometry,"Independent light replay")
+        print("Aurora light-only field, density switch and undo PASS")
     }
 }

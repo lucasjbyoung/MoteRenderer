@@ -16,6 +16,7 @@ def resolve(doc, schema):
         if "temperature" in doc["medium"]:
             heat = doc["medium"]["temperature"]
             props = fields["medium"]["properties"]["temperature"]["properties"]
+            heat.setdefault("weighting",props["weighting"]["default"])
             heat.setdefault("strength",props["strength"]["default"])
             if "values" not in heat:
                 heat.setdefault("kelvin",props["kelvin"]["default"])
@@ -139,7 +140,8 @@ def inactive(doc, settings):
         density = fog.get("density", {})
         animated = "density" in doc.get("animation",{})
         if density.get("scale",1)==0 or (not animated and "values" in density and not any(density["values"])):
-            notes["/medium"] = "All cell densities are zero."
+            if not glowing or heat.get("weighting")!="independent":
+                notes["/medium"] = "All cell densities are zero."
     for i,row in enumerate(doc["materials"]):
         if row["kind"]=="hair" and row.get("melanin")==0:
             notes[f"/materials/{i}/redness"]="Set melanin above zero to mix pigments."

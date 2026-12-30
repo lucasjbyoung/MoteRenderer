@@ -63,5 +63,8 @@ generate("Atmosphere",fixture("atmosphere"))
 ember=fixture("ember")
 ember.update(width=576,height=576)
 generate("Ember",ember)
+aurora=fixture("aurora")
+aurora.update(width=800,height=450)
+generate("Aurora",aurora,480)
 for name in ("Tidepool","Stillwater","Solstice"):
     generate(name,json.loads(Path(f"fixtures/{name.lower()}.mote").read_text()))

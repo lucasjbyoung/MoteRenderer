@@ -108,7 +108,9 @@ struct Medium {
     // world-space slab arithmetic, including for explicit identity rotations.
     float4 pivot={}; // xyz world centre, w nonzero for an active inverse.
     float3 axisX={},axisY={},axisZ={}; // Local axes expressed in world space.
-    uint hotCells=0; // Each stored cell carries density followed by thermal RGB.
+    // Interleaved density and thermal RGB. 1 integrates RGB per unit
+    // density column, 2 per physical metre. Both use the same stride.
+    uint hotCells=0;
 };
 static_assert(sizeof(Medium)==192);
 inline bool thermalFog(LOCAL const Medium &m) {

@@ -3897,7 +3897,7 @@ Inspected the three 960 × 960 Metal renders at 1,024 spp and seed 42. Copper, L
 
 The additional `--thermal` control puts a half-metre hot layer in front of or behind half a metre of cold smoke. The 1 × 1 × 8 grid uses two tiles, so the last case also checks a skipped tile. Absorption coefficients at unit density are [0, 0.4, 1.2] per metre. The hot layer has density 1, 1/256 or 1/65536. Scaling its 3000 K colour stop by the reciprocal density keeps the emitted RGB per metre at [0.5, 1, 0.25]. The cold layer absorbs light from behind. It leaves a light in front unchanged.
 
-The independent integral uses geometric length and attenuates the incident sky through both layers. Dense and sparse images agreed byte for byte on both backends. Maximum absolute error against each finite-density reference was 3.013e−7. The largest difference from the zero-extinction limit fell from 0.107764 to 0.000545 and then 0.00000210. With density set exactly to zero and the brightest stop retained, the hot tile went dark as expected for Preview 54. A density-independent emitter must instead retain the quarter-unit red contribution. This is a [reference for the next milestone](DESIGN.md#next-volume-transport-check).
+The independent integral uses geometric length and attenuates the incident sky through both layers. Dense and sparse images agreed byte for byte on both backends. Maximum absolute error against each finite-density reference was 3.013e−7. The largest difference from the zero-extinction limit fell from 0.107764 to 0.000545 and then 0.00000210. With density set exactly to zero and the brightest stop retained, the hot tile went dark as expected for Preview 54. A density-independent emitter must instead retain the quarter-unit red contribution. This is a [reference for independent emission](DESIGN.md#independent-thermal-emission).
 
 ### Preview 54 integration checks
 
@@ -3920,3 +3920,69 @@ The extracted gallery completed the 256 spp Sunbreak fog edits, the 1,024 spp la
 The [new chapter](https://moterenderer.com/guide/#fire-colour) is page 20 of 69. Reviewed every page, both contents pages, all chapter links, text bounds and bookmarks. The website has 67 topics, 50 illustrated and 17 reference pages. All 49 site tests passed. Verified live search at 1,400 and 390 pixels wide with keyboard focus, Lagoon ramp search, Enter, image decode and Escape. The www redirects and content checks passed for all 55 guide files.
 
 Ran the complete development window suite with `python3 -u tests/mac_app.py --foreground` on a visible desktop. Preset replay matched the render set, including EXR. Reeds, Free view, hair, glass, animated scenes, local and global fog, import and surface checks passed with 27 app-to-MCP comparisons. The Reeds orbit, undo and redo at 256 spp took 375, 216 and 204 ms. The standalone Ember.mote in the example folder has the original 864 × 864 film. The Studies version uses 576 × 576. Only those dimensions differed. Their 96 × 96, 16 spp, seed 42 raw colour and geometry matched exactly on each backend.
+
+## Independent thermal emission
+
+30 December 2026 · Preview 55 · Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21 and Python 3.13.12. [Transport](DESIGN.md#independent-thermal-emission) · [CLI, MCP and Mac controls](INTERFACES.md#independent-thermal-emission).
+
+### Light through empty cells
+
+Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --thermal` with the development build and the thermal tests again in the portable checkout targeting macOS 15.0. At 16 × 16, 8 spp, seed 42, the half-metre source layer used linear RGB [0.5, 1, 0.25] per metre, densities 1, 1/256, 1/65536 and 0 and channel extinction [0, 0.4, 1.2]. An adjoining half metre of unit-density smoke went in front and behind. The independent reference integrated each layer with double precision expm1. Maximum absolute error across the original and independent cases was 3.013e−7 on each backend. At zero density the new mode kept the red contribution of 0.25, the default went dark and both sparse tiles remained allocated for the independent source. The directory took 8 bytes and the payload 2048.
+
+The other slabs stayed below 1.681e−7. Checked uniform heat, a density remap with a clear emitting endpoint and a half-density absorber, a completely empty tile between sources, strength zero, colour stops, camera and density changes, velocity, a collision, four midpoint shutter samples and static evaluation. Two independent moving sources with zero density and a zero smoke key weight met at frame 1. The baked RGB before strength was [0.5, 0.1875, 1]. Baked and moving frames matched exactly at the same time. MCP 0.30.0 rejected an invalid enum and a boolean, reported both choices, kept the density default and replayed the original revision after enabling the new mode.
+
+Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog` to exercise the layered specialisation separately. A 16 × 16, 8 spp OpenPBR emitter sits behind a sparse box turned 90 degrees. The clear back half emits at 3000 K and strength 0.5. The front half has density 2. The added light must cross the full foreground optical column. Maximum absolute error including manual RGB and the attenuated surface was 9.885e−8 on both CPU and Metal.
+
+A fractional-frame test caught a compatibility failure. At frame 0.06, normalising a legal maximum channel by its translated mass produced 1000000.0000000001 in double precision. Testing the actual FP32 value preserved the endpoint and the previous CLI's evaluated snapshot byte for byte. Two independent full-power cells converging into one still failed validation at the collision. No tolerance changed.
+
+### Storage and timing
+
+`python3 bench/independent.py` traced 128 × 80 at 32 spp, seed 42. A 64³ box contained no smoke. Its last 4, 16 or 64 slices emitted in inverse proportion to their thickness over a white environment. Both CPU and Metal returned linear [2, 1.5, 1.25] with zero measured error. Colour and geometry matched byte for byte across the three layouts within each backend. Metal beauty times are medians of four draws per layout after the first, with rotating order.
+
+| Slices | Dense ms | Sparse ms | Auto ms | Auto storage |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 1.874 | 0.595 | 0.682 | 272 KiB |
+| 16 | 1.797 | 0.885 | 0.875 | 1040 KiB |
+| 64 | 1.894 | 2.222 | 2.012 | 4096 KiB |
+
+These are grid bytes. The first two cases include a 16 KiB directory. Auto selected dense for the full grid. The exported scene, original arrays, acceleration structures and temporary allocations are separate. A short GPU run does not predict end-to-end performance. `python3 bench/density_capacity.py` also passed the last-cell, paged edit and replay checks. `python3 bench/thermal.py --before DIR/mote-render` used the previous CLI and its shader resources. The original Ember Blackbody replay was exact. On the 128 × 128, 32 spp Ember comparison the GPU medians for Blackbody, Copper, Iris and Lagoon were 16.36, 18.72, 16.85 and 16.05 ms respectively.
+
+### Aurora
+
+[The original scene](../fixtures/aurora.py) uses Alpenglow's lake and mountains, 670 triangles for stars and two folded luminous curtains in a single rotated 64³ volume. It has 53,295 emitting cells, 1,818 occupied tiles and zero smoke. Kelvin selects a six-stop artistic palette. The open ripple surface uses a dark conductor for reflection. This study measures neither atmospheric spectra nor refractive water.
+
+Generate `python3 fixtures/aurora.py > build/Aurora.mote`. Ran `build/mote-render render build/Aurora.mote --backend metal --width 1600 --height 900 --spp 1024 --seed 42 --hit-order stable --format all --aovs geometry --output build/aurora-full`. Render 51.04 s, total 51.42 s. Inspected the PNG. All 1,440,000 half RGB pixels passed EXR readback, maximum quantisation error 0.000976324. The four float and four unsigned geometry channels passed. The authored scene is 1024 × 576. The bundled study differs only in film dimensions.
+
+The [window test](MAC.md#independent-emission-check) presented 800 × 450, 128 spp in 1.47 s on the development build and 1.50 s in the extracted app. At 64 spp Stable, switching to Density removed the curtains while preserving geometry. Undo returned the original raw film and geometry. The CLI and MCP reproduced the app's linear images for both settings. The extracted Stable, Density and undo runs took 1.96, 1.61 and 1.00 s. The same test exercised Ember's editable stops, Blackbody reset, undo, redo and saved scene replay.
+
+A separate `python3 bench/independent.py --aurora` run compared Auto, forced dense and forced sparse at 320 × 180, 16 spp, seed 42, Stable. Raw colour and geometry were identical across layouts within each backend. The dense field took 4,194,304 bytes. The sparse field took 1,878,016. Median Metal beauty times over three subsequent runs were 18.77, 23.31 and 29.86 ms respectively during other tests. Auto selected the same dense layout as forced dense. Their spread illustrates timing noise. The smaller allocation did not make this oblique view faster.
+
+Registered the extracted Aurora.mote with `python3 tools/mote_mcp.py --scene FILE`. At 512 × 288, 64 spp, seed 42 and Stable hit order, the [documented edit](INTERFACES.md#independent-thermal-emission) changed 102,822 pixels, relative linear RGB L2 0.914135 against the original. The paged snapshot equalled a one-field JSON change. The emitted-cell count went from 53,295 to 0 and back to 53,295 on revision 0 replay. Geometry was identical throughout and the original film replayed exactly. Inspected both PNGs. The stars stayed visible while the two curtains and their reflections disappeared.
+
+### Smoke-free OpenVDB references
+
+`make test-openvdb` on both builds generated three [original controls](../fixtures/volume.cpp). The [test](../tests/vdb_faces.py) records what the current importer actually retains and separately constructs a native target from the authored voxel positions. The native images are references for future conversion. The importer still uses the density bounds and samples auxiliary fields only at smoke.
+
+| Cache | Current density-weighted conversion | Native independent target, relative to 3000 K | Maximum absolute error, either backend |
+| --- | --- | ---: | ---: |
+| Halo | One smoke voxel retained, both lights outside its bounds lost | 0.75 near + 0.25 × 0.5 far | 2.977e−8 |
+| HaloClear | Empty density rejected | 1.0 | 1.193e−7 |
+| HaloWide | Fit reduces 128 to 64 cells. Only the light at Z = 127 survives the mass average. | 2 × (0.5 + 0.25) | 1.192e−7 |
+
+The Halo camera looks down negative Z through a unit cell with optical depth ln 2. HaloClear removes only that cell. HaloWide uses zero extinction and two source voxels per output cell. Keep the temperature, mask, volume denominator and optical column separate. Test the union bounds across keys and remeasure tree residency before increasing importer limits.
+
+### Preview 55 integration checks
+
+Ran the development and isolated baseline suites with `make -j5 -o check-guide test` and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 -o check-guide HAVE_EXR=no test` during guide capture. Reran both thermal checks after the endpoint fix and added a separate analytic remap test. The macOS 15 target was built on 27.4. The tests used the current OS. Checked the sphere and indexed room previews, PIZ half RGB room EXR and Aurora outputs. `MTL_DEBUG_LAYER=1 build/boundaries`, `python3 tests/interfaces.py --minify --stress`, `make test-record` and `make test-viewer` passed. The two smooth-glass filtering modes each matched the raw reference 32 times. The upstream Hydra primvar and shadow visibility edits ran on Metal. These checks do not add host volume translation.
+
+Captured the original screens with `MOTE_CAPTURE=1 python3 -u tests/mac_app.py --fire`, the numbered Finder inspector and `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestHeat python3 -u tests/mac_app.py --gallery`. Ran `python3 tools/guide.py`, `make check-guide` and `make -j4 WITH_ALEMBIC=1 WITH_VDB=1 WITH_FINDER=1 app-usd check-release-guide`. Reviewed all 70 PDF pages, the two contents pages, page links, text bounds, bookmarks and the [new topic](https://moterenderer.com/guide/#independent-light) on page 21. Both directories now have 34 entries. The site passed 50 tests and has 51 illustrated topics and 17 reference topics. Verified search, keyboard navigation, screenshot decoding, reset and horizontal fit at 1400 and 390 pixels. Checked 56 live redirects and digests or files. The complete 41,870,517-byte download matched the tracked source PDF and the guide inside the extracted app.
+
+The arm64 private app used the portable OpenUSD reader, Alembic, OpenVDB and Finder extension. Verified signatures, relocated stage rendering, export, map handling and frozen MCP replay before submission. Apple accepted it with zero reported issues. Stapling, Gatekeeper and the extracted copy passed. The local folder matched extraction. Checked Finder configuration, preview, sandbox handoff, STL and PLY import and cancellation. App Intents, range recovery, App Shortcuts and 48 workflow frames matched CLI and MCP. Speech recognition and a physical Finder click were outside these checks.
+
+With Blender disabled, the extracted Nimbus, Cinder and Beacon window tests passed. Repeated `bench/openvdb.py` and `bench/vdb_motion.py` with and without `--beacon`, using the extracted reader. Raw CPU/Metal relative L2 was 0.00136713 on Nimbus, 0.00000752 on the Cinder sequence and 0.00049536 on the masked Beacon sequence. The per-backend repeats were exact. The separate Beacon seed change gave 0.1917021. The signed reader still performs density-weighted conversion. Its Halo and HaloWide density, temperature and radiance arrays matched the development import and it rejected HaloClear with the same empty-grid diagnostic. See [planned import checks](DESIGN.md#proposed-openvdb-light-preservation).
+
+Ran the full `make -j4 test` and a separate `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test`, both with guide checks. Both passed, including MCP and the two source bundles. The room fog relative linear L2 was 4.0e−7. The development build verified the 19,200-pixel EXR, the baseline omitted EXR. `make test-cli-usd` passed the stage, export, edit, geometry and texture replays. `python3 tests/licensing.py` confirmed the same five Blender API scripts.
+
+The extracted gallery passed Sunbreak and its animated fog and heat changes, Alpenglow at 1024 spp, Drift, queue review and recovery, 13 PNGs and movie export. The 64 spp Stable gallery replays matched the CLI and MCP. The extracted USD export sheet checked the current subframe, full shot, approval reset and unchanged playhead. Print opened through the test document route and passed the File menu and moved-texture checks.
+
+The final `python3 -u tests/mac_app.py --foreground` run passed on the development app. It included native Edit menu orbit undo and redo, Free view replay, render preset disk replay, clipping, local and global fog, animation and the USD, 3DS, OBJ and glTF checks. The CLI and MCP film comparisons passed. No app binary or local example files were added to the source distribution.

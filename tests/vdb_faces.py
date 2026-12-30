@@ -1,4 +1,5 @@
 """Opposite-face reconstruction, emission masks and independent shutter replays."""
+from array import array
 import json
 import math
 from pathlib import Path
@@ -8,6 +9,55 @@ import sys
 from mcp_client import Client
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def outside_smoke(work,command,read,opts):
+    """Keep the density-only import control separate from native volume references."""
+    unit=[1.769931078,.8447036743,.2706384659]  # 3000 K, tests/thermal.py
+    def source(mask):
+        return [mask*v for v in unit]
+
+    # Smoke alone sets the current bounds. A weighting edit after import
+    # cannot recover the lights outside them or undo a mass-weighted mix.
+    halo=read("Halo",*opts)["snapshot"]["medium"]
+    assert halo["density"]["values"]==[1] and halo["temperature"]["radiance"]==[source(0)]
+    command("import-vdb",work/"HaloClear.vdb",*opts,fail=True)
+    wide=read("HaloWide",*opts)["snapshot"]["medium"]
+    rho=[.5]+[0]*62+[.5]
+    assert wide["density"]["values"]==rho
+    rgb=wide["temperature"]["radiance"]
+    assert rgb[:-1]==[source(0)]*63
+    assert all(math.isclose(a,b,abs_tol=1e-8) for a,b in zip(rgb[-1],source(.5)))
+
+    # Independently reconstruct the desired sources from the authored
+    # voxel coordinates. These three scenes do not use the reader's data.
+    fixture=json.loads((ROOT/"fixtures/studio.mote").read_bytes())
+    fixture.pop("light")
+    fixture.update(width=16,height=16,instances=[dict(mesh=0,material=0,mask=0)],
+                   environment=dict(width=1,height=1,pixels=[[0,0,0]]))
+    fixture["camera"].update(eye=[0,0,130],right=[.0001,0,0],up=[0,.0001,0])
+    def chart(name,center,length,values,masks,mu,expected):
+        temp=dict(values=[3000 if v else 0 for v in masks],radiance=list(map(source,masks)),
+                  strength=1,weighting="independent")
+        fixture["medium"]=dict(center=[0,0,center],size=[1,1,length],extinction=mu,albedo=0,g=0,
+                               density=dict(profile="custom",resolution=[1,1,len(values)],values=values),
+                               temperature=temp)
+        path=work/(name+".mote")
+        path.write_text(json.dumps(fixture))
+        for device in ("cpu","metal"):
+            out=work/(name+"-"+device)
+            command("render",path,"--backend",device,"--spp","8","--seed","42",
+                    "--format","raw","--output",out)
+            data=array("f",(out/"frame.rgba").read_bytes())
+            target=source(expected)
+            error=max(abs(v-target[i%4]) for i,v in enumerate(data) if i%4<3)
+            assert error<3e-6,(name,device,error)
+            print(name,device,"native reference maximum absolute error",error)
+    # The near 3/4 source sees no attenuation. Only the far 1/4 crosses smoke.
+    chart("Halo",0,3,[0,1,0],[.25,0,.75],math.log(2),.75+.25/2)
+    chart("HaloClear",0,3,[0,0,0],[.25,0,.75],math.log(2),1)
+    # Two metres per reduced cell, with half of each cell glowing.
+    chart("HaloWide",63.5,128,rho,[.5]+[0]*62+[.25],0,1.5)
 
 
 def test(work,command):
@@ -26,6 +76,7 @@ def test(work,command):
     vel=("--velocity-grid","vel")
     mask=("--flame-grid","flame")
     temp=("--temperature-grid","temperature")
+    outside_smoke(work,command,read,(*mask,*temp))
     fields=(*vel,*mask,"--strength","4")
     centered=("--velocity-layout","centered")
     forced=("--velocity-layout","staggered")

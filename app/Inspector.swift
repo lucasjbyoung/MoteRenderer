@@ -474,7 +474,26 @@ struct Inspector: View {
     private func heatPanel(_ heat:Record) -> some View {
         let ramp=heat["base_kelvin"] != nil
         let limits=heat["density_range"] as? [Double] ?? [0,1]
-        return InspectorGroup(title:"Thermal emission",icon:"flame",topic:model.fireStops.isEmpty ? "thermal" : "fire-colour") {
+        return InspectorGroup(title:"Thermal emission",icon:"flame",topic:model.independentHeat ? "independent-light" : model.fireStops.isEmpty ? "thermal" : "fire-colour") {
+            if model.fogDensity != nil {
+                SettingRow(title:"Weighting") {
+                    Choices(label:"Thermal weighting",selected:model.independentHeat ? "Independent" : "Density",
+                            names:["Density","Independent"]) { model.setIndependentHeat($0 == "Independent") }
+                    GuideButton(topic:"independent-light")
+                }.help("Density scales light by smoke. Independent lets heated cells glow even at zero density.")
+                if model.independentHeat {
+                    if let stats=model.mediumStats?["temperature"] as? Record,
+                       let count=stats["light_only_cells"] as? Int, count>0 {
+                        Text("\(count.formatted()) cells emit without smoke").font(Theme.label)
+                            .foregroundStyle(Theme.muted)
+                    }
+                    if heat["values"] == nil {
+                        Text(ramp ? "Density still selects the temperature. A bright start colour can light empty cells." :
+                             "Uniform heat lights the entire box, including empty cells.")
+                            .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+                    }
+                }
+            }
             FireColours(model:model)
             if let grid=heat["values"] as? [Any] {
                 Text("\(grid.count.formatted()) temperatures · K")
