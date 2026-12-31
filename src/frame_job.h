@@ -34,7 +34,9 @@ inline bool insideFog(const Medium &fog,const FogHull &hull,float3 world) {
     float3 eye=fogPoint(fog,world);
     return simd_reduce_min(eye-fog.lower)>=0 && simd_reduce_min(fog.upper-eye)>0;
 }
-inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
+inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass,
+                                 const DensityField *nested=nullptr) {
+    const DensityField &field=nested?*nested:static_cast<const DensityField&>(s);
     auto &fog=s.settings.medium;
     if (fog.bounded || fog.extinction>0) {
         auto &camera=s.settings.camera;
@@ -47,7 +49,7 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
                 float width=(fog.upper[axis]-fog.lower[axis])/n;
                 return std::min(n-1,uint((eye[axis]-fog.lower[axis])/width));
             };
-            rho=s.density[cell(0,fog.nx)+fog.nx*(cell(1,fog.ny)+fog.ny*cell(2,fog.nz))];
+            rho=field.density[cell(0,fog.nx)+fog.nx*(cell(1,fog.ny)+fog.ny*cell(2,fog.nz))];
         }
         NSMutableDictionary *stats=[@{@"shape":fog.bounded?@"box":@"global",
             @"extinction":@(fog.extinction),@"albedo":@(fog.albedo),@"g":@(fog.g),
@@ -59,21 +61,21 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
                     @"mirror":@[@"none",@"x",@"y",@"z"][s.fogMirror]};
             }
             auto rgb=[](float3 v) { return @[@(v.x),@(v.y),@(v.z)]; };
-            size_t active=std::count_if(s.density.begin(),s.density.end(),[](float v){return v>0;});
-            DensityLayout layout(s);
-            stats[@"density"]=@{@"profile":@(s.densityProfile.c_str()),@"scale":@(s.densityScale),
-                @"storage":@(s.densityStorage.c_str()),@"layout":!layout.cells?@"uniform":layout.sparse?@"sparse":@"dense",
+            size_t active=std::count_if(field.density.begin(),field.density.end(),[](float v){return v>0;});
+            DensityLayout layout(field,fog,camera);
+            stats[@"density"]=@{@"profile":@(field.densityProfile.c_str()),@"scale":@(field.densityScale),
+                @"storage":@(field.densityStorage.c_str()),@"layout":!layout.cells?@"uniform":layout.sparse?@"sparse":@"dense",
                 @"directory_bytes":@(layout.sparse?layout.tiles*sizeof(float):0),
                 @"payload_bytes":@((layout.words()-(layout.sparse?layout.tiles:0))*sizeof(float)),
                 @"render_bytes":@(layout.words()*sizeof(float)),@"active_tiles":@(layout.active),@"tile_count":@(layout.tiles),
                 @"resolution":@[@(fog.nx),@(fog.ny),@(fog.nz)],@"active_cells":@(active),
-                @"bytes":@(s.density.size()*sizeof(float)),@"eye_density":@(clear?rho:0.f)};
+                @"bytes":@(field.density.size()*sizeof(float)),@"eye_density":@(clear?rho:0.f)};
             if (s.densityTime.keys) {
                 auto &t=s.densityTime;
                 NSMutableDictionary *report=[stats[@"density"] mutableCopy];
                 report[@"motion"]=@{@"frame":@(t.frame),@"lower":@(t.lower),@"upper":@(t.upper),
                     @"mix":@(t.mix),@"interpolation":t.hold?@"hold":@"linear",
-                    @"keys":@(t.keys),@"key_bytes":@(t.keys*s.density.size()*sizeof(float))};
+                    @"keys":@(t.keys),@"key_bytes":@(t.keys*field.density.size()*sizeof(float))};
                 auto &flow=s.densityFlow;
                 if (flow.enabled) {
                     NSMutableDictionary *motion=[report[@"motion"] mutableCopy];
@@ -88,7 +90,7 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
             }
             stats[@"absorption"]=rgb(fog.absorption);
             stats[@"scattering"]=rgb(fog.scattering);
-            auto &heat=s.temperature;
+            auto &heat=field.temperature;
             bool thermal=heat.kelvin || !heat.values.empty();
             stats[@"emission"]=rgb(thermal?heat.manual:fog.emission);
             if (thermal) {
@@ -96,9 +98,9 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
                 size_t hottest=0;
                 auto observe=[&](float k) { if (k>0) { lo=std::min(lo,k); hi=std::max(hi,k); } };
                 if (!fog.nx) observe(heat.kelvin);
-                else for (size_t i=0;i<s.density.size();++i)
-                    if (s.density[i]>0 || heat.independent) {
-                        auto k=heat.at(i,s.density[i]);
+                else for (size_t i=0;i<field.density.size();++i)
+                    if (field.density[i]>0 || heat.independent) {
+                        auto k=heat.at(i,field.density[i]);
                         if (k>hi) hottest=i;
                         observe(k);
                     }
@@ -123,7 +125,7 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
             other.fogRotation=s.secondRotation;
             other.fogMirror=s.secondMirror;
             other.fogHull=s.secondHull;
-            NSDictionary *region=mediumStats(other,glass);
+            NSDictionary *region=mediumStats(other,glass,&s.secondField);
             uint active=([stats[@"eye_in_fog"] boolValue]?1u:0u) | ([region[@"eye_in_fog"] boolValue]?2u:0u);
             // A priority region displaces the other even at zero extinction.
             if (fog.overlap==FogFirst && inBox) active&=1;

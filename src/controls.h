@@ -181,7 +181,7 @@ inline NSDictionary *controls() {
         }];
         NSMutableDictionary *secondFields=[fogFields mutableCopy];
         NSMutableDictionary *second=[record(@"extinction albedo g center size",secondFields) mutableCopy];
-        second[@"description"]=@"Optional second local region. Leave a clear gap unless overlap is enabled. One box can carry density, heat and animation.density. The uniform region can be convex. Temperature requires the grid in a pair.";
+        second[@"description"]=@"Optional second local region. Leave a clear gap unless overlap is enabled. Both boxes can carry independent static density grids and temperature. Density animation requires exactly one grid. A uniform region can be convex. In a pair temperature requires density on the same box.";
         fogFields[@"second"]=second;
         fogFields[@"overlap"]=option(fogOverlapNames(),@"Requires second. Separate requires a clear gap. Add combines extinction, emission and both scattering lobes. First or second selects only that region wherever both are present, including a clear cutout.");
         NSDictionary *medium=record(@"extinction albedo g",fogFields);

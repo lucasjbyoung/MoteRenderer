@@ -31,7 +31,7 @@ struct StaticGeometry {
 };
 }
 struct MetalCache::Impl {
-    static constexpr uint variantCount=1u<<15;
+    // Keep only pipelines the session actually requests as fog variants grow.
     NSString *base;
     Device device;
     // Attribute a miss to the requesting frame, including lazy creation
@@ -61,7 +61,7 @@ struct MetalCache::Impl {
     }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
-    Pipeline layeredMeasured[variantCount]={};
+    std::map<uint,Pipeline> layeredMeasured;
     Pipeline displacement=nil;
     void loadLayered(ShaderSetup &setup) {
         if (!layeredLibrary) {
@@ -100,7 +100,8 @@ struct MetalCache::Impl {
         return pipe;
     }
 #endif
-    Pipeline basic[variantCount/8]={},measuredPipeline[variantCount/2]={},compactPipeline=nil,geometryPipeline[8]={};
+    std::map<uint,Pipeline> basic,measuredPipeline;
+    Pipeline compactPipeline=nil,geometryPipeline[8]={};
     Geometry sourceGeometry;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
@@ -243,20 +244,21 @@ public:
         }
         if (!scene.density.empty()) {
             DensityLayout layout(scene);
-            if (layout.sparse || frame.medium.hotCells)
-                density=context->device.upload(layout.pack(scene));
-            else density=context->device.upload(scene.density);
-            if (layout.sparse) {
-                frame.medium.tiled=layout.active?1:2;
-                variant|=1024;
+            auto packed=packFields(scene,frame,layout);
+            density=context->device.upload(packed.empty()?scene.density:packed);
+            if (frame.second.nx) {
+                variant|=32768;
+                printf("Mote Metal two grids words=%u,%zu\n",frame.second.gridOffset,
+                       packed.size()-frame.second.gridOffset);
             }
-            if (frame.medium.hotCells) {
+            if (layout.sparse || frame.second.tiled) variant|=1024;
+            if (frame.medium.hotCells || frame.second.hotCells) {
                 variant|=4096;
                 puts("Mote Metal temperature grid");
             }
             variant|=512;
             printf("Mote Metal fog density cells=%zu bytes=%zu storage=%s active_tiles=%u/%u\n",
-                   scene.density.size(),size_t(density.length),layout.sparse?"sparse":"dense",layout.active,layout.tiles);
+                   scene.density.size(),size_t(layout.words())*sizeof(float),layout.sparse?"sparse":"dense",layout.active,layout.tiles);
         }
         if (frame.second.bounded) {
             variant|=16384;

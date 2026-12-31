@@ -87,8 +87,7 @@ void readFogBoundary(const Medium &medium,NSDictionary *m,FogHull &hull,uint &mi
     mirrorIndex=uint(mirror);
     hull=interiors::fogBoundary(medium,vector3(m[@"center"]),vector3(m[@"size"]),mirrorIndex,vertices,indices,placed);
 }
-void readTemperature(Snapshot &s,id value) {
-    auto &m=s.settings.medium;
+void readTemperature(DensityField &s,Medium &m,id value) {
     check(m.bounded,"Temperature requires a local box");
     auto spec=object(value,@"medium.temperature");
     auto &heat=s.temperature;
@@ -151,8 +150,7 @@ void readTemperature(Snapshot &s,id value) {
 }
 // Bake deterministic dimensionless multipliers once per snapshot. Transport
 // sees the same flat field for presets and artist-authored data.
-void readDensity(Snapshot &s,id value) {
-    auto &m=s.settings.medium;
+void readDensity(DensityField &s,Medium &m,id value) {
     check(m.bounded,"Density needs a local fog box");
     auto d=object(value,@"medium.density");
     NSString *storage=d[@"storage"] ?: @"auto";
@@ -337,6 +335,9 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
     check([rows isKindOfClass:NSArray.class] && rows.count && rows.count<=256,
           "Density needs 1 to 256 keys");
     check([medium isKindOfClass:NSDictionary.class],"Density keys require a local fog grid");
+    if (medium[@"density"] && medium[@"second"])
+        check(!object(medium[@"second"],@"medium.second")[@"density"],
+              "Density animation requires a single grid. Remove one field or bake a static pose.");
     // The track follows the sole grid, including its own size and thermal sources.
     if (!medium[@"density"] && medium[@"second"])
         medium=object(medium[@"second"],@"medium.second");
@@ -348,11 +349,11 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
     m.bounded=1;
     NSMutableDictionary *unscaled=[medium[@"density"] mutableCopy];
     unscaled[@"scale"]=@1;
-    readDensity(field,unscaled);
+    readDensity(field,m,unscaled);
     size_t n=field.density.size();
     check(n*rows.count<=4194304,"Density keys exceed 4194304 cells (16 MiB)");
     if (follow) {
-        readTemperature(field,medium[@"temperature"]);
+        readTemperature(field,m,medium[@"temperature"]);
         check(!field.temperature.values.empty(),"Follow needs per-cell temperatures");
         independent=field.temperature.independent;
         boxSize=xyz(medium[@"size"],0,1e20);
@@ -402,7 +403,7 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
             source.density.resize(n);
             NSMutableDictionary *spec=[@{@"values":row[@"temperatures"]} mutableCopy];
             if (row[@"radiance"]) spec[@"radiance"]=row[@"radiance"];
-            readTemperature(source,spec);
+            readTemperature(source,source.settings.medium,spec);
             custom=std::move(source.temperature);
         }
         auto &heat=row[@"temperatures"]?custom:field.temperature;
@@ -543,7 +544,7 @@ void shot::DensityTrack::bake(NSMutableDictionary *scene,double frame) const {
     Snapshot field;
     auto &m=field.settings.medium;
     m.bounded=1;
-    readDensity(field,grid);
+    readDensity(field,m,grid);
     field.densityScale=1;
     apply(field,frame);
     NSMutableArray *values=[NSMutableArray arrayWithCapacity:field.density.size()];
@@ -717,12 +718,18 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
         if (m[@"second"]) {
             check(r.medium.bounded,"Two regions require local fog");
             auto other=object(m[@"second"],@"medium.second");
-            check(!m[@"density"] || !other[@"density"],"Only one fog region can have a density grid");
             check((!m[@"temperature"] || m[@"density"]) && (!other[@"temperature"] || other[@"density"]),
                   "In a fog pair only the gridded box can have temperature");
             region(other,r.second,s.secondRotation,s.secondHull,s.secondMirror,&second);
             if (r.medium.overlap==FogSeparate) s.secondFirst=interiors::secondFogFirst(first,second);
-            if (m[@"density"] || other[@"density"]) {
+            bool dual=m[@"density"] && other[@"density"];
+            if (dual) {
+                readDensity(s.secondField,r.second,other[@"density"]);
+                if (other[@"temperature"]) readTemperature(s.secondField,r.second,other[@"temperature"]);
+                readDensity(s,r.medium,m[@"density"]);
+                if (m[@"temperature"]) readTemperature(s,r.medium,m[@"temperature"]);
+            }
+            if (!dual && (m[@"density"] || other[@"density"])) {
                 // Pin the grid to the existing density buffer and its local transform.
                 // The snapshot document, editor, and reports retain authored order.
                 s.secondFirst=false;
@@ -752,11 +759,19 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
                     }
                     return k;
                 };
-                s.secondFirst=key(r.second,s.secondHull)<key(r.medium,s.fogHull);
+                auto left=key(r.medium,s.fogHull),right=key(r.second,s.secondHull);
+                s.secondFirst=right<left;
+                if (dual && left==right) {
+                    auto dimensions=[](const Medium &v) { return std::make_tuple(v.nx,v.ny,v.nz); };
+                    auto a=dimensions(r.medium),b=dimensions(r.second);
+                    s.secondFirst=b<a || (a==b && s.secondField.density<s.density);
+                }
             } else if (r.medium.overlap!=FogSeparate) s.secondFirst=r.medium.overlap==FogSecond;
         }
-        if (m[@"density"]) readDensity(s,m[@"density"]);
-        if (m[@"temperature"]) readTemperature(s,m[@"temperature"]);
+        if (!r.second.nx) {
+            if (m[@"density"]) readDensity(s,r.medium,m[@"density"]);
+            if (m[@"temperature"]) readTemperature(s,r.medium,m[@"temperature"]);
+        }
     }
     MeshReader reader;
     readTextures(s,d[@"textures"],reader);

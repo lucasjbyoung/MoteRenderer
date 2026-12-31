@@ -21,7 +21,7 @@ def test(scene, render, reverse, command, save):
         return dict(scene, medium=dict(a,second=b,overlap=rule))
     doc=pair(grid,bank)
     for bad in (pair(dict(grid,boundary=TETRA),bank),pair(grid,dict(bank,temperature=dict(kelvin=1500))),
-                pair(grid,dict(bank,density=field)),pair(grid,bank,"separate"),
+                pair(grid,dict(bank,density=field,boundary=TETRA)),pair(grid,bank,"separate"),
                 dict(doc,animation=dict(start=1,end=3,tracks=[],density=dict(keys=[dict(time=1,values=[0])])))):
         command("validate",save(bad),fail=True)
 

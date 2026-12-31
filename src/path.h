@@ -455,12 +455,15 @@ inline FogSpan secondSpan(LOCAL const Medium &m,Tables data,float3 o,float3 d,fl
 // Sample one of the original HG lobes at a mixed collision. The RGB
 // likelihood correction applies to both direct and continuation techniques.
 // This keeps the phase PDF used by MIS conditional on the very same lobe.
+inline float lobeProbability(float x,float y) {
+    return x==0?0.f:y==0?1.f:fmax(.0625f,fmin(.9375f,x/(x+y)));
+}
 inline void mixedLobe(LOCAL Medium &fog,LOCAL const Medium &second,float3 t,float3 a,float3 b,
                       uint key,uint depth,LOCAL float3 &weight) {
     float x=a.x+a.y+a.z,y=b.x+b.y+b.z;
     if (x+y==0) { weight=vec(0); return; }
     // Bound nonzero selection probabilities away from FP32 endpoints.
-    float p=x==0?0.f:y==0?1.f:fmax(.0625f,fmin(.9375f,x/(x+y)));
+    float p=lobeProbability(x,y);
     bool other=dimension(key,14130+depth)>=p;
     float3 s=other?b:a;
     weight*=vec(fogAlbedo(s.x,t.x),fogAlbedo(s.y,t.y),fogAlbedo(s.z,t.z))/(other?1-p:p);
@@ -516,6 +519,133 @@ inline float mixedGridFlight(LOCAL Medium &fog,LOCAL const Medium &second,READ f
     if (hit) mixedLobe(fog,second,t,line.rho*a,b,key,depth,weight);
     return hit?line.step:span.length;
 }
+inline bool twoFields(LOCAL const Medium &second) {
+#ifdef __METAL_VERSION__
+    return dualGrid;
+#else
+    return second.nx!=0;
+#endif
+}
+// Two independent lattices share a geometric chord. Keep only their next
+// faces. Sparse holes still advance the other cursor and can contain light.
+struct FieldCursor { DensityAxis x,y,z; };
+inline FieldCursor enterField(LOCAL const Medium &m,FogSpan span,float start,float limit) {
+    float3 d=span.direction,p=span.origin+start*d;
+    return {densityAxis(m.lower.x,m.upper.x,m.nx,p.x,d.x,limit),
+            densityAxis(m.lower.y,m.upper.y,m.ny,p.y,d.y,limit),
+            densityAxis(m.lower.z,m.upper.z,m.nz,p.z,d.z,limit)};
+}
+inline float fieldEnd(LOCAL const FieldCursor &c) {
+    return fmin(c.x.next,fmin(c.y.next,c.z.next));
+}
+inline void stepField(LOCAL FieldCursor &c,float end,float limit) {
+    if (end==c.x.next) advanceDensity(c.x,limit);
+    if (end==c.y.next) advanceDensity(c.y,limit);
+    if (end==c.z.next) advanceDensity(c.z,limit);
+}
+inline float fieldValue(LOCAL const FieldCursor &c,LOCAL const Medium &m,READ float *grid,
+                        LOCAL float3 &heat) {
+    uint x=uint(c.x.cell),y=uint(c.y.cell),z=uint(c.z.cell),stride=m.hotCells?4:1;
+    uint i=stride*(x+m.nx*(y+m.ny*z));
+    if (m.tiled) {
+        float tile=grid[densityTile(m,x,y,z)];
+        if (tile<=0) return 0;
+        i=uint(tile)+stride*densityLane(x,y,z);
+    }
+    float rho=grid[i];
+    if (m.hotCells) heat=vec(grid[i+1],grid[i+2],grid[i+3])*(m.hotCells==2?1.f:rho);
+    return rho;
+}
+// A mixed collision samples one direction but evaluates both lobes. Keep
+// RGB scattering fractions separate from the scalar directional PDF.
+struct PhasePair {
+    float3 a,b;
+    float p,ga,gb;
+};
+inline Evaluation phaseValue(LOCAL const PhasePair &pair,float g,float cosine) {
+    if (pair.p>0) {
+        float pa=phaseHG(cosine,pair.ga),pb=phaseHG(cosine,pair.gb);
+        return {pa*pair.a+pb*pair.b,pa*pair.p+pb*(1-pair.p)};
+    }
+    float phase=phaseHG(cosine,g);
+    return {vec(phase),phase};
+}
+inline float dualFlight(LOCAL Medium &fog,LOCAL const Medium &second,READ float *grid,
+                        FogSpan a,FogSpan b,float start,float limit,uint key,uint depth,uint interval,
+                        LOCAL float3 &weight,LOCAL float3 &result,
+                        LOCAL PhasePair &pair) {
+    FieldCursor left=enterField(fog,a,start,limit),right=enterField(second,b,start,limit);
+    float3 sa=fogScattering(fog),sb=fogScattering(second);
+    bool scatter=sa.x+sa.y+sa.z+sb.x+sb.y+sb.z>0;
+    float3 source=fog.emission+second.emission;
+    GridMixture line={};
+    line.emitting=fog.hotCells || second.hotCells || source.x+source.y+source.z>0;
+    float pick=dimension(key,fogChannel(interval)+depth);
+    line.channel=pick<1.f/3?0:pick<2.f/3?1:2;
+    line.target=scatter?-log(1-dimension(key,fogDistance(interval)+depth)):0;
+    line.step=-1;
+    float rhoB=0;
+    float3 glow=vec(0);
+    // Each nonterminal step consumes at least one internal face, including
+    // exact ties and zero-length entries on a negative-going ray.
+    uint budget=fog.nx+fog.ny+fog.nz+second.nx+second.ny+second.nz;
+    for (uint i=0;i<budget;++i) {
+        float end=fmin(limit,fmin(fieldEnd(left),fieldEnd(right)));
+        if (end>line.end) {
+            float3 heatA=vec(0),heatB=vec(0);
+            float x=fieldValue(left,fog,grid,heatA);
+            float y=fieldValue(right,second,grid+second.gridOffset,heatB);
+            line.bank=y*fogExtinction(second);
+            line.source=y*second.emission;
+            if (line.step<0) rhoB=y;
+            mixedSegment(line,fog,x,end,heatA+heatB,glow);
+            if (scatter && !line.emitting && line.step>=0) break;
+        }
+        if (end>=limit) break;
+        stepField(left,end,limit);
+        stepField(right,end,limit);
+    }
+    result+=weight*glow;
+    if (!scatter) {
+        weight*=beer(line.tau,1);
+        return limit;
+    }
+    bool hit=line.step>=0 && line.step<limit;
+    float3 t=line.rho*fogExtinction(fog)+rhoB*fogExtinction(second);
+    float3 mass=hit?beer(line.hitTau,1)*t:beer(line.tau,1);
+    float total=mass.x+mass.y+mass.z;
+    weight*=total>0?3*mass/total:vec(0);
+    if (hit) {
+        float3 x=line.rho*sa,y=rhoB*sb;
+        float p=lobeProbability(x.x+x.y+x.z,y.x+y.y+y.z);
+        if (p>0 && p<1 && fog.g!=second.g) {
+            pair.a=vec(fogAlbedo(x.x,t.x),fogAlbedo(x.y,t.y),fogAlbedo(x.z,t.z));
+            pair.b=vec(fogAlbedo(y.x,t.x),fogAlbedo(y.y,t.y),fogAlbedo(y.z,t.z));
+            pair.p=p;
+            pair.ga=fog.g;
+            pair.gb=second.g;
+            if (dimension(key,14130+depth)>=p) fog.g=second.g;
+        } else {
+            // A single phase suffices even for spectrally distinct media
+            // when their angular distributions are identical.
+            float3 sum=x+y;
+            weight*=vec(fogAlbedo(sum.x,t.x),fogAlbedo(sum.y,t.y),fogAlbedo(sum.z,t.z));
+            if (p==0) fog.g=second.g;
+        }
+    }
+    return hit?line.step:limit;
+}
+inline float singleFieldFlight(LOCAL const Medium &m,READ float *grid,FogSpan span,
+                               uint key,uint depth,uint interval,LOCAL float3 &weight,LOCAL float3 &result) {
+    float column;
+    if (thermalFog(m)) {
+        float3 glow=vec(0);
+        column=traceDensity<true>(m,grid,span,-1,glow);
+        result+=weight*glow;
+    } else column=densityLength(m,grid,span);
+    float flight=fogFlight(m,column,key,depth,weight,result,interval);
+    return flight<column?walkDensity(m,grid,span,flight):span.length;
+}
 // Form a common nearby origin before clipping either member of a distant
 // pair. Subtracting two world ray parameters can erase a thin exposed layer.
 // Keep ordinary paths untouched when the pair spans much of the distance.
@@ -533,7 +663,8 @@ struct FogInterval { float start,length; uint bank; };
 // chord whole. Only a grid in slot zero can leave the winner in slot one.
 inline float pairFlight(LOCAL Medium &fog,LOCAL const Medium &second,Tables data,
                         float3 o,float3 d,float start,float end,uint key,uint depth,
-                        LOCAL float3 &weight,LOCAL float3 &result) {
+                        LOCAL float3 &weight,LOCAL float3 &result,
+                        LOCAL PhasePair &pair) {
     FogSpan a=mediumSpan(fog,data,o,d,start,end),b=secondSpan(second,data,o,d,start,end);
     float ae=a.start+a.length,be=b.start+b.length;
     float lo=fmax(a.start,b.start),hi=fmin(ae,be);
@@ -561,20 +692,16 @@ inline float pairFlight(LOCAL Medium &fog,LOCAL const Medium &second,Tables data
         FogInterval span=i==0?first:i==1?middle:last;
         if (span.length<=0) continue;
         float step;
-        if (griddedFog(fog) && span.bank!=1) {
-            FogSpan cellSpan={span.start,span.length,a.origin,a.direction};
+        if (twoFields(second) && span.bank==2) {
+            step=dualFlight(fog,second,data.density,a,b,span.start,span.length,key,depth,interval,weight,result,pair);
+        } else if (twoFields(second) && span.bank==1) {
+            FogSpan cells={span.start,span.length,b.origin,b.direction};
+            step=singleFieldFlight(second,data.density+second.gridOffset,cells,key,depth,interval,weight,result);
+        } else if (griddedFog(fog) && span.bank!=1) {
+            FogSpan cells={span.start,span.length,a.origin,a.direction};
             if (span.bank==2)
-                step=mixedGridFlight(fog,second,data.density,cellSpan,key,depth,interval,weight,result);
-            else {
-                float column;
-                if (thermalFog(fog)) {
-                    float3 glow=vec(0);
-                    column=traceDensity<true>(fog,data.density,cellSpan,-1,glow);
-                    result+=weight*glow;
-                } else column=densityLength(fog,data.density,cellSpan);
-                float flight=fogFlight(fog,column,key,depth,weight,result,interval);
-                step=flight<column?walkDensity(fog,data.density,cellSpan,flight):span.length;
-            }
+                step=mixedGridFlight(fog,second,data.density,cells,key,depth,interval,weight,result);
+            else step=singleFieldFlight(fog,data.density,cells,key,depth,interval,weight,result);
         } else if (span.bank==2)
             step=jointFlight(fog,second,span.length,key,depth,interval,weight,result);
         else
@@ -598,6 +725,21 @@ inline float3 shadowBeer(LOCAL const Medium &fog,LOCAL const Medium &second,Tabl
         float3 localP=base>0?rayResidual(p,base,l):p;
         FogSpan a=mediumSpan(fog,data,localP,l,-base,distance-base);
         FogSpan b=secondSpan(second,data,localP,l,-base,distance-base);
+        if (twoFields(second)) {
+            // A static pair is canonicalised with a priority winner first.
+            // Shadow attenuation needs only the two visible columns.
+            READ float *other=data.density+second.gridOffset;
+            float visible;
+            if (fog.overlap==FogFirst && a.length>0 && b.length>0 &&
+                fmin(a.start+a.length,b.start+b.length)>fmax(a.start,b.start)) {
+                float ae=a.start+a.length;
+                FogSpan left={b.start,fmax(0.f,a.start-b.start),b.origin,b.direction};
+                FogSpan right={ae,fmax(0.f,b.start+b.length-ae),b.origin,b.direction};
+                visible=densityLength(second,other,left)+densityLength(second,other,right);
+            } else visible=densityLength(second,other,b);
+            float column=densityLength(fog,data.density,a);
+            return beer(sigma,distance)*beer(column*fogExtinction(fog)+visible*fogExtinction(second),1);
+        }
         float visible=b.length;
         if (fog.overlap==FogFirst && a.length>0 && b.length>0) {
             float ae=a.start+a.length,be=b.start+b.length;

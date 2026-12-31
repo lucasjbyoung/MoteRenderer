@@ -205,7 +205,14 @@ inline void orientFog(Medium &m,float3 center,float3 radius,float3 degrees) {
 }
 struct Snapshot;
 namespace interiors { inline GlassAnalysis analyse(const Snapshot &); }
-struct Snapshot {
+struct DensityField {
+    FogTemperature temperature;
+    std::vector<float> density;
+    std::string densityProfile="uniform";
+    std::string densityStorage="auto";
+    float densityScale=1;
+};
+struct Snapshot : DensityField {
     RefinementStats detail;
     std::map<uint,Refinement> refinements; // mesh
     std::map<uint,Displacement> displacements; // material
@@ -213,19 +220,15 @@ struct Snapshot {
     std::vector<Material> materials;
     std::vector<AreaLight> lights;
     Settings settings{};
-    FogTemperature temperature;
     FogHull fogHull{},secondHull{};
     uint secondMirror=0;
     bool secondFirst=false;
-    bool gridAuthoredSecond=false; // The only density upload belongs to runtime slot one.
+    bool gridAuthoredSecond=false; // Single grid promoted from the nested record.
     float3 secondRotation={};
     uint fogMirror=0;
-    std::vector<float> density;
+    DensityField secondField;
     float3 fogRotation={}; // Fixed-axis X, Y, Z degrees, for inspection.
-    std::string densityProfile="uniform";
-    std::string densityStorage="auto";
-    float densityScale=1;
-    // Playhead metadata only. The renderer receives one ordinary density grid.
+    // Density animation is limited to scenes with a single field.
     struct DensityTime {
         double frame=0,lower=0,upper=0,mix=0;
         size_t keys=0;
@@ -305,33 +308,39 @@ struct Snapshot {
               "Invalid fog overlap policy");
         if (second.bounded) {
             validateFog(second);
-            check(fog.bounded && !second.nx && !second.hotCells &&
-                  secondHull.count<=FogFaceLimit && (!fog.nx || !secondFirst),
-                  "Two regions need local fog, at most one grid and heat only on that grid");
+            check(fog.bounded && (!second.nx || fog.nx) && (!secondFirst || !fog.nx || second.nx),
+                  "Both regions need local fog and the first render slot must own a lone grid");
         }
-        check(!fogHull.count || (fogHull.count>=4 && fogHull.count<=FogFaceLimit && fog.bounded &&
-              !fog.nx && !fog.ny && !fog.nz && density.empty()),"Convex fog requires a uniform local medium");
-        check(!fog.tiled,"Expected unpacked scene density");
-        if (fog.nx || fog.ny || fog.nz || !density.empty()) {
-            check(densityStorage=="auto" || densityStorage=="dense" || densityStorage=="sparse","Unknown density storage");
-            check(fog.bounded && fog.nx && fog.ny && fog.nz && fog.nx<=64 && fog.ny<=64 && fog.nz<=64 &&
-                  density.size()==size_t(fog.nx)*fog.ny*fog.nz,"Expected a local 1 to 64 cell grid on each axis");
-            const uint count[]={fog.nx,fog.ny,fog.nz};
-            for (uint axis=0;axis<3;axis++) {
-                float lo=fog.lower[axis],hi=fog.upper[axis],cell=(hi-lo)/count[axis],last=lo;
-                for (uint k=1;k<=count[axis];k++) {
-                    float face=k==count[axis]?hi:lo+cell*k;
-                    check(face>last && std::isnormal(cell),"Fog cell too small at this position");
-                    last=face;
+        auto validateField=[](const DensityField &field,const Medium &fog,const FogHull &fogHull) {
+            const auto &density=field.density;
+            const auto &densityStorage=field.densityStorage;
+            const auto &temperature=field.temperature;
+            check(!fogHull.count || (fogHull.count>=4 && fogHull.count<=FogFaceLimit && fog.bounded &&
+                  !fog.nx && !fog.ny && !fog.nz && density.empty()),"Convex fog requires a uniform local medium");
+            check(!fog.tiled && !fog.gridOffset,"Expected unpacked scene density");
+            if (fog.nx || fog.ny || fog.nz || !density.empty()) {
+                check(densityStorage=="auto" || densityStorage=="dense" || densityStorage=="sparse","Unknown density storage");
+                check(fog.bounded && fog.nx && fog.ny && fog.nz && fog.nx<=64 && fog.ny<=64 && fog.nz<=64 &&
+                      density.size()==size_t(fog.nx)*fog.ny*fog.nz,"Expected a local 1 to 64 cell grid on each axis");
+                const uint count[]={fog.nx,fog.ny,fog.nz};
+                for (uint axis=0;axis<3;axis++) {
+                    float lo=fog.lower[axis],hi=fog.upper[axis],cell=(hi-lo)/count[axis],last=lo;
+                    for (uint k=1;k<=count[axis];k++) {
+                        float face=k==count[axis]?hi:lo+cell*k;
+                        check(face>last && std::isnormal(cell),"Fog cell too small at this position");
+                        last=face;
+                    }
                 }
+                for (float value:density)
+                    check(std::isfinite(value) && value>=0 && value<=256,"Invalid scaled fog density");
             }
-            for (float value:density)
-                check(std::isfinite(value) && value>=0 && value<=256,"Invalid scaled fog density");
-        }
+            check(!fog.hotCells || (fog.nx && (temperature.values.empty() || temperature.values.size()==density.size())),
+                  "Temperature grid requires matching density");
+        };
+        validateField(*this,fog,fogHull);
+        validateField(secondField,second,secondHull);
         bool activeFog=fog.extinction>0 || colouredFog(fog) || second.extinction>0 || colouredFog(second);
-        check(!fog.hotCells || (fog.nx && (temperature.values.empty() || temperature.values.size()==density.size())),
-              "Temperature grid requires matching density");
-        bool emissive=fog.hotCells || simd_reduce_max(fog.emission)>0 || simd_reduce_max(second.emission)>0;
+        bool emissive=fog.hotCells || second.hotCells || simd_reduce_max(fog.emission)>0 || simd_reduce_max(second.emission)>0;
         for (auto m:materials) {
             check(finite3(m.emission) && simd_reduce_min(m.emission)>=0 && simd_reduce_max(m.emission)<=1.e20f &&
                   (m.kind==Diffuse || simd_reduce_max(m.emission)==0),"Invalid mesh radiance");
@@ -411,9 +420,9 @@ struct DensityLayout {
         }
         return true;
     }
-    explicit DensityLayout(const Snapshot &s) {
+    explicit DensityLayout(const Snapshot &s):DensityLayout(s,s.settings.medium,s.settings.camera) {}
+    DensityLayout(const DensityField &s,const Medium &m,const Camera &camera) {
         if (s.density.empty()) return;
-        auto &m=s.settings.medium;
         stride=m.hotCells?4:1;
         cells=uint(s.density.size());
         tiles=((m.nx+3)>>2)*((m.ny+3)>>2)*((m.nz+3)>>2);
@@ -428,12 +437,11 @@ struct DensityLayout {
             if (!entry) entry=float(tiles+64*stride*active++);
         }
         sparse=s.densityStorage=="sparse" || (s.densityStorage=="auto" && cells>=4096 &&
-            4*active<=tiles && tiles+64*active*stride<cells*stride && (!active || coherent(m,s.settings.camera)));
+            4*active<=tiles && tiles+64*active*stride<cells*stride && (!active || coherent(m,camera)));
     }
     uint words() const { return sparse?tiles+64*active*stride:cells*stride; }
-    std::vector<float> pack(const Snapshot &s) const {
+    std::vector<float> pack(const DensityField &s,const Medium &m) const {
         check(sparse || stride==4,"Expected tiled or thermal density");
-        auto &m=s.settings.medium;
         std::vector<float> packed(words());
         if (sparse) std::copy(offsets.begin(),offsets.end(),packed.begin());
         // An empty tile stores the number of additional consecutive empty
@@ -468,6 +476,7 @@ struct DensityLayout {
         }
         return packed;
     }
+    std::vector<float> pack(const Snapshot &s) const { return pack(s,s.settings.medium); }
 };
 
 #ifdef MOTE_PBR

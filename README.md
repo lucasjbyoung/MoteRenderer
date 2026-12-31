@@ -13,7 +13,7 @@ I started Mote as a hobby project because I wanted to see if I could build a pro
 
 Say you’re lighting a shot and want to check a reflection as the camera moves. In Mote you can scrub through the shot, stop on a frame and draw a box around the reflection to render just that detail at higher quality.
 
-[![Sunbreak in Mote for macOS with moving mist at frame 25, a steady layer of haze and the fog controls.](https://moterenderer.com/guide/ForestLayerMotion.webp)](https://moterenderer.com/guide/#fog-layer-motion)
+[![Sunbreak in Mote for macOS with Billows and Wisps in two overlapping regions and the fog controls.](https://moterenderer.com/guide/ForestTwoGrids.webp)](https://moterenderer.com/guide/#fog-two-grids)
 
 ## Where things stand
 
@@ -68,6 +68,8 @@ Open **Studies → Ember** and select **Fog** to [design a fire colour ramp](htt
 Open **Studies → Atmosphere** to light faceted glass in [global fog](docs/INTERFACES.md#global-fog). Adjust **Fog → Extinction** to see the brass rings disappear into the mist. The solid glass displaces the fog. Use nearby area or point lights. Sun and sky light need a finite box.
 
 [![The Atmosphere study shows two tinted glass bottles with brass caps, illuminated arches and the global fog inspector.](https://moterenderer.com/guide/Atmosphere.webp)](https://moterenderer.com/guide/#global-fog)
+
+**[Combine two fog grids](docs/USER_GUIDE.md#combine-two-fog-grids)** in Preview 62. Open **Sunbreak → Fog**, choose **Wisps**, click **Add bank** and **Swap regions**, then choose **Billows**. Turn the second field or light it from within. [CPU, Metal, CLI and MCP](docs/INTERFACES.md#two-static-grids) support both grids with independent storage and heat. Density animation still needs a single grid. [Results and limits](docs/RESULTS.md#two-static-grids).
 
 **[Move mist through haze](docs/USER_GUIDE.md#move-mist-through-haze)** in Preview 61. In **Sunbreak → Fog** click **Drift**, go to frame 25 and choose **Add bank**. Change the wind while keeping the distant trees in haze. You can also bring an OpenVDB fire sequence into a smoky room. [CPU, Metal, CLI and MCP](docs/INTERFACES.md#animated-layered-fog) share the same motion, heat and overlap controls. [See the checks](docs/RESULTS.md#animated-layered-fog).
 

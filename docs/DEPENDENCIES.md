@@ -154,6 +154,8 @@ For local, standalone Hydra testing use separate upstream release builds under i
 
 ### Isolated test tools only
 
+The optional [phase integral](../bench/phase_sampling.py) and [Metal noise comparison](../bench/grid_sampling.py) use the existing local NumPy installation for quadrature, linear film statistics and precision checks. No NumPy code is bundled or imported by the renderer, app or MCP server.
+
 For an independent build of the OpenUSD viewer test, use Python 3.13.12 in a repository-local venv under ignored build/, with [PySide6 Essentials](https://pypi.org/project/PySide6-Essentials/6.10.2/) and [shiboken6](https://pypi.org/project/shiboken6/6.10.2/) 6.10.2 (LGPL-3.0-only option, [Qt notices](https://doc.qt.io/qtforpython-6/licenses.html)) and [PyOpenGL](https://pypi.org/project/PyOpenGL/3.1.10/) 3.1.10 (check wheel notices including generated bindings). Keep separate from Mote libraries. No redistribution of these tools, Python, Qt or generated code. Pin hashes from PyPI. Upstream OpenUSD uses bundled Python binding code, preserve the full license file. None of these are Houdini or Maya dependencies.
 
 For comparison only, run existing Blender 5.3.1 (6dba84d904e6, [GPL](https://www.blender.org/about/license/)) in a separate factory-startup process with original fixture data. No Blender source, SDK, files or binaries incorporated into Mote. Its Cycles results are distinct from standalone Cycles or hCycles measurements.

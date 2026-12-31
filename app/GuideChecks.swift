@@ -379,8 +379,26 @@ extension AppChecks {
         try await mark("ForestLayer")
         model.swapFog()
         try await wait("Swap grid") { !model.checkingFog }
-        model.setFogProfile("Bank")
-        try require(!model.checkingFog && model.fogDensity == nil && model.secondDensity != nil,"Block two grids")
+        model.setFogProfile("Billows")
+        try await wait("Second field") { !model.checkingFog }
+        try require(model.fogProfile=="Billows" && model.secondDensity != nil,"Both fields present")
+        model.animateFog()
+        try require(!model.checkingFog && model.densityTrack == nil,"Two fields stay static")
+        model.render()
+        let dual=try await finished("Two grids")
+        try await wait("Two grids drawable") { lastSample == dual.samples && lastPass == 0 }
+        try require(dual.rgba != layered.rgba && dual.geometry==layered.geometry,"Two-grid shading")
+        try await mark("ForestTwoGrids")
+        model.swapFog()
+        try await wait("Swap fields") { !model.checkingFog }
+        model.render()
+        let swappedFields=try await finished("Two grids swapped")
+        try require(model.fogProfile=="Wisps" && swappedFields.rgba==dual.rgba &&
+                    swappedFields.geometry==dual.geometry,"Swap both grids")
+        model.undo()
+        model.undo()
+        try require(model.fogDensity == nil && model.secondDensity != nil,"Remove just the second field")
+        print("Two static grids, swap and undo PASS")
         model.render()
         let swappedGrid=try await finished("Swapped wisps")
         let other=model.mediumStats?["second"] as? Record

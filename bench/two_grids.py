@@ -1,4 +1,4 @@
-"""Two-grid transport reference. Only the equivalent single field goes to Mote."""
+"""Two-grid transport reference. Compare two live fields and a single equivalent lattice."""
 from array import array
 from dataclasses import dataclass
 from itertools import product
@@ -196,6 +196,55 @@ def capacity():
         print(n,"positive spans")
 
 
+def full_fields(folder):
+    """Exercise all 381 intervals in the shipping walkers, including packed thermal data."""
+    fields=[Field(c,(64.,)*3,(64,)*3,(1.,)*(64**3)) for c in [(0.,)*3,(.1875,.3125,.4375)]]
+    def box64(f,rate,source,thermal):
+        data=dict(center=f.center,size=f.size,extinction=rate,albedo=0,g=0,
+                  density=dict(profile="custom",resolution=f.shape,values=f.values,storage="dense"))
+        if thermal:
+            data["temperature"]=dict(kelvin=2000,strength=1,weighting="independent",
+                                      colour_ramp=[dict(kelvin=k,rgb=[source]*3) for k in (1000,3000)])
+        else:
+            data["emission"]=[source]*3
+        return data
+    for sign in [1,-1]:
+        z=-40*sign
+        eye=(z,z-.0625,z-.125)
+        v=(sign/math.sqrt(3),)*3
+        chords=list(merged(fields,(eye,v),160.))
+        assert len(chords)==381
+        # Rate and source are each 1/128 of the reference coefficients.
+        truth=integrate([(ds/128,row) for ds,row in chords],"add")
+        scene,_=probe("through")
+        scene["camera"]=dict(eye=eye,forward=v,right=[sign*1.e-6,-sign*1.e-6,0],
+                            up=[-5.e-7,-5.e-7,1.e-6])
+        for thermal in (False,True):
+            a=box64(fields[0],.5/128,.4/128,thermal)
+            b=box64(fields[1],1.25/128,.1/128,thermal)
+            size=2*64**3*4*(4 if thermal else 1)
+            for backend in ("cpu","metal"):
+                original=None
+                for order,(first,last) in enumerate(((a,b),(b,a))):
+                    src=folder/"max.mote"
+                    src.write_text(json.dumps(dict(scene,medium=dict(first,second=last,overlap="add"))))
+                    out=folder/f"max-{sign}-{thermal}-{backend}-{order}"
+                    subprocess.run([CLI,"render",src,"--format","raw","--backend",backend,"--spp","8",
+                                    "--seed","42","--depth","4","--aovs","none","--output",out],
+                                   check=True,stdout=subprocess.DEVNULL)
+                    stats=json.loads((out/"result.json").read_bytes())["medium_stats"]
+                    assert sum(m["density"]["render_bytes"] for m in (stats,stats["second"]))==size
+                    raw=(out/"frame.rgba").read_bytes()
+                    if original is not None:
+                        assert raw==original
+                    original=raw
+                    values=array("f",raw)
+                    assert all(map(math.isfinite,values))
+                    error=max(abs(x-truth) for i,x in enumerate(values) if i%4!=3)
+                    assert error<1e-5,(backend,sign,error,truth,values[:4])
+                print("381 spans",sign,backend,size,"bytes error",error)
+
+
 def check_films(folder):
     # Both fields have proportional extinction and no scattering. Their
     # independent Z faces fall on a common 1/16 m lattice in this case only.
@@ -214,22 +263,31 @@ def check_films(folder):
             target = [math.exp(-rate*depth) for rate in RGB]
             for backend in ("cpu","metal"):
                 films = []
+                def record(f,storage):
+                    return dict(box(f.center[2]-f.size[2]/2,f.center[2]+f.size[2]/2),
+                                density=dict(profile="custom",resolution=f.shape,values=f.values,storage=storage))
+                worst=0
                 for storage in ("dense","sparse"):
-                    scene["medium"] = dict(box(-1/16,1),density=dict(profile="custom",
-                        resolution=[1,1,17],values=values,storage=storage))
-                    src = folder/"equivalent.mote"
-                    src.write_text(json.dumps(scene))
-                    out = folder/f"{rule}-{case}-{backend}-{storage}"
-                    subprocess.run([CLI,"render",src,"--format","raw","--backend",backend,
-                                    "--spp","8","--seed","42","--depth","4","--roulette","5",
-                                    "--output",out],check=True,stdout=subprocess.DEVNULL)
-                    films.append((out/"frame.rgba").read_bytes())
-                assert films[0]==films[1]
-                raw = array("f",films[0])
-                assert len(raw)==8*8*4 and all(map(math.isfinite,raw))
-                err = max(abs(x-target[i%4]) for i,x in enumerate(raw) if i%4!=3)
-                assert err < (1e-5 if case=="glass" else 2e-6),(out.name,err)
-                print(rule,case,backend,err)
+                    flat=dict(box(-1/16,1),density=dict(profile="custom",
+                              resolution=[1,1,17],values=values,storage=storage))
+                    a,b=[record(f,storage) for f in fields]
+                    for layout,medium in (("flat",flat),("live",dict(a,second=b,overlap=rule))):
+                        src = folder/"equivalent.mote"
+                        src.write_text(json.dumps(dict(scene,medium=medium)))
+                        out = folder/f"{rule}-{case}-{backend}-{storage}-{layout}"
+                        log=subprocess.check_output([CLI,"render",src,"--format","raw","--backend",backend,
+                                        "--spp","8","--seed","42","--depth","4","--roulette","5",
+                                        "--output",out])
+                        if backend=="metal" and layout=="live":
+                            assert b"Metal two grids words=" in log
+                        films.append((out/"frame.rgba").read_bytes())
+                        raw = array("f",films[-1])
+                        assert len(raw)==8*8*4 and all(map(math.isfinite,raw))
+                        err = max(abs(x-target[i%4]) for i,x in enumerate(raw) if i%4!=3)
+                        assert err < (1e-5 if case=="glass" else 2e-6),(out.name,err)
+                        worst=max(worst,err)
+                assert films[:2]==films[2:]
+                print(rule,case,backend,worst)
 
 
 if __name__=="__main__":
@@ -237,3 +295,4 @@ if __name__=="__main__":
     capacity()
     with TemporaryDirectory(dir=ROOT/"build") as tmp:
         check_films(Path(tmp))
+        full_fields(Path(tmp))

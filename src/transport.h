@@ -124,12 +124,13 @@ struct Medium {
     // Interleaved density and thermal RGB. 1 integrates RGB per unit
     // density column, 2 per physical metre. Both use the same stride.
     uint hotCells=0;
-    uint overlap=FogSeparate; // Pair policy in the first record. Fits existing tail padding.
+    uint overlap=FogSeparate; // Pair policy in the first record.
+    uint gridOffset=0; // Second field's word offset in the shared density buffer.
 };
 static_assert(sizeof(Medium)==192);
 inline bool thermalFog(LOCAL const Medium &m) {
 #ifdef __METAL_VERSION__
-    return thermalGrid;
+    return dualGrid ? m.hotCells!=0 : thermalGrid;
 #else
     return m.hotCells!=0;
 #endif
@@ -149,7 +150,7 @@ inline float3 fogPoint(LOCAL const Medium &m,float3 p) {
 }
 inline bool tiledFog(LOCAL const Medium &fog) {
 #ifdef __METAL_VERSION__
-    return sparseDensity;
+    return dualGrid ? fog.tiled!=0 : sparseDensity;
 #else
     return fog.tiled!=0;
 #endif

@@ -191,6 +191,24 @@ inline Stats statistics(Moment s) {
     return {s.count,s.mean,variance,std::sqrt(variance/s.count)};
 }
 
+// Both backends share the exact packing. Tile addresses are relative to each
+// field, so the second directory needs no relocation or extra buffer slot.
+inline std::vector<float> packFields(const Snapshot &scene,Settings &frame,const DensityLayout &layout) {
+    auto &a=frame.medium;
+    auto &b=frame.second;
+    std::vector<float> result;
+    if (layout.sparse || a.hotCells) result=layout.pack(scene);
+    if (layout.sparse) a.tiled=layout.active?1:2;
+    if (!b.nx) return result;
+    DensityLayout other(scene.secondField,b,frame.camera);
+    if (result.empty()) result=scene.density;
+    b.gridOffset=uint(result.size());
+    auto append=[&](const std::vector<float> &v) { result.insert(result.end(),v.begin(),v.end()); };
+    if (other.sparse || b.hotCells) append(other.pack(scene.secondField,b));
+    else append(scene.secondField.density);
+    if (other.sparse) b.tiled=other.active?1:2;
+    return result;
+}
 // Snapshot v1 masks were a global on/off gate. Preserve every legacy
 // nonzero value and keep the raw traversal API's eight bits independent.
 inline Snapshot renderVisibility(Snapshot s) {
@@ -206,6 +224,7 @@ inline Snapshot renderVisibility(Snapshot s) {
         // on a subordinate record that could later be reused in isolation.
         uint policy=s.settings.medium.overlap;
         std::swap(s.settings.medium,s.settings.second);
+        if (s.settings.second.nx) std::swap(static_cast<DensityField&>(s),s.secondField);
         s.settings.medium.overlap=policy==FogSecond?FogFirst:policy;
         s.settings.second.overlap=FogSeparate;
         std::swap(s.fogHull,s.secondHull);
@@ -287,6 +306,9 @@ public:
         if (frame.medium.nx && scene.densityStorage=="auto" &&
             DensityLayout::coherent(frame.medium,camera)!=DensityLayout::coherent(frame.medium,frame.camera))
             return false; // Reconsider Auto on a fresh renderer.
+        if (frame.second.nx && scene.secondField.densityStorage=="auto" &&
+            DensityLayout::coherent(frame.second,camera)!=DensityLayout::coherent(frame.second,frame.camera))
+            return false;
         frame.camera=camera;
         setGlassOrigin();
         spp=0;
@@ -380,8 +402,7 @@ public:
     explicit CpuRenderer(Snapshot s):Renderer(prepareCPU(std::move(s))),world(scene.geometry),previous(size),next(size),
         current(scene.policy.ceiling?size:0),updated(current.size()) {
         DensityLayout layout(scene);
-        if (layout.sparse || frame.medium.hotCells) tiles=layout.pack(scene);
-        if (layout.sparse) frame.medium.tiled=layout.active?1:2;
+        tiles=packFields(scene,frame,layout);
     }
 };
 // One submitter per cache. New snapshots may outlive their cache or one another.

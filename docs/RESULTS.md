@@ -4383,3 +4383,80 @@ In the [Sunbreak check](MAC.md#animated-layered-fog-check) frame 25 used Sparse 
 Ran `MOTE_GUIDE_GALLERY=1 python3 -u tests/mac_app.py --gallery` and the Cinder and Beacon `--vdb` checks on both builds with their matching CLI trees. Peak child RSS for the illustrated runs was 1,301 and 1,355 MiB respectively. Stable Sunbreak, Alpenglow and Drift matched CLI and MCP. Both five-file OpenVDB sequences preserved temperature and velocity after adding the bank. At time 8.5, 960 × 600 and 32 spp, the development GPU took 690 ms for Cinder and 354 ms for Beacon. The extracted GPU times were 674 and 915 ms. Both sequences changed relative to the single region, replayed exactly on swap and restored all five keys on undo.
 
 Two earlier window runs timed out at the native Edit menu focus check. On the final development build `python3 -u tests/mac_app.py --foreground` ran to completion with the test window left untouched. The unedited Reeds orbit, native undo and redo, field editing, hair history, region drag and return all passed. At 256 spp the Reeds drag took 385 ms, undo 223 ms and redo 221 ms. Verified 33 app to CLI and 27 app to MCP comparisons, plus preset export replay.
+
+## Two static grids
+
+Preview 62, 31 December 2026. Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21 and Python 3.13.12. [Combine two fog grids](USER_GUIDE.md#combine-two-fog-grids) in the Mac app, [CLI or MCP](INTERFACES.md#two-static-grids). The [shared CPU and Metal walker](DESIGN.md#two-static-grids) preserves both lattices, including different rotations, sparse layouts, RGB scattering and independent heat. Cells are piecewise constant. A convex region must still be uniform. This work covers native snapshots. It does not add simultaneous OpenVDB imports, a host volume translator or two animated grids.
+
+### Accuracy and capacity
+
+Ran `MTL_DEBUG_LAYER=1 python3 -u tests/interfaces.py --fog-pair`. An independent ruler in 1/16 m steps checked two offset grids along local Z and rotated X. Across Add and both priorities, worst linear RGB errors were 1.10e-7 for absorption and manual emission, 3.06e-7 with both heat sources and 2.34e-4 for the mean single scatter under a directional light. The additive scattering error was 9.11e-5. Dense and sparse combinations, including swapped records with reversed priority, matched byte for byte per backend. The eye test includes a zero cell displacing an occupied cell. Frozen MCP edits exercised both temperatures, defaults, zero and invalid scale, track refusal, inactive paths, authored statistics and raw replay.
+
+For the angular test the two coincident slabs have optical depths 0.2 and 0.3, albedos 0.8 and 0.6, and asymmetries 0.55 and −0.35. For each outgoing cosine integrate attenuation over distance exactly, then use 8,192 midpoint samples per hemisphere. At 48 × 48, 256 spp, depth 1 and seed 42 the unit sky target was 0.77388152 including direct transmission. CPU and Metal mean errors were 1.56e-5 and 1.52e-5 or less. A separate unit radiance sun with a 60° half-angle behind the camera gave a target of 0.05893572 and errors below 3.68e-5. These tests exercise the two sampling techniques together.
+
+`MTL_DEBUG_LAYER=1 python3 bench/two_grids.py` checked 1,536 ordered integrals, then 96 films on the live pair and the equivalent single lattice through the box, from inside, on a shadow and across glass. Maximum absolute error was 3.45e-7. Sixteen additional films exercised both orders and directions through the two 64³ grids. The full 381 intervals gave errors below 8.19e-7, including both thermal fields. The measured packed sizes were 2,097,152 and 8,388,608 bytes. Neither figure includes source arrays, acceleration structures, output or process memory.
+
+### Cost of a second field
+
+`python3 bench/layered_fog.py --before OLD/mote-render --vdb` used Preview 61 with its shaders. Render 160 × 100, 32 spp, depth 4, seed 42, one warm-up and three timed trials per case in alternating order. Wisps used Sparse at 1.5 scale. The new Billows box rotated by (13, −27, 8) degrees with g = −0.25. The last row adds density-weighted heat and independent light. Times are medians in milliseconds. Compare storage only between rows with the same light transport.
+
+| Second region | Packed bytes for both | CPU integration | Metal render | GPU beauty | CPU vs Metal linear RGB relative L2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Uniform, Preview 61 | 172,032 | 348.98 | 74.88 | 15.48 | 4.244e-6 |
+| Uniform, Preview 62 | 172,032 | 346.46 | 74.66 | 15.37 | 4.244e-6 |
+| Billows, dense | 466,944 | 594.94 | 88.24 | 22.37 | 2.44e-7 |
+| Billows, sparse | 419,072 | 612.65 | 92.25 | 25.04 | 2.44e-7 |
+| Billows, sparse, both heated | 1,823,232 | 1,281.88 | 105.91 | 43.27 | 7.83e-7 |
+
+The original grid and uniform bank matched Preview 61 exactly on each backend. Dense and sparse Billows also matched exactly. Sparse saved 47,872 bytes here but took longer. In a shared chord the current walker still visits the faces of empty tiles. Emission can require a full walk after a collision. Timings include neither a host application nor a full production shot.
+
+### Sampling two scattering lobes
+
+`python3 bench/phase_sampling.py` compares conditional and full mixture sampling at a fixed collision. It integrates both moments with 128 quadrature nodes and checks both means against the analytic cap integral. For 750 grey cases the median RMS ratio was 0.687. The mixture was over 1% worse in 44 cases, with the largest ratio 1.314 at equal shares, g = 0.85 and 0, half-angle 120°. This deliberately isolated test excludes flight, visibility, indirect light and time.
+
+`python3 bench/grid_sampling.py --before DIR/mote-render` compared a local two-grid prototype that used just the selected lobe with the integrated sampler. Preview 61 cannot render these scenes. Omit the optional worker to measure the current sampler alone. Both benchmarks use NumPy 2.4.4. Run without other GPU work. The 96 × 64 slab uses 256 spp and one bounce. Other scenes use 64 spp and four bounces through oblique Wisps and Billows. Alternate workers, discard the warm-up and compare eight seeds per case. RMS is the square root of the mean unbiased variance over all linear RGB pixels and channels. The last column scales the RMS ratio by the square root of the median GPU beauty time ratio, assuming variance falls inversely with time. It estimates equal GPU time and excludes scene setup.
+
+| Scene | Conditional ms | Mixture ms | Conditional RMS | Mixture RMS | Estimated equal-time RMS ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Coloured slab | 14.54 | 16.12 | 0.014806 | 0.008078 | 0.574 |
+| Grey, identical phases | 31.38 | 32.04 | 0.045728 | 0.045697 | 1.010 |
+| Coloured fog | 35.51 | 34.52 | 0.048192 | 0.045583 | 0.933 |
+| Opposing lobes | 32.39 | 33.64 | 0.113605 | 0.109567 | 0.983 |
+| Sun, 0.35 radians across | 35.05 | 34.94 | 0.048189 | 0.045547 | 0.944 |
+
+The best reduction was on the coloured slab. The grey control changed little and timing variation can dominate small differences. The new estimator applies to shared collisions in two grids only. Existing uniform and single-grid scenes keep their previous sampling paths.
+
+Two further runs used `--match-ms 75` and `--match-ms 250`. Four independent pilot seeds calibrated the sample count before the eight measurement seeds. Keep counts fixed during measurement to avoid stopping based on the rendered signal. Each pair below lists conditional then mixture. Actual medians can miss the requested time, so the last column still uses the measured time correction.
+
+| Scene | Target ms | Samples per pixel | Median beauty ms | Linear RMS | Corrected ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Slab | 75 | 708 / 634 | 88.03 / 78.91 | 0.008826 / 0.005139 | 0.5513 |
+| Grey | 75 | 77 / 76 | 69.09 / 65.54 | 0.041669 / 0.041887 | 0.9791 |
+| Coloured | 75 | 71 / 74 | 68.51 / 70.69 | 0.045854 / 0.042490 | 0.9413 |
+| Opposing | 75 | 59 / 72 | 45.41 / 64.66 | 0.118485 / 0.103588 | 1.0432 |
+| Sun | 75 | 78 / 84 | 82.02 / 92.50 | 0.043667 / 0.039843 | 0.9690 |
+| Slab | 250 | 2561 / 2562 | 255.19 / 269.52 | 0.004642 / 0.002547 | 0.5638 |
+| Grey | 250 | 305 / 376 | 226.07 / 301.01 | 0.020906 / 0.018809 | 1.0382 |
+| Coloured | 250 | 277 / 277 | 222.24 / 225.11 | 0.023242 / 0.022028 | 0.9539 |
+| Opposing | 250 | 248 / 230 | 177.31 / 172.82 | 0.058018 / 0.058031 | 0.9875 |
+| Sun | 250 | 306 / 288 | 262.32 / 258.71 | 0.022096 / 0.021580 | 0.9699 |
+
+Across all three runs the time-adjusted RMS reduction was 43–45% on the slab, 5–7% on the coloured mist and 3–6% under the broad sun. The grey control and opposing lobes changed sign between runs. The measurements do not support a consistent speed or noise advantage in those two cases.
+
+### Two moving grids reference
+
+`MTL_DEBUG_LAYER=1 python3 bench/two_grid_motion.py` bakes each source independently with CLI evaluate. It assembles static pairs at frames 0.25, 0.75, 1.25 and 1.75 at 2 fps. One field travels at +0.5 m/s along Z, the other stays still or travels at −0.5 m/s. Both moving fields lose density across opposite faces. A separate overlap computation checks the transported cells, then integrates nine 1/8 m layers with different coloured emission and extinction. At 8 × 8, 8 spp, depth 4 and seed 42, all 48 CPU and Metal films agreed with their pose integrals within 1.75e-7. The four-pose averages agreed within 1.10e-7 for all three overlap rules. Taking the average of the densities before transport through the pair instead changed the additive result by up to 0.02497 in one channel. Keep this as a regression target when adding native ownership and shutter sampling. The current app and worker still reject density animation on a pair of grids.
+
+### Preview 62 integration checks
+
+Built the optional reader and layered app with `make -j5 WITH_FINDER=1 WITH_VDB=1 WITH_ALEMBIC=1 app-usd build/mote-render build/mote-usd build/boundaries check-release-guide`. The separate portable build targeted macOS 15.0 without layered materials or EXR output. Checked the minimum OS in the app and three reader executables, verified the local ad hoc signatures before and after extraction, compared the extracted tree byte for byte and matched the embedded PDF. These checks ran on macOS 27.4. They do not establish operation on macOS 15.
+
+With Metal validation enabled, the boundary, grid column and OpenVDB suites passed. Ran the two-region benchmarks with and without `--overlap`, the phase check, the previous-worker column timing and the extracted reader on Cinder and Beacon. The two `tests/interfaces.py` stress checks retained 32 exact repeats through smooth glass and stable order on 64 coincident triangles. OpenUSD 26.05 `--check-primvars` produced CPU/Metal relative linear L2 of 9e-8 and Hydra L2 of zero to eight printed decimals. This is a primvar regression control.
+
+For a separate high-sample still, start from Sunbreak with Wisps at scale 1.5, sparse storage, extinction 0.029 per metre and g = 0.25. Add dense Billows at scale 1.35, centre (1, 4, −22), size (72, 11, 34) m, Y rotation 17°, extinction 0.0165 per metre and g = 0.43. Both use albedo 0.82. At 1600 × 900, 2,048 spp, depth 6, seed 42 and no AOVs, Metal took 241.02 s including 238.41 s of beauty commands with concurrent checks. Inspected the PNG and the PIZ half RGB EXR header. All 1,440,000 EXR pixels passed the writer round trip. The backlit branches and mist still show grain. Keep the local scene and render out of the source archive.
+
+The shared guide now contains 75 topics and 77 PDF pages. Checked page bounds, titles, bookmarks, chapter links, contents destinations, the Sunbreak image and 31 app help links. `make check-guide` and `python3 tests/licensing.py` passed, retaining five Blender API scripts. The website passed 57 Node tests and its release metadata test. Compared the deployed HTML, all 60 images, the Drift review example and the PDF against the local files.
+
+Ran `MOTE_GUIDE_GALLERY=1 python3 -u tests/mac_app.py --gallery` plus both Cinder and Beacon `--vdb` checks on the development and extracted apps with matching workers. Sunbreak, Alpenglow and Drift matched the CLI and MCP. The new [Sunbreak edit](MAC.md#two-static-grids-check) changed light while preserving picking. A swap preserved the raw film and geometry. Undo restored the single field. At 1024 × 576 and 128 spp the first dual-grid render took 7,784 ms in development and 4,855 ms after extraction, including 6,241 and 3,650 ms on the GPU. Peak gallery child RSS was 1,579 and 1,518 MiB respectively. Other suites shared the machine so these are functional observations. Both five-file OpenVDB shots retained motion on their original field when paired with a uniform neighbour.
+
+Both full suites passed. Ran `make -j4 test` in the layered tree and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` in the separate baseline. The room, thin lens and fog relative linear RGB L2 values were 1.04e-6, 3.0e-7 and 4.0e-7 in both builds. Inspected the room and sphere PNGs, the layered room EXR header and both half-float round trips. `python3 -u tests/mac_app.py --foreground` passed the Reeds native Edit menu, Free view, region, preset and field workflows with 33 app to CLI and 27 app to MCP comparisons.

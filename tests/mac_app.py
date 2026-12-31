@@ -199,6 +199,7 @@ def window(work):
             assert "Fog regions, swapped exact film, geometry, removal and undo PASS" in text
             assert "Overlapping fog, priority swap, removal and undo PASS" in text
             assert "Static grid, uniform bank, swap, storage and undo PASS" in text
+            assert "Two static grids, swap and undo PASS" in text
             assert "Layered wind, swap, protected keys and undo PASS" in text
             assert "Gallery guide controls PASS" in text
             assert "Density animation, fractional key, hold, clear and undo PASS" in text

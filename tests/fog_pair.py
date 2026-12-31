@@ -137,6 +137,8 @@ def test(work,command):
     fog_overlap.test(scene,render,reverse,command,save)
     import fog_bank
     fog_bank.test(scene,render,reverse,command,save)
+    import dual_fog
+    dual_fog.test(scene,render,reverse,command,save)
     import layered_motion
     layered_motion.test(work,command,save,render,reverse)
     layered_motion.distant_probe(render,reverse)
@@ -217,7 +219,7 @@ def test(work,command):
             placed=call("edit",revision=cleared,changes=[dict(op="replace",path=base,value=nested),
                                         dict(op="replace",path=rule,value="add")])["revision"]
             assert call("inspect",revision=placed,path=gridPath,view="resolved")["value"]==dict(field,storage="auto",scale=1)
-            call("edit",revision=placed,changes=[dict(op="add",path="/medium/density",value=field)],error=True)
+            call("edit",revision=placed,changes=[dict(op="add",path="/medium/density",value=dict(field,scale=17))],error=True)
             call("edit",revision=placed,changes=[dict(op="replace",path=gridPath+"/values/2",value=17)],error=True)
             scaled=call("edit",revision=placed,changes=[dict(op="add",path=gridPath+"/storage",value="sparse"),
                                        dict(op="add",path=gridPath+"/scale",value=.5)])["revision"]
@@ -244,6 +246,7 @@ def test(work,command):
                     assert c.read(job,"rgba")==direct
                     films.append(direct)
                 assert films[0]!=films[1]
+            dual_fog.mcp(call,c,scaled,field,render,reverse)
             # The density track targets the sole grid in either author order.
             heatPath=base+"/temperature"
             heat=dict(values=[1200,0,0,2400],weighting="independent",

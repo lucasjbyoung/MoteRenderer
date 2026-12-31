@@ -47,6 +47,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         float startT=!depth && s.camera.nearClip>0?nearT:0;
         if (!depth && data.distribution->layers.count)
             absorption=initialAbsorption(data,o+startT*d,inGlass);
+        PhasePair phases={};
         Medium fog=s.medium;
 #ifdef __METAL_VERSION__
         fog.bounded=boundedFog;
@@ -105,7 +106,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                 flightOrigin=rayResidual(o,base,d);
                 flightEnd=boundary-base;
             }
-            flight=pairFlight(fog,s.second,data,flightOrigin,d,startT-base,flightEnd,key,depth,weight,result);
+            flight=pairFlight(fog,s.second,data,flightOrigin,d,startT-base,flightEnd,key,depth,weight,result,phases);
         } else if (fog.bounded && colouredFog(fog)) {
             FogSpan span=mediumSpan(fog,data,o,d,startT,boundary);
             if (span.length>0) {
@@ -243,8 +244,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                 float3 l=distant?delta:delta/distance;
                 Evaluation e;
                 if (volume) {
-                    float phase=phaseHG(dot(d,l),fog.g);
-                    e=Evaluation{vec(phase),phase};
+                    e=phaseValue(phases,fog.g,dot(d,l));
                 } else {
 #ifdef MOTE_LAYERED
                     if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
@@ -287,8 +287,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             auto sky=skySample(data,dimension(key,begin),dimension(key,begin+1),dimension(key,begin+2),l);
             Evaluation e;
             if (volume) {
-                float phase=phaseHG(dot(d,l),fog.g);
-                e=Evaluation{vec(phase),phase};
+                e=phaseValue(phases,fog.g,dot(d,l));
             } else
 #ifdef MOTE_LAYERED
             if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
@@ -317,6 +316,11 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
 #endif
         if (hair) next=sampleFibre(fibre,a,b,dimension(key,dim+4),dimension(key,775+depth));
         else next=volume?phaseSample(d,fog.g,a,b):scatter(m,ns,v,eta,a,b,dimension(key,dim+4));
+        if (volume && phases.p>0) {
+            auto mixture=phaseValue(phases,fog.g,dot(d,next.direction));
+            next.weight=mixture.value/mixture.pdf;
+            next.pdf=mixture.pdf; // The endpoint must compete with the same proposal.
+        }
         if (perturbed) next.weight*=shadingWeight(n,ns,v,next.direction);
         weight*=next.weight;
         float peak=fmax(weight.x,fmax(weight.y,weight.z));

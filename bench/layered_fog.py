@@ -1,5 +1,6 @@
 """Compare native animated mist with static fog, then layer two real cache sequences."""
 import argparse
+from copy import deepcopy
 from array import array
 import json
 import math
@@ -31,6 +32,17 @@ def cases(args):
     if args.before:
         yield "before",args.before,doc
     yield "pair",CLI,doc
+    # Compare the second grid against an equal-sized uniform bank. The
+    # second field is rotated to prevent accidental index-wise blending.
+    dual=deepcopy(doc)
+    second=dual["medium"]["second"]
+    second.update(rotation=[13,-27,8],density=dict(profile="billows",storage="dense"),g=-.25)
+    yield "two-dense",CLI,dual
+    second["density"]["storage"]="sparse"
+    yield "two-sparse",CLI,dual
+    second["temperature"]=dict(kelvin=1900,strength=.5,weighting="independent")
+    dual["medium"]["temperature"]=dict(base_kelvin=1200,kelvin=3000,strength=.25)
+    yield "two-hot",CLI,dual
     track=dict(keys=[dict(time=1),dict(time=49,offset=[0,8,0])])
     doc["animation"]=dict(start=1,end=49,frame=25,tracks=[],density=track)
     yield "keys",CLI,doc
@@ -81,9 +93,12 @@ def benchmark(folder,args):
                     stats[name].append([p["load_ms"],report["render_ms"],p["integration_ms"],cost])
                 if trial==0 and backend=="cpu":
                     density=report["medium_stats"]["density"]
-                    print(name,"grid",density["render_bytes"],"density keys",density.get("motion",{}).get("key_bytes",0))
+                    other=report["medium_stats"].get("second",{}).get("density",{})
+                    print(name,"grid",density["render_bytes"],"second",other.get("render_bytes",0),"density keys",density.get("motion",{}).get("key_bytes",0))
         if args.before:
             assert films["before",backend]==films["pair",backend]
+        assert films["two-dense",backend]==films["two-sparse",backend]
+        assert len({films[variant,backend] for variant in ("pair","two-dense","two-hot")})==3
         for name,rows in stats.items():
             print(backend,name,"load / render / integration / device ms",
                   " ".join(f"{median(col):.2f}" for col in zip(*rows)))

@@ -616,8 +616,13 @@ struct Inspector: View {
                         if model.fogDensity != nil || model.secondDensity != nil {
                             SettingRow(title:"Density grid") {
                                 let other=model.secondDensity?["profile"] as? String
-                                Text(other.map { "Second · " + $0.capitalized } ?? "First · " + model.fogProfile)
-                                GuideButton(topic:"fog-grid-pair")
+                                if let other, model.fogDensity != nil {
+                                    Text(model.fogProfile + " + " + other.capitalized)
+                                    GuideButton(topic:"fog-two-grids")
+                                } else {
+                                    Text(other.map { "Second · " + $0.capitalized } ?? "First · " + model.fogProfile)
+                                    GuideButton(topic:"fog-grid-pair")
+                                }
                             }
                             if model.densityTrack != nil {
                                 SettingRow(title:"Moving mist") {
@@ -711,7 +716,9 @@ struct Inspector: View {
                               "Choose Uniform or a density grid.")
                 }
                 if model.secondDensity != nil {
-                    Text("Swap regions to edit the grid, its heat and its motion.")
+                    Text(model.protectsFogTrack ? "Swap regions to edit the moving grid." :
+                         model.fogDensity == nil ? "Choose a profile to add a second grid. Both grids will be static." :
+                         "Swap to edit the other grid. Set one profile to Uniform before animating density.")
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                 } else if model.densityTrack == nil {
                     HStack {
@@ -746,7 +753,7 @@ struct Inspector: View {
                           "Pockets of mist move and resize with the box."))
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                 }
-            }.disabled(model.fogBoundary != nil || model.secondDensity != nil)
+            }.disabled(model.fogBoundary != nil || model.protectsFogTrack)
             InspectorGroup(title:"Fog colour",icon:"paintpalette",topic:"fog-colour") {
                 ForEach(["absorption","scattering","emission"],id:\.self) { key in
                     axis(key.capitalized+"  ·  R, G, B",model.fog?[key] as? [Double] ?? [0,0,0],range:0...1e6) {

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-31 December 2026 | Preview 61 | Moving mist and fire
+31 December 2026 | Preview 62 | Two fog grids
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -144,6 +144,17 @@ Keep the background hazy while ribbons of mist move between the trees.
 3. To remove the steady haze, put the grid first and click **Remove second**. Mote protects the moving grid if it is second. **Command-Z** restores the pair.
 
 > Try asking an agent to reverse /animation/density/velocity/scale and render both revisions at frame 25. The track follows the grid when you swap regions.
+
+## Combine two fog grids
+<!-- fog-two-grids | Lighting | ForestTwoGrids | In Sunbreak, Billows fills gaps between the wisps. Each box keeps its own density and orientation. -->
+
+Layer two kinds of mist without flattening them into one field.
+
+1. In **Sunbreak → Fog**, choose **Wisps**, then **Add bank** and **Swap regions**. Choose **Billows** under **Density**. Press **Command-R** to render both grids.
+2. Raise **Density scale** or rotate the first box. Click **Swap regions** to edit the other grid. Swapping preserves the image. Each box has its own **Storage** and **Add heat** controls.
+3. **Add** combines both fields. **First** or **Second** gives one box priority, even in empty cells. Use **Command-Z** to undo an edit.
+
+> An agent can edit /medium/second/density/scale independently. To animate density, remove heat from one box and set its profile to **Uniform**. Swap to the remaining grid and click **Drift**.
 
 ## Light glass in global fog
 <!-- global-fog | Lighting | Atmosphere | The Atmosphere study uses nested glass, fluted brass caps and five area lights in a continuous mist. -->

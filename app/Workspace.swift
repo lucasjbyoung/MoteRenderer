@@ -1048,7 +1048,7 @@ final class Workspace: ObservableObject {
     }
     var requiresFogGrid:Bool { secondFog != nil && fogHeat != nil }
     func setFogProfile(_ name:String) {
-        guard var next = fog, fogMode == "Local", name != fogProfile, secondDensity == nil, fogBoundary == nil, densityTrack == nil, fogHeat?["values"] == nil else { return }
+        guard var next = fog, fogMode == "Local", name != fogProfile, fogBoundary == nil, densityTrack == nil, fogHeat?["values"] == nil else { return }
         if name == "Uniform" {
             guard !requiresFogGrid else { return }
             next.removeValue(forKey:"density")

@@ -190,6 +190,7 @@ constant bool rotatedDensity [[function_constant(11)]];
 constant bool thermalGrid [[function_constant(12)]];
 constant bool convexFog [[function_constant(13)]];
 constant bool pairedFog [[function_constant(14)]];
+constant bool dualGrid [[function_constant(15)]];
 inline Contact traceMixed(instance_acceleration_structure accel,Query q,device const float3 *positions) {
     intersection_params params;
     params.force_opacity(forced_opacity::non_opaque);
