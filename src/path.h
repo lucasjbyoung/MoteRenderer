@@ -327,13 +327,13 @@ struct GridMixture {
     bool emitting;
 };
 inline void mixedSegment(LOCAL GridMixture &line,LOCAL const Medium &m,float rho,
-                         float end,LOCAL float3 &glow) {
+                         float end,float3 heat,LOCAL float3 &glow) {
     float distance=end-line.end;
     if (distance<=0) return;
     float3 t=rho*fogExtinction(m)+line.bank;
     float3 next=line.tau+distance*t;
     if (line.emitting) {
-        float3 source=rho*m.emission+line.source;
+        float3 source=rho*m.emission+line.source+heat;
         glow+=beer(line.tau,1)*source*vec(emissionLength(t.x,distance),
             emissionLength(t.y,distance),emissionLength(t.z,distance));
     }
@@ -380,11 +380,18 @@ inline float traceCells(LOCAL const Medium &m,READ float *grid,FogSpan span,floa
             address=uint(entry)+stride*densityLane(ix,iy,iz);
         }
         float rho=grid[address];
-        if (Mixed && rho>0 && end>t) {
+        // Match the single-grid convention. Heat is per unit density or
+        // per metre for independent light, even when the cell has no smoke.
+        float3 heat=vec(0);
+        if (Mixed && thermalFog(m) && (rho>0 || m.hotCells==2)) {
+            heat=vec(grid[address+1],grid[address+2],grid[address+3]);
+            if (m.hotCells!=2) heat*=rho;
+        }
+        if (Mixed && end>t && (rho>0 || heat.x+heat.y+heat.z>0)) {
             // Process one uninterrupted uniform gap even across skipped tiles.
             // Dense and sparse thus take exactly the same floating-point steps.
-            if (t>line.end) mixedSegment(line,m,0,t,glow);
-            mixedSegment(line,m,rho,end,glow);
+            if (t>line.end) mixedSegment(line,m,0,t,vec(0),glow);
+            mixedSegment(line,m,rho,end,heat,glow);
             if (!line.emitting && line.step>=0) break;
         }
         if (Emitting && (rho>0 || m.hotCells==2) && end>t) {
@@ -480,7 +487,7 @@ inline float mixedGridFlight(LOCAL Medium &fog,LOCAL const Medium &second,READ f
     float3 a=fogScattering(fog),b=fogScattering(second);
     bool scatter=a.x+a.y+a.z+b.x+b.y+b.z>0;
     float3 source=fog.emission+second.emission;
-    bool emit=source.x+source.y+source.z>0;
+    bool emit=thermalFog(fog) || source.x+source.y+source.z>0;
     if (!scatter && !emit) {
         weight*=beer(fogExtinction(fog)*densityLength(fog,grid,span)+fogExtinction(second)*span.length,1);
         return span.length;
@@ -495,7 +502,7 @@ inline float mixedGridFlight(LOCAL Medium &fog,LOCAL const Medium &second,READ f
     line.target=scatter?-log(1-dimension(key,fogDistance(interval)+depth)):0;
     float3 glow=vec(0);
     traceCells<false,true>(fog,grid,span,-1,glow,line);
-    if (emit || line.step<0) mixedSegment(line,fog,0,span.length,glow);
+    if (emit || line.step<0) mixedSegment(line,fog,0,span.length,vec(0),glow);
     result+=weight*glow;
     if (!scatter) {
         weight*=beer(line.tau,1);
@@ -508,6 +515,18 @@ inline float mixedGridFlight(LOCAL Medium &fog,LOCAL const Medium &second,READ f
     weight*=total>0?3*mass/total:vec(0);
     if (hit) mixedLobe(fog,second,t,line.rho*a,b,key,depth,weight);
     return hit?line.step:span.length;
+}
+// Form a common nearby origin before clipping either member of a distant
+// pair. Subtracting two world ray parameters can erase a thin exposed layer.
+// Keep ordinary paths untouched when the pair spans much of the distance.
+inline float pairAnchor(LOCAL const Medium &a,LOCAL const Medium &b,float3 o,float3 d,float end) {
+    float3 da=a.upper-a.lower,db=b.upper-b.lower;
+    float3 ca=rotatedFog(a)?float3(a.pivot.xyz):a.lower+.5f*da;
+    float3 cb=rotatedFog(b)?float3(b.pivot.xyz):b.lower+.5f*db;
+    float pa=dot(ca-o,d),pb=dot(cb-o,d);
+    float nearT=fmin(pa,pb);
+    float spread=fabs(pa-pb)+da.x+da.y+da.z+db.x+db.y+db.z;
+    return nearT>8.f*spread && nearT-spread<end ? nearT : 0.f;
 }
 struct FogInterval { float start,length; uint bank; };
 // Two convex chords have at most three occupied intervals. Keep the winning
@@ -547,7 +566,12 @@ inline float pairFlight(LOCAL Medium &fog,LOCAL const Medium &second,Tables data
             if (span.bank==2)
                 step=mixedGridFlight(fog,second,data.density,cellSpan,key,depth,interval,weight,result);
             else {
-                float column=densityLength(fog,data.density,cellSpan);
+                float column;
+                if (thermalFog(fog)) {
+                    float3 glow=vec(0);
+                    column=traceDensity<true>(fog,data.density,cellSpan,-1,glow);
+                    result+=weight*glow;
+                } else column=densityLength(fog,data.density,cellSpan);
                 float flight=fogFlight(fog,column,key,depth,weight,result,interval);
                 step=flight<column?walkDensity(fog,data.density,cellSpan,flight):span.length;
             }
@@ -570,7 +594,10 @@ inline float pairFlight(LOCAL Medium &fog,LOCAL const Medium &second,Tables data
 inline float3 shadowBeer(LOCAL const Medium &fog,LOCAL const Medium &second,Tables data,
                          float3 sigma,float3 p,float3 l,float distance) {
     if (fog.bounded && hasPair(second)) {
-        FogSpan a=mediumSpan(fog,data,p,l,0,distance),b=secondSpan(second,data,p,l,0,distance);
+        float base=pairAnchor(fog,second,p,l,distance);
+        float3 localP=base>0?rayResidual(p,base,l):p;
+        FogSpan a=mediumSpan(fog,data,localP,l,-base,distance-base);
+        FogSpan b=secondSpan(second,data,localP,l,-base,distance-base);
         float visible=b.length;
         if (fog.overlap==FogFirst && a.length>0 && b.length>0) {
             float ae=a.start+a.length,be=b.start+b.length;

@@ -97,9 +97,15 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             weight*=beer(absorption,length(boundary*d+displacement));
         // Sample from the first visible point in air. Scattering flights
         // already include survival. An absorbing box can integrate it exactly.
-        float flight=boundary;
+        float flight=boundary,flightEnd=boundary;
+        float3 flightOrigin=o;
         if (fog.bounded && hasPair(s.second)) {
-            flight=pairFlight(fog,s.second,data,o,d,startT,boundary,key,depth,weight,result);
+            float base=pairAnchor(fog,s.second,o,d,boundary);
+            if (base>0) {
+                flightOrigin=rayResidual(o,base,d);
+                flightEnd=boundary-base;
+            }
+            flight=pairFlight(fog,s.second,data,flightOrigin,d,startT-base,flightEnd,key,depth,weight,result);
         } else if (fog.bounded && colouredFog(fog)) {
             FogSpan span=mediumSpan(fog,data,o,d,startT,boundary);
             if (span.length>0) {
@@ -128,13 +134,17 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         if (inside.sigma.x>0 || inside.sigma.y>0 || inside.sigma.z>0) {
             float reach=length(boundary*d+displacement);
             float t0=freeFlight(inside,reach,dimension(key,710+depth),dimension(key,388+depth),weight);
-            if (t0<reach) flight=fmax(0.f,t0-dot(displacement,d));
+            if (t0<reach) {
+                flight=fmax(0.f,t0-dot(displacement,d));
+                flightOrigin=o;
+                flightEnd=boundary;
+            }
             fog.g=inside.g;
             fog.albedo=1;
             if (dot(weight,weight)==0) break;
         }
 #endif
-        bool volume=flight<boundary;
+        bool volume=flight<flightEnd;
         if (!volume && hit.t<0) {
             if (separate || straightShadow) break;
             if (emitter<data.distribution->count) {
@@ -164,7 +174,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         if (volume) {
             if (fog.albedo==0) break;
             weight*=fog.albedo;
-            p=o+flight*d;
+            p=flightOrigin+flight*d;
         } else {
             m=data.materials[data.objects[hit.object].material];
             if (depth==s.depth && m.kind!=OpenPBR &&

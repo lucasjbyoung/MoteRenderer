@@ -918,7 +918,7 @@ final class Workspace: ObservableObject {
     var secondFog:Record? { fog?["second"] as? Record }
     var secondDensity:Record? { secondFog?["density"] as? Record }
     var canLayerFog:Bool {
-        fogMode == "Local" && secondFog == nil && fogDensity != nil && fogHeat == nil && densityTrack == nil
+        fogMode == "Local" && secondFog == nil && fogDensity != nil
     }
     func layerFog() {
         guard canLayerFog, var grid=fog else { return }
@@ -977,8 +977,9 @@ final class Workspace: ObservableObject {
         second["second"]=first
         setFog(second)
     }
+    var protectsFogTrack:Bool { secondDensity != nil && densityTrack != nil }
     func removeSecondFog() {
-        guard var first=fog, secondFog != nil else { return }
+        guard var first=fog, secondFog != nil, !protectsFogTrack else { return }
         first.removeValue(forKey:"second")
         first.removeValue(forKey:"overlap")
         setFog(first)
@@ -992,7 +993,7 @@ final class Workspace: ObservableObject {
     var fogMirror:String { (fogBoundary?["mirror"] as? String)?.capitalized ?? "None" }
     func setFogShape(_ name:String) {
         guard var next=fog, fogMode == "Local", name != fogShape,
-              fogDensity == nil, densityTrack == nil else { return }
+              fogDensity == nil, densityTrack == nil || secondDensity != nil else { return }
         if name == "Box" { next.removeValue(forKey:"boundary") }
         else if let shape=Self.fogShapes[name] { next["boundary"]=shape }
         else { return }
@@ -1013,7 +1014,7 @@ final class Workspace: ObservableObject {
     }
     var fogHeat:Record? { fog?["temperature"] as? Record }
     func setFogHeat(_ heat:Record?) {
-        guard var next=fog, fogMode == "Local", secondFog == nil else { return }
+        guard var next=fog, fogMode == "Local", secondFog == nil || fogDensity != nil else { return }
         next["temperature"]=heat
         if heat?["values"] == nil, var clip=shot.animation, var track=densityTrack,
            track["temperature_transport"] as? String == "follow" {
@@ -1045,9 +1046,11 @@ final class Workspace: ObservableObject {
         else { field["storage"]=name.lowercased() }
         fogField("density",field)
     }
+    var requiresFogGrid:Bool { secondFog != nil && fogHeat != nil }
     func setFogProfile(_ name:String) {
         guard var next = fog, fogMode == "Local", name != fogProfile, secondDensity == nil, fogBoundary == nil, densityTrack == nil, fogHeat?["values"] == nil else { return }
         if name == "Uniform" {
+            guard !requiresFogGrid else { return }
             next.removeValue(forKey:"density")
             if var heat=fogHeat {
                 heat.removeValue(forKey:"base_kelvin")

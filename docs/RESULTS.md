@@ -4322,3 +4322,64 @@ The 75-page guide has 73 topics, two linked contents pages and 29 app help targe
 `make -j4 test` with OpenPBR and OpenEXR and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` in the baseline tree passed. Relative linear L2 on the layered build was 1.04e-6 for Room, 3.0e-7 for Thin lens and 4.0e-7 for Fog. Inspected the previews, room EXR header and the two pixel checks. After correcting the inactive MCP path for an empty grid, reran the paired-fog validation suite separately in each build. Only the grid's density path is flagged, leaving the other bank active and retaining a priority cutout.
 
 Twice the foreground launcher timed out waiting for native Edit menu focus. Ran `python3 -u tests/mac_app.py` directly and gave the isolated window focus at its title, without changing the camera or history. The full check passed, including the Reeds 256 spp orbit, Undo and Redo, preset EXR replay, 33 CLI comparisons and 27 MCP comparisons.
+
+## Animated layered fog
+
+Preview 61, 31 December 2026. Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21 and Python 3.13.12. [Moving mist](USER_GUIDE.md#move-mist-through-haze), [overlapping thermal emission](INTERFACES.md#animated-layered-fog) and layered OpenVDB sequences use a single animated grid with fixed bounds and one steady region. Two separate grids are still a [research case](#two-grid-reference).
+
+### Motion and emission accuracy
+
+Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-pair` on the baseline and layered builds. The [independent control](../tests/layered_motion.py) rotates the grid 90 degrees, overlaps the middle half metre and changes the sampled density four ways. Linear keys give 1.75, 1.25, 0.75, 0.25. Hold gives 2, 2, 0, 0. Positive and reversed flow move the active cell out of or into view. At 2 fps, frame 2 and a shutter of ±1 frame, the four midpoints are 1.25, 1.75, 2.25 and 2.75. Each channel uses a separate ordered source integral at each time.
+
+Across Add, First and Second the largest absolute linear RGB error was 5.85e-8. Both pose paths and both authored orders matched byte for byte on each backend. The ordered hot and smoke-free cases reached 1.24e-7 against a 2e-6 limit. Dense and sparse matched exactly. A moving independent emitter lit two cells after half a cell of travel. Baked and live films agreed, including a resumed three-frame Metal range. A changed bank invalidated resume. MCP replay checked defaults, negative wind, nested heat and colour edits, invalid edits and the prior revision after deleting the file.
+
+`MTL_DEBUG_LAYER=1 python3 bench/fog_grid_pair.py` repeated the 216 earlier films including point light and glass. The [Solstice example](INTERFACES.md#animated-layered-fog) rendered on Metal at 480 × 300, 64 spp, seed 42 and four midpoint strata. The raw output remained identical after the distant-ray fix. A run before the fix took 1,638.70 ms and a run after it took 3,360.49 ms alongside the app and test suites. See the isolated medians below for comparisons.
+
+### Motion and heat cost
+
+`python3 bench/layered_fog.py --before DIR/mote-render --vdb` used the Preview 60 CLI and matching shaders. Each variant ran in four new processes per backend, alternating order, retaining the last three for medians. Raw 160 × 100 films, 32 spp, depth 4, seed 42 and no auxiliary passes. Every repeat matched exactly on its own backend. The static pair reproduced Preview 60 byte for byte. Each total includes load, setup, integration and resolve. Integration includes preparing each shutter pose and submitting work. GPU is the reported beauty command time. Subtracting this from integration would also include scheduling and synchronisation.
+
+| Case | CPU total ms | Metal load ms | Metal total ms | Integration ms on Metal | GPU ms | Relative RGB L2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Preview 60 static | 410.10 | 5.51 | 111.36 | 60.11 | 48.31 | 4.24e-6 |
+| Static | 407.16 | 5.51 | 109.70 | 58.40 | 46.06 | 4.24e-6 |
+| Keys | 463.80 | 11.35 | 116.22 | 52.15 | 39.69 | 1.24e-7 |
+| Wind | 406.97 | 11.00 | 110.85 | 50.93 | 38.65 | 5.37e-7 |
+| Four shutter poses | 453.17 | 11.31 | 123.30 | 74.61 | 44.65 | 2.18e-7 |
+| Four poses with heat | 622.07 | 13.40 | 136.63 | 88.01 | 58.98 | 2.89e-7 |
+| Cinder | 199.29 | 81.76 | 162.88 | 32.83 | 20.66 | 1.23e-5 |
+| Cinder with bank | 340.47 | 83.87 | 183.83 | 52.35 | 38.59 | 2.52e-7 |
+| Beacon | 269.62 | 164.37 | 256.07 | 37.45 | 24.37 | 1.87e-6 |
+| Beacon with bank | 439.51 | 164.46 | 264.57 | 50.82 | 37.41 | 2.42e-7 |
+
+Sparse Wisps uses a 3 × 2 × 1 metre box, scale 1.5, 0.7 per metre grey extinction and a coincident bank at half that rate. Frames 1 and 49 differ by eight Y cells. Frame 25 uses 0.125 m/s for the wind case. Two source keys cost 2,097,152 density bytes. Playhead render data took 275,200 bytes for blended keys, 172,032 with wind and 638,976 with heat. The two five-sample imports at frame 8.5 kept the same 611,520-byte render grid with or without a bank. These counts exclude geometry, the rest of the scene and temporary allocations. A second bank increased shading cost on both imports. The short measurements give no general speedup claim.
+
+### Two-grid reference
+
+`MTL_DEBUG_LAYER=1 python3 bench/two_grids.py` compares [three independent calculations](../bench/two_grids.py). Clip every voxel and sweep the events, sort all plane times and classify interval midpoints, or walk both grids with one live interval per grid. For 512 rays and three rules, including rotated, aligned and nearly coincident fields, the largest absolute difference was 5.56e-17 or less in double precision. Empty cells can still displace the other grid under priority.
+
+A 64³ grid has up to 189 internal face crossings and 190 positive segments. Combining two such grids adds four endpoints. The test reached the 381-interval bound in both directions. Coincident diagonal cells gave 64 intervals. Two full scalar grids alone would take 2 MiB as 32-bit floats. Two four-channel fields would take 8 MiB before sparse metadata or animation keys.
+
+In the proportional absorption case alone a 17-cell common lattice can represent both fields exactly. The 48 CPU and Metal films of that equivalent **single grid** covered the eye inside and outside, shadow and smooth glass, both layouts and all three priorities. Maximum absolute error was 3.45e-7 or less. These checks establish reference values for a future GPU implementation. They do not test two simultaneous device fields, different phase functions or independent clocks.
+
+### Distant fog intersections
+
+The two-grid research exposed a defect in existing single-grid priority. A clear box masks all except 2⁻¹⁴ metres of a cell absorbing at 8,192 per metre. The analytic transmission is exp(−0.5), or 0.60653066. With the camera at 2, 64 and 1,024 metres both renderers originally returned 0.60653067, then 1.0 at 2,048 and 4,096 metres. The near faces rounded to the same distance. Reproduced on both processors before changing the [ray origin](DESIGN.md#distance-precision-for-a-pair).
+
+The corrected CPU and Metal workers returned 0.60653067 at all five distances. The [regression](../tests/layered_motion.py) checks 2, 2,048 and 4,096 metres, both orders, camera rays and a finite normal-incidence point light. At 8 × 8, 8 spp, depth 4 and seed 42 the largest absolute error was 5.30e-8 against the existing 2e-6 tolerance. Moving the origin does not restore precision lost in scene inputs. Very thin shapes at large absolute coordinates still need care.
+
+### Preview 61 integration checks
+
+Rebuilt the development app with `make -j5 WITH_ALEMBIC=1 WITH_VDB=1 WITH_FINDER=1 app-usd check-release-guide`. Rebuilt `app-portable-usd` in a second tree with the same readers and Finder, no layered SDK, `HAVE_EXR=no` and `MACOSX_DEPLOYMENT_TARGET=15.0`. Verified the minimum on Mote and all three helpers, strict ad hoc signatures, the embedded PDF and the extracted archive contents. This tests deployment metadata on the newer system. The public release contains source and documentation only.
+
+The final `MTL_DEBUG_LAYER=1 build/boundaries` run covered the slab, shared edge and adaptive controls. Rebuilt the standalone Hydra delegate and ran `PXR_PLUGINPATH_NAME=$PWD/build/hdMote ./build/mote-usd --check-primvars` including actual Metal frames, live edits and restart. No new host volume translator was tested. Ran `python3 tests/interfaces.py --minify --stress` and `--hits --stress`, including 32 exact repeats of each smooth-glass filter. `MTL_DEBUG_LAYER=1 make test-openvdb` passed, including frozen MCPB replay. Checked the extracted reader with `python3 bench/vdb_motion.py --reader PATH` with and without `--beacon`. Also ran the earlier density key, velocity and heat benchmarks against Preview 60 and the independent source controls before the distance correction.
+
+The illustrated guide now has 74 chapters and two contents pages. `make check-guide` verified the source, chapter metadata, 30 Mac help links and both MCP bundles. Checked the PDF outlines, chapter links, text bounds and Sunbreak capture. Checked all 59 images and the PDF against the guide manifest and deployed files.
+
+Both final suites passed. `make -j4 test` included OpenPBR and OpenEXR. `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` ran in the baseline tree. Room, thin lens and fog relative linear L2 values were 1.04e-6, 3.0e-7 and 4.0e-7 on both. Inspected the room and sphere controls, the room EXR channel header and both half-float round trips. The source licence check retained five Blender API scripts.
+
+In the [Sunbreak check](MAC.md#animated-layered-fog-check) frame 25 used Sparse Wisps at scale 1.5, two keys, 0.9375 m/s along local Y and 128 spp at 1024 × 576. It changed the still film and preserved picking. Swapping retained every raw byte, removal protected the moving field and undo restored the original keys. Development wall and GPU times were 6,008 and 5,606 ms. The extracted build took 7,375 and 6,954 ms. Separate suites shared the machine during these runs.
+
+Ran `MOTE_GUIDE_GALLERY=1 python3 -u tests/mac_app.py --gallery` and the Cinder and Beacon `--vdb` checks on both builds with their matching CLI trees. Peak child RSS for the illustrated runs was 1,301 and 1,355 MiB respectively. Stable Sunbreak, Alpenglow and Drift matched CLI and MCP. Both five-file OpenVDB sequences preserved temperature and velocity after adding the bank. At time 8.5, 960 × 600 and 32 spp, the development GPU took 690 ms for Cinder and 354 ms for Beacon. The extracted GPU times were 674 and 915 ms. Both sequences changed relative to the single region, replayed exactly on swap and restored all five keys on undo.
+
+Two earlier window runs timed out at the native Edit menu focus check. On the final development build `python3 -u tests/mac_app.py --foreground` ran to completion with the test window left untouched. The unedited Reeds orbit, native undo and redo, field editing, hair history, region drag and return all passed. At 256 spp the Reeds drag took 385 ms, undo 223 ms and redo 221 ms. Verified 33 app to CLI and 27 app to MCP comparisons, plus preset export replay.

@@ -375,6 +375,10 @@ Use `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestOverlap python3 -u tests/mac_app.py
 
 Run `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestLayer python3 -u tests/mac_app.py --gallery`. Check [Sunbreak](USER_GUIDE.md#layer-fog-over-wisps) after the Sparse Wisps shot. Add bank preserves the 172032-byte grid. Compare both orders at 128 spp, verify picking against the single grid and confirm the nested profile after Swap regions. A second grid must be refused. Undo through the swap, sample change and new bank. Repeat with the extracted app using `--bundle`. The illustrated gallery allows 480 seconds overall including the two additional frames. Individual render deadlines are unchanged.
 
+### Animated layered fog check
+
+Use `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestLayerMotion python3 -u tests/mac_app.py --gallery`. Check Sunbreak at frame 25 with Sparse Wisps and wind. Add a bank, render at 128 spp and swap. Check for an unchanged film and picking, protected removal of the moving grid, and undo through wind. Run `python3 tests/mac_app.py --vdb build/guide-cache/Cinder-01.vdb` and repeat with Beacon-01.vdb. Add and swap at 8.5, check exact replay and undo both edits before removing the channels. Repeat with the extracted app via `--bundle`.
+
 ## Convex fog check
 
 Run `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestWedge python3 -u tests/mac_app.py --gallery`. Repeat with `--bundle` and the matching CLI tree for an extracted app. In **Sunbreak** select **Fog → Boundary**. Compare the full box, Wedge and Wedge mirrored on X at 1024 × 576 and 256 spp. Require changed linear colour, unchanged geometry and the completed drawable. Check Pyramid resets the mirror and undo restores both the mirrored wedge and the initial box. With a grid selected the shape control is unavailable. Choose Uniform to enable it. Choosing Box re-enables the grid controls. See [controls and limits](INTERFACES.md#convex-fog).

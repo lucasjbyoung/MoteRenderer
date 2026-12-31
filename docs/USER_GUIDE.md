@@ -1,6 +1,6 @@
 # Mote User Guide
 
-31 December 2026 | Preview 60 | Layered mist
+31 December 2026 | Preview 61 | Moving mist and fire
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -132,7 +132,18 @@ Give a forest a thin veil of haze while keeping the denser ribbons of mist visib
 2. Under **Fog regions**, click **Add bank**. Render again. **Add** fills the gaps with even mist. Click **Swap regions** to edit the new bank. Lower its **Extinction** for a clearer view.
 3. Check **Density grid** to see which region holds the wisps. Give that region priority with **First** or **Second**. Even its empty cells now keep the other bank out. **Command-Z** undoes the change.
 
-> Use one static box grid and one uniform region. Heat and animated density need a single region. An agent can inspect /medium/second/density after the swap and adjust its scale.
+> Use one box grid and one uniform region. The grid can carry heat and motion. An agent can inspect /medium/second/density after the swap and adjust its scale.
+
+## Move mist through haze
+<!-- fog-layer-motion | Lighting | ForestLayerMotion | At frame 25 the wisps have risen four cells through a steady layer of haze in Sunbreak. -->
+
+Keep the background hazy while ribbons of mist move between the trees.
+
+1. In **Sunbreak → Fog**, click **Drift** under **Density**. Set **Storage** to **Sparse**. Enter **25** in **Playhead** and press Return. Click **Add bank** under **Fog regions** and render.
+2. Click **Swap regions** to adjust the steady haze. Swap back to change **Velocity scale** or click **Add heat**. An imported OpenVDB sequence keeps its temperature and velocity keys when you add a bank.
+3. To remove the steady haze, put the grid first and click **Remove second**. Mote protects the moving grid if it is second. **Command-Z** restores the pair.
+
+> Try asking an agent to reverse /animation/density/velocity/scale and render both revisions at frame 25. The track follows the grid when you swap regions.
 
 ## Light glass in global fog
 <!-- global-fog | Lighting | Atmosphere | The Atmosphere study uses nested glass, fluted brass caps and five area lights in a continuous mist. -->
@@ -517,7 +528,7 @@ Open **Cinder-01.vdb** and choose **Load Preview**. This example uses five files
 2. In **Motion**, set **Velocity** to **vel**. Leave **Layout** on **Auto** and **Units** on **World / s**. Use **Voxels / s** for speeds in grid coordinates.
 3. In **Timing**, click **Add frames…** and select Cinder-02 through 05 together. Check **File order**. Set **Frame spacing** to 4, choose **Import Scene** and scrub frames 1–17.
 
-> Use up to 16 files with matching transforms. For MCP, register the first file with --scene and repeat --vdb-next for the others. Ask mote_import_vdb for temperature_grid, velocity_grid and frame_step.
+> Use up to 16 files with matching transforms. Try **Fog → Add bank** after import. For MCP, register the first file with --scene and repeat --vdb-next for the others. Ask mote_import_vdb for temperature_grid, velocity_grid and frame_step.
 
 ## Shape fire with a flame mask
 <!-- vdb-fields | Pipeline | Beacon | Beacon uses temperature for colour and a separate flame grid to control which parts of the smoke glow. -->

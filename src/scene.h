@@ -305,9 +305,9 @@ struct Snapshot {
               "Invalid fog overlap policy");
         if (second.bounded) {
             validateFog(second);
-            check(fog.bounded && !fog.hotCells && !second.nx && !second.hotCells &&
+            check(fog.bounded && !second.nx && !second.hotCells &&
                   secondHull.count<=FogFaceLimit && (!fog.nx || !secondFirst),
-                  "Two regions need local fog, at most one static grid and no heat");
+                  "Two regions need local fog, at most one grid and heat only on that grid");
         }
         check(!fogHull.count || (fogHull.count>=4 && fogHull.count<=FogFaceLimit && fog.bounded &&
               !fog.nx && !fog.ny && !fog.nz && density.empty()),"Convex fog requires a uniform local medium");

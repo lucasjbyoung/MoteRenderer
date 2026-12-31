@@ -180,9 +180,8 @@ inline NSDictionary *controls() {
             @"temperature":thermal,
         }];
         NSMutableDictionary *secondFields=[fogFields mutableCopy];
-        [secondFields removeObjectForKey:@"temperature"];
         NSMutableDictionary *second=[record(@"extinction albedo g center size",secondFields) mutableCopy];
-        second[@"description"]=@"Optional second local region. Leave a clear gap unless overlap is enabled. One box can have static density. The uniform region can be convex. No temperature or density keys.";
+        second[@"description"]=@"Optional second local region. Leave a clear gap unless overlap is enabled. One box can carry density, heat and animation.density. The uniform region can be convex. Temperature requires the grid in a pair.";
         fogFields[@"second"]=second;
         fogFields[@"overlap"]=option(fogOverlapNames(),@"Requires second. Separate requires a clear gap. Add combines extinction, emission and both scattering lobes. First or second selects only that region wherever both are present, including a clear cutout.");
         NSDictionary *medium=record(@"extinction albedo g",fogFields);
@@ -428,7 +427,7 @@ inline NSDictionary *controls() {
         wind[@"default"]=@[@0,@0,@0];
         wind[@"description"]=@"Uniform XYZ velocity in metres per second along local box axes.";
         NSDictionary *fogKeys=record(@"keys",@{
-            @"temperature_transport":option(@[@"fixed",@"follow"],@"Follow moves per-cell heat with the flow and mixes linear emission by mass or, for independent sources, by volume. Requires medium.temperature.values. Optional temperatures and radiance per key."),
+            @"temperature_transport":option(@[@"fixed",@"follow"],@"Follow moves per-cell heat with the flow and mixes linear emission by mass or, for independent sources, by volume. Requires temperature.values on the gridded region. Optional temperatures and radiance per key."),
             @"velocity":record(@"",@{
                 @"vector":wind,
                 @"scale":@{@"type":@"number",@"default":@1,@"minimum":@(-100),@"maximum":@100,
@@ -437,7 +436,7 @@ inline NSDictionary *controls() {
                     @"description":@"Optional extra XYZ metres per second per source cell, X fastest. Move each key to shutter time before mixing. Empty inflow, discard exits. Unscaled density after transport must not exceed 16."}}),
             @"interpolation":option(@[@"linear",@"hold"],@"Blend matching cell densities at each shutter time or hold the preceding key."),
             @"keys":@{@"type":@"array",@"minItems":@1,@"maxItems":@256,@"items":sample,
-                      @"description":@"Requires medium.density. Each key uses the base field or replaces its values for a custom profile. Fixed resolution, at most 4194304 cells across keys."}});
+                      @"description":@"Targets the sole grid at medium.density or medium.second.density, even after swapping regions. Each key uses the base field or replaces its values for a custom profile. Fixed resolution, at most 4194304 cells across keys."}});
         NSDictionary *animation=record(@"start end tracks",@{
             @"density":fogKeys,
             @"start":frame,@"end":frame,@"step":stride,@"frame":time,@"shutter":shutter,@"points":points,

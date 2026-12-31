@@ -619,6 +619,12 @@ struct Inspector: View {
                                 Text(other.map { "Second · " + $0.capitalized } ?? "First · " + model.fogProfile)
                                 GuideButton(topic:"fog-grid-pair")
                             }
+                            if model.densityTrack != nil {
+                                SettingRow(title:"Moving mist") {
+                                    Text(model.protectsFogTrack ? "Swap to edit" : "Editing grid")
+                                    GuideButton(topic:"fog-layer-motion")
+                                }
+                            }
                         }
                         if model.fogOverlap != "Separate" {
                             SettingRow(title:"Position") {
@@ -632,6 +638,8 @@ struct Inspector: View {
                                 .help("Bring the second region into the controls without changing the image.")
                             Spacer()
                             Button("Remove second") { model.removeSecondFog() }
+                                .disabled(model.protectsFogTrack)
+                                .help(model.protectsFogTrack ? "Swap regions to keep the moving grid, or clear its density keys first." : "Keep only the first region.")
                         }.controlSize(.small)
                         Text(model.fogOverlap == "Separate" ? "Editing the first region. Leave a clear gap or choose an overlap rule." :
                              model.fogOverlap == "Add" ? "Editing the first region. Both contribute where they meet." :
@@ -655,7 +663,7 @@ struct Inspector: View {
                 SettingRow(title:"Shape") {
                     Choices(label:"Fog boundary",selected:model.fogShape,
                             names:["Box","Wedge","Pyramid"],change:model.setFogShape)
-                        .disabled(model.fogDensity != nil || model.densityTrack != nil)
+                        .disabled(model.fogDensity != nil)
                 }.help("Choose Uniform density to shape the mist. Changing the shape resets its mirror.")
                 if model.fogBoundary != nil {
                     SettingRow(title:"Mirror") {
@@ -671,7 +679,7 @@ struct Inspector: View {
                 }
             }
             if let heat=model.fogHeat { heatPanel(heat) }
-            else if model.secondFog == nil {
+            else if model.secondFog == nil || model.fogDensity != nil {
                 SettingRow(title:"Thermal emission") {
                     Button("Add heat") { model.addFogHeat() }.controlSize(.small)
                         .help("Add blackbody emission to this fog. A grid maps density to temperature.")
@@ -679,8 +687,10 @@ struct Inspector: View {
                 }.padding(.horizontal,16).padding(.vertical,10).disabled(model.checkingFog)
                 Rule()
             }
-            if let flow = model.fogVelocity { windPanel(flow) }
-            if model.densityTrack != nil { FogAnimation(model:model) }
+            if model.secondDensity == nil {
+                if let flow = model.fogVelocity { windPanel(flow) }
+                if model.densityTrack != nil { FogAnimation(model:model) }
+            }
             InspectorGroup(title:"Orientation",icon:"rotate.3d",topic:"fog-rotation") {
                 axis("Degrees  ·  X, Y, Z",model.fogRotation,range:-360...360,change:model.setFogRotation)
                 HStack {
@@ -694,12 +704,14 @@ struct Inspector: View {
             InspectorGroup(title:"Density",icon:"square.grid.3x3",topic:"density") {
                 SettingRow(title:"Profile") {
                     Choices(label:"Fog density profile",selected:model.fogProfile,
-                            names:["Uniform","Bank","Billows","Wisps"],change:model.setFogProfile)
+                            names:model.requiresFogGrid ? ["Bank","Billows","Wisps"] : ["Uniform","Bank","Billows","Wisps"],
+                            change:model.setFogProfile)
                         .disabled(model.densityTrack != nil || model.fogHeat?["values"] != nil)
+                        .help(model.requiresFogGrid ? "Remove heat or the other region before switching to Uniform." :
+                              "Choose Uniform or a density grid.")
                 }
-                if model.secondFog != nil {
-                    Text(model.secondDensity == nil ? "Two regions support one static grid. Remove the second to animate density or add heat." :
-                         "The other region holds the grid. Swap regions to edit its density.")
+                if model.secondDensity != nil {
+                    Text("Swap regions to edit the grid, its heat and its motion.")
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                 } else if model.densityTrack == nil {
                     HStack {

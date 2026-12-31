@@ -30,8 +30,11 @@ def resolve(doc, schema):
         if "boundary" in doc["medium"]:
             props=fields["medium"]["properties"]["boundary"]["properties"]
             doc["medium"]["boundary"].setdefault("mirror",props["mirror"]["default"])
-        if "temperature" in doc["medium"]:
-            heat = doc["medium"]["temperature"]
+        owner = doc["medium"]
+        if "density" in owner.get("second", {}):
+            owner = owner["second"]
+        if "temperature" in owner:
+            heat = owner["temperature"]
             props = fields["medium"]["properties"]["temperature"]["properties"]
             heat.setdefault("weighting",props["weighting"]["default"])
             heat.setdefault("strength",props["strength"]["default"])
@@ -136,35 +139,37 @@ def inactive(doc, settings):
         notes["/camera/focus"] = "Pinhole camera."
     if "medium" in doc:
         fog = doc["medium"]
-        heat = fog.get("temperature")
+        nested = "density" in fog.get("second", {})
+        owner = fog["second"] if nested else fog
+        heat = owner.get("temperature")
+        heat_path = "/medium/second/temperature" if nested else "/medium/temperature"
         glowing = heat is not None
         if glowing and not heat.get("strength", .25):
-            notes["/medium/temperature"] = "Thermal strength is zero."
+            notes[heat_path] = "Thermal strength is zero."
             glowing = False
         elif glowing and "colour_ramp" in heat and not any(any(stop["rgb"]) for stop in heat["colour_ramp"]):
-            notes["/medium/temperature"] = "All fire colour stops are black."
+            notes[heat_path] = "All fire colour stops are black."
             glowing = False
         elif (glowing and "values" in heat and not any(heat["values"]) and not heat.get("radiance")
               and doc.get("animation",{}).get("density",{}).get("temperature_transport")!="follow"):
-            notes["/medium/temperature"] = "All cell temperatures are zero."
+            notes[heat_path] = "All cell temperatures are zero."
             glowing = False
         if "second" in fog:
             other=fog["second"]
             if not other["extinction"]:
                 notes["/medium/second/albedo"]="Zero grey extinction."
-                if fog.get("overlap")!="second" and not any(any(other.get(k,[])) for k in ("absorption","scattering","emission")):
+                if not (nested and glowing) and fog.get("overlap")!="second" and not any(any(other.get(k,[])) for k in ("absorption","scattering","emission")):
                     notes["/medium/second"]="Zero extinction and emission."
             if not (other["extinction"] and other["albedo"]) and not any(other.get("scattering",[])):
                 notes["/medium/second/g"]="No phase scattering."
         if not fog["extinction"]:
             notes["/medium/albedo"] = "Zero grey extinction."
-            if not glowing and not any(any(fog.get(k,[])) for k in ("absorption","scattering","emission")):
+            if (nested or not glowing) and not any(any(fog.get(k,[])) for k in ("absorption","scattering","emission")):
                 notes["/medium/extinction" if "second" in fog else "/medium"] = "Zero extinction and emission."
         if not (fog["extinction"] and fog["albedo"]) and not any(fog.get("scattering",[])):
             notes["/medium/g"] = "No phase scattering."
         # A zero grid neither disables its neighbour nor removes a priority cutout.
-        nested = "density" in fog.get("second", {})
-        density = (fog["second"] if nested else fog).get("density", {})
+        density = owner.get("density", {})
         animated = "density" in doc.get("animation",{})
         if density.get("scale",1)==0 or (not animated and "values" in density and not any(density["values"])):
             if not glowing or heat.get("weighting")!="independent":

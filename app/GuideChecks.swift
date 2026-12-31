@@ -416,8 +416,27 @@ extension AppChecks {
         let moving = try await finished("Matched velocity")
         try require(moving.geometry == lift.geometry && moving.rgba != lift.rgba &&
                     model.fogVelocity?["vector"] as? [Double] == [0,0.9375,0],"Velocity from key offsets")
-        model.undo()
-        try require(model.fogVelocity == nil && model.shot.time == 25,"Velocity undo")
+        model.layerFog()
+        try await wait("Moving bank") { !model.checkingFog }
+        model.edit(scene:false) { $0.options["spp"]=128 }
+        model.render()
+        let windBank = try await finished("Layered wind")
+        try await wait("Wind bank drawable") { lastSample == windBank.samples && lastPass == 0 }
+        try require(model.secondFog != nil && model.fogVelocity != nil && windBank.geometry == lift.geometry &&
+                    windBank.rgba != layered.rgba && model.shot.time == 25,"Layered motion")
+        try await mark("ForestLayerMotion")
+        model.swapFog()
+        try await wait("Swapped wind") { !model.checkingFog }
+        model.removeSecondFog()
+        try require(!model.checkingFog && model.protectsFogTrack,"Protect animated grid")
+        model.render()
+        let swapWind = try await finished("Swapped wind")
+        try require(swapWind.rgba == windBank.rgba && swapWind.geometry == windBank.geometry,
+                    "Swap changed density motion")
+        for _ in 0..<4 { model.undo() }
+        try require(model.secondFog == nil && model.shot.spp == 256 && model.fogVelocity == nil &&
+                    model.shot.time == 25,"Velocity undo")
+        print("Layered wind, swap, protected keys and undo PASS")
         model.changeDensityKeys(model.densityKeys,interpolation:"hold")
         model.render()
         let held = try await finished("Held forest")

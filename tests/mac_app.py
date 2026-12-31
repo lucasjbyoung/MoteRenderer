@@ -199,6 +199,7 @@ def window(work):
             assert "Fog regions, swapped exact film, geometry, removal and undo PASS" in text
             assert "Overlapping fog, priority swap, removal and undo PASS" in text
             assert "Static grid, uniform bank, swap, storage and undo PASS" in text
+            assert "Layered wind, swap, protected keys and undo PASS" in text
             assert "Gallery guide controls PASS" in text
             assert "Density animation, fractional key, hold, clear and undo PASS" in text
             assert "Velocity alignment, drift, reverse, removal and undo PASS" in text
@@ -247,6 +248,7 @@ def window(work):
         if model.name in ("Cinder-01.vdb","Beacon-01.vdb"):
             stem=model.stem.split("-")[0]
             if stem=="Beacon": assert "Beacon flame and staggered velocity PASS" in text
+            assert "VDB heat, wind, bank and swap PASS" in text
             assert "OpenVDB channels, sequence, subframe replay and removal PASS" in text
             for line in log:
                 if line.startswith(stem+" accept to first drawable "):

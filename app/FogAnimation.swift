@@ -51,7 +51,7 @@ extension Workspace {
         validateFogScene(scene)
     }
     func animateFog(drift:Bool = false) {
-        guard fogMode == "Local", var box = fog, secondFog == nil, fogBoundary == nil, densityTrack == nil else { return }
+        guard fogMode == "Local", var box = fog, secondDensity == nil, fogBoundary == nil, densityTrack == nil else { return }
         var scene = shot.scene
         var clip = shot.animation ?? ["start":1,"end":49,"tracks":[Record]()]
         guard let start = clip["start"] as? Int, let end = clip["end"] as? Int else { return }

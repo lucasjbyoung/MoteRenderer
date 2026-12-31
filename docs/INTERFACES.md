@@ -741,7 +741,7 @@ Run `build/mote-render schema`, `build/mote-render validate shaped.mote` and `bu
 
 ### Two fog regions
 
-Preview 58 accepts one optional `medium.second` object. Both records require `center`, `size`, `extinction`, `albedo` and `g`. The optional rotation, absorption, scattering, emission, vertices, triangles and mirror work independently with the same units and defaults as [one convex region](#convex-fog). Each mesh gets up to 64 triangles. Both regions must be local. One may have a [static density grid](#layered-grid-fog) from Preview 60. Leave out temperature and density animation. With the default **Separate** rule, touching, nested, intersecting or numerically inseparable shapes fail validation. Move them apart or reduce their dimensions. A rotated box can pass even if its world bounding box overlaps the other one.
+Preview 58 accepts one optional `medium.second` object. Both records require `center`, `size`, `extinction`, `albedo` and `g`. The optional rotation, absorption, scattering, emission, vertices, triangles and mirror work independently with the same units and defaults as [one convex region](#convex-fog). Each mesh gets up to 64 triangles. Both regions must be local. One box may have a [density grid](#layered-grid-fog), including [animation and heat](#animated-layered-fog). With the default **Separate** rule, touching, nested, intersecting or numerically inseparable shapes fail validation. Move them apart or reduce their dimensions. A rotated box can pass even if its world bounding box overlaps the other one.
 
 Replace `medium` in [Solstice](../fixtures/solstice.mote) with this example and save as `banks.mote`.
 
@@ -774,7 +774,7 @@ Preview 59 adds the optional string `medium.overlap` to a uniform local [pair](#
 | `first` | First | Use only the outer record’s optical properties |
 | `second` | Second | Use only the nested record’s optical properties |
 
-**Match centres** moves the first bank to the second bank’s centre in metres. Size, orientation and boundary stay unchanged. **Swap regions** exchanges first and second priority to preserve the image. When swapping records manually move the policy to the new outer record and reverse the priority too. Zero all rates and emission on a priority bank to make a clear cutout. Supported smooth glass still displaces both. Heat fields, moving bounds and host transfer remain unsupported for pairs.
+**Match centres** moves the first bank to the second bank’s centre in metres. Size, orientation and boundary stay unchanged. **Swap regions** exchanges first and second priority to preserve the image. When swapping records manually move the policy to the new outer record and reverse the priority too. Zero all rates and emission on a priority bank to make a clear cutout. Supported smooth glass still displaces both. Moving bounds and host transfer remain unsupported for pairs.
 
 For the CLI, add `"overlap": "add"` beside `"second"` in banks.mote and set the second centre to `[0,1.5,1.5]`. Run the same validate and render commands. Compare with `"first"` and `"second"`. The resolved MCP view supplies `separate` only for a pair. Validation and job status return `medium_stats.overlap` and the active `eye_region` after priority and glass. The nested report describes the second bank on its own.
 
@@ -783,7 +783,7 @@ For the CLI, add `"overlap": "add"` beside `"second"` in banks.mote and set the 
 
 ### Layered grid fog
 
-Preview 60 accepts one [density grid](#fog-density) on either box of a local pair. The other region must be uniform and can use a box or a [convex mesh](#convex-fog). Only a box can hold a grid. The regions can have independent orientations, absorption, scattering, emission and anisotropy. Two grids, density keys, velocity and heat fields fail validation. A lone grid keeps its existing controls.
+Preview 60 accepts one [density grid](#fog-density) on either box of a local pair. The other region must be uniform and can use a box or a [convex mesh](#convex-fog). Only a box can hold a grid. The regions can have independent orientations, absorption, scattering, emission and anisotropy. Two grids fail validation. Preview 61 adds keys, velocity and heat to the single grid. A lone grid keeps its existing controls.
 
 In [Sunbreak](USER_GUIDE.md#layer-fog-over-wisps) choose Wisps, then **Add bank**. This copies the grid’s position, dimensions, rotation, albedo and anisotropy into a uniform box. Grey extinction starts at half the grid’s base rate (0.05 per metre if that rate was zero). RGB overrides start at zero. The grid and its storage stay intact. **Swap regions** to edit the other bank. **Density grid** shows the current owner and profile.
 
@@ -792,6 +792,24 @@ For the CLI use the overlapping banks.mote above. Inside `second` add `"density"
 In Add the uniform region remains active across empty cells. With First or Second a winning grid owns its entire box, including gaps. Separate still requires a gap between the shapes. See [transport and limits](DESIGN.md#layered-grid-fog).
 
 > Open the original banks.mote. In one mote_edit add /medium/second/density with {"profile":"wisps"}, add /medium/overlap with "add" and replace /medium/second/center with [0,1.5,1.5]. Inspect /medium/second/density in resolved mode at the returned revision. Validate and render on Metal at 64 spp, seed 42. Starting from that revision, change overlap to second, render again and compare the linear frames.
+
+### Animated layered fog
+
+[Move mist through haze](https://moterenderer.com/guide/#fog-layer-motion) in Preview 61. Keep the same banks.mote with Wisps in the second box and Add overlap. Add this top-level animation object.
+
+```json
+"animation": {
+  "start": 1, "end": 49, "frame": 25, "fps": [24, 1], "tracks": [],
+  "shutter": {"open": -0.5, "close": 0.5, "slices": 4, "pattern": "midpoint"},
+  "density": {"keys": [{"time": 1}], "velocity": {"vector": [0, 0.1875, 0]}}
+}
+```
+
+Run `build/mote-render render banks.mote --backend metal --spp 64 --seed 42 --aovs none --format raw --output build/banks-wind`. Each shutter pose uses its own density field. Velocity is in local metres per second. **Swap regions** keeps the animation on the grid. When the grid comes second, swap before editing it or removing the steady bank. To change to Uniform remove keys and heat first.
+
+Put [temperature](#thermal-emission) on the grid owner. Density weighting needs smoke. Independent weighting also lights clear cells, subject to the other region’s attenuation and the selected priority. An [OpenVDB sequence](#openvdb-sequences) can keep its imported temperature, mask and wind keys. In the app use **Add bank** after accepting the preview. Save a .mote copy to replay without the source files.
+
+> Inspect /medium/second/density and /animation/density in resolved mode with mote_inspect. Use mote_edit to add /animation/density/velocity/scale with -1. Add /medium/second/temperature with {"kelvin":2400,"strength":0.25}. Run mote_validate on the returned revision. With mote_render compare frame 25 to the original at 64 spp, seed 42. Report the grid bytes and compare the raw RGB frames.
 
 ### Global fog
 
@@ -1015,7 +1033,7 @@ For a custom grid, put this field inside `medium` or supply the inner object as 
 
 Only `custom` accepts `resolution` and `values`. Both are required. Use 1 to 64 cells per axis and exactly X × Y × Z values between 0 and 16. Start at the lower corner. X changes fastest, then Y, then Z. The example has an empty left half. Its right half has density 3 at low Z and 1 at high Z. Use `mote_inspect` on `/medium/density/values` for paged reads. Replace `/medium/density/values/1` on that revision to edit the second cell. The app loads custom data, adjusts scale and saves the result. Changing profiles replaces custom cells. Use the CLI or MCP to author cells.
 
-Run `python3 tests/interfaces.py --fog` and `python3 bench/density.py`. [Transport and limitations](DESIGN.md#density-grids) include hard cell edges, a single box and [bounded OpenVDB import](#openvdb-import).
+Run `python3 tests/interfaces.py --fog` and `python3 bench/density.py`. [Transport and limitations](DESIGN.md#density-grids) include hard cell edges, one gridded box and [bounded OpenVDB import](#openvdb-import).
 
 ### Tapered strands
 

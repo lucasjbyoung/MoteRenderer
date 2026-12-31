@@ -336,9 +336,12 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
     NSArray *rows=curve[@"keys"];
     check([rows isKindOfClass:NSArray.class] && rows.count && rows.count<=256,
           "Density needs 1 to 256 keys");
-    check([medium isKindOfClass:NSDictionary.class] && medium[@"center"] && medium[@"size"] &&
-          [medium[@"density"] isKindOfClass:NSDictionary.class],"Density keys require a local fog grid");
-    check(!medium[@"second"],"Paired fog requires static density. Remove the density track or the other region.");
+    check([medium isKindOfClass:NSDictionary.class],"Density keys require a local fog grid");
+    // The track follows the sole grid, including its own size and thermal sources.
+    if (!medium[@"density"] && medium[@"second"])
+        medium=object(medium[@"second"],@"medium.second");
+    check(medium[@"center"] && medium[@"size"] && [medium[@"density"] isKindOfClass:NSDictionary.class],
+          "Density keys require a local fog grid");
     // Keep the global scale outside the keys, including when it is zero.
     Snapshot field;
     auto &m=field.settings.medium;
@@ -534,7 +537,9 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
 }
 
 void shot::DensityTrack::bake(NSMutableDictionary *scene,double frame) const {
-    NSMutableDictionary *medium=[scene[@"medium"] mutableCopy],*grid=[medium[@"density"] mutableCopy];
+    NSMutableDictionary *outer=[scene[@"medium"] mutableCopy];
+    NSMutableDictionary *medium=outer[@"density"] ? outer : [outer[@"second"] mutableCopy];
+    NSMutableDictionary *grid=[medium[@"density"] mutableCopy];
     Snapshot field;
     auto &m=field.settings.medium;
     m.bounded=1;
@@ -556,7 +561,8 @@ void shot::DensityTrack::bake(NSMutableDictionary *scene,double frame) const {
         if (independent) heat[@"weighting"]=@"independent";
         medium[@"temperature"]=heat;
     }
-    scene[@"medium"]=medium;
+    if (medium!=outer) outer[@"second"]=medium;
+    scene[@"medium"]=outer;
 }
 
 #ifdef MOTE_PBR
@@ -709,9 +715,11 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             r.medium.overlap=uint(mode);
         }
         if (m[@"second"]) {
-            check(r.medium.bounded && !m[@"temperature"],"Two regions require local fog without temperature");
+            check(r.medium.bounded,"Two regions require local fog");
             auto other=object(m[@"second"],@"medium.second");
             check(!m[@"density"] || !other[@"density"],"Only one fog region can have a density grid");
+            check((!m[@"temperature"] || m[@"density"]) && (!other[@"temperature"] || other[@"density"]),
+                  "In a fog pair only the gridded box can have temperature");
             region(other,r.second,s.secondRotation,s.secondHull,s.secondMirror,&second);
             if (r.medium.overlap==FogSeparate) s.secondFirst=interiors::secondFogFirst(first,second);
             if (m[@"density"] || other[@"density"]) {
@@ -727,7 +735,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
                     std::swap(s.fogMirror,s.secondMirror);
                     r.medium.overlap=swappedOverlap(rule);
                     r.second.overlap=FogSeparate;
-                    readDensity(s,other[@"density"]);
+                    m=other;
                 }
             } else if (r.medium.overlap==FogAdd) {
                 // Coincident geometry is legal. Compare the actual shader inputs

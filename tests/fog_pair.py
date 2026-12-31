@@ -34,7 +34,7 @@ def test(work,command):
         serial+=1
         out=work/f"pair-{serial}"
         log=command("render",save(doc),"--backend",backend,"--format","raw","--spp",str(spp),
-                    "--depth",str(depth),"--roulette","5","--seed","42","--output",out)
+                    "--depth",str(depth),"--roulette","5","--seed","42","--aovs","none","--output",out)
         if backend=="metal" and "second" in doc["medium"]:
             assert "Metal paired fog triangles=" in log
             if any("density" in m for m in (doc["medium"],doc["medium"]["second"])):
@@ -137,6 +137,9 @@ def test(work,command):
     fog_overlap.test(scene,render,reverse,command,save)
     import fog_bank
     fog_bank.test(scene,render,reverse,command,save)
+    import layered_motion
+    layered_motion.test(work,command,save,render,reverse)
+    layered_motion.distant_probe(render,reverse)
     doc=deepcopy(scene)
     doc["medium"]["second"].update(boundary=TETRA)
     with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",save(doc)],
@@ -155,7 +158,7 @@ def test(work,command):
             base="/medium/second"
             resolved=call("inspect",path=base,view="resolved")["value"]
             assert resolved==dict(b,boundary=dict(TETRA,mirror="none"),rotation=[0]*3,scattering=[0]*3)
-            assert set(resolved) | {"density"} == set(fields["second"]["properties"])
+            assert set(resolved) | {"density","temperature"} == set(fields["second"]["properties"])
             assert fields["density"]==fields["second"]["properties"]["density"]
             path.unlink()
             call("edit",changes=[dict(op="replace",path=base+"/center",value=a["center"])],error=True)
@@ -241,6 +244,40 @@ def test(work,command):
                     assert c.read(job,"rgba")==direct
                     films.append(direct)
                 assert films[0]!=films[1]
+            # The density track targets the sole grid in either author order.
+            heatPath=base+"/temperature"
+            heat=dict(values=[1200,0,0,2400],weighting="independent",
+                      colour_ramp=[dict(kelvin=1200,rgb=[1,.25,0]),dict(kelvin=2400,rgb=[0,1,0])])
+            clip=dict(start=0,end=2,frame=1,fps=[2,1],tracks=[],
+                      shutter=dict(open=-1,close=1,slices=4,pattern="midpoint"),
+                      density=dict(keys=[dict(time=0)],velocity=dict(vector=[0,0,.25]),
+                                   temperature_transport="follow"))
+            hot=call("edit",revision=scaled,changes=[dict(op="add",path=heatPath,value=heat),
+                     dict(op="add",path="/animation",value=clip)])["revision"]
+            def inspect(path):
+                return call("inspect",revision=hot,path=path,view="resolved")["value"]
+            assert inspect(heatPath)["strength"]==.25 and inspect("/animation/density/velocity")["scale"]==1
+            for change in [dict(op="remove",path=base),dict(op="remove",path=gridPath),
+                           dict(op="add",path="/medium/temperature",value=heat),
+                           dict(op="replace",path=heatPath+"/values/0",value=-1)]:
+                call("edit",revision=hot,changes=[change],error=True)
+            flipped=call("edit",revision=hot,changes=[
+                dict(op="add",path="/animation/density/velocity/scale",value=-1)])["revision"]
+            dark=call("edit",revision=flipped,changes=[dict(op="add",path=heatPath+"/strength",value=0)])["revision"]
+            assert heatPath in call("validate",revision=dark)["inactive"]
+            for backend in ("cpu","metal"):
+                images=set()
+                for r in (hot,flipped,dark):
+                    opts=dict(revision=r,backend=backend,spp=8,seed=42,depth=4,roulette=5,aovs="none",format="raw")
+                    frozen=json.loads(c.snapshot("pair",r))
+                    direct,stats=render(frozen,backend)
+                    assert render(reverse(frozen),backend)[0]==direct
+                    assert call("validate",**opts)["medium_stats"]==stats
+                    job=call("render",**opts)["job"]
+                    assert c.wait(job)["medium_stats"]==stats and c.read(job,"rgba")==direct
+                    images.add(direct)
+                assert len(images)==3
+            print("MCP paired heat and signed motion, defaults, invalid edits and frozen replay PASS")
         finally:
             proc.stdin.close()
             assert proc.wait(timeout=10)==0

@@ -1755,6 +1755,21 @@ private final class FileDrag: NSObject, NSDraggingInfo {
             model.seek(8.5)
             let replay = try await finished("Cinder replay")
             try require(replay.rgba == middle.rgba,"Changed subframe on revisit")
+            model.layerFog()
+            try await wait("Add bank to VDB sequence") { !model.checkingFog }
+            model.render()
+            let layered = try await finished("Layered VDB")
+            try require(model.secondFog != nil && model.fogHeat != nil && model.densityKeys.count == 5 &&
+                        layered.rgba != middle.rgba,"Missing layered heat")
+            model.swapFog()
+            try await wait("Swap VDB bank") { !model.checkingFog }
+            model.render()
+            let swapped = try await finished("Swapped VDB")
+            try require(model.protectsFogTrack && swapped.rgba == layered.rgba,"Swapped heat replay")
+            model.undo()
+            model.undo()
+            try require(model.secondFog == nil && model.fogHeat != nil && model.shot.time == 8.5,"Restore VDB")
+            print("VDB heat, wind, bank and swap PASS")
             model.setFogHeat(nil)
             try await wait("Remove keyed temperature") { !model.checkingFog }
             try require(model.fogHeat == nil && model.densityKeys.last?["temperatures"] == nil,"Orphan key heat")
