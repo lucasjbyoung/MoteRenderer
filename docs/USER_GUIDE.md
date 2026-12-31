@@ -1,6 +1,6 @@
 # Mote User Guide
 
-31 December 2026 | Preview 59 | Overlapping fog
+31 December 2026 | Preview 60 | Layered mist
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -122,6 +122,17 @@ Let a second bank thicken the mist or use it to cut a clear path through the fir
 3. Choose **First** to keep the box in the shared space or **Second** to keep the wedge. **Swap regions** keeps priority on the same shape. Move them apart before choosing **Separate** again.
 
 > For a clear opening, give one region priority and set its extinction, RGB absorption, scattering and emission to zero. An agent can change /medium/overlap to add, first, second or separate.
+
+## Layer fog over wisps
+<!-- fog-grid-pair | Lighting | ForestLayer | A uniform bank softens the gaps between the ribbons of mist in Sunbreak at 128 samples per pixel. -->
+
+Give a forest a thin veil of haze while keeping the denser ribbons of mist visible.
+
+1. In **Sunbreak → Fog**, choose **Wisps** under **Density**. Set **Density scale** to 1.5 and **Storage** to **Sparse**. Press **Command-R** for a comparison image.
+2. Under **Fog regions**, click **Add bank**. Render again. **Add** fills the gaps with even mist. Click **Swap regions** to edit the new bank. Lower its **Extinction** for a clearer view.
+3. Check **Density grid** to see which region holds the wisps. Give that region priority with **First** or **Second**. Even its empty cells now keep the other bank out. **Command-Z** undoes the change.
+
+> Use one static box grid and one uniform region. Heat and animated density need a single region. An agent can inspect /medium/second/density after the swap and adjust its scale.
 
 ## Light glass in global fog
 <!-- global-fog | Lighting | Atmosphere | The Atmosphere study uses nested glass, fluted brass caps and five area lights in a continuous mist. -->

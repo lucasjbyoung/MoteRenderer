@@ -16,7 +16,7 @@ LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 # Original large Metal renders and real application windows have distinct sources.
 RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
-SHOTS = {'ForestOverlap','ForestPair','ForestWedge','Corona','Aurora','FireColour','Atmosphere','Beacon','Cinder','Volume','ForestHeat','ForestWind','ForestMotion','ForestRotation','ForestWisps','Compact','Organise','Support','Jobs','Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
+SHOTS = {'ForestLayer','ForestOverlap','ForestPair','ForestWedge','Corona','Aurora','FireColour','Atmosphere','Beacon','Cinder','Volume','ForestHeat','ForestWind','ForestMotion','ForestRotation','ForestWisps','Compact','Organise','Support','Jobs','Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
          'Drift','RangeQueue','ContactSheet','ImageSequence','Movie','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
@@ -65,7 +65,7 @@ def chapters():
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
     # Keep pipeline handoff, import and host setup together on Connections.
     split = min(36,next(i for i, item in enumerate(entries) if item['id']=='gltf-export'))
-    assert 0 < split <= 36 and 0 < len(entries)-split <= 36
+    assert 0 < split <= 36 and 0 < len(entries)-split <= 38
     assert all(i >= split for i,item in enumerate(entries)
                if item['group'] in {'Automation','AI clients','AI agents','3D software'})
     return dict(edition=header.strip().splitlines()[-1],chapters=entries,connections=split)

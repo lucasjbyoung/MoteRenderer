@@ -105,6 +105,9 @@ inline void reconstruct(LOCAL const Camera &c,LOCAL float &u,LOCAL float &v) {
     }
 }
 enum FogOverlap : uint { FogSeparate, FogAdd, FogFirst, FogSecond };
+inline uint swappedOverlap(uint rule) {
+    return rule==FogFirst?FogSecond:rule==FogSecond?FogFirst:rule;
+}
 struct Medium {
     float extinction,albedo,g;
     uint bounded;

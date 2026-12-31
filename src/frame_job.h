@@ -124,12 +124,20 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
             other.fogMirror=s.secondMirror;
             other.fogHull=s.secondHull;
             NSDictionary *region=mediumStats(other,glass);
-            stats[@"second"]=region;
-            stats[@"overlap"]=fogOverlapNames()[fog.overlap];
             uint active=([stats[@"eye_in_fog"] boolValue]?1u:0u) | ([region[@"eye_in_fog"] boolValue]?2u:0u);
             // A priority region displaces the other even at zero extinction.
             if (fog.overlap==FogFirst && inBox) active&=1;
             if (fog.overlap==FogSecond && insideFog(s.settings.second,s.secondHull,camera.eye)) active&=2;
+            uint rule=fog.overlap;
+            if (s.gridAuthoredSecond) {
+                NSMutableDictionary *first=[region mutableCopy];
+                region=stats;
+                stats=first;
+                rule=swappedOverlap(rule);
+                active=((active&1)<<1)|(active>>1);
+            }
+            stats[@"second"]=region;
+            stats[@"overlap"]=fogOverlapNames()[rule];
             stats[@"eye_region"]=@(active);
             stats[@"eye_in_fog"]=@([stats[@"eye_region"] intValue]!=0);
         }

@@ -605,7 +605,7 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
-            if model.canSplitFog || model.secondFog != nil {
+            if model.canSplitFog || model.canLayerFog || model.secondFog != nil {
                 InspectorGroup(title:"Fog regions",icon:"square.split.2x1",topic:"fog-pair") {
                     if model.secondFog != nil {
                         SettingRow(title:"Overlap") {
@@ -613,6 +613,13 @@ struct Inspector: View {
                                     names:["Separate","Add","First","Second"],change:model.setFogOverlap)
                             GuideButton(topic:"fog-overlap")
                         }.help("Add combines the mist. First or Second keeps just that region where both meet.")
+                        if model.fogDensity != nil || model.secondDensity != nil {
+                            SettingRow(title:"Density grid") {
+                                let other=model.secondDensity?["profile"] as? String
+                                Text(other.map { "Second · " + $0.capitalized } ?? "First · " + model.fogProfile)
+                                GuideButton(topic:"fog-grid-pair")
+                            }
+                        }
                         if model.fogOverlap != "Separate" {
                             SettingRow(title:"Position") {
                                 Button("Match centres") { model.alignFog() }.controlSize(.small)
@@ -630,6 +637,12 @@ struct Inspector: View {
                              model.fogOverlap == "Add" ? "Editing the first region. Both contribute where they meet." :
                              "Editing the first region. The \(model.fogOverlap.lowercased()) region replaces the other where they meet.")
                             .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+                    } else if model.canLayerFog {
+                        SettingRow(title:"Uniform fog") {
+                            Button("Add bank") { model.layerFog() }.controlSize(.small)
+                                .help("Layer uniform fog over the grid without moving or resizing it.")
+                            GuideButton(topic:"fog-grid-pair")
+                        }
                     } else {
                         SettingRow(title:"Local depth") {
                             Button("Split Fog") { model.splitFog() }.controlSize(.small)
@@ -684,7 +697,11 @@ struct Inspector: View {
                             names:["Uniform","Bank","Billows","Wisps"],change:model.setFogProfile)
                         .disabled(model.densityTrack != nil || model.fogHeat?["values"] != nil)
                 }
-                if model.densityTrack == nil {
+                if model.secondFog != nil {
+                    Text(model.secondDensity == nil ? "Two regions support one static grid. Remove the second to animate density or add heat." :
+                         "The other region holds the grid. Swap regions to edit its density.")
+                        .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+                } else if model.densityTrack == nil {
                     HStack {
                         Button(model.fogDensity == nil ? "Animate Wisps" : "Animate density") { model.animateFog() }
                             .help("Add density keys at the start and end. Uniform fog switches to Wisps.")
@@ -717,7 +734,7 @@ struct Inspector: View {
                           "Pockets of mist move and resize with the box."))
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                 }
-            }.disabled(model.fogBoundary != nil || model.secondFog != nil)
+            }.disabled(model.fogBoundary != nil || model.secondDensity != nil)
             InspectorGroup(title:"Fog colour",icon:"paintpalette",topic:"fog-colour") {
                 ForEach(["absorption","scattering","emission"],id:\.self) { key in
                     axis(key.capitalized+"  ·  R, G, B",model.fog?[key] as? [Double] ?? [0,0,0],range:0...1e6) {

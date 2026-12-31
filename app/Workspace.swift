@@ -916,6 +916,21 @@ final class Workspace: ObservableObject {
                    "indices":[0,1,2, 0,2,3, 0,4,1, 1,4,2, 2,4,3, 3,4,0]]
     ]
     var secondFog:Record? { fog?["second"] as? Record }
+    var secondDensity:Record? { secondFog?["density"] as? Record }
+    var canLayerFog:Bool {
+        fogMode == "Local" && secondFog == nil && fogDensity != nil && fogHeat == nil && densityTrack == nil
+    }
+    func layerFog() {
+        guard canLayerFog, var grid=fog else { return }
+        // Keep the existing grid and its transform intact. The added box
+        // starts with half the grey extinction and no RGB overrides.
+        var bank=grid.filter { ["center","size","rotation","albedo","g"].contains($0.key) }
+        let extinction=grid["extinction"] as? Double ?? 0
+        bank["extinction"]=extinction > 0 ? extinction*0.5 : 0.05
+        grid["second"]=bank
+        grid["overlap"]="add"
+        setFog(grid)
+    }
     var canSplitFog:Bool {
         fogMode == "Local" && secondFog == nil && fogHeat == nil && fogDensity == nil && densityTrack == nil
     }
@@ -998,7 +1013,7 @@ final class Workspace: ObservableObject {
     }
     var fogHeat:Record? { fog?["temperature"] as? Record }
     func setFogHeat(_ heat:Record?) {
-        guard var next=fog, fogMode == "Local" else { return }
+        guard var next=fog, fogMode == "Local", secondFog == nil else { return }
         next["temperature"]=heat
         if heat?["values"] == nil, var clip=shot.animation, var track=densityTrack,
            track["temperature_transport"] as? String == "follow" {
@@ -1031,7 +1046,7 @@ final class Workspace: ObservableObject {
         fogField("density",field)
     }
     func setFogProfile(_ name:String) {
-        guard var next = fog, fogMode == "Local", name != fogProfile, secondFog == nil, fogBoundary == nil, densityTrack == nil, fogHeat?["values"] == nil else { return }
+        guard var next = fog, fogMode == "Local", name != fogProfile, secondDensity == nil, fogBoundary == nil, densityTrack == nil, fogHeat?["values"] == nil else { return }
         if name == "Uniform" {
             next.removeValue(forKey:"density")
             if var heat=fogHeat {

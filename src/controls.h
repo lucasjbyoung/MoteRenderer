@@ -180,9 +180,9 @@ inline NSDictionary *controls() {
             @"temperature":thermal,
         }];
         NSMutableDictionary *secondFields=[fogFields mutableCopy];
-        [secondFields removeObjectsForKeys:@[@"density",@"temperature"]];
+        [secondFields removeObjectForKey:@"temperature"];
         NSMutableDictionary *second=[record(@"extinction albedo g center size",secondFields) mutableCopy];
-        second[@"description"]=@"Optional second uniform local region. Leave a clear gap unless overlap is enabled. No grids or temperature. Each can use a convex boundary.";
+        second[@"description"]=@"Optional second local region. Leave a clear gap unless overlap is enabled. One box can have static density. The uniform region can be convex. No temperature or density keys.";
         fogFields[@"second"]=second;
         fogFields[@"overlap"]=option(fogOverlapNames(),@"Requires second. Separate requires a clear gap. Add combines extinction, emission and both scattering lobes. First or second selects only that region wherever both are present, including a clear cutout.");
         NSDictionary *medium=record(@"extinction albedo g",fogFields);

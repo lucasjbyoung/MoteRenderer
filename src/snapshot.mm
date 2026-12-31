@@ -338,6 +338,7 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
           "Density needs 1 to 256 keys");
     check([medium isKindOfClass:NSDictionary.class] && medium[@"center"] && medium[@"size"] &&
           [medium[@"density"] isKindOfClass:NSDictionary.class],"Density keys require a local fog grid");
+    check(!medium[@"second"],"Paired fog requires static density. Remove the density track or the other region.");
     // Keep the global scale outside the keys, including when it is zero.
     Snapshot field;
     auto &m=field.settings.medium;
@@ -708,11 +709,27 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             r.medium.overlap=uint(mode);
         }
         if (m[@"second"]) {
-            check(r.medium.bounded && !m[@"density"] && !m[@"temperature"],
-                  "Two regions require local fog without density or temperature fields");
-            region(object(m[@"second"],@"medium.second"),r.second,s.secondRotation,s.secondHull,s.secondMirror,&second);
+            check(r.medium.bounded && !m[@"temperature"],"Two regions require local fog without temperature");
+            auto other=object(m[@"second"],@"medium.second");
+            check(!m[@"density"] || !other[@"density"],"Only one fog region can have a density grid");
+            region(other,r.second,s.secondRotation,s.secondHull,s.secondMirror,&second);
             if (r.medium.overlap==FogSeparate) s.secondFirst=interiors::secondFogFirst(first,second);
-            else if (r.medium.overlap==FogAdd) {
+            if (m[@"density"] || other[@"density"]) {
+                // Pin the grid to the existing density buffer and its local transform.
+                // The snapshot document, editor, and reports retain authored order.
+                s.secondFirst=false;
+                if (other[@"density"]) {
+                    s.gridAuthoredSecond=true;
+                    uint rule=r.medium.overlap;
+                    std::swap(r.medium,r.second);
+                    std::swap(s.fogHull,s.secondHull);
+                    std::swap(s.fogRotation,s.secondRotation);
+                    std::swap(s.fogMirror,s.secondMirror);
+                    r.medium.overlap=swappedOverlap(rule);
+                    r.second.overlap=FogSeparate;
+                    readDensity(s,other[@"density"]);
+                }
+            } else if (r.medium.overlap==FogAdd) {
                 // Coincident geometry is legal. Compare the actual shader inputs
                 // (never struct padding) to keep lobe selection stable on swap.
                 auto key=[](const Medium &m,const FogHull &h) {
@@ -728,7 +745,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
                     return k;
                 };
                 s.secondFirst=key(r.second,s.secondHull)<key(r.medium,s.fogHull);
-            } else s.secondFirst=r.medium.overlap==FogSecond;
+            } else if (r.medium.overlap!=FogSeparate) s.secondFirst=r.medium.overlap==FogSecond;
         }
         if (m[@"density"]) readDensity(s,m[@"density"]);
         if (m[@"temperature"]) readTemperature(s,m[@"temperature"]);

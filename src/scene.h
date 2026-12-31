@@ -217,6 +217,7 @@ struct Snapshot {
     FogHull fogHull{},secondHull{};
     uint secondMirror=0;
     bool secondFirst=false;
+    bool gridAuthoredSecond=false; // The only density upload belongs to runtime slot one.
     float3 secondRotation={};
     uint fogMirror=0;
     std::vector<float> density;
@@ -304,8 +305,9 @@ struct Snapshot {
               "Invalid fog overlap policy");
         if (second.bounded) {
             validateFog(second);
-            check(fog.bounded && !fog.nx && !fog.hotCells && !second.nx && !second.hotCells &&
-                  secondHull.count<=FogFaceLimit,"Two regions require uniform local fog");
+            check(fog.bounded && !fog.hotCells && !second.nx && !second.hotCells &&
+                  secondHull.count<=FogFaceLimit && (!fog.nx || !secondFirst),
+                  "Two regions need local fog, at most one static grid and no heat");
         }
         check(!fogHull.count || (fogHull.count>=4 && fogHull.count<=FogFaceLimit && fog.bounded &&
               !fog.nx && !fog.ny && !fog.nz && density.empty()),"Convex fog requires a uniform local medium");

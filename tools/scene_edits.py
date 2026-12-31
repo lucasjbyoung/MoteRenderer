@@ -24,6 +24,9 @@ def resolve(doc, schema):
                     other.setdefault(key,prop["default"].copy())
             if "boundary" in other:
                 other["boundary"].setdefault("mirror",props["boundary"]["properties"]["mirror"]["default"])
+            if "density" in other:
+                for key in ("scale","storage"):
+                    other["density"].setdefault(key,props["density"]["properties"][key]["default"])
         if "boundary" in doc["medium"]:
             props=fields["medium"]["properties"]["boundary"]["properties"]
             doc["medium"]["boundary"].setdefault("mirror",props["mirror"]["default"])
@@ -159,11 +162,14 @@ def inactive(doc, settings):
                 notes["/medium/extinction" if "second" in fog else "/medium"] = "Zero extinction and emission."
         if not (fog["extinction"] and fog["albedo"]) and not any(fog.get("scattering",[])):
             notes["/medium/g"] = "No phase scattering."
-        density = fog.get("density", {})
+        # A zero grid neither disables its neighbour nor removes a priority cutout.
+        nested = "density" in fog.get("second", {})
+        density = (fog["second"] if nested else fog).get("density", {})
         animated = "density" in doc.get("animation",{})
         if density.get("scale",1)==0 or (not animated and "values" in density and not any(density["values"])):
             if not glowing or heat.get("weighting")!="independent":
-                notes["/medium"] = "All cell densities are zero."
+                path = "/medium/second/density" if nested else "/medium/density" if "second" in fog else "/medium"
+                notes[path] = "All cell densities are zero."
     for i,row in enumerate(doc["materials"]):
         if row["kind"]=="hair" and row.get("melanin")==0:
             notes[f"/materials/{i}/redness"]="Set melanin above zero to mix pigments."

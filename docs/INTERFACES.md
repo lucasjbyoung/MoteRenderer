@@ -741,7 +741,7 @@ Run `build/mote-render schema`, `build/mote-render validate shaped.mote` and `bu
 
 ### Two fog regions
 
-Preview 58 accepts one optional `medium.second` object. Both records require `center`, `size`, `extinction`, `albedo` and `g`. The optional rotation, absorption, scattering, emission, vertices, triangles and mirror work independently with the same units and defaults as [one convex region](#convex-fog). Each mesh gets up to 64 triangles. Both regions must be local and uniform. Leave out temperature, density and density animation. With the default **Separate** rule, touching, nested, intersecting or numerically inseparable shapes fail validation. Move them apart or reduce their dimensions. A rotated box can pass even if its world bounding box overlaps the other one.
+Preview 58 accepts one optional `medium.second` object. Both records require `center`, `size`, `extinction`, `albedo` and `g`. The optional rotation, absorption, scattering, emission, vertices, triangles and mirror work independently with the same units and defaults as [one convex region](#convex-fog). Each mesh gets up to 64 triangles. Both regions must be local. One may have a [static density grid](#layered-grid-fog) from Preview 60. Leave out temperature and density animation. With the default **Separate** rule, touching, nested, intersecting or numerically inseparable shapes fail validation. Move them apart or reduce their dimensions. A rotated box can pass even if its world bounding box overlaps the other one.
 
 Replace `medium` in [Solstice](../fixtures/solstice.mote) with this example and save as `banks.mote`.
 
@@ -774,12 +774,24 @@ Preview 59 adds the optional string `medium.overlap` to a uniform local [pair](#
 | `first` | First | Use only the outer record’s optical properties |
 | `second` | Second | Use only the nested record’s optical properties |
 
-**Match centres** moves the first bank to the second bank’s centre in metres. Size, orientation and boundary stay unchanged. **Swap regions** exchanges first and second priority to preserve the image. When swapping records manually move the policy to the new outer record and reverse the priority too. Zero all rates and emission on a priority bank to make a clear cutout. Supported smooth glass still displaces both. Grids, heat fields, moving bounds and host transfer remain unsupported for pairs.
+**Match centres** moves the first bank to the second bank’s centre in metres. Size, orientation and boundary stay unchanged. **Swap regions** exchanges first and second priority to preserve the image. When swapping records manually move the policy to the new outer record and reverse the priority too. Zero all rates and emission on a priority bank to make a clear cutout. Supported smooth glass still displaces both. Heat fields, moving bounds and host transfer remain unsupported for pairs.
 
 For the CLI, add `"overlap": "add"` beside `"second"` in banks.mote and set the second centre to `[0,1.5,1.5]`. Run the same validate and render commands. Compare with `"first"` and `"second"`. The resolved MCP view supplies `separate` only for a pair. Validation and job status return `medium_stats.overlap` and the active `eye_region` after priority and glass. The nested report describes the second bank on its own.
 
 > On banks.mote use mote_edit to add /medium/overlap with value add and replace /medium/second/center with /medium/center’s three numbers in one revision. Inspect the resolved rule, validate and render. Replace the rule with second in another revision. Compare both films at 64 spp, seed 42. Report eye_region for each.
 
+
+### Layered grid fog
+
+Preview 60 accepts one [density grid](#fog-density) on either box of a local pair. The other region must be uniform and can use a box or a [convex mesh](#convex-fog). Only a box can hold a grid. The regions can have independent orientations, absorption, scattering, emission and anisotropy. Two grids, density keys, velocity and heat fields fail validation. A lone grid keeps its existing controls.
+
+In [Sunbreak](USER_GUIDE.md#layer-fog-over-wisps) choose Wisps, then **Add bank**. This copies the grid’s position, dimensions, rotation, albedo and anisotropy into a uniform box. Grey extinction starts at half the grid’s base rate (0.05 per metre if that rate was zero). RGB overrides start at zero. The grid and its storage stay intact. **Swap regions** to edit the other bank. **Density grid** shows the current owner and profile.
+
+For the CLI use the overlapping banks.mote above. Inside `second` add `"density":{"profile":"wisps","scale":1.5,"storage":"sparse"}`. Validate and render into a fresh directory. Read `medium_stats.second.density` for layout and bytes. When the grid is first read `medium_stats.density`. The resolved MCP view defaults scale to 1 and storage to auto. Reports and snapshots preserve the authored order. A zero grid flags only its density path as inactive. The other bank and any priority cutout still apply.
+
+In Add the uniform region remains active across empty cells. With First or Second a winning grid owns its entire box, including gaps. Separate still requires a gap between the shapes. See [transport and limits](DESIGN.md#layered-grid-fog).
+
+> Open the original banks.mote. In one mote_edit add /medium/second/density with {"profile":"wisps"}, add /medium/overlap with "add" and replace /medium/second/center with [0,1.5,1.5]. Inspect /medium/second/density in resolved mode at the returned revision. Validate and render on Metal at 64 spp, seed 42. Starting from that revision, change overlap to second, render again and compare the linear frames.
 
 ### Global fog
 

@@ -1,12 +1,10 @@
-"""Reference columns for a density grid crossing a uniform fog bank.
-
-The current renderer receives one flattened grid or a pair of uniform
-boxes. Keep this reference independent of any future dual traversal.
-"""
+"""Compare live grid/box traversal against clipped columns and equivalent single grids."""
+import argparse
 from array import array
 import json
 import math
 from pathlib import Path
+from statistics import median
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -84,6 +82,10 @@ def run(folder):
     for profile, cells in (("uniform", [1.]*9), ("varying", [0,0,0,0,2,.25,1,0,1.5])):
         for rule in ("add","first","second"):
             variants = {k:flatten(cells, rule, k) for k in ("dense","sparse")}
+            for layout in ("dense","sparse"):
+                field = dict(profile="custom",resolution=[1,1,len(cells)],values=cells,storage=layout)
+                variants["live-"+layout] = dict(box(0,9/8),density=field,
+                                                second=box(LOW,HIGH,BANK),overlap=rule)
             if profile == "uniform":
                 variants["pair"] = dict(box(0,9/8), second=box(LOW,HIGH,BANK), overlap=rule)
             for case in ("through","inside","shadow","glass"):
@@ -99,9 +101,9 @@ def run(folder):
                                         "--spp","8","--seed","42","--depth","4","--roulette","5",
                                         "--output",out], check=True, stdout=subprocess.DEVNULL)
                         film = (out/"frame.rgba").read_bytes()
-                        if key == "dense":
+                        if key.endswith("dense"):
                             dense = film
-                        if key == "sparse":
+                        if key.endswith("sparse"):
                             assert film == dense, out.name
                         values = array("f", film)
                         assert len(values)==8*8*4 and all(map(math.isfinite, values))
@@ -111,6 +113,58 @@ def run(folder):
                 print(f"{profile} {rule} {case} column {depth:.6f} worst {worst:.3g}")
 
 
+def timing(folder, before):
+    # A sparse 64-cubed slab intersected by a broad, uniform bank. One
+    # renderer per invocation. Compare integration/shading after warmup.
+    scene,_=probe("through")
+    scene.update(width=160,height=90)
+    for albedo in (0,.65):
+        grid=dict(box(0,1),albedo=albedo,extinction=.4,absorption=[0]*3,
+                  density=dict(profile="custom",resolution=[64]*3,
+                               values=[4 if 24<=i<40 else 0 for i in range(64) for _ in range(4096)]))
+        bank=dict(box(.125,.875),extinction=.3,albedo=albedo,g=.25,absorption=[0]*3)
+        paths = {"grid":(CLI,grid)}
+        if before:
+            paths["before"]=(before,grid)
+        for rule in ("add","first","second"):
+            for layout in ("dense","sparse"):
+                m=dict(grid,density=dict(grid["density"],storage=layout),second=bank,overlap=rule)
+                paths[rule+"-"+layout]=(CLI,m)
+        for name,(_,medium) in paths.items():
+            (folder/(name+".mote")).write_text(json.dumps(dict(scene,medium=medium)))
+        for backend in ("cpu","metal"):
+            times={k:[] for k in paths}
+            films={}
+            for trial in range(4):
+                for name in (list(paths) if trial%2 else reversed(paths)):
+                    out=folder/f"{backend}-{albedo}-{name}-{trial}"
+                    src=folder/(name+".mote")
+                    subprocess.run([paths[name][0],"render",src,"--backend",backend,"--spp","32",
+                                    "--depth","2","--seed","42","--format","raw","--output",out],
+                                   check=True,stdout=subprocess.DEVNULL)
+                    report=json.loads((out/"result.json").read_bytes())
+                    perf=report["performance"]
+                    film=(out/"frame.rgba").read_bytes()
+                    assert film==films.setdefault(name,film)
+                    if trial:
+                        times[name].append(perf["metal"]["beauty_ms"] if backend=="metal" else perf["integration_ms"])
+                    if name.endswith(("dense","sparse")):
+                        layout=report["medium_stats"]["density"]
+                        assert layout["render_bytes"]==(278528 if name.endswith("sparse") else 1048576)
+            if before:
+                assert films["before"]==films["grid"]
+            for rule in ("add","first","second"):
+                assert films[rule+"-dense"]==films[rule+"-sparse"],(backend,rule)
+            print(backend,albedo," ".join(f"{k} {median(v):.3f}" for k,v in times.items()))
+
+
 if __name__ == "__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--timing",action="store_true")
+    parser.add_argument("--before",type=Path)
+    args=parser.parse_args()
     with TemporaryDirectory(dir=ROOT/"build") as tmp:
-        run(Path(tmp))
+        if args.timing:
+            timing(Path(tmp),args.before)
+        else:
+            run(Path(tmp))

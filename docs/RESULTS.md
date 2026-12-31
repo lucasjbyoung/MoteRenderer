@@ -4261,4 +4261,64 @@ Add and priority produced different RGB with unchanged picking. Swap preserved t
 | Grid wins | 0.734375 | 0.328125 | 0.390625 | 0.484375 |
 | Uniform bank wins | 0.984375 | 0.585938 | 0.609375 | 0.796875 |
 
-Entries are integrated relative density in metres. At 8 × 8, 8 spp, depth 4, seed 42, the 24 cases produced 120 raw films across CPU and Metal. Independently flatten each case to 21 aligned cells at 0.0625 m spacing. Dense and sparse films matched byte for byte on each backend, including the partial edge tile. With constant density also render two uniform boxes. The maximum absolute error against RGB Beer transmission was 3.54e-7. This verifies [the reference](../bench/fog_grid_pair.py) for proportional absorption. Simultaneous grid and box input remains disabled. See [the proposed traversal budget](DESIGN.md#grid-overlap-proposal).
+Entries are integrated relative density in metres. At 8 × 8, 8 spp, depth 4, seed 42, the 24 cases produced 120 raw films across CPU and Metal. Independently flatten each case to 21 aligned cells at 0.0625 m spacing. Dense and sparse films matched byte for byte on each backend, including the partial edge tile. With constant density also render two uniform boxes. The maximum absolute error against RGB Beer transmission was 3.54e-7. This verifies [the reference](../bench/fog_grid_pair.py) for proportional absorption. This test predates simultaneous input. See [the implemented traversal budget](DESIGN.md#layered-grid-fog).
+
+## Layered grid fog
+
+Preview 60, 31 December 2026. Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21 and Python 3.13.12. [Layered mist](USER_GUIDE.md#layer-fog-over-wisps) combines one static density grid with a uniform box or convex region. A priority grid replaces the other bank even in empty cells. Add retains the other bank there. See [CLI and MCP](INTERFACES.md#layered-grid-fog) and [transport](DESIGN.md#layered-grid-fog).
+
+### Independent controls
+
+`MTL_DEBUG_LAYER=1 python3 bench/fog_grid_pair.py` repeated the [column reference](#grid-overlap-reference) with both records active. The 24 cases now cover 216 CPU and Metal raw films at 8 × 8, 8 spp, depth 4, seed 42. The [benchmark](../bench/fog_grid_pair.py) compares live pairs, independently flattened grids and the uniform limit. Through, inside, finite shadow and glass paths stayed within 3.54e-7 of analytic RGB transmission. Dense and sparse versions matched byte for byte within each backend.
+
+Ran `MTL_DEBUG_LAYER=1 python3 -u tests/interfaces.py --fog-pair` in both the layered and baseline builds. The [new controls](../tests/fog_bank.py) use independent RGB absorption and emission, densities 0, 1.5, 0.25 and 2, and two cuts midway through cells. At 8 × 8, 8 spp and depth 4, the largest channel deviation from the slab integrals was 1.27e-7 or less. For the 45° box and tetrahedron we check against the range over the four rays through each pixel’s corners. Maximum excursions beyond that range were 0 and 7.46e-8. The central ray alone missed the slanted chord variation. The absolute tolerance remains 2e-6.
+
+A delta sun behind the camera at 48 × 48, 256 spp, depth 1 and seed 42 tests anisotropies 0.45 and −0.25 with different RGB scattering. The reference integrates both outward and return extinction with each backscatter phase factor. Maximum absolute channel errors in the frame means were 0.00019949 for Add, 0.000052414 for First and 0.000091849 for Second. These are stochastic results. At 40 × 32, 32 spp and depth 4, tilted 6 × 9 × 19 cells, empty tiles, partial tiles, scattering and emission gave identical films after swapping, and after changing storage on each backend. This checks replay, not multi-bounce convergence.
+
+The nested MCP tests remove the original source, create the grid on a chosen revision, read default storage and scale, reject two grids and invalid values, then edit scale and storage. Each frozen revision matched direct CLI pixels and statistics on CPU and Metal. Validation refuses heat, keyed density and a grid attached to a convex boundary.
+
+### Grid pair cost
+
+`python3 bench/fog_grid_pair.py --timing --before DIR/mote-render` used Preview 59 with its matching shader sources. The 160 × 90 probe renders 32 spp, depth 2, seed 42. A 64³ box has density 4 in slices 24 to 39 and zero elsewhere. A uniform bank covers the middle three quarters of its depth. The single-grid controls use automatic storage. Times are median milliseconds across three alternating-order runs after one warm-up per configuration. CPU measures integration and Metal measures GPU shading. All repeats, prior single-grid controls and dense versus sparse pair films matched byte for byte on each backend.
+
+| Path | Prior grid | Grid | Add dense | Add sparse | Grid wins dense | Grid wins sparse | Bank wins dense | Bank wins sparse |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Absorption CPU | 41.13 | 41.00 | 90.39 | 57.18 | 80.46 | 50.96 | 50.00 | 42.98 |
+| Absorption Metal | 2.40 | 2.40 | 6.13 | 4.43 | 2.86 | 3.56 | 3.92 | 3.24 |
+| Albedo 0.65 CPU | 166.68 | 170.52 | 265.27 | 274.70 | 218.30 | 212.92 | 81.25 | 75.06 |
+| Albedo 0.65 Metal | 9.12 | 9.29 | 15.46 | 14.89 | 7.12 | 16.29 | 3.63 | 7.60 |
+
+The grid alone uses 1,048,576 bytes dense or 278,528 bytes sparse, including the tile directory. The bank requires no second grid. These are buffer sizes. Sparse storage can cost more shading time, especially on short rays. The priority choices change the light transport and can remove scattering entirely within a portion of the ray.
+
+`python3 bench/fog_pair.py --overlap --before DIR/mote-render` also reproduced both earlier uniform controls exactly (192 × 108, 128 spp, depth 1, seed 42). The one-box scattering case measured 5.84 ms before and 9.99 ms now on Metal. A follow-up using the same harness with two warm-ups and ten measurements per case gave 7.60 and 12.99 ms. Separated scattering boxes changed from 13.91 to 21.25 ms on the short run and from 16.60 to 15.00 ms on the longer run. Treat the single uniform slowdown as open. The new mixed walk is gated by Metal function constants. These measurements do not establish its cause.
+
+A third comparison isolated the shader change. Copy the current CLI under the Preview 59 shader tree alongside its original worker. With the same scattering scene, alternate the order of those two workers and the new build, skipping two warm-ups and measuring six runs apiece. All three gave identical raw films for each case. The baseline and new one-box command times varied from 7.79 to 17.69 ms and 8.74 to 16.02 ms at 192 × 108. Repeating at 512 × 288 with the same angles produced the following medians in ms.
+
+| 128 spp Metal | Preview 59 | Current CLI with previous shaders | Preview 60 |
+| --- | ---: | ---: | ---: |
+| Single | 24.130 | 24.671 | 24.399 |
+| Separate | 50.456 | 51.434 | 51.382 |
+| Add | 52.768 | 52.988 | 52.277 |
+
+The larger comparison did not reproduce the scale of the short-run slowdown. It provides no evidence for assigning the small-frame variance specifically to the shader change. Keep both sizes when investigating this further.
+
+### Preview 60 integration checks
+
+`MTL_DEBUG_LAYER=1 build/boundaries` and the minification and hit stress checks passed, including 32 repetitions for each smooth glass filter and 64 coincident triangles. The standalone OpenUSD 2605 delegate passed `PXR_PLUGINPATH_NAME=$PWD/build/hdMote ./build/mote-usd --check-primvars`. Relative linear CPU and Metal L2 was 9e-8. Geometry, edits, invalid topology, adaptive statistics and restart passed. This exercises existing Hydra translation. The new pair is native to Mote scenes.
+
+Rendered the [documented Solstice scene](INTERFACES.md#layered-grid-fog) with the sparse Wisps grid in the second record. At 480 × 300, 64 spp, seed 42 and default depth, CPU took 37,268 ms and Metal 3,057 ms including 1,818 ms GPU shading under concurrent test load. Relative linear RGB L2 was 0.00020814. Independently decoded OpenEXR RGB values matched half conversion of all 144,000 raw pixels from each backend. At this sample count the glass caustics and shafts remain noisy.
+
+Built the development app using `make -j4 WITH_ALEMBIC=1 WITH_VDB=1 WITH_FINDER=1 app-usd check-release-guide` and a separate portable `app-portable-usd` with the same readers. The ad hoc local archive passed strict signature, extraction and file comparisons. The app, upstream USD worker and both cache readers target macOS 15.0. The tests ran on 27.4 only.
+
+The [illustrated gallery](MAC.md#grid-overlap-check) passed on the development app and its portable counterpart after extraction. Sunbreak at 1024 × 576, 128 spp retained the 172,032-byte sparse Wisps grid. Swapping preserved the raw film and picking, moved the density report to the other record and blocked a second grid. Undo restored the 256 spp single-grid settings. The standard Stable gallery comparisons against CLI and MCP passed for Sunbreak, Alpenglow and Drift. These readings include other test activity and differing pipeline cache state.
+
+| Window | Layered wall ms | GPU ms | Swapped wall ms | GPU ms | Peak child RSS MiB for gallery |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Development | 5169 | 2895 | 3451 | 3165 | 1477 |
+| Extracted | 4927 | 2798 | 3250 | 2992 | 1432 |
+
+The 75-page guide has 73 topics, two linked contents pages and 29 app help targets. `make check-guide` passed. Checked PDF titles, outlines, text bounds, links and the illustrated mist page. Both app copies include the same PDF. The site passed 55 Node tests and `python3 tests/current.py`. The deployed HTML, JavaScript, PDF and all 58 WebP images match the local files.
+
+`make -j4 test` with OpenPBR and OpenEXR and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` in the baseline tree passed. Relative linear L2 on the layered build was 1.04e-6 for Room, 3.0e-7 for Thin lens and 4.0e-7 for Fog. Inspected the previews, room EXR header and the two pixel checks. After correcting the inactive MCP path for an empty grid, reran the paired-fog validation suite separately in each build. Only the grid's density path is flagged, leaving the other bank active and retaining a priority cutout.
+
+Twice the foreground launcher timed out waiting for native Edit menu focus. Ran `python3 -u tests/mac_app.py` directly and gave the isolated window focus at its title, without changing the camera or history. The full check passed, including the Reeds 256 spp orbit, Undo and Redo, preset EXR replay, 33 CLI comparisons and 27 MCP comparisons.

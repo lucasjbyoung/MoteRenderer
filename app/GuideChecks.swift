@@ -364,6 +364,33 @@ extension AppChecks {
                     (model.mediumStats?["density"] as? Record)?["render_bytes"] as? Int == 172032,
                     "Forest wisps grid")
         try await mark("ForestWisps")
+        try require(model.canLayerFog,"Static grid accepts a bank")
+        model.layerFog()
+        try await wait("Layer wisps") { !model.checkingFog }
+        try require(!model.canLayerFog && model.fogOverlap=="Add" && model.fogProfile=="Wisps" &&
+                    model.secondDensity == nil,"One grid in the pair")
+        model.edit(scene:false) { $0.options["spp"]=128 }
+        model.render()
+        let layered = try await finished("Layered wisps")
+        try await wait("Layer drawable") { lastSample == layered.samples && lastPass == 0 }
+        try require(layered.geometry==ribbons.geometry && layered.samples==128 &&
+                    (model.mediumStats?["density"] as? Record)?["render_bytes"] as? Int == 172032,
+                    "Reuse the sparse field")
+        try await mark("ForestLayer")
+        model.swapFog()
+        try await wait("Swap grid") { !model.checkingFog }
+        model.setFogProfile("Bank")
+        try require(!model.checkingFog && model.fogDensity == nil && model.secondDensity != nil,"Block two grids")
+        model.render()
+        let swappedGrid=try await finished("Swapped wisps")
+        let other=model.mediumStats?["second"] as? Record
+        try require(layered.rgba==swappedGrid.rgba && layered.geometry==swappedGrid.geometry &&
+                    (other?["density"] as? Record)?["profile"] as? String == "wisps","Grid replay and reports")
+        model.undo()
+        model.undo()
+        model.undo()
+        try require(model.canLayerFog && model.fogProfile=="Wisps" && model.shot.spp==256,"Restore one grid")
+        print("Static grid, uniform bank, swap, storage and undo PASS")
         model.setFogRotation([0,0,12])
         model.render()
         let slope = try await finished("Forest rotation")

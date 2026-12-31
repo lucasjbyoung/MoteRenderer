@@ -37,6 +37,8 @@ def test(work,command):
                     "--depth",str(depth),"--roulette","5","--seed","42","--output",out)
         if backend=="metal" and "second" in doc["medium"]:
             assert "Metal paired fog triangles=" in log
+            if any("density" in m for m in (doc["medium"],doc["medium"]["second"])):
+                assert "Metal fog density cells=" in log
         return (out/"frame.rgba").read_bytes(),json.loads((out/"result.json").read_bytes())["medium_stats"]
     serial=0
     def reverse(doc):
@@ -127,12 +129,14 @@ def test(work,command):
     for other in (dict(b,center=[.5,.5,-.5]),dict(b,center=[.5,.5,-.49]),dict(b,center=a["center"],size=[.1]*3),
                   dict(b,center=[.5,.5,-.6],rotation=[45,0,0]),dict(b,second=a),dict(b,albedo=1.1),
                   dict(b,g=-1),dict(b,rotation=[361,0,0]),dict(b,emission=[1,1,-1]),dict(b,size=[0]*3),
-                  dict(b,temperature=dict(kelvin=3000)),dict(b,density=dict(profile="wisps"))):
+                  dict(b,temperature=dict(kelvin=3000)),dict(b,density=dict(profile="unknown"))):
         command("validate",save(dict(scene,medium=dict(a,second=other))),fail=True)
-    for first in (dict(extinction=.1,albedo=1,g=0),dict(a,density=dict(profile="bank")),dict(a,temperature=dict(kelvin=2400))):
+    for first in (dict(extinction=.1,albedo=1,g=0),dict(a,density=dict(profile="custom")),dict(a,temperature=dict(kelvin=2400))):
         command("validate",save(dict(scene,medium=dict(first,second=b))),fail=True)
     import fog_overlap
     fog_overlap.test(scene,render,reverse,command,save)
+    import fog_bank
+    fog_bank.test(scene,render,reverse,command,save)
     doc=deepcopy(scene)
     doc["medium"]["second"].update(boundary=TETRA)
     with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",save(doc)],
@@ -151,7 +155,8 @@ def test(work,command):
             base="/medium/second"
             resolved=call("inspect",path=base,view="resolved")["value"]
             assert resolved==dict(b,boundary=dict(TETRA,mirror="none"),rotation=[0]*3,scattering=[0]*3)
-            assert set(resolved)==set(fields["second"]["properties"])
+            assert set(resolved) | {"density"} == set(fields["second"]["properties"])
+            assert fields["density"]==fields["second"]["properties"]["density"]
             path.unlink()
             call("edit",changes=[dict(op="replace",path=base+"/center",value=a["center"])],error=True)
             changed=dict(b,center=[.5,.5,-1.2],size=[1,1,.9],extinction=.23,albedo=.7,g=.56,
@@ -201,6 +206,41 @@ def test(work,command):
                                          dict(op="add",path=rule,value="second")])["revision"]
             validation=call("validate",revision=cleared)
             assert base not in validation["inactive"]
+            # Author the grid in the nested record. Preserve that order on
+            # inspection and in reports, even when rendering an earlier edit.
+            field=dict(profile="custom",resolution=[1,1,4],values=[0,2,0,.5])
+            nested=dict(b,center=a["center"],density=field)
+            gridPath=base+"/density"
+            placed=call("edit",revision=cleared,changes=[dict(op="replace",path=base,value=nested),
+                                        dict(op="replace",path=rule,value="add")])["revision"]
+            assert call("inspect",revision=placed,path=gridPath,view="resolved")["value"]==dict(field,storage="auto",scale=1)
+            call("edit",revision=placed,changes=[dict(op="add",path="/medium/density",value=field)],error=True)
+            call("edit",revision=placed,changes=[dict(op="replace",path=gridPath+"/values/2",value=17)],error=True)
+            scaled=call("edit",revision=placed,changes=[dict(op="add",path=gridPath+"/storage",value="sparse"),
+                                       dict(op="add",path=gridPath+"/scale",value=.5)])["revision"]
+            assert scaled==placed+1
+            zero=call("edit",revision=scaled,changes=[
+                dict(op="replace",path=gridPath+"/scale",value=0),
+                dict(op="replace",path=rule,value="second")])["revision"]
+            inactive=call("validate",revision=zero)["inactive"]
+            assert gridPath in inactive and base not in inactive and "/medium" not in inactive
+            firstGrid=call("edit",revision=zero,changes=[
+                dict(op="remove",path=gridPath),
+                dict(op="add",path="/medium/density",value=dict(field,values=[0]*4))])["revision"]
+            inactive=call("validate",revision=firstGrid)["inactive"]
+            assert "/medium/density" in inactive and base not in inactive and "/medium" not in inactive
+            for backend in ("cpu","metal"):
+                films=[]
+                for r in (placed,scaled):
+                    frozen=json.loads(c.snapshot("pair",r))
+                    direct,stats=render(frozen,backend)
+                    assert stats["second"]["density"]["layout"]==("dense" if r==placed else "sparse")
+                    assert stats["density"]["layout"]=="uniform"
+                    job=call("render",revision=r,backend=backend,spp=8,seed=42,depth=4,roulette=5,format="raw")["job"]
+                    assert c.wait(job)["medium_stats"]==call("validate",revision=r)["medium_stats"]==stats
+                    assert c.read(job,"rgba")==direct
+                    films.append(direct)
+                assert films[0]!=films[1]
         finally:
             proc.stdin.close()
             assert proc.wait(timeout=10)==0

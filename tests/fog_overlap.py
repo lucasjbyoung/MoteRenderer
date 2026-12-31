@@ -40,7 +40,8 @@ def test(base, render, reverse, command, save):
     command('validate', save(dict(base, medium=dict(a, overlap='add'))), fail=True)
     command('validate', save(dict(base, medium=dict(a, second=dict(b, overlap='add')))), fail=True)
     command('validate', save(dict(base, medium=dict(a, overlap='separate', second=b))), fail=True)
-    command('validate', save(dict(base, medium=dict(a, second=b, density=dict(profile='bank'), overlap='add'))), fail=True)
+    command('validate', save(dict(base, medium=dict(a, second=dict(b,density=dict(profile='wisps')),
+                                                  density=dict(profile='bank'), overlap='add'))), fail=True)
 
     def check(name, doc, layers, eye=0, tol=2e-6):
         target = reference(layers)
