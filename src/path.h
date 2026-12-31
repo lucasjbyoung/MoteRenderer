@@ -375,13 +375,22 @@ inline float walkDensity(LOCAL const Medium &m,READ float *grid,FogSpan span,flo
 inline float densityLength(LOCAL const Medium &m,READ float *grid,FogSpan span) {
     return griddedFog(m)?walkDensity(m,grid,span,-1):span.length;
 }
+inline FogSpan mediumSpan(LOCAL const Medium &m,Tables data,float3 o,float3 d,float start,float end) {
+#ifdef __METAL_VERSION__
+    if (convexFog)
+#else
+    if (data.distribution->hull.count)
+#endif
+        return hullSpan(data.distribution->hull,o,d,start,end);
+    return fogSpan(m,o,d,start,end);
+}
 // Explicit light connections account for survival analytically. A local
 // medium only contributes on the part of the shadow segment inside it.
-inline float3 shadowBeer(LOCAL const Medium &fog,READ float *grid,float3 sigma,float3 p,float3 l,float distance) {
+inline float3 shadowBeer(LOCAL const Medium &fog,Tables data,float3 sigma,float3 p,float3 l,float distance) {
     if (!fog.bounded || (!fog.extinction && !colouredFog(fog))) return beer(sigma+fog.extinction,distance);
-    float lengthInBox=densityLength(fog,grid,fogSpan(fog,p,l,0,distance));
-    if (colouredFog(fog)) return beer(sigma,distance)*beer(fogExtinction(fog),lengthInBox);
-    return beer(sigma,distance)*exp(-fog.extinction*lengthInBox);
+    float lengthInFog=densityLength(fog,data.density,mediumSpan(fog,data,p,l,0,distance));
+    if (colouredFog(fog)) return beer(sigma,distance)*beer(fogExtinction(fog),lengthInFog);
+    return beer(sigma,distance)*exp(-fog.extinction*lengthInFog);
 }
 // Azimuth zero looks down -Z. Positive rotation moves the central
 // meridian toward +X. Environment images start at the north pole (+Y).

@@ -102,6 +102,25 @@ static void localFog(MetalCache &cache) {
     auto parallel=fogSpan(fog,vec(2,0,0),vec(-0.f,0,1),0,20);
     auto edge=fogSpan(fog,vec(-2,0,0),vec(0,0,1),0,20);
     check(!parallel.length && edge.start==.25f && edge.length==.5f,"Parallel fog ray");
+
+    // Tetrahedron in [0,1]^3. Start just outside x=0, crossing it at
+    // t=.25 and exiting at z=0 at t=.75. A parallel epsilon loses .5 m.
+    const auto h=interiors::fogBoundary(fog,vec(.5f),vec(1),0,
+        {vec(-.5f),vec(.5f,-.5f,-.5f),vec(-.5f,.5f,-.5f),vec(-.5f,-.5f,.5f)},
+        {0,2,1,0,1,3,0,3,2,1,2,3});
+    for (int power=12;power<=21;++power) {
+        float slope=std::ldexp(1.f,-power);
+        auto grazing=hullSpan(h,vec(-.25f*slope,.125f,.75f),vec(slope,0,-1),0,2);
+        check(grazing.start==.25f && grazing.length==.5f,"Near-parallel convex entry");
+    }
+    check(!hullSpan(h,vec(0,.125f,.75f),vec(-0.f,0,-1),0,2).length,"Coplanar fog chord");
+    // Compare a directional single-scatter reference on the new path,
+    // reusing this Metal cache immediately after the box specialisation.
+    s.fogHull=h;
+    fog.lower=vec(0); fog.upper=vec(1); fog.g=0;
+    s.settings.camera.eye=vec(.25f,.125f,1);
+    const double tau=.625*.8;
+    verify(cache,"Convex directional scattering",s,.75*tau*std::exp(-tau),.0037,256);
 }
 
 // Independent reference: clip against every cell in double precision.

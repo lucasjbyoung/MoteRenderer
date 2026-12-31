@@ -1,6 +1,6 @@
 # Mote User Guide
 
-31 December 2026 | Preview 56 | Corona
+31 December 2026 | Preview 57 | Convex fog
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -89,6 +89,17 @@ Low sunlight passes between the trunks in **Sunbreak**. A box of local fog makes
 3. In another scene, choose **Fog** then **Local**. Move the **Centre** and set the full **Size** in metres. Save a scene copy to keep these settings.
 
 > Use Local for sunlight, coloured fog and smoke grids. Use more samples to reduce grain in the shafts.
+
+## Shape mist with a wedge
+<!-- fog-boundary | Lighting | ForestWedge | In Sunbreak, the mirrored wedge puts the deepest mist to the right of the path. -->
+
+Keep a foreground clear or slope the top of the mist across a hillside. A boundary shapes the air without putting a visible surface in the scene.
+
+1. In **Sunbreak**, select **Fog** and open **Boundary**. Choose **Wedge** under **Shape**. Press **Command-R** to render.
+2. Set **Mirror** to **X** and render again. The high end changes sides. Try **Pyramid** for mist that narrows towards the top. Change **Orientation** to turn the whole volume.
+3. Adjust **Centre** and **Size** under **Fog box**. Save a scene copy. **Command-Z** restores the previous edit. Choose **Box** to return to the full volume.
+
+> Shapes need Uniform density. Save a copy before replacing a grid or custom mesh. An AI agent can supply a closed convex mesh of up to 64 triangles in /medium/boundary.
 
 ## Light glass in global fog
 <!-- global-fog | Lighting | Atmosphere | The Atmosphere study uses nested glass, fluted brass caps and five area lights in a continuous mist. -->
@@ -555,9 +566,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 56 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch your copy of Mote once. Private previews show the same build number in the Finder action and above the filename in the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 56**. If missing, enable it in **Customise**. Check for **Preview 56** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote** for your build. If missing, enable it in **Customise**.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -569,7 +580,7 @@ Launch Preview 56 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 56 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Mote once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -953,7 +964,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 56. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Mote. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

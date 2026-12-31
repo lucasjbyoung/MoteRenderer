@@ -1,4 +1,4 @@
-// Experimental interval probe. The shipping medium still uses fogSpan in transport.h.
+// Independent interval probe. Integrated shading uses hullSpan in transport.h.
 #ifdef __METAL_VERSION__
 #include <metal_stdlib>
 using namespace metal;

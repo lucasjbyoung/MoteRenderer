@@ -4060,3 +4060,57 @@ Through and shadow results agree. Starting inside produces a 0.425 m chord. The 
 The [separate compute probe](../bench/convex_span.mm) uses the existing closed convex mesh classifier to generate four outward planes and rejects a missing face. A [shared interval calculation](../bench/convex_span.h) clips rays against those planes. Compare against two endpoints derived algebraically from the line (x + uz, y + vz, z). Include reversed finite shadow segments, starting inside, clipped rays, complete misses, a parallel exterior ray and a coplanar ray. The coplanar control has zero interior length. Repeat with a translated, rotated, reflected and nonuniformly scaled instance.
 
 Both transforms passed 65,538 queries each. Worst error in entry or length was 3.58e−7 m and GPU repeat was byte-identical. The debug-layer run took 677 and 562 µs for the CPU loops, 10 and 64 µs in warm GPU commands. Setup and shader compilation are excluded. This is an interval microbenchmark. It does not measure integrated shading, general near-tangent stability, overlapping hulls or production performance.
+
+## Convex fog
+
+31 December 2026 · Preview 57 development build · Apple M5 Max, macOS 27.4, Xcode 27.3 (27C47), Python 3.13.12. [Design](DESIGN.md#convex-fog) · [scene format and MCP](INTERFACES.md#convex-fog) · [illustrated guide](USER_GUIDE.md#shape-mist-with-a-wedge).
+
+### Chords and transport
+
+Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-boundary` on the layered build and the isolated macOS 15 target without OpenPBR or OpenEXR. [The test](../tests/convex_fog.py) uses 8 × 8, 8 spp, depth 4, roulette from 5 and seed 42. The reference tetrahedron is the positive octant cut by x + y + z ≤ 1. A unit sky behind 1.7/m absorption should give exp(−1.7L) for length L. The RGB test instead integrates independent absorption and emission, including the zero extinction limit. The camera half axes are 10⁻⁵. Compare the finite pixel bundle to the central ray, separately from the same-sample backend difference.
+
+| Path | Reference L (m) | Median absolute Metal error | Max CPU to Metal difference |
+| --- | ---: | ---: | ---: |
+| Through | 0.625 | 4.10e−6 | 5.96e−8 |
+| Inside | 0.375 | 1.14e−8 | 1.19e−7 |
+| Near clip | 0.25 | 6.00e−9 | 0 |
+| Eye inside box, outside mesh | 0.125 | 2.63e−6 | 1.19e−7 |
+| Grazing hit | 1/4096 | 1.72e−5 | 1.19e−7 |
+| Grazing miss | 0 | 0 | 0 |
+| Reflected, translated and rotated | 1.875 | 2.76e−6 | 3.35e−8 |
+| RGB source | 0.625 | 1.28e−6 | 1.19e−7 |
+| Point inside, shadow segment only | 0.375 | 1.14e−8 | 1.19e−7 |
+| Smooth glass | 0.375 | 6.63e−6 | 5.96e−8 |
+| OpenPBR emissive receiver, layered build | 0.625 | 4.10e−6 | 5.96e−8 |
+
+The reflected case uses centre (16384, −4096, 8192) m, size (1, 2, 3) m, X reflection and 90° around Y. The point test would travel another 0.25 m if the shadow ray ignored its endpoint. Smooth glass displaces 0.25 m from the chord. This fixed 1.01 IOR sample set follows transmission. The existing slab tests cover reflection. The 34-vertex, 64-triangle bipyramid uses the last plane on the exit side. Invalid indices, unreferenced vertices, a dented shell, bad winding, flat, open and oversized inputs and density combinations fail. MCP discovery, resolved mirror default, rejected edits, changed revision, frozen source removal and raw CPU and Metal replay passed.
+
+`MTL_DEBUG_LAYER=1 build/boundaries` tests slopes 2⁻¹² to 2⁻²¹ on CPU with entry 0.25 and length 0.5 m. The coplanar control has zero length. The CPU and Metal single-scatter test uses a parallel sun, unit sky disabled, albedo 0.75 and optical depth 0.5. Expected 0.22744900, both measured 0.22653367 at 32 × 32 and 256 spp within the existing 0.0037 sampling bound. A separate integrated beam enters at x = 0 and exits at z = 0. At 16 × 16, 128 spp, seed 42 and slopes 2⁻¹⁰, 2⁻¹⁴ and 2⁻¹⁷, the largest mean error against 65,536 midpoints across the camera was 2.42e−8. CPU and Metal differed by at most 8.94e−8 per pixel. These tests do not establish a general error bound for nearly parallel directions.
+
+### Matched boundary cost
+
+Ran `MTL_DEBUG_LAYER=1 python3 bench/fog_boundary.py --clip` with the [earlier controls](#convex-fog-boundary-probes). Both transforms passed 65,538 interval queries each with worst endpoint or length error 3.58e−7 m and identical GPU replays. The integrated 16 × 16, 8 spp mesh film had a mean transmission error of 1.85e−8 CPU and 5.11e−9 Metal on the original 0.642 m column. The finite shadow errors were 4.41e−9 and 9.30e−9. The 64³ fractional grid on that column retained +0.23402% bias. The mesh removes the grid approximation for a homogeneous convex shape.
+
+To reproduce the timing separately, preserve the earlier worker, its adjacent source tree and matching generated shader. Run `python3 bench/fog_boundary.py --before DIR/mote-render` with Metal validation off. The [matched comparison](../bench/fog_boundary.py) uses Solstice with nested glass, centre (0, 1.5, −1) m and size (6, 3, 2) m. Use 192 × 120, 64 spp and seed 42, one warm-up and three measured fresh processes per case. Medians include setup in render time. GPU beauty is the sum of shading command durations.
+
+| Shape | CPU render ms | Metal render ms | GPU beauty ms |
+| --- | ---: | ---: | ---: |
+| Preview 56 box | 2677.678 | 90.550 | 26.527 |
+| Current box | 2745.057 | 92.407 | 27.156 |
+| Matching 12-triangle cube | 2865.702 | 87.799 | 26.475 |
+
+The old and current box films and geometry were byte-identical within each backend. Cube versus box relative linear RGB L2 was 2.251e−9 CPU and 8.258e−9 Metal. Geometry matched exactly. Repeated runs were byte-identical for each shape. The cube cost about 4.4% more CPU time than the current box. Three runs at this resolution cannot establish a GPU speed advantage. The convex loop costs up to one comparison per face per segment, with an early exit for empty intersections. The fixed inline table adds 1,040 bytes to the light and glass constants, independent of occupancy.
+
+### Preview 57 integration checks
+
+Built the development bundle with `make -j5 WITH_VDB=1 WITH_ALEMBIC=1 WITH_FINDER=1 app-usd`. The [gallery test](MAC.md#convex-fog-check) rendered Sunbreak, Wedge and X-mirrored Wedge at 1024 × 576 and 256 spp. Colour changed, geometry stayed identical, Pyramid reset Mirror and undo restored the earlier shapes. The foreground run with `python3 -u tests/mac_app.py --foreground` passed native view history, scene edits, scrubbing, glass and fog replay. The 80-update scrub displayed 46 distinct previews. The extracted portable app passed the same illustrated gallery and the original stable comparisons to CLI and MCP for Sunbreak, Alpenglow and Drift.
+
+`python3 tests/interfaces.py --minify --stress` passed 32 repeats per filter. The isolated `python3 tests/interfaces.py --hits --stress` passed 64 coincident triangles. `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog` preserved the existing box, global, grid and glass references. Rebuilt `build/mote-usd` and `build/hdMote/hdMote.dylib`, then ran `PXR_PLUGINPATH_NAME="$PWD/build/hdMote" build/mote-usd --check-primvars`. The standalone stage had CPU to Metal L2 9e−8. Hydra beauty with geometry matched the standalone Metal reference to printed precision. This exercises existing surface primvars and edits. No USD volume translation or DCC plug-in is included in this change.
+
+The [documented tetrahedron](INTERFACES.md#convex-fog) in Solstice measured CPU to Metal relative linear RGB L2 2.38e−5 at 96 × 60, 32 spp and seed 42. Extracted the Scene MCPB launcher and ran it on the mirrored Sunbreak wedge. Its 160 × 90, 16 spp Stable output matched the CLI byte for byte. `make check-release-guide` verified the bundled PDF and source-only MCPB launchers. Reviewed 72 PDF pages and checked contents, bookmarks, chapter links and text bounds. Checked all 57 local searchable guide assets by digest. The new topic matched searches for wedge, pyramid, mirror and /medium/boundary in the 70-chapter data. The live site was unchanged.
+
+For the local example, set Sunbreak to Wedge with Mirror X, save a .mote copy and run `build/mote-render render Sunbreak-Wedge.mote --width 1536 --height 864 --seed 42 --spp 2048 --format all --backend metal --output build/wedge`. Reviewed the PNG. All 1,327,104 RGB pixels passed half-float readback against the raw film. Peak linear channel 21536, maximum absolute rounding 7.99609. The render ran during regression tests and is excluded from timing comparisons.
+
+The local portable target uses `MACOSX_DEPLOYMENT_TARGET=15.0`, `HAVE_EXR=no`, the cached standalone USD, VDB and Alembic SDKs and `WITH_FINDER=1`. Verified the 15.0 minimum on the main executable and all three readers, the Finder identity, the embedded guide, ad hoc signature and directory equality after ZIP extraction. This was tested on 27.4. No minimum-OS runtime test, Developer ID signing, notarisation or publication. The supported scope is one static convex shell with uniform coefficients. Arbitrary overlap, concave boundaries and grid clipping remain open.
+
+Both full suites passed. Ran `make -j4 test` with the layered SDK and OpenEXR and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` in the isolated tree without the layered SDK. Both ran the licence check, registry inventory, convex fog, glass, traversal and material regression tests. The sphere and indexed room PNGs were byte-identical between builds. Room, thin lens and fog CPU to Metal relative linear L2 were 1.04e−6, 3e−7 and 4e−7 respectively in both builds. The layered build verified the 64,000 and 19,200 pixel RGB half EXRs. No Blender, Houdini or Maya session was used.

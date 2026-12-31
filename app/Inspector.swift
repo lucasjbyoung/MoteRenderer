@@ -605,6 +605,25 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
+            InspectorGroup(title:"Boundary",icon:"pyramid",topic:"fog-boundary") {
+                SettingRow(title:"Shape") {
+                    Choices(label:"Fog boundary",selected:model.fogShape,
+                            names:["Box","Wedge","Pyramid"],change:model.setFogShape)
+                        .disabled(model.fogDensity != nil || model.densityTrack != nil)
+                }.help("Choose Uniform density to shape the mist. Changing the shape resets its mirror.")
+                if model.fogBoundary != nil {
+                    SettingRow(title:"Mirror") {
+                        Choices(label:"Mirror fog",selected:model.fogMirror,
+                                names:["None","X","Y","Z"],change:model.setFogMirror)
+                    }.help("Reflect inside the box before applying orientation.")
+                    Text(model.fogShape == "Custom" ? "Custom mesh. Save a copy before replacing it." :
+                         "Size and orientation follow the fog box. Choose Box to use a density grid.")
+                        .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+                } else if model.fogDensity != nil {
+                    Text("Shapes need uniform density. Keep a copy of your grid before switching.")
+                        .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+                }
+            }
             if let heat=model.fogHeat { heatPanel(heat) }
             else {
                 SettingRow(title:"Thermal emission") {
@@ -665,7 +684,7 @@ struct Inspector: View {
                           "Pockets of mist move and resize with the box."))
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                 }
-            }
+            }.disabled(model.fogBoundary != nil)
             InspectorGroup(title:"Fog colour",icon:"paintpalette",topic:"fog-colour") {
                 ForEach(["absorption","scattering","emission"],id:\.self) { key in
                     axis(key.capitalized+"  ·  R, G, B",model.fog?[key] as? [Double] ?? [0,0,0],range:0...1e6) {

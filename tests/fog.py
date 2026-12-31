@@ -228,7 +228,7 @@ def session(work,command,mode):
                 return dict(op="replace",path=field,value=value)
             spec = c.call("describe",section="snapshot")["snapshot"]["properties"]["medium"]
             assert spec == json.loads(command("schema"))["snapshot"]["properties"]["medium"]
-            assert set(spec["properties"]) == set(fog) | set(COLOUR) | {"density","rotation","temperature"}
+            assert set(spec["properties"]) == set(fog) | set(COLOUR) | {"density","rotation","temperature","boundary"}
             resolved=call("inspect",path="/medium",view="resolved")["value"]
             rotation=spec["properties"]["rotation"]
             assert resolved["rotation"]==rotation["default"]==[0,0,0]

@@ -80,6 +80,8 @@ struct Device {
             [options setConstantValue:&sparse type:MTLDataTypeBool atIndex:10];
             bool rotated=(specialization&2048)!=0;
             [options setConstantValue:&rotated type:MTLDataTypeBool atIndex:11];
+            bool hull=(specialization&8192)!=0;
+            [options setConstantValue:&hull type:MTLDataTypeBool atIndex:13];
             bool thermal=(specialization&4096)!=0;
             [options setConstantValue:&thermal type:MTLDataTypeBool atIndex:12];
             fn=[(source ?: library) newFunctionWithName:name constantValues:options error:&err];

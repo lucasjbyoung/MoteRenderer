@@ -13,6 +13,9 @@ def resolve(doc, schema):
         for key, prop in fields["medium"]["properties"].items():
             if "default" in prop:
                 doc["medium"].setdefault(key,prop["default"].copy())
+        if "boundary" in doc["medium"]:
+            props=fields["medium"]["properties"]["boundary"]["properties"]
+            doc["medium"]["boundary"].setdefault("mirror",props["mirror"]["default"])
         if "temperature" in doc["medium"]:
             heat = doc["medium"]["temperature"]
             props = fields["medium"]["properties"]["temperature"]["properties"]

@@ -244,6 +244,30 @@ extension AppChecks {
         model.select(.fog)
         try require(model.fogMode == "Local","Forest mist")
         try await mark("ForestFog")
+        model.setFogShape("Wedge")
+        try await wait("wedge") { !model.checkingFog }
+        model.render()
+        let ridge = try await finished("Forest wedge")
+        try require(model.fogShape == "Wedge" && model.mediumStats?["shape"] as? String == "convex_mesh" &&
+                    ridge.rgba != forest.rgba && ridge.geometry == forest.geometry,"Wedge fog passes")
+        model.setFogMirror("X")
+        try await wait("mirror wedge") { !model.checkingFog }
+        model.render()
+        let reflected = try await finished("Mirrored wedge")
+        try await wait("wedge drawable") { lastSample == reflected.samples && lastPass == 0 }
+        try require(model.fogMirror == "X" && reflected.rgba != ridge.rgba &&
+                    reflected.geometry == ridge.geometry,"Mirrored wedge passes")
+        model.select(.fog)
+        try await mark("ForestWedge")
+        model.setFogShape("Pyramid")
+        try await wait("pyramid") { !model.checkingFog }
+        try require(model.fogShape == "Pyramid" && model.fogMirror == "None","Pyramid validation")
+        model.undo()
+        try require(model.fogShape == "Wedge" && model.fogMirror == "X","Restore wedge")
+        model.undo()
+        model.undo()
+        try require(model.fogBoundary == nil && model.fogShape == "Box","Restore fog box")
+        print("Convex fog, mirror, unchanged geometry and undo PASS")
         model.animateFog()
         try await wait("animate uniform fog") { !model.checkingFog }
         try require(model.fogProfile == "Wisps" && model.densityKeys.count == 2 &&

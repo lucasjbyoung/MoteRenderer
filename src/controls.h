@@ -150,6 +150,16 @@ inline NSDictionary *controls() {
                 @"description":@"Local temperatures, X fastest. One per density cell, 0 for dark. Representative K for mixed sources."}
         });
         NSDictionary *medium=record(@"extinction albedo g",@{
+            @"boundary":record(@"vertices indices",@{
+                @"vertices":@{@"type":@"array",@"minItems":@4,@"maxItems":@34,
+                    @"items":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
+                        @"items":@{@"type":@"number",@"minimum":@0,@"maximum":@1}},
+                    @"description":@"Local uniform fog only. Shared XYZ positions from 0 to 1 inside the box before rotation. Omit boundary for a full box."},
+                @"indices":@{@"type":@"array",@"minItems":@12,@"maxItems":@192,
+                    @"items":@{@"type":@"integer",@"minimum":@0,@"maximum":@33},
+                    @"description":@"Zero-based outward triangles for one closed convex shell. Use every vertex."},
+                @"mirror":option(@[@"none",@"x",@"y",@"z"],@"Reflect across a local midplane before rotation. Keep the original winding.")
+            }),
             @"temperature":thermal,
             @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Omit both box fields for global grey fog. Smooth closed glass displaces local and global fog. Use finite lights in global fog."},
             @"center":vector(@"World centre in metres. Requires size. Inside a supported solid, glass displaces fog."),
@@ -486,7 +496,7 @@ inline NSDictionary *controls() {
             @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
-            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A box adds rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Temperature reports mode, response (blackbody, ramp or baked), stop count, strength, active kelvin range, hottest source RGB and extra render bytes. Supported glass displaces the fog.",
+            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A convex_mesh adds boundary triangle and vertex counts and mirror. Both local shapes add rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Temperature reports mode, response (blackbody, ramp or baked), stop count, strength, active kelvin range, hottest source RGB and extra render bytes. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",

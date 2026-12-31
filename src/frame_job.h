@@ -35,6 +35,7 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
         bool clear=glassAt(glass.layers,camera.eye)==0;
         float3 eye=fogPoint(fog,camera.eye);
         bool inBox=!fog.bounded || (simd_reduce_min(eye-fog.lower)>=0 && simd_reduce_min(fog.upper-eye)>0);
+        if (s.fogHull.count) inBox=hullSpan(s.fogHull,camera.eye,vec(0),0,1).length>0;
         float rho=inBox?1.f:0.f;
         if (fog.nx && inBox) {
             auto cell=[&](uint axis,uint n) {
@@ -47,6 +48,11 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
             @"extinction":@(fog.extinction),@"albedo":@(fog.albedo),@"g":@(fog.g),
             @"eye_in_fog":@((fog.extinction>0 || colouredFog(fog)) && clear && rho>0)} mutableCopy];
         if (fog.bounded) {
+            if (s.fogHull.count) {
+                stats[@"shape"]=@"convex_mesh";
+                stats[@"boundary"]=@{@"triangles":@(s.fogHull.count),@"vertices":@(s.fogHull.count/2+2),
+                    @"mirror":@[@"none",@"x",@"y",@"z"][s.fogMirror]};
+            }
             auto rgb=[](float3 v) { return @[@(v.x),@(v.y),@(v.z)]; };
             size_t active=std::count_if(s.density.begin(),s.density.end(),[](float v){return v>0;});
             DensityLayout layout(s);

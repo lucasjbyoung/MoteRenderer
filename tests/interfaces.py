@@ -790,7 +790,7 @@ def controls_test(c, tools):
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="label group kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
-                  medium="extinction albedo g center size rotation absorption scattering emission density temperature", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
+                  medium="extinction albedo g center size rotation absorption scattering emission density temperature boundary", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
                   textures="width height tiles space wrap filter bias missing",
                   meshes="vertices indices uv_sets normals refinement primitive strands", instances="label group id mesh material transform mask visibility")
     if "openpbr" in native:
@@ -996,19 +996,22 @@ def controls_test(c, tools):
     from fog import COLOUR
     local["medium"].update(COLOUR,rotation=[12,-25,18],density={"profile":"wisps","scale":1.5,"storage":"sparse"},
                            temperature=dict(kelvin=3000,strength=.5,base_kelvin=1200,density_range=[0,3]))
+    from convex_fog import TETRA
+    boundary = dict(medium=dict(boundary=dict(TETRA,mirror="x")))
     labelled = {k:dict(label="Copper", group="Set/West") for k in ("light", "materials", "instances")}
     for key, names in groups.items():
         covered = set()
-        for doc in (expected, full, weave, refined, layered, daylight, fibres, local, labelled):
+        for doc in (expected, full, weave, refined, layered, daylight, fibres, local, boundary, labelled):
             rows = doc.get(key, {})
             covered.update(set().union(*rows) if isinstance(rows, list) else set(rows))
         assert set(names.split()) == covered, (key, set(names.split()) ^ covered)
-    for key, sub, row in (("instances","visibility",full["instances"][0]["visibility"]),
+    for key, sub, row in (("medium","boundary",boundary["medium"]["boundary"]),
+                          ("instances","visibility",full["instances"][0]["visibility"]),
                           ("materials","maps",weave["materials"][0]["maps"] | glowing_material()["maps"]),
                           ("meshes","uv_sets",weave["meshes"][0]["uv_sets"][0]),
                           ("meshes","normals",weave["meshes"][0]["normals"]),
                           ("textures","tiles",weave["textures"][0]["tiles"][0])):
-        spec = fields[key]["items"]["properties"][sub]
+        spec = fields[key].get("items",fields[key])["properties"][sub]
         assert set(spec.get("items", spec)["properties"]) == set(row)
     complete = c.call("edit", scene="studio", changes=changes)["revision"]
     assert c.call("inspect", scene="studio", revision=complete)["value"] == full
@@ -1478,6 +1481,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             import fog_motion
             fog_motion.test(work,command)
             if "--fog-motion" in sys.argv:
+                sys.exit(0)
+        if "--fog-boundary" in sys.argv or len(sys.argv) == 1:
+            import convex_fog
+            convex_fog.test(work,command)
+            if "--fog-boundary" in sys.argv:
                 sys.exit(0)
         if "--fog" in sys.argv or len(sys.argv) == 1:
             from fog import exercise

@@ -59,6 +59,14 @@ inline uint glassAt(
     }
     return 0;
 }
+// A fog boundary is invisible to surface traversal. Its normals are in
+// world axes, offsets relative to the centre to preserve translated detail.
+enum : uint { FogFaceLimit=64 };
+struct FogHull {
+    uint count;
+    float x,y,z;
+    GlassPlane planes[FogFaceLimit];
+};
 struct LightDistribution {
     uint count;
     float end[64],probability[64];
@@ -66,8 +74,9 @@ struct LightDistribution {
     float skyRotation;
     uint splitVisibility,hasSun;
     GlassLayers layers;
+    FogHull hull;
 };
-static_assert(sizeof(GlassLayers)==2344 && sizeof(LightDistribution)==2884 && sizeof(SkyCell)==32);
+static_assert(sizeof(GlassLayers)==2344 && sizeof(FogHull)==1040 && sizeof(LightDistribution)==3924 && sizeof(SkyCell)==32);
 struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0,farClip=0;
     uint reconstruction=0;
     float support=0; // pixel radius, zero selects the kernel default
@@ -186,6 +195,31 @@ inline FogSpan fogSpan(LOCAL const Medium &m,float3 o,float3 d,float start,float
         }
     }
     return {start,fmax(0.f,end-start),o,d};
+}
+// Clip the actual segment, including a primary near plane or a finite light.
+// Keep the ray parameter in metres. An exactly coplanar ray has no interior.
+// Do not snap small nonzero slopes to parallel, even on grazing paths.
+inline FogSpan hullSpan(
+#ifdef __METAL_VERSION__
+    constant
+#endif
+    const FogHull &h,float3 o,float3 d,float start,float end) {
+    if (!h.count || end<=start) return {};
+    o-=vec(h.x,h.y,h.z);
+    for (uint i=0;i<h.count;++i) {
+        GlassPlane p=h.planes[i];
+        float3 n=vec(p.x,p.y,p.z);
+        float slope=dot(n,d),gap=p.w-dot(n,o);
+        if (slope==0) {
+            if (gap<=0) return {};
+        } else {
+            float t=gap/slope;
+            if (slope<0) start=fmax(start,t);
+            else end=fmin(end,t);
+            if (end<=start) return {};
+        }
+    }
+    return {start,end-start};
 }
 // A zero ceiling leaves the default fixed-budget pipeline untouched.
 // With a nonzero ceiling and zero noise, measure all samples without adaptation.

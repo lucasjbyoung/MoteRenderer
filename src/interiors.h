@@ -175,5 +175,33 @@ inline GlassAnalysis analyse(const Snapshot &s) {
     }
     return result;
 }
+// Reuse the solid classifier without adding a surface, ID or material.
+// The author supplies unit-cube vertices. Translate only after classification
+// so its thickness and support tolerances are independent of world position.
+inline FogHull fogBoundary(const Medium &m,float3 center,float3 size,uint mirror,
+                           const std::vector<float3> &vertices,const std::vector<uint> &indices) {
+    check(m.bounded && finite3(size) && simd_reduce_min(size)>0 && mirror<=3,
+          "Convex fog requires positive local dimensions");
+    Geometry g;
+    g.add(vertices,indices);
+    if (mirror) size[mirror-1]*=-1;
+    Instance a{vec(size.x,0,0),vec(0,size.y,0),vec(0,0,size.z),{},0,0,255,0};
+    if (m.pivot.w) {
+        a.x=size.x*m.axisX;
+        a.y=size.y*m.axisY;
+        a.z=size.z*m.axisZ;
+    }
+    g.instances.push_back(a);
+    g.validate();
+    Body body{};
+    check(indices.size()<=3*FogFaceLimit && convex(g,a,body) && body.vertices.size()==vertices.size(),
+          "Use one closed convex fog mesh with outward triangles and shared vertices");
+    FogHull h{0,center.x,center.y,center.z,{}};
+    for (auto face:body.faces) {
+        auto n=face.normal;
+        h.planes[h.count++]={float(n.x),float(n.y),float(n.z),float(dot(n,face.point))};
+    }
+    return h;
+}
 } // namespace interiors
 } // namespace mote

@@ -693,6 +693,7 @@ Other configurations, including rough glass, concave meshes, solid OpenPBR inter
 | `/medium/center` | World-space X, Y, Z in metres. Supply with size. |
 | `/medium/size` | Full local X, Y and Z lengths in metres. Keep extents representable in single precision. |
 | `/medium/rotation` | Local only. Three angles in degrees around the box centre. Each is in [-360, 360]. Defaults to [0, 0, 0]. |
+| `/medium/boundary` | Optional [convex mesh](#convex-fog) in the local box. Omit for a full box. Requires uniform density. |
 | `/medium/extinction` | Grey extinction in inverse metres. Set to zero to keep only additional RGB effects and thermal emission. |
 | `/medium/albedo` | Scattering fraction of grey extinction from 0 (absorb only) to 1 (scatter only). |
 | `/medium/g` | Henyey–Greenstein anisotropy from −0.95 to 0.95. Zero is isotropic, positive is forward. |
@@ -707,9 +708,36 @@ For **Local** fog, the **Fog colour** rows are optional linear RGB triples. Each
 
 For a separate temperature source see [Thermal emission](#thermal-emission). Uniform heat adds to manual RGB before validation of the combined 1,000,000 per-channel limit.
 
-The box report includes these three rows and the sums `total_extinction = extinction + absorption + scattering` and `total_scattering = extinction × albedo + scattering`. **Off** clears the medium. Switching to **Global** removes the bounds, orientation, RGB rows, density field and temperature settings. Undo restores the prior configuration.
+The local medium report includes these three rows and the sums `total_extinction = extinction + absorption + scattering` and `total_scattering = extinction × albedo + scattering`. **Off** clears the medium. Switching to **Global** removes the boundary, bounds, orientation, RGB rows, density field and temperature settings. Undo restores the prior configuration.
 
 Omit `medium` to turn fog off. Local fog receives sun, environment and finite lights. Active fog with unsupported glass or a solid OpenPBR interior fails validation. Geometry passes ignore fog. The [OpenVDB reader](#openvdb-import) converts grids into local fields. Overlapping volumes and host volume exchange remain open.
+
+### Convex fog
+
+Preview 57 adds an optional invisible boundary to a uniform local medium. Keep the grey coefficients, local RGB terms and optional uniform [temperature](#thermal-emission). Omit `density` and `animation.density`. In the app choose **Fog → Boundary → Shape**. Wedge slopes down towards positive X. Pyramid narrows towards positive Y. The inspector recognises the two built-in meshes and shows **Custom** for other geometry. Choose **Box** to remove the mesh. Replacing a shape resets **Mirror**. Undo restores the old shape and axis.
+
+Here is a complete replacement for the `medium` object in [Solstice](../fixtures/solstice.mote). The four vertices form a tetrahedron. No extra material, instance or surface is required.
+
+```json
+{
+  "center": [0, 1.5, -1], "size": [6, 3, 2], "rotation": [0, 12, 0],
+  "extinction": 0.14, "albedo": 0.92, "g": 0.15,
+  "boundary": {
+    "vertices": [[0,0,0],[1,0,0],[0,1,0],[0,0,1]],
+    "indices": [0,2,1, 0,1,3, 0,3,2, 1,2,3], "mirror": "x"
+  }
+}
+```
+
+- `vertices` holds 4 to 34 shared XYZ positions, each coordinate from 0 to 1 across the local box. The centre is (0.5, 0.5, 0.5). Use every vertex once in the table and reuse its index across adjacent faces.
+- `indices` holds 4 to 64 triangles as a flat array of zero-based triples. Wind faces counterclockwise as seen from outside. Each edge must have exactly one reverse. Open, inward, degenerate, concave or numerically thin shells can fail validation. Mote does not repair geometry.
+- `mirror` defaults to `none`. Use `x`, `y` or `z` to reflect around the corresponding local midplane before the [orientation](#fog-rotation) is applied. Leave the winding unchanged. A symmetry plane can give the same view.
+
+Run `build/mote-render schema`, `build/mote-render validate shaped.mote` and `build/mote-render render shaped.mote --backend metal --format raw --spp 64 --output build/shaped`. Repeat to a fresh output with `--backend cpu`. For MCP use `mote_describe` with section `snapshot`. On an existing uniform box use `mote_edit` to add the boundary object at `/medium/boundary`. On a grid remove the density field and any associated keys and per-cell heat in the same edit. Read `/medium/boundary` with `mote_inspect` and view `resolved` for the default axis. For example, ask an agent to do the following.
+
+> On the uniform Sunbreak scene, add the tetrahedron above. Validate the revision and render it. Set /medium/boundary/mirror to y in a second revision and render with the same seed. Compare the linear films and confirm the geometry pass is unchanged.
+
+`mote_validate`, `mote_status` and CLI results include `medium_stats.shape = convex_mesh` and `boundary` with `vertices`, `triangles` and `mirror`. Bounds describe the enclosing box. The eye test uses the actual mesh interior and glass displacement. The camera centre may be outside even if a ray enters fog after clipping. Use the [native tests](RESULTS.md#convex-fog) for reference. Non-convex shells, grids inside meshes, multiple fog regions and host exchange remain open.
 
 ### Global fog
 

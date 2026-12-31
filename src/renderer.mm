@@ -31,6 +31,7 @@ struct StaticGeometry {
 };
 }
 struct MetalCache::Impl {
+    static constexpr uint variantCount=1u<<14;
     NSString *base;
     Device device;
     // Attribute a miss to the requesting frame, including lazy creation
@@ -60,7 +61,7 @@ struct MetalCache::Impl {
     }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
-    Pipeline layeredMeasured[8192]={};
+    Pipeline layeredMeasured[variantCount]={};
     Pipeline displacement=nil;
     void loadLayered(ShaderSetup &setup) {
         if (!layeredLibrary) {
@@ -99,7 +100,7 @@ struct MetalCache::Impl {
         return pipe;
     }
 #endif
-    Pipeline basic[1024]={},measuredPipeline[4096]={},compactPipeline=nil,geometryPipeline[8]={};
+    Pipeline basic[variantCount/8]={},measuredPipeline[variantCount/2]={},compactPipeline=nil,geometryPipeline[8]={};
     Geometry sourceGeometry;
     std::shared_ptr<StaticGeometry> current;
     explicit Impl(const char *dir):base([NSString stringWithUTF8String:dir]) {}
@@ -191,7 +192,7 @@ class MetalRenderer final:public Renderer {
         } else {
             check(!extended(),"Mapped Metal scenes require sample tracking");
             auto &cached=context->basic[variant>>3];
-            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&8184));
+            if (!cached) cached=context->pipeline(gpuProfile.shaders,@"integrate",nil,int(variant&~7u));
             pipe=cached;
         }
         dispatch(enc,pipe,size);
@@ -261,7 +262,10 @@ public:
         }
         if (scene.settings.medium.bounded && (scene.settings.medium.extinction>0 || (variant&256))) {
             variant|=128;
-            if (frame.medium.pivot.w) variant|=2048;
+            if (scene.fogHull.count) {
+                variant|=8192;
+                printf("Mote Metal convex fog triangles=%u\n",scene.fogHull.count);
+            } else if (frame.medium.pivot.w) variant|=2048;
             puts("Mote Metal bounded fog");
         }
         if (scene.stableHits) {

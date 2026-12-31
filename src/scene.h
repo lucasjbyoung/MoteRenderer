@@ -214,6 +214,8 @@ struct Snapshot {
     std::vector<AreaLight> lights;
     Settings settings{};
     FogTemperature temperature;
+    FogHull fogHull{};
+    uint fogMirror=0;
     std::vector<float> density;
     float3 fogRotation={}; // Fixed-axis X, Y, Z degrees, for inspection.
     std::string densityProfile="uniform";
@@ -287,6 +289,8 @@ struct Snapshot {
                   simd_reduce_min((center+radius)-(center-radius))>0,
                   "Rotated fog bounds must be representable");
         }
+        check(!fogHull.count || (fogHull.count>=4 && fogHull.count<=FogFaceLimit && fog.bounded &&
+              !fog.nx && !fog.ny && !fog.nz && density.empty()),"Convex fog requires a uniform local medium");
         check(!fog.tiled,"Expected unpacked scene density");
         if (fog.nx || fog.ny || fog.nz || !density.empty()) {
             check(densityStorage=="auto" || densityStorage=="dense" || densityStorage=="sparse","Unknown density storage");
@@ -458,6 +462,7 @@ Material compileSurface(Snapshot &,const SurfaceNetwork &);
 // derive the actual MIS mass from the integer interval used by dimension().
 inline LightDistribution lightDistribution(const Snapshot &scene) {
     LightDistribution out{};
+    out.hull=scene.fogHull;
     for (auto a:scene.geometry.instances) if (a.mask && bool(a.hidden&ShadowRayMask)!=bool(a.hidden&SecondaryRayMask))
         out.splitVisibility=1;
     out.count=uint(scene.lights.size());

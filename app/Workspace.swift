@@ -903,9 +903,38 @@ final class Workspace: ObservableObject {
         } else {
             next.removeValue(forKey:"center")
             next.removeValue(forKey:"size")
-            for key in ["absorption","scattering","emission","density","rotation","temperature"] { next.removeValue(forKey:key) }
+            for key in ["absorption","scattering","emission","density","rotation","temperature","boundary"] { next.removeValue(forKey:key) }
         }
         setFog(mode == "Off" ? nil : next)
+    }
+    // Unit-box coordinates, with shared edges and outward winding. Keep the
+    // vertices in the snapshot so custom CLI meshes survive edits and saves.
+    private static let fogShapes:[String:Record] = [
+        "Wedge":["vertices":[[0,0,0],[1,0,0],[0,1,0],[0,0,1],[1,0,1],[0,1,1]],
+                 "indices":[0,2,1, 3,4,5, 0,1,4, 0,4,3, 0,3,5, 0,5,2, 1,2,5, 1,5,4]],
+        "Pyramid":["vertices":[[0.0,0,0],[1,0,0],[1,0,1],[0,0,1],[0.5,1,0.5]],
+                   "indices":[0,1,2, 0,2,3, 0,4,1, 1,4,2, 2,4,3, 3,4,0]]
+    ]
+    var fogBoundary:Record? { fog?["boundary"] as? Record }
+    var fogShape:String {
+        guard var shape=fogBoundary else { return "Box" }
+        shape.removeValue(forKey:"mirror")
+        return Self.fogShapes.first { NSDictionary(dictionary:shape).isEqual(to:$0.value) }?.key ?? "Custom"
+    }
+    var fogMirror:String { (fogBoundary?["mirror"] as? String)?.capitalized ?? "None" }
+    func setFogShape(_ name:String) {
+        guard var next=fog, fogMode == "Local", name != fogShape,
+              fogDensity == nil, densityTrack == nil else { return }
+        if name == "Box" { next.removeValue(forKey:"boundary") }
+        else if let shape=Self.fogShapes[name] { next["boundary"]=shape }
+        else { return }
+        setFog(next)
+    }
+    func setFogMirror(_ name:String) {
+        guard var shape=fogBoundary, name != fogMirror else { return }
+        if name == "None" { shape.removeValue(forKey:"mirror") }
+        else { shape["mirror"]=name.lowercased() }
+        fogField("boundary",shape)
     }
     var fogRotation:[Double] { fog?["rotation"] as? [Double] ?? [0,0,0] }
     func setFogRotation(_ degrees:[Double]) {
@@ -949,7 +978,7 @@ final class Workspace: ObservableObject {
         fogField("density",field)
     }
     func setFogProfile(_ name:String) {
-        guard var next = fog, fogMode == "Local", name != fogProfile, densityTrack == nil, fogHeat?["values"] == nil else { return }
+        guard var next = fog, fogMode == "Local", name != fogProfile, fogBoundary == nil, densityTrack == nil, fogHeat?["values"] == nil else { return }
         if name == "Uniform" {
             next.removeValue(forKey:"density")
             if var heat=fogHeat {

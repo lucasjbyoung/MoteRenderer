@@ -68,6 +68,8 @@ Open **Studies → Atmosphere** to light faceted glass in [global fog](docs/INTE
 
 [![The Atmosphere study shows two tinted glass bottles with brass caps, illuminated arches and the global fog inspector.](https://moterenderer.com/guide/Atmosphere.webp)](https://moterenderer.com/guide/#global-fog)
 
+**[Shape mist with a wedge](docs/USER_GUIDE.md#shape-mist-with-a-wedge)** in the Preview 57 development build. In **Sunbreak → Fog → Boundary**, choose **Wedge** and render. Set **Mirror** to **X** to raise the mist on the opposite side of the path. Try **Pyramid** to taper it towards the top. For a custom shape, use [one closed convex mesh](docs/INTERFACES.md#convex-fog) in the scene file or edit it with MCP. The boundary affects light and leaves the geometry passes alone. Use **Box** for density grids.
+
 Open [Solstice](fixtures/solstice.mote) for [local fog](docs/INTERFACES.md#local-fog). Light passes through slats around a blue glass sphere. Choose **Fog** in the scene list, change **Extinction** from 0.14 to 0 and re-render to see which shadows remain on the surfaces. [Illustrated guide](https://moterenderer.com/guide/#local-fog).
 
 To [colour the fog](https://moterenderer.com/guide/#fog-colour), adjust **Absorption**, **Scattering** and **Emission** under **Fog colour**. These RGB values add to the grey fog. Set **Extinction** to zero to see their contribution alone. Choose **Off** to remove the whole medium. The Mac app, CLI and MCP share the same [local box model](docs/DESIGN.md#rgb-fog).
