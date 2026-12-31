@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT/"build/mote-render"
 
 
-def benchmark(folder, before):
+def benchmark(folder, before, overlap):
     # Near-normal view and wide slabs make the same column visible to all
     # camera rays. The finite sides matter only for grazing scattered paths.
     scene=dict(version=1,width=192,height=108,
@@ -27,8 +27,15 @@ def benchmark(folder, before):
         whole=layer(0,1)
         split=dict(layer(.5,.5),second=layer(-.5,.5))
         paths={"whole":(CLI,whole),"split":(CLI,split)}
+        if overlap:
+            # The same 0.4 optical depth through every column. Add traverses
+            # three sections, priority displaces the far half of a nested bank.
+            paths["add"]=(CLI,dict(layer(.125,.5),second=layer(-.125,.5),overlap="add"))
+            paths["priority"]=(CLI,dict(layer(0,.5),second=whole,overlap="first"))
         if before:
             paths["previous"]=(before,whole)
+            if overlap:
+                paths["previous_split"]=(before,split)
         for backend in ("cpu","metal"):
             stats={name:[] for name in paths}
             films={}
@@ -48,13 +55,15 @@ def benchmark(folder, before):
                         stats[name].append(perf["metal"]["beauty_ms"] if backend=="metal" else perf["integration_ms"])
             if before:
                 assert films["previous"]==films["whole"]
+                if overlap:
+                    assert films["previous_split"]==films["split"],backend
             means={}
             for name,raw in films.items():
                 rgb=[x for i,x in enumerate(array("f",raw)) if i%4!=3]
                 means[name]=sum(rgb)/len(rgb)
                 if not scatter:
                     assert max(abs(x-math.exp(-.4)) for x in rgb)<2e-6
-            assert abs(means["whole"]-means["split"])<.002
+            assert max(abs(means["whole"]-x) for x in means.values())<.002
             print("scatter" if scatter else "absorb",backend,
                   " ".join(f"{name} {median(stats[name]):.3f} ms mean {means[name]:.8f}" for name in paths),
                   f"ratio {median(stats['split'])/median(stats['whole']):.3f}")
@@ -97,10 +106,11 @@ def phase(folder):
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before",type=Path)
+    parser.add_argument("--overlap",action="store_true",help="Include additive and nested priority chords")
     parser.add_argument("--phase",action="store_true",help="Check two distinct scattering lobes against an analytic reference")
     args=parser.parse_args()
     with TemporaryDirectory(dir=ROOT/"build") as folder:
         if args.phase:
             phase(Path(folder))
         else:
-            benchmark(Path(folder),args.before)
+            benchmark(Path(folder),args.before,args.overlap)

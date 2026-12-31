@@ -202,7 +202,12 @@ inline Snapshot renderVisibility(Snapshot s) {
     // one rounded multiply-add on the shadow path can break exact replay.
     // The public snapshot and diagnostics retain the artist's order.
     if (s.secondFirst) {
+        // Put the priority region first. Keep policy on the pair, never
+        // on a subordinate record that could later be reused in isolation.
+        uint policy=s.settings.medium.overlap;
         std::swap(s.settings.medium,s.settings.second);
+        s.settings.medium.overlap=policy==FogSecond?FogFirst:policy;
+        s.settings.second.overlap=FogSeparate;
         std::swap(s.fogHull,s.secondHull);
         std::swap(s.fogRotation,s.secondRotation);
         std::swap(s.fogMirror,s.secondMirror);

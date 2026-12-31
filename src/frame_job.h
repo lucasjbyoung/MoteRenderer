@@ -28,14 +28,19 @@ inline NSDictionary *interiorStats(const Snapshot &s,const GlassAnalysis &analys
              @"sampled_origin":@(bool(camera.radius || camera.nearClip)),@"boundaries":boundaries};
 }
 
+inline bool insideFog(const Medium &fog,const FogHull &hull,float3 world) {
+    if (hull.count) return hullSpan(hull,world,vec(0),0,1).length>0;
+    if (!fog.bounded) return true;
+    float3 eye=fogPoint(fog,world);
+    return simd_reduce_min(eye-fog.lower)>=0 && simd_reduce_min(fog.upper-eye)>0;
+}
 inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
     auto &fog=s.settings.medium;
     if (fog.bounded || fog.extinction>0) {
         auto &camera=s.settings.camera;
         bool clear=glassAt(glass.layers,camera.eye)==0;
         float3 eye=fogPoint(fog,camera.eye);
-        bool inBox=!fog.bounded || (simd_reduce_min(eye-fog.lower)>=0 && simd_reduce_min(fog.upper-eye)>0);
-        if (s.fogHull.count) inBox=hullSpan(s.fogHull,camera.eye,vec(0),0,1).length>0;
+        bool inBox=insideFog(fog,s.fogHull,camera.eye);
         float rho=inBox?1.f:0.f;
         if (fog.nx && inBox) {
             auto cell=[&](uint axis,uint n) {
@@ -120,7 +125,12 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
             other.fogHull=s.secondHull;
             NSDictionary *region=mediumStats(other,glass);
             stats[@"second"]=region;
-            stats[@"eye_region"]=[stats[@"eye_in_fog"] boolValue]?@1:[region[@"eye_in_fog"] boolValue]?@2:@0;
+            stats[@"overlap"]=fogOverlapNames()[fog.overlap];
+            uint active=([stats[@"eye_in_fog"] boolValue]?1u:0u) | ([region[@"eye_in_fog"] boolValue]?2u:0u);
+            // A priority region displaces the other even at zero extinction.
+            if (fog.overlap==FogFirst && inBox) active&=1;
+            if (fog.overlap==FogSecond && insideFog(s.settings.second,s.secondHull,camera.eye)) active&=2;
+            stats[@"eye_region"]=@(active);
             stats[@"eye_in_fog"]=@([stats[@"eye_region"] intValue]!=0);
         }
         return stats;

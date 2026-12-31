@@ -701,11 +701,34 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
         };
         interiors::Body first{},second{};
         region(m,r.medium,s.fogRotation,s.fogHull,s.fogMirror,m[@"second"]?&first:nullptr);
+        if (m[@"overlap"]) {
+            check(m[@"second"]!=nil,"Fog overlap requires a second region");
+            NSUInteger mode=[fogOverlapNames() indexOfObject:m[@"overlap"]];
+            check(mode!=NSNotFound,"Unknown fog overlap mode");
+            r.medium.overlap=uint(mode);
+        }
         if (m[@"second"]) {
             check(r.medium.bounded && !m[@"density"] && !m[@"temperature"],
                   "Two regions require local fog without density or temperature fields");
             region(object(m[@"second"],@"medium.second"),r.second,s.secondRotation,s.secondHull,s.secondMirror,&second);
-            s.secondFirst=interiors::secondFogFirst(first,second);
+            if (r.medium.overlap==FogSeparate) s.secondFirst=interiors::secondFogFirst(first,second);
+            else if (r.medium.overlap==FogAdd) {
+                // Coincident geometry is legal. Compare the actual shader inputs
+                // (never struct padding) to keep lobe selection stable on swap.
+                auto key=[](const Medium &m,const FogHull &h) {
+                    std::vector<float> k={m.extinction,m.albedo,m.g,m.pivot.w};
+                    for (auto v:{m.absorption,m.scattering,m.emission,m.lower,m.upper,
+                                 float3(m.pivot.xyz),m.axisX,m.axisY,m.axisZ})
+                        k.insert(k.end(),{v.x,v.y,v.z});
+                    k.insert(k.end(),{float(h.count),h.x,h.y,h.z});
+                    for (uint i=0;i<h.count;i++) {
+                        auto p=h.planes[i];
+                        k.insert(k.end(),{p.x,p.y,p.z,p.w});
+                    }
+                    return k;
+                };
+                s.secondFirst=key(r.second,s.secondHull)<key(r.medium,s.fogHull);
+            } else s.secondFirst=r.medium.overlap==FogSecond;
         }
         if (m[@"density"]) readDensity(s,m[@"density"]);
         if (m[@"temperature"]) readTemperature(s,m[@"temperature"]);

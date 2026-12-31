@@ -230,7 +230,7 @@ inline bool secondFogFirst(const Body &a,const Body &b) {
     double scale=0;
     for (const Body *body:{&a,&b}) for (auto p:body->vertices)
         scale=std::max(scale,simd_reduce_max(simd_abs(p)));
-    check(a.separated(b,scale*0x1p-17),"Leave a clear gap between fog regions. Touching or overlapping fog is unsupported.");
+    check(a.separated(b,scale*0x1p-17),"Leave a clear gap between fog regions or choose Add, First or Second under Overlap.");
     // A vertex of one strictly separated region cannot coincide with
     // a vertex of the other, even when the two box centres coincide.
     auto first=[](const Body &body) {

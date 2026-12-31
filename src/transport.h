@@ -104,6 +104,7 @@ inline void reconstruct(LOCAL const Camera &c,LOCAL float &u,LOCAL float &v) {
         v=.5f+r*sin(phi);
     }
 }
+enum FogOverlap : uint { FogSeparate, FogAdd, FogFirst, FogSecond };
 struct Medium {
     float extinction,albedo,g;
     uint bounded;
@@ -120,6 +121,7 @@ struct Medium {
     // Interleaved density and thermal RGB. 1 integrates RGB per unit
     // density column, 2 per physical metre. Both use the same stride.
     uint hotCells=0;
+    uint overlap=FogSeparate; // Pair policy in the first record. Fits existing tail padding.
 };
 static_assert(sizeof(Medium)==192);
 inline bool thermalFog(LOCAL const Medium &m) {
@@ -237,7 +239,7 @@ struct Settings {
     Medium medium;
     // width and height are the full projection. Zero extent selects all of it.
     uint originX=0,originY=0,windowWidth=0,windowHeight=0;
-    Medium second={}; // Bounded only for a separated pair of uniform regions.
+    Medium second={}; // Bounded only for a pair of uniform regions.
 };
 inline uint filmWidth(LOCAL const Settings &s) { return s.windowWidth?s.windowWidth:s.width; }
 inline uint filmHeight(LOCAL const Settings &s) { return s.windowHeight?s.windowHeight:s.height; }

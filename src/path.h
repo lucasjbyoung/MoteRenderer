@@ -259,14 +259,18 @@ inline float emissionLength(float sigma,float distance) {
 inline float fogAlbedo(float scatterRate,float sigma) {
     return sigma>0 ? scatterRate/sigma : 0.f;
 }
+// Preserve both existing dimension pairs. The third interval and the
+// lobe draw sit above all 65 levels of the opacity dimensions.
+inline uint fogChannel(uint i) { return i==0?710u:i==1?840u:14000u; }
+inline uint fogDistance(uint i) { return i==0?388u:i==1?905u:14065u; }
 inline float fogFlight(LOCAL const Medium &fog,float distance,uint key,uint depth,
-                       LOCAL float3 &weight,LOCAL float3 &result,bool later=false) {
+                       LOCAL float3 &weight,LOCAL float3 &result,uint interval=0) {
     float3 t=fogExtinction(fog),s=fogScattering(fog);
     result+=weight*fog.emission*vec(emissionLength(t.x,distance),emissionLength(t.y,distance),
                                     emissionLength(t.z,distance));
     float3 a=vec(fogAlbedo(s.x,t.x),fogAlbedo(s.y,t.y),fogAlbedo(s.z,t.z));
-    return freeFlight(Interior{t,a,fog.g},distance,dimension(key,(later?840:710)+depth),
-                      dimension(key,(later?905:388)+depth),weight);
+    return freeFlight(Interior{t,a,fog.g},distance,dimension(key,fogChannel(interval)+depth),
+                      dimension(key,fogDistance(interval)+depth),weight);
 }
 // A ray steps over cell faces in increasing distance. Work relative to
 // the clipped entry, with no epsilon offsets even at shared edges.
@@ -396,24 +400,72 @@ inline FogSpan secondSpan(LOCAL const Medium &m,Tables data,float3 o,float3 d,fl
     if (data.secondHull->count) return hullSpan(*data.secondHull,o,d,start,end);
     return fogSpan(m,o,d,start,end);
 }
-// Sort nonempty intervals along this ray. Assign random dimensions by
-// encounter order, so swapping authored records preserves every sample.
+// Sample one of the original HG lobes at a mixed collision. The RGB
+// likelihood correction applies to both direct and continuation techniques.
+// This keeps the phase PDF used by MIS conditional on the very same lobe.
+inline float jointFlight(LOCAL Medium &fog,LOCAL const Medium &second,float distance,
+                         uint key,uint depth,uint interval,LOCAL float3 &weight,LOCAL float3 &result) {
+    float3 t=fogExtinction(fog)+fogExtinction(second);
+    float3 a=fogScattering(fog),b=fogScattering(second);
+    result+=weight*(fog.emission+second.emission)*vec(emissionLength(t.x,distance),
+            emissionLength(t.y,distance),emissionLength(t.z,distance));
+    float x=a.x+a.y+a.z,y=b.x+b.y+b.z;
+    if (x+y==0) {
+        weight*=beer(t,distance);
+        return distance;
+    }
+    float step=freeFlight(Interior{t,vec(1),0},distance,dimension(key,fogChannel(interval)+depth),
+                          dimension(key,fogDistance(interval)+depth),weight);
+    if (step<distance) {
+        // Bound nonzero selection probabilities away from FP32 endpoints.
+        float p=x==0?0.f:y==0?1.f:fmax(.0625f,fmin(.9375f,x/(x+y)));
+        bool other=dimension(key,14130+depth)>=p;
+        float3 s=other?b:a;
+        weight*=vec(fogAlbedo(s.x,t.x),fogAlbedo(s.y,t.y),fogAlbedo(s.z,t.z))/(other?1-p:p);
+        if (other) fog.g=second.g;
+    }
+    return step;
+}
+struct FogInterval { float start,length; uint bank; };
+// Two convex chords have at most three occupied intervals. Bank 0 wins
+// priority in the private render copy. Never split its uninterrupted flight.
 inline float pairFlight(LOCAL Medium &fog,LOCAL const Medium &second,Tables data,
                         float3 o,float3 d,float start,float end,uint key,uint depth,
                         LOCAL float3 &weight,LOCAL float3 &result) {
     FogSpan a=mediumSpan(fog,data,o,d,start,end),b=secondSpan(second,data,o,d,start,end);
-    bool reverse=b.length>0 && (!a.length || b.start<a.start);
-    for (uint i=0;i<2;++i) {
-        bool other=(i==0)==reverse;
-        float distance=other?b.length:a.length;
-        if (distance<=0) break;
-        float step=fogFlight(other?second:fog,distance,key,depth,weight,result,i!=0);
-        if (step<distance) {
-            // Retain the original extinction fields for shadow connections.
-            if (other) fog.g=second.g;
-            fog.albedo=1;
-            return (other?b.start:a.start)+step;
+    float ae=a.start+a.length,be=b.start+b.length;
+    float lo=fmax(a.start,b.start),hi=fmin(ae,be);
+    FogInterval first={a.start,a.length,0},last={b.start,b.length,1},middle={};
+    if (fog.overlap && hi>lo && a.length>0 && b.length>0) {
+        if (fog.overlap==FogAdd) {
+            first={fmin(a.start,b.start),fabs(a.start-b.start),uint(b.start<a.start)};
+            middle={lo,hi-lo,2};
+            last={hi,fabs(ae-be),uint(be>ae)};
+        } else {
+            first={b.start,fmax(0.f,a.start-b.start),1};
+            middle={a.start,a.length,0};
+            last={ae,fmax(0.f,be-ae),1};
         }
+    } else if (b.start<a.start) {
+        first={b.start,b.length,1};
+        last={a.start,a.length,0};
+    }
+    uint interval=0;
+    for (uint i=0;i<3;++i) {
+        FogInterval span=i==0?first:i==1?middle:last;
+        if (span.length<=0) continue;
+        float step;
+        if (span.bank==2)
+            step=jointFlight(fog,second,span.length,key,depth,interval,weight,result);
+        else
+            step=fogFlight(span.bank?second:fog,span.length,key,depth,weight,result,interval);
+        if (step<span.length) {
+            // Retain the original extinction fields for shadow connections.
+            if (span.bank==1) fog.g=second.g;
+            fog.albedo=1;
+            return span.start+step;
+        }
+        ++interval;
     }
     return end;
 }
@@ -422,9 +474,14 @@ inline float pairFlight(LOCAL Medium &fog,LOCAL const Medium &second,Tables data
 inline float3 shadowBeer(LOCAL const Medium &fog,LOCAL const Medium &second,Tables data,
                          float3 sigma,float3 p,float3 l,float distance) {
     if (fog.bounded && hasPair(second)) {
-        float a=mediumSpan(fog,data,p,l,0,distance).length;
-        float b=secondSpan(second,data,p,l,0,distance).length;
-        return beer(sigma,distance)*beer(a*fogExtinction(fog)+b*fogExtinction(second),1);
+        FogSpan a=mediumSpan(fog,data,p,l,0,distance),b=secondSpan(second,data,p,l,0,distance);
+        float visible=b.length;
+        if (fog.overlap==FogFirst && a.length>0 && b.length>0) {
+            float ae=a.start+a.length,be=b.start+b.length;
+            if (fmin(ae,be)>fmax(a.start,b.start))
+                visible=fmax(0.f,a.start-b.start)+fmax(0.f,be-ae);
+        }
+        return beer(sigma,distance)*beer(a.length*fogExtinction(fog)+visible*fogExtinction(second),1);
     }
     if (!fog.bounded || (!fog.extinction && !colouredFog(fog))) return beer(sigma+fog.extinction,distance);
     float lengthInFog=densityLength(fog,data.density,mediumSpan(fog,data,p,l,0,distance));

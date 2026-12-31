@@ -228,8 +228,11 @@ def session(work,command,mode):
                 return dict(op="replace",path=field,value=value)
             spec = c.call("describe",section="snapshot")["snapshot"]["properties"]["medium"]
             assert spec == json.loads(command("schema"))["snapshot"]["properties"]["medium"]
-            assert set(spec["properties"]) == set(fog) | set(COLOUR) | {"density","rotation","temperature","boundary","second"}
+            assert set(spec["properties"]) == set(fog) | set(COLOUR) | {
+                "density","rotation","temperature","boundary","second","overlap"}
             resolved=call("inspect",path="/medium",view="resolved")["value"]
+            assert "overlap" not in resolved
+            call("edit",changes=[dict(op="add",path="/medium/overlap",value="add")],error=True)
             rotation=spec["properties"]["rotation"]
             assert resolved["rotation"]==rotation["default"]==[0,0,0]
             assert rotation["items"]=={"type":"number","minimum":-360,"maximum":360}

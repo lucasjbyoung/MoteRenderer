@@ -4176,3 +4176,89 @@ Both `make -j4 test` with the layered SDK and OpenEXR and `MACOSX_DEPLOYMENT_TAR
 `python3 -u tests/mac_app.py --foreground` passed on the development app. The gallery check also passed after extraction of a local ad hoc build. Under concurrent load the extracted app took 7,775 ms for the two regions and 7,025 ms after swapping them. This was a deployment build targeting macOS 15 on the newer development OS. No Developer ID signature, notarisation or minimum OS run.
 
 The local website passed 53 Node tests. In Chrome at 360, 390, 800, 1024 and 1440 CSS pixels wide, the carousel, workspace tabs and full-size viewer loaded the original forest, particle and lake images. The gallery also opened Aurora. These checks used the local site and a simulated release endpoint.
+
+## Overlapping fog
+
+Preview 59, 31 December 2026. Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21 and Python 3.13.12. The [three opt-in rules](INTERFACES.md#overlapping-fog) cover two uniform local boxes or convex meshes. The default still requires a gap. See [intervals and lobe selection](DESIGN.md#overlapping-fog). A single grid, heat field or global atmosphere cannot participate in a pair. No DCC volume transfer, spectral scattering or moving boundaries.
+
+### Overlap references
+
+Ran `MTL_DEBUG_LAYER=1 python3 -u tests/interfaces.py --fog-pair` with the layered build and a separate baseline targeting macOS 15. The [independent integrals](../tests/fog_overlap.py) use known chord lengths. For two one-metre slabs displaced half a metre, compare both viewing directions, then start at the midpoint of the overlap, clip both ends, place a point source inside both, or displace a quarter metre with smooth glass. Test an inner rotated box, touching and coincident faces, a clear cutout, zero extinction with emission, a tetrahedron and opposing tetrahedra. Camera checks use 8 × 8 at 8 spp, depth 4, roulette from 5 and seed 42. Swapping inputs with their priority preserved gave identical raw bytes on each backend.
+
+| Path | Largest absolute channel error |
+| --- | ---: |
+| Coincident or nested boxes | 1.69e-7 |
+| Eye inside both | 1.33e-7 |
+| Clipped camera | 9.36e-8 |
+| Finite point shadow | 1.37e-7 |
+| Glass displacement | 2.49e-7 |
+| Priority cutout | 0 |
+| Tetrahedron and box | 3.33e-5 |
+| Opposing tetrahedra | 3.04e-5 |
+
+The sloping probes compare a finite camera bundle with its central ray. They keep the existing 1e-4 tolerance. The [MCP test](../tests/fog_pair.py) checks schema, resolved default, failed atomic edits, edits after source removal, per-revision reports, clear priority and exact raw CLI replay. All three modes produced distinct images.
+
+For single scattering, a directional light behind the camera illuminates two coloured layers with g = 0.45 and −0.25. Integrate the separate HG backscatter sources times the squared transmission to the camera. At 48 × 48, 256 spp, depth 1 and seed 42 the CPU and Metal means agreed to the shown precision.
+
+| Rule | Expected linear RGB | Measured linear RGB |
+| --- | --- | --- |
+| Add | 0.088037, 0.221230, 0.535059 | 0.088008, 0.221588, 0.536559 |
+| First | 0.088037, 0.133633, 0.324652 | 0.088094, 0.133933, 0.325907 |
+| Second | 0.061676, 0.265168, 0.616273 | 0.061821, 0.264444, 0.614787 |
+
+Largest mean error was 0.001501. The 0.006 limit covers sampling noise on this control. This tests a fixed seed and one scattering event. It does not establish convergence in dense mixed fog. `MTL_DEBUG_LAYER=1 python3 bench/fog_pair.py --phase` also passed the earlier two-way separated reference.
+
+### Interval cost
+
+`python3 bench/fog_pair.py --overlap --before DIR/mote-render` used the source 130 CLI with its original shaders. Use 192 × 108, 128 spp, depth 1 and seed 42. Each column has optical depth 0.4. Add overlaps two 0.5 m banks by 0.25 m. Priority puts a 0.5 m bank inside a 1 m bank. Use zero albedo or 0.75 and a constant white sky. One warm-up, then median of three alternating runs in milliseconds, excluding process launch and pipeline preparation.
+
+| Path | Previous single | Single | Previous split | Split | Add | Priority |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Absorb, CPU | 282.31 | 248.28 | 622.87 | 427.72 | 743.57 | 507.98 |
+| Absorb, Metal shading | 2.61 | 2.94 | 5.94 | 6.25 | 6.65 | 6.40 |
+| Scatter, CPU | 423.54 | 512.37 | 759.74 | 973.04 | 1076.49 | 793.98 |
+| Scatter, Metal shading | 5.58 | 6.93 | 13.27 | 12.74 | 15.55 | 12.07 |
+
+App builds were running concurrently for that table. Repeating the same benchmark after the builds and regression suites ended gave these medians in milliseconds.
+
+| Path | Previous single | Single | Previous split | Split | Add | Priority |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Absorb, CPU | 144.71 | 144.49 | 245.41 | 251.74 | 311.04 | 287.31 |
+| Absorb, Metal shading | 4.01 | 3.93 | 10.62 | 7.53 | 8.25 | 7.80 |
+| Scatter, CPU | 278.00 | 257.19 | 455.01 | 446.39 | 505.62 | 520.29 |
+| Scatter, Metal shading | 8.46 | 8.50 | 22.34 | 23.32 | 24.93 | 20.64 |
+
+Both earlier controls matched their corresponding new raw films byte for byte. All repeats matched. Absorbing means ranged from 0.67031920 to 0.67031926. The Add and Priority scattering mean was 0.82022532 against 0.82040022 analytically. In the second run Add cost 6.9% more Metal shading time than the current split control for scattering. Absolute timings varied with load, so use comparisons within a run.
+
+### Preview 59 integration checks
+
+The [Solstice overlap example](INTERFACES.md#overlapping-fog) at 480 × 300, 64 spp, seed 42 and default depth took 34,543 ms CPU and 1,737 ms Metal wall time including 890 ms shading. Relative linear RGB L2 was 0.00022797. An independent OpenEXR read matched all 144,000 RGB pixels per file to half conversion of the raw floats. The small glass scene remains noisy at this sample count.
+
+`python3 tests/interfaces.py --minify --stress` and `--hits --stress` passed, including 32 repetitions of both smooth glass filters and 64 coincident triangles. Built the standalone OpenUSD 2605 delegate and ran `PXR_PLUGINPATH_NAME=$PWD/build/hdMote ./build/mote-usd --check-primvars`. Relative linear L2 was 9e-8. Geometry, edits, adaptive statistics, invalid topology, stop and restart passed.
+
+Both `make -j4 test` with OpenPBR and OpenEXR and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` in a separate baseline tree passed. The first run caught an outdated single-region schema assertion. The corrected test requires the new field in discovery, checks its absence from a resolved single region and rejects an edit without a second region. Room, thin lens and fog relative linear L2 were 1.04e-6, 3.0e-7 and 4.0e-7 on both builds. The room PNGs matched. The layered build checked 64,000 and 19,200 half RGB pixels in the two EXRs.
+
+`MOTE_GUIDE_GALLERY=1 python3 -u tests/mac_app.py --gallery` passed on the development app and with `--bundle` pointing to the extracted local preview. The original 240 s whole-run deadline expired after ForestMotion during capture. Allow 420 s for the illustrated run including three new 256 spp renders. Each frame retains its 30 s wait limit. Sunbreak at 1024 × 576, 256 spp, with other suites running, measured the following elapsed times.
+
+| App | Add | Wedge priority | Swap priority | Peak child RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Development | 15.93 s | 13.42 s | 13.72 s | 1,321 MiB |
+| Extracted | 16.54 s | 15.20 s | 13.78 s | 1,249 MiB |
+
+Add and priority produced different RGB with unchanged picking. Swap preserved the exact film and picking. Removal cleared the rule and five Undo actions restored the separated pair. The Stable 64 spp gallery frames for Sunbreak, Alpenglow and Drift matched CLI and MCP raw outputs. The extracted app, USD worker and Alembic and OpenVDB helpers target macOS 15.0. The tests ran on 27.4 only.
+
+`make check-release-guide` passed. The 74-page PDF has 72 topics, two contents pages and 28 in-app help links. Checked outlines, page titles, text bounds and contents destinations. Both local app copies include the matching PDF. On the website, 54 Node tests and `python3 tests/current.py` passed. The deployed homepage, static guide, PDF and all 57 WebP files matched the local versions.
+
+`python3 -u tests/mac_app.py --foreground` also passed on the development app, including the Reeds orbit, native Undo and Redo, 33 CLI comparisons and 27 MCP replays. The CLI checks included the upstream USD studio and groom fixtures.
+
+### Grid overlap reference
+
+`MTL_DEBUG_LAYER=1 python3 bench/fog_grid_pair.py` integrates a 9-cell column along world Z from 0 to 1.125 m crossed by a 0.75-density bank from −0.1875 to 0.6875 m. Add both clipped integrals and subtract the displaced density for either priority. The bank ends halfway through cell six. Empty cells displace the uniform bank when the grid wins. Use per-metre absorption (0.5, 0.875, 1.25), no scattering or emission, a white environment and nearly axial rays. The shadow control uses a point source inside the column and a diffuse receiver behind it.
+
+| Varying column | Full ray | Eye at 0.59375 m | Shadow to 0.625 m | Through 0.25 m of glass |
+| --- | ---: | ---: | ---: | ---: |
+| Add | 1.250000 | 0.773438 | 0.859375 | 0.812500 |
+| Grid wins | 0.734375 | 0.328125 | 0.390625 | 0.484375 |
+| Uniform bank wins | 0.984375 | 0.585938 | 0.609375 | 0.796875 |
+
+Entries are integrated relative density in metres. At 8 × 8, 8 spp, depth 4, seed 42, the 24 cases produced 120 raw films across CPU and Metal. Independently flatten each case to 21 aligned cells at 0.0625 m spacing. Dense and sparse films matched byte for byte on each backend, including the partial edge tile. With constant density also render two uniform boxes. The maximum absolute error against RGB Beer transmission was 3.54e-7. This verifies [the reference](../bench/fog_grid_pair.py) for proportional absorption. Simultaneous grid and box input remains disabled. See [the proposed traversal budget](DESIGN.md#grid-overlap-proposal).

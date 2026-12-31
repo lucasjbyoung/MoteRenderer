@@ -285,6 +285,37 @@ extension AppChecks {
         try require(pair.rgba==swapped.rgba && pair.geometry==swapped.geometry,"Pair order independence")
         model.select(.fog)
         try await mark("ForestPair")
+        try require(model.fogOverlap=="Separate" && !model.canAlignFog,"Separated by default")
+        model.setFogOverlap("Add")
+        try await wait("Add overlap") { !model.checkingFog }
+        try require(model.canAlignFog,"Move either bank")
+        model.alignFog()
+        try await wait("Match centres") { !model.checkingFog }
+        try require(!model.canAlignFog && model.fogOverlap=="Add","Overlapping centres")
+        model.render()
+        let mixed=try await finished("Overlapping fog")
+        try await wait("Overlap drawable") { lastSample == mixed.samples && lastPass == 0 }
+        try require(mixed.geometry==pair.geometry && mixed.rgba != pair.rgba &&
+                    model.mediumStats?["overlap"] as? String == "add","Add both fog banks")
+        try await mark("ForestOverlap")
+        model.setFogOverlap("Second")
+        try await wait("Wedge priority") { !model.checkingFog }
+        model.render()
+        let priority=try await finished("Priority fog")
+        try require(priority.geometry==mixed.geometry && priority.rgba != mixed.rgba,"Priority replaces mist")
+        model.swapFog()
+        try await wait("Swap priority") { !model.checkingFog }
+        try require(model.fogOverlap=="First" && model.fogShape=="Wedge","Keep priority on the wedge")
+        model.render()
+        let reordered=try await finished("Swapped priority")
+        try require(reordered.rgba==priority.rgba && reordered.geometry==priority.geometry,"Priority replay")
+        model.removeSecondFog()
+        try await wait("Remove overlap") { !model.checkingFog }
+        try require(model.fog?["overlap"] == nil && model.secondFog == nil,"Clear overlap on removal")
+        for _ in 0..<5 { model.undo() }
+        try require(model.fogOverlap=="Separate" && model.fogShape=="Box" &&
+                    model.secondFog?["boundary"] != nil,"Restore separated pair")
+        print("Overlapping fog, priority swap, removal and undo PASS")
         model.removeSecondFog()
         try await wait("remove second fog") { !model.checkingFog }
         try require(model.secondFog == nil && model.canSplitFog,"Remove second region")

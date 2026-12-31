@@ -1,6 +1,6 @@
 # Mote User Guide
 
-31 December 2026 | Preview 58 | Two fog regions
+31 December 2026 | Preview 59 | Overlapping fog
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -108,9 +108,20 @@ Keep a clear strip between two banks of mist. Give each bank its own shape, tint
 
 1. Open **Sunbreak** and select **Fog**. Under **Fog regions**, click **Split Fog**. Each half takes 45% of the original depth. The middle 10% stays clear.
 2. Choose **Wedge** under **Boundary**. Render with **Command-R**. Click **Swap regions** to edit the other bank. Swapping leaves the rendered image unchanged.
-3. Adjust **Extinction** or **Fog colour** and render again. Leave space between the banks when moving or rotating them. **Remove second** keeps the bank you’re editing. **Command-Z** restores both.
+3. Adjust **Extinction** or **Fog colour** and render again. Keep a gap with **Overlap** set to **Separate**. **Remove second** keeps the bank you’re editing. **Command-Z** restores both.
 
 > Start with uniform local fog without heat or animation. For an agent, ask it to inspect /medium/second, reduce its extinction by half and render the new revision with the same seed.
+
+## Mix overlapping fog
+<!-- fog-overlap | Lighting | ForestOverlap | In Sunbreak the box and wedge share a centre. Add lets both scatter the sunlight. -->
+
+Let a second bank thicken the mist or use it to cut a clear path through the first.
+
+1. In **Sunbreak → Fog**, click **Split Fog**. Set **Boundary** to **Wedge**, then **Swap regions** to edit the box.
+2. Set **Overlap** to **Add** and click **Match centres**. Press **Command-R**. Both banks absorb, scatter and emit light where they meet. Each keeps its own tint and anisotropy.
+3. Choose **First** to keep the box in the shared space or **Second** to keep the wedge. **Swap regions** keeps priority on the same shape. Move them apart before choosing **Separate** again.
+
+> For a clear opening, give one region priority and set its extinction, RGB absorption, scattering and emission to zero. An agent can change /medium/overlap to add, first, second or separate.
 
 ## Light glass in global fog
 <!-- global-fog | Lighting | Atmosphere | The Atmosphere study uses nested glass, fluted brass caps and five area lights in a continuous mist. -->

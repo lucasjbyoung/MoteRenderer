@@ -608,13 +608,27 @@ struct Inspector: View {
             if model.canSplitFog || model.secondFog != nil {
                 InspectorGroup(title:"Fog regions",icon:"square.split.2x1",topic:"fog-pair") {
                     if model.secondFog != nil {
+                        SettingRow(title:"Overlap") {
+                            Choices(label:"Fog overlap",selected:model.fogOverlap,
+                                    names:["Separate","Add","First","Second"],change:model.setFogOverlap)
+                            GuideButton(topic:"fog-overlap")
+                        }.help("Add combines the mist. First or Second keeps just that region where both meet.")
+                        if model.fogOverlap != "Separate" {
+                            SettingRow(title:"Position") {
+                                Button("Match centres") { model.alignFog() }.controlSize(.small)
+                                    .disabled(!model.canAlignFog)
+                                    .help("Move the first region to the centre of the second, keeping its size and shape.")
+                            }
+                        }
                         HStack {
                             Button("Swap regions") { model.swapFog() }
                                 .help("Bring the second region into the controls without changing the image.")
                             Spacer()
                             Button("Remove second") { model.removeSecondFog() }
                         }.controlSize(.small)
-                        Text("Editing the first region. Swap to edit the other. Leave a clear gap between them.")
+                        Text(model.fogOverlap == "Separate" ? "Editing the first region. Leave a clear gap or choose an overlap rule." :
+                             model.fogOverlap == "Add" ? "Editing the first region. Both contribute where they meet." :
+                             "Editing the first region. The \(model.fogOverlap.lowercased()) region replaces the other where they meet.")
                             .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                     } else {
                         SettingRow(title:"Local depth") {

@@ -11,7 +11,10 @@ def resolve(doc, schema):
     fields = schema["properties"]
     if "size" in doc.get("medium",{}):
         for key, prop in fields["medium"]["properties"].items():
-            if "default" in prop:
+            if key == "overlap":
+                if "second" in doc["medium"]:
+                    doc["medium"].setdefault(key,prop["default"])
+            elif "default" in prop:
                 doc["medium"].setdefault(key,prop["default"].copy())
         if "second" in doc["medium"]:
             other=doc["medium"]["second"]
@@ -146,7 +149,7 @@ def inactive(doc, settings):
             other=fog["second"]
             if not other["extinction"]:
                 notes["/medium/second/albedo"]="Zero grey extinction."
-                if not any(any(other.get(k,[])) for k in ("absorption","scattering","emission")):
+                if fog.get("overlap")!="second" and not any(any(other.get(k,[])) for k in ("absorption","scattering","emission")):
                     notes["/medium/second"]="Zero extinction and emission."
             if not (other["extinction"] and other["albedo"]) and not any(other.get("scattering",[])):
                 notes["/medium/second/g"]="No phase scattering."

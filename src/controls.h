@@ -8,6 +8,7 @@
 // this registry. Geometry and cross-field constraints stay in native validation.
 namespace mote {
 constexpr size_t snapshotBytes=256ull*1024*1024;
+inline NSArray *fogOverlapNames() { return @[@"separate",@"add",@"first",@"second"]; }
 inline NSDictionary *controls() {
     static NSDictionary *const registry=[]() {
         auto integer=[](uint lo,uint hi,NSNumber *initial,NSString *description) {
@@ -181,8 +182,9 @@ inline NSDictionary *controls() {
         NSMutableDictionary *secondFields=[fogFields mutableCopy];
         [secondFields removeObjectsForKeys:@[@"density",@"temperature"]];
         NSMutableDictionary *second=[record(@"extinction albedo g center size",secondFields) mutableCopy];
-        second[@"description"]=@"Optional second uniform local region. Both regions need a clear gap, no density grids or temperature. Each can use a convex boundary.";
+        second[@"description"]=@"Optional second uniform local region. Leave a clear gap unless overlap is enabled. No grids or temperature. Each can use a convex boundary.";
         fogFields[@"second"]=second;
+        fogFields[@"overlap"]=option(fogOverlapNames(),@"Requires second. Separate requires a clear gap. Add combines extinction, emission and both scattering lobes. First or second selects only that region wherever both are present, including a clear cutout.");
         NSDictionary *medium=record(@"extinction albedo g",fogFields);
         auto list=[](NSDictionary *entry,NSString *description) {
             return @{@"type":@"array",@"items":entry,@"minItems":@1,@"description":description};
@@ -505,7 +507,7 @@ inline NSDictionary *controls() {
             @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
-            @"medium_stats":@"Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A convex_mesh adds boundary triangle and vertex counts and mirror. Both local shapes add rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Temperature reports mode, response (blackbody, ramp or baked), stop count, strength, active kelvin range, hottest source RGB and extra render bytes. Supported glass displaces the fog.",
+            @"medium_stats":@"For pairs, overlap and eye_region (0 clear, 1 first, 2 second, 3 both contributing). Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A convex_mesh adds boundary triangle and vertex counts and mirror. Both local shapes add rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Temperature reports mode, response (blackbody, ramp or baked), stop count, strength, active kelvin range, hottest source RGB and extra render bytes. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",

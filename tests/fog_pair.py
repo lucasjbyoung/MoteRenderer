@@ -42,7 +42,10 @@ def test(work,command):
     def reverse(doc):
         x=deepcopy(doc)
         far=x["medium"].pop("second")
+        mode=x["medium"].pop("overlap",None)
         x["medium"]=dict(far,second=x["medium"])
+        if mode:
+            x["medium"]["overlap"]={"first":"second","second":"first"}.get(mode,mode)
         return x
     def reference(layers):
         rgb=[1.]*3
@@ -128,6 +131,8 @@ def test(work,command):
         command("validate",save(dict(scene,medium=dict(a,second=other))),fail=True)
     for first in (dict(extinction=.1,albedo=1,g=0),dict(a,density=dict(profile="bank")),dict(a,temperature=dict(kelvin=2400))):
         command("validate",save(dict(scene,medium=dict(first,second=b))),fail=True)
+    import fog_overlap
+    fog_overlap.test(scene,render,reverse,command,save)
     doc=deepcopy(scene)
     doc["medium"]["second"].update(boundary=TETRA)
     with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",save(doc)],
@@ -140,6 +145,9 @@ def test(work,command):
                 return c.call(tool,scene="pair",**args)
             fields=c.call("describe",section="snapshot")["snapshot"]["properties"]["medium"]["properties"]
             assert fields==json.loads(command("schema"))["snapshot"]["properties"]["medium"]["properties"]
+            assert fields["overlap"]["enum"]==["separate","add","first","second"]
+            assert fields["overlap"]["default"]=="separate"
+            assert call("inspect",path="/medium/overlap",view="resolved")["value"]=="separate"
             base="/medium/second"
             resolved=call("inspect",path=base,view="resolved")["value"]
             assert resolved==dict(b,boundary=dict(TETRA,mirror="none"),rotation=[0]*3,scattering=[0]*3)
@@ -163,6 +171,36 @@ def test(work,command):
                     films.append(c.read(job,"rgba"))
                     assert films[-1]==direct
                 assert films[0]!=films[1]
+            # The source file is gone. Move the tetrahedron and enable
+            # overlap atomically, then switch priority on frozen revisions.
+            move=dict(op="replace",path=base+"/center",value=a["center"])
+            rule="/medium/overlap"
+            call("edit",changes=[move,dict(op="add",path=rule,value="blend")],error=True)
+            revisions=[]
+            for mode in ("add","first","second"):
+                changes=[move,dict(op="add",path=rule,value=mode)]
+                r=call("edit",changes=changes)["revision"]
+                assert r==len(revisions)+2
+                revisions.append(r)
+                assert call("inspect",path=rule,view="resolved",revision=r)["value"]==mode
+                call("edit",revision=r,changes=[dict(op="remove",path=rule)],error=True)
+                call("edit",revision=r,changes=[dict(op="remove",path=base)],error=True)
+            for backend in ("cpu","metal"):
+                images=set()
+                for r in revisions:
+                    frozen=json.loads(c.snapshot("pair",r))
+                    direct,stats=render(frozen,backend)
+                    assert call("validate",revision=r)["medium_stats"]==stats
+                    job=call("render",revision=r,backend=backend,spp=8,seed=42,depth=4,roulette=5,format="raw")["job"]
+                    assert c.wait(job)["medium_stats"]==stats
+                    assert c.read(job,"rgba")==direct
+                    images.add(direct)
+                assert len(images)==3
+            cutout=dict(b,center=a["center"],emission=[0]*3,absorption=[0]*3)
+            cleared=call("edit",changes=[dict(op="replace",path=base,value=cutout),
+                                         dict(op="add",path=rule,value="second")])["revision"]
+            validation=call("validate",revision=cleared)
+            assert base not in validation["inactive"]
         finally:
             proc.stdin.close()
             assert proc.wait(timeout=10)==0

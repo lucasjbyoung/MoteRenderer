@@ -13,7 +13,7 @@ I started Mote as a hobby project because I wanted to see if I could build a pro
 
 Say you’re lighting a shot and want to check a reflection as the camera moves. In Mote you can scrub through the shot, stop on a frame and draw a box around the reflection to render just that detail at higher quality.
 
-[![Sunbreak in Mote for macOS with two separate banks of forest mist, the scene outline and fog controls.](https://moterenderer.com/guide/ForestPair.webp)](https://moterenderer.com/guide/#fog-pair)
+[![Sunbreak in Mote for macOS with overlapping forest mist, the scene outline and fog controls.](https://moterenderer.com/guide/ForestOverlap.webp)](https://moterenderer.com/guide/#fog-overlap)
 
 ## Where things stand
 
@@ -69,7 +69,9 @@ Open **Studies → Atmosphere** to light faceted glass in [global fog](docs/INTE
 
 [![The Atmosphere study shows two tinted glass bottles with brass caps, illuminated arches and the global fog inspector.](https://moterenderer.com/guide/Atmosphere.webp)](https://moterenderer.com/guide/#global-fog)
 
-**[Split fog into two regions](docs/USER_GUIDE.md#split-fog-into-two-regions)** in Preview 58. In **Sunbreak → Fog → Fog regions** click **Split Fog**. Shape the near bank into a wedge and use **Swap regions** to tint the far bank. Leave a clear gap. Each region has independent RGB absorption, scattering and emission. [Scene format, CLI and MCP](docs/INTERFACES.md#two-fog-regions) cover both boxes and convex meshes. Use a single region for smoke grids or heat.
+**[Mix overlapping fog](docs/USER_GUIDE.md#mix-overlapping-fog)** in Preview 59. Set **Overlap** to **Add** to combine a layer of haze with a denser patch of mist. Choose **First** or **Second** to let one bank replace the other where they meet. A clear priority region cuts a hole in the fog. The [CLI and MCP](docs/INTERFACES.md#overlapping-fog) use the same `/medium/overlap` setting.
+
+**[Split fog into two regions](docs/USER_GUIDE.md#split-fog-into-two-regions)**. In **Sunbreak → Fog → Fog regions** click **Split Fog**. Shape the near bank into a wedge and use **Swap regions** to tint the far bank. Keep a clear gap in **Separate** mode. Each region has independent RGB absorption, scattering and emission. [Scene format, CLI and MCP](docs/INTERFACES.md#two-fog-regions) cover both boxes and convex meshes. Use a single region for smoke grids or heat.
 
 **[Shape mist with a wedge](docs/USER_GUIDE.md#shape-mist-with-a-wedge)**. In **Sunbreak → Fog → Boundary**, choose **Wedge** and render. Set **Mirror** to **X** to raise the mist on the opposite side of the path. Try **Pyramid** to taper it towards the top. For a custom shape, use [one closed convex mesh](docs/INTERFACES.md#convex-fog) in the scene file or edit it with MCP. The boundary affects light and leaves the geometry passes alone. Use **Box** for density grids.
 

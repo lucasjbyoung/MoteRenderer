@@ -300,6 +300,8 @@ struct Snapshot {
         auto fog=settings.medium;
         auto &second=settings.second;
         validateFog(fog);
+        check(fog.overlap<=FogSecond && (!fog.overlap || second.bounded) && !second.overlap,
+              "Invalid fog overlap policy");
         if (second.bounded) {
             validateFog(second);
             check(fog.bounded && !fog.nx && !fog.hotCells && !second.nx && !second.hotCells &&

@@ -367,6 +367,10 @@ Use `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery` for
 
 Run `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestPair python3 -u tests/mac_app.py --gallery`. The guide test splits a fresh Sunbreak box and sets Wedge on the positive local Z half. It compares the 256 spp film and picking data before and after **Swap regions**, then removes the second region and checks Undo back to the original box. Repeat on the extracted build. Review [the illustrated steps](USER_GUIDE.md#split-fog-into-two-regions). Heat and density controls require one bank. Use `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-pair` for the transport and MCP checks.
 
+## Overlapping fog check
+
+Use `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestOverlap python3 -u tests/mac_app.py --gallery` for [Sunbreak](USER_GUIDE.md#mix-overlapping-fog). Start from the swapped separated pair. Choose Add and Match centres, then Second. Compare the mixed and priority films, unchanged picking, priority swap replay and Undo after removing the other region. Repeat on the extracted app. Keep the preceding CLI and its shaders for `python3 bench/fog_pair.py --overlap --before DIR/mote-render`. Run the two-region tests above with both builds.
+
 ## Convex fog check
 
 Run `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestWedge python3 -u tests/mac_app.py --gallery`. Repeat with `--bundle` and the matching CLI tree for an extracted app. In **Sunbreak** select **Fog → Boundary**. Compare the full box, Wedge and Wedge mirrored on X at 1024 × 576 and 256 spp. Require changed linear colour, unchanged geometry and the completed drawable. Check Pyramid resets the mirror and undo restores both the mirrored wedge and the initial box. With a grid selected the shape control is unavailable. Choose Uniform to enable it. Choosing Box re-enables the grid controls. See [controls and limits](INTERFACES.md#convex-fog).

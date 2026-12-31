@@ -903,7 +903,7 @@ final class Workspace: ObservableObject {
         } else {
             next.removeValue(forKey:"center")
             next.removeValue(forKey:"size")
-            for key in ["absorption","scattering","emission","density","rotation","temperature","boundary","second"] { next.removeValue(forKey:key) }
+            for key in ["absorption","scattering","emission","density","rotation","temperature","boundary","second","overlap"] { next.removeValue(forKey:key) }
         }
         setFog(mode == "Off" ? nil : next)
     }
@@ -936,15 +936,36 @@ final class Workspace: ObservableObject {
         first["second"]=second
         setFog(first)
     }
+    var fogOverlap:String { (fog?["overlap"] as? String)?.capitalized ?? "Separate" }
+    func setFogOverlap(_ name:String) {
+        guard var first=fog, secondFog != nil, name != fogOverlap else { return }
+        if name=="Separate" { first.removeValue(forKey:"overlap") }
+        else { first["overlap"]=name.lowercased() }
+        setFog(first)
+    }
+    var canAlignFog:Bool {
+        guard fogOverlap != "Separate", let a=fog?["center"] as? [Double],
+              let b=secondFog?["center"] as? [Double] else { return false }
+        return a != b
+    }
+    func alignFog() {
+        guard canAlignFog, let center=secondFog?["center"] else { return }
+        fogField("center",center)
+    }
     func swapFog() {
         guard var first=fog, var second=secondFog else { return }
         first.removeValue(forKey:"second")
+        // Priority belongs to the physical bank. Swap only changes the editor.
+        if let rule=first.removeValue(forKey:"overlap") as? String {
+            second["overlap"] = rule=="first" ? "second" : rule=="second" ? "first" : rule
+        }
         second["second"]=first
         setFog(second)
     }
     func removeSecondFog() {
         guard var first=fog, secondFog != nil else { return }
         first.removeValue(forKey:"second")
+        first.removeValue(forKey:"overlap")
         setFog(first)
     }
     var fogBoundary:Record? { fog?["boundary"] as? Record }
