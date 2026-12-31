@@ -4,7 +4,7 @@ The [development app](../README.md) and the [optional package](INTERFACES.md#mac
 
 ## Source releases
 
-The [workflow](../.github/workflows/source-release.yml) runs on main pushes and manual recovery on main. It walks first-parent history after Preview 56 in order, including every commit in a multi-commit push. The number in `v0.1.0-source.N` counts first-parent commits. It is independent of guide editions, app versions and Sparkle channels. Use one main commit per tested change. The maintainer controls when local work reaches main.
+The [workflow](../.github/workflows/source-release.yml) runs on main pushes and manual recovery on main. It walks first-parent history after Preview 56 in order, including every commit in a multi-commit push. The number in `v0.1.0-source.N` counts first-parent commits. It is independent of guide editions, app versions and Sparkle channels. Use one main commit per tested change. Follow the [source publication checks](../AGENTS.md#source-publication) for both repositories. A local commit triggers no release until it reaches GitHub.
 
 Before committing, update the affected Markdown, screenshots, PDF and MCP bundles together. Run `make check-guide` and the renderer tests. After committing, run `python3 tests/source_release.py` in a full checkout. To inspect the files locally, use `python3 tools/source_release.py --output build/release/NAME` with a new output directory. The script reads committed files only. Unchanged guide content can retain its reviewed edition. The documentation ZIP and website manifest always identify the exact source revision.
 
