@@ -67,7 +67,7 @@ mote-render import-stl MESH.stl [--units mm|m|cm|in|ft] [--up-axis z|y]
 mote-render import-vdb VOLUME.vdb [--grid NAME] [--sampling fit|exact] [--units m|cm|mm|in|ft]
     [--up-axis y|z] [--view perspective|front|top] [--report]
     [--temperature-grid NAME] [--temperature-mode kelvin|normalized] [--kelvin-min K] [--kelvin-max K]
-    [--flame-grid NAME] [--flame-kelvin K] [--strength N]
+    [--flame-grid NAME] [--flame-kelvin K] [--strength N] [--weighting density|independent]
     [--velocity-grid NAME] [--velocity-layout auto|centered|staggered] [--velocity-units world|index] [--velocity-scale N]
     [--next FILE.vdb ...] [--start-frame N] [--fps RATE] [--frame-step N] [--interpolation linear|hold]
     [--duration N]  Repeat --next in sample order. Duration is for a single velocity sample.

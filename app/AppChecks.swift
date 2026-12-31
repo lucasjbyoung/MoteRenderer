@@ -1630,6 +1630,58 @@ private final class FileDrag: NSObject, NSDraggingInfo {
         try require(!session.started && session.converted == nil,"Should wait for Load Preview")
         session.start()
         try await wait("Grid preview") { !session.busy && self.app.window.attachedSheet?.isVisible == true }
+        let clear = session.url.lastPathComponent == "HaloClear.vdb"
+        if clear || session.url.lastPathComponent == "Corona.vdb" {
+            session.volumeTab = 1
+            let smoke = session.converted
+            if clear {
+                try require(smoke == nil && session.error != nil,"Empty smoke accepted by default")
+                model.accept(session)
+                try require(model.importer === session,"Accepted an empty preview")
+            } else {
+                try require(smoke != nil,"Missing smoke preview")
+            }
+            session.channel("temperature_grid","temperature",typed:clear)
+            session.channel("flame_grid","flame",typed:clear)
+            try await wait("Select light grids") { !session.busy }
+            session.set("view","front")
+            session.volumeValue("strength",4)
+            session.set("weighting","independent")
+            try await wait("Independent light") { !session.busy }
+            guard let light = session.converted, session.error == nil,
+                  let count = light.report["light_only_cells"] as? Int,
+                  count > 0, !clear || count == 2 else {
+                throw AppError(session.error ?? "Lost emission outside density")
+            }
+            try light.image.rgba.write(to:folder.appendingPathComponent("light-preview.rgba"))
+            try require(smoke?.image.rgba != light.image.rgba,"No visible light change")
+            print(String(format:"Independent import %.2f ms · %d light-only cells",light.elapsed*1000,count))
+            if !clear {
+                try await settle()
+                try await mark("Corona")
+                session.set("weighting","density")
+                try await wait("Smoke weighting") { !session.busy }
+                try require(session.error == nil && session.converted?.image.rgba != light.image.rgba,"Weighting ignored")
+                session.channel("temperature_grid",nil)
+                session.set("weighting","independent")
+                session.channel("flame_grid",nil)
+                try await wait("Clear fields") { !session.busy }
+                try require(session.settings["weighting"] == "density" && session.error == nil,"Orphan weighting")
+                session.channel("temperature_grid","temperature")
+                session.channel("flame_grid","flame")
+                session.volumeValue("strength",4)
+                session.set("weighting","independent")
+                try await wait("Restore light") { !session.busy }
+                try require(session.converted?.image.rgba == light.image.rgba,"Changed light on replay")
+            }
+            model.accept(session)
+            _ = try await finished("Independent VDB")
+            try require(model.fogHeat != nil && model.completed?.importSeconds != nil,"Missing imported heat")
+            try await save("light",.mote)
+            try await save("light",.rgba)
+            print("Independent OpenVDB preview and render PASS")
+            return
+        }
         guard let first = session.converted, let size = session.dimensions else {
             throw AppError(session.error ?? "Missing volume preview")
         }

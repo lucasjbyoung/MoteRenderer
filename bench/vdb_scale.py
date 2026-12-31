@@ -43,11 +43,13 @@ def check_motion(folder,cmd):
             # Predict the complete new report, keeping every prior field.
             old=json.loads(earlier)
             report=old["report"]
-            assert "velocity_layout" not in report["settings"],"Changed current-format report"
-            report["settings"].update(velocity_layout="auto",flame_kelvin=3000)
-            report.update(scalar_grids=["density","temperature"],vector_grids=["vel"])
-            for sample in [report,*report["frames"]]:
-                sample.update(velocity_tag="centered",velocity_layout="centered")
+            assert "weighting" not in report["settings"],"Changed current-format report"
+            report["settings"]["weighting"]="density"
+            if "velocity_layout" not in report["settings"]:
+                report["settings"].update(velocity_layout="auto",flame_kelvin=3000)
+                report.update(scalar_grids=["density","temperature"],vector_grids=["vel"])
+                for sample in [report,*report["frames"]]:
+                    sample.update(velocity_tag="centered",velocity_layout="centered")
             assert json.loads(wire)==old,"Changed report or scene at four-frame spacing"
         earlier=wire
         path=folder/(label+".mote")

@@ -228,6 +228,17 @@ def window(work):
         direct(work,"mosaic",work/"mosaic.mote",backend="metal",spp=32,seed=42,aovs="geometry")
         return
     if mesh_check=="--vdb":
+        if model.name in ("Corona.vdb","HaloClear.vdb"):
+            assert "Independent OpenVDB preview and render PASS" in text
+            flags=["--temperature-grid","temperature","--flame-grid","flame","--weighting","independent",
+                   "--view","front","--strength","4"]
+            path=work/"independent.mote"
+            path.write_bytes(subprocess.check_output([cli,"import-vdb",model,*flags]))
+            assert json.loads((work/"light.mote").read_bytes())["medium"]==json.loads(path.read_bytes())["medium"]
+            direct(work,"light-preview",path,backend="metal",width=480,height=300,spp=128,seed=42)
+            direct(work,"light",path,backend="metal",spp=32,seed=42,aovs="geometry")
+            print(model.stem,next(line for line in text.splitlines() if line.startswith("Independent import")),"PASS")
+            return
         if model.name in ("Cinder-01.vdb","Beacon-01.vdb"):
             stem=model.stem.split("-")[0]
             if stem=="Beacon": assert "Beacon flame and staggered velocity PASS" in text

@@ -22,7 +22,7 @@ PORTABLE_USD = ROOT / "build/portable/Mote.app/Contents/MacOS/mote-render-usd"
 MX_PYTHON = ROOT / "build/pbr/env/bin/python"
 VERSION = "2025-11-25"
 CHUNK = 48 * 1024
-SERVER_VERSION = "0.30.0"
+SERVER_VERSION = "0.31.0"
 
 # Prompts are user-invoked templates. Fetching one cannot run a render, write
 # a preset, or change a revision. Keep scene names as literal data.
@@ -178,7 +178,7 @@ def definitions(scenes, controls, textures, environments, layered, comparison, s
                 parameters[key] = dict(type="array", minItems=1, maxItems=128, items=item,
                     description=f"Replace a {role} map by zero-based material index using an operator-selected PNG.")
         specs["mote_import_"+kind] = (
-            ("Read report.grids and select density, optional temperature, flame mask and velocity. Auto detects staggered faces per file. Check report.frames for the resolved layout. Timing applies to all operator-selected files in order. " if kind=="vdb" else "") +
+            ("Read report.grids and select density, optional temperature, flame mask and velocity. Use weighting independent for light outside smoke and inspect light_only_cells. Auto detects staggered faces per file. Check report.frames for the resolved layout. Timing applies to all operator-selected files in order. " if kind=="vdb" else "") +
             ("For Ogawa use mode=animation and fps to import a shot. Seconds select its playhead. " if kind=="abc" else "") +
             ("For BLEND read report.blender_output for saved animation settings. Only the saved pose is imported. "
              if kind=="scene" else "") +
@@ -443,7 +443,7 @@ class Job:
 
 class Server:
     def __init__(self, folder, sources, max_pixels=1048576, textures=(), environments=(), presets=(), preset_store=None,
-                 blender_scenes=(), max_scene_mib=8, finishing=False, vdb_grid=None, vdb_next=()):
+                 blender_scenes=(), max_scene_mib=8, finishing=False, vdb_grid=None, vdb_next=(), vdb_fields=()):
         self.folder = folder
         self.schema = json.loads(cli("schema"))
         self.usd_exporter = USD_CLI if USD_CLI.is_file() else PORTABLE_USD
@@ -461,6 +461,8 @@ class Server:
         self.origins = {}
         self.models = {}
         self.vdb_flags = []
+        if vdb_fields and sum(p.suffix.lower()==".vdb" for p in sources)!=1:
+            raise ValueError("Initial VDB fields require one VDB scene")
         if vdb_next and (len(vdb_next)>15 or sum(p.suffix.lower()==".vdb" for p in sources)!=1):
             raise ValueError("--vdb-next needs one VDB scene and up to 15 more samples")
         self.pngs = {}
@@ -501,6 +503,8 @@ class Server:
                 model = directory / source.name
                 shutil.copyfile(source, model)
                 initial = ("--grid",vdb_grid) if kind=="vdb" and vdb_grid is not None else ()
+                if kind=="vdb":
+                    initial = (*initial,*vdb_fields)
                 if kind=="vdb" and vdb_next:
                     total = model.stat().st_size
                     for i,path in enumerate(vdb_next):
@@ -1054,7 +1058,17 @@ if __name__ == "__main__":
     parser.add_argument("--max-pixels", type=int, default=1048576, help="Session film cap, up to native CLI maximum")
     parser.add_argument("--vdb-next",action="append",type=Path,default=[],help="Freeze another trusted VDB frame. Repeat in sample order with one VDB scene.")
     parser.add_argument("--vdb-grid",help="Named density field for initial VDB snapshots (default density)")
+    fields = ("temperature_grid","temperature_mode","flame_grid","weighting")
+    parser.add_argument("--vdb-temperature-grid",help="Initial temperature field")
+    parser.add_argument("--vdb-temperature-mode",choices=("kelvin","normalized"))
+    parser.add_argument("--vdb-flame-grid",help="Initial flame mask")
+    parser.add_argument("--vdb-weighting",choices=("density","independent"),help="Initial thermal weighting for a single VDB scene")
     opts = parser.parse_args()
+    vdb_fields = []
+    for key in fields:
+        value = getattr(opts,"vdb_"+key)
+        if value is not None:
+            vdb_fields.extend(["--"+key.replace("_","-"),value])
     with tempfile.TemporaryDirectory(prefix="mote-mcp-") as folder:
         Server(Path(folder), opts.scene or ([] if opts.blender_scene else [ROOT / "fixtures/studio.mote"]), opts.max_pixels, opts.texture, opts.environment,
-               opts.preset, opts.preset_store, opts.blender_scene, opts.max_scene_mib, opts.enable_finishing, opts.vdb_grid, opts.vdb_next).serve()
+               opts.preset, opts.preset_store, opts.blender_scene, opts.max_scene_mib, opts.enable_finishing, opts.vdb_grid, opts.vdb_next, vdb_fields).serve()

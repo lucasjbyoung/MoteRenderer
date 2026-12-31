@@ -3986,3 +3986,77 @@ Ran the full `make -j4 test` and a separate `MACOSX_DEPLOYMENT_TARGET=15.0 make 
 The extracted gallery passed Sunbreak and its animated fog and heat changes, Alpenglow at 1024 spp, Drift, queue review and recovery, 13 PNGs and movie export. The 64 spp Stable gallery replays matched the CLI and MCP. The extracted USD export sheet checked the current subframe, full shot, approval reset and unchanged playhead. Print opened through the test document route and passed the File menu and moved-texture checks.
 
 The final `python3 -u tests/mac_app.py --foreground` run passed on the development app. It included native Edit menu orbit undo and redo, Free view replay, render preset disk replay, clipping, local and global fog, animation and the USD, 3DS, OBJ and glTF checks. The CLI and MCP film comparisons passed. No app binary or local example files were added to the source distribution.
+
+## OpenVDB light
+
+31 December 2026 · Preview 56 · Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21 and Python 3.13.12. [Import controls](INTERFACES.md#openvdb-light) · [conversion](DESIGN.md#openvdb-light-preservation) · [guide](https://moterenderer.com/guide/#vdb-light).
+
+Ran `make openvdb`, `MTL_DEBUG_LAYER=1 make test-openvdb` and `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --thermal`. Repeated the latter two against a separate macOS 15.0 deployment build without OpenEXR or the layered SDK. Both builds ran on the same newer Mac. `make test-alembic` passed with the shared cache staging code.
+
+### Clear cells and moving sources
+
+With independent import, the [three Halo caches](#smoke-free-openvdb-references) reached the existing native targets on CPU and Metal. The test replaces the fitted rig with the same camera, absorption and black background as the reference. All 16 × 16, 8 spp, seed 42 linear RGBA bytes matched on each backend. Maximum absolute RGB errors against the analytic values were 2.98e−8 for Halo, 1.20e−7 for HaloClear and 1.20e−7 for HaloWide. The original density-mode results remain under test. A 65 × 8 × 8 source with an active 8³ temperature tile reduces to seven full columns and 57/65 of the eighth. The packed offsets include all 512 light-only cells. Compared density, temperature and radiance with the uncompressed reader.
+
+Glide has empty smoke and one 3000 K cell at X = 0 on frame 1 and X = 2 on frame 25. At 24 fps, 2 m/s gives one full central source at frame 13 and half-cell splits at 7 and 19. The velocity at X = 700 does not grow the box. With just the first sample, half of the light exits by frame 7 and all of it by 13. The two-file MCP test deletes both originals and verifies dry run, invalid requests, revision 1 snapshot bytes and the exact CPU and Metal frame at 80 × 48, 16 spp and seed 42. The Scene MCPB also started from HaloClear using the two optional fields and replayed the import after source removal. This exercises the bundled launcher with substituted configuration, not a client installer.
+
+Exact refused the 128-cell input. Fit refused conflicting speeds contributing to a single glowing cell. Removing velocity allowed the same scalar fields. A 257-cell support span failed before conversion. Density remains required as a named grid. There is no implicit empty grid, automatic channel guessing or new cache budget.
+
+### Corona measurements
+
+Generate `build/vdb-fixtures build/guide-cache` and run `python3 bench/vdb_light.py`. Corona has a separate plume, temperature field and flame mask. Front camera, strength 4, 192 × 120, 64 spp, seed 42. Median of three CLI imports with report. Peak resident set per process in MiB. Reader time is a separate dense request, outside the CLI timings. Other builds and rendering were active, so use the timings as observations.
+
+| Weighting | Grid | Snapshot bytes | Import ms / MiB | Reader ms / MiB | CPU ms | Metal ms | RGB relative L2 |
+| --- | --- | ---: | --- | --- | --- | --- | ---: |
+| Density | 45 × 39 × 22 | 862,907 | 162.07 / 21.81 | 75.70 / 25.02 | 225.63, 233.00 | 244.92, 211.20 | 5.97e−8 |
+| Independent | 62 × 53 × 25 | 2,905,921 | 404.94 / 31.59 | 168.46 / 35.61 | 405.69, 357.54 | 210.67, 229.99 | 1.21e−6 |
+
+All three reports and both films per backend repeated exactly. The 25,537 extra light-only cells change the image. The 0.969 Metal relative difference includes the refitted camera and extinction. Use Halo to isolate emission. In the Mac window the development import took 147.50 ms for Corona and 20.20 ms for HaloClear. Both 480 × 300, 128 spp previews and 960 × 600, 32 spp final frames equalled the independent CLI import and render byte for byte. Corona also exercised removal, automatic reset to density and exact reselect. HaloClear exercised recovery after an empty density preview.
+
+The private Corona close-up tilts the medium by −24°, 27°, 13° XYZ, moves the camera to Z = 4.9 m, lowers albedo to 0.1 and darkens the background. Stable Metal at 1280 × 800, 256 spp, seed 42 took 2457 ms to render and 2648 ms total. RGB half and geometry EXR checks passed. The piecewise-constant grid remains visible at this magnification.
+
+### Default path comparison
+
+Compared with 8e51f68 using `python3 bench/vdb_scale.py --before OLD/mote-render --before-reader OLD/mote-vdb` and the matching shader sources. One, five and thirteen samples had identical snapshots and first Metal films. For 13 samples the reader took 341 ms and 63.77 MiB versus 352 ms and 61.73 MiB previously. Import took 1294 ms and 96.98 MiB versus 1340 ms and 96.11 MiB. Four-frame spacing gave an identical report after accounting for the added density default, exact snapshots and identical CPU and Metal output on each backend at 1, 8.5 and 49. The fourteenth key still exceeds the aggregate cell cap.
+
+`python3 bench/openvdb.py` and `python3 bench/vdb_motion.py` with and without `--beacon` passed. Raw CPU/Metal relative L2 was 0.00137 on Nimbus, 7.52e−6 on the Cinder sequence and 0.000495 on the Beacon sequence. The second Beacon seed differed by 0.192 on Metal. The dressed shots from `python3 fixtures/cinder.py` and `--beacon` rendered at 8.5, 192 × 120, 64 spp, seed 42 and Stable with relative L2 of 1.82e−6 and 3.29e−6 respectively.
+
+### Eclipse
+
+Run `python3 fixtures/eclipse.py > build/Eclipse.mote` after generating Corona.vdb. The [scene generator](../fixtures/eclipse.py) places the original temperature and masked RGB from an Exact import behind an opaque sphere above the Alpenglow lake. The lighting, 21× volume scale, darkness of the sphere, atmosphere and viewing angle are artistic choices. This is a demonstration of the import and reflection paths, not a physical model of the Sun. Generating the snapshot again with the portable CLI and the copy of Corona.vdb in the private ZIP gave identical bytes.
+
+Registered the generated scene with the 0.31.0 MCP server. At 384 × 216, 32 spp, seed 42 and Stable, changed `/medium/temperature/weighting` from independent to density. The light-only count fell from 25,537 to zero, 7,335 pixels changed and linear RGB relative L2 was 0.948. Geometry data matched across both revisions and the original revisited film was byte-identical. This edit tests final weighting on the retained cells. Reimport to compare conversion decisions.
+
+The private folder includes Eclipse.mote and a 1280 × 720, 768 spp, seed 42, Stable Metal still. The RGB half and geometry EXRs passed readback. The job was suspended during a gallery check and resumed, so its elapsed time is excluded from performance comparisons. Some noise remains around the sail and reflections. No denoising or compositing was applied.
+
+### Preview 56 integration checks
+
+Both `make -j4 test` and the isolated `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` passed. Room fog linear relative L2 was 4.0e−7. Inspected the sphere and room PNGs and checked the development half-float EXRs. Source licence checks still count five Blender API files. Ran `python3 bench/vdb_light.py --mcp` with an isolated copy of Corona.vdb. Removed the input after registration. Both paged revisions and all four CPU and Metal films matched their CLI controls exactly.
+
+`make check-release-guide` verified the guide inside the app. Reviewed 71 PDF pages, including both contents pages, 52 illustrations, links, bounds and bookmarks. The website passed 51 tests. Checked deployed desktop and mobile search at 1400 and 390 px, keyboard access, the Corona image and the new fragment. Verified redirects and content for 57 site resources, including all 42,219,430 bytes of the PDF against the bundled file.
+
+The arm64 portable build includes OpenVDB, Alembic, the relocated OpenUSD helper and the Finder extension. Verified the portable USD stage, package replays and export checks before private signing qualification. Apple accepted the private submission in 45.74 s. Stapling, Gatekeeper and extracted resource comparisons passed. No public binary release.
+
+With Blender disabled, the signed app passed Nimbus, Cinder, Beacon, Corona and HaloClear. Corona and HaloClear took 181.13 and 25.57 ms to import. The previews and accepted films matched the CLI on both scenes. Repeated all three OpenVDB benchmarks using the portable CLI and extracted reader, including Beacon. Corona's independent import median was 325.34 ms. The dense helper used 33.53 MiB and reproduced every field. Its backend comparison gave the same 1.21e−6 relative L2. Reader notices matched the installed licence directory. The private app also passed Ember and Aurora controls, workspace checks, Finder handoff, Shortcuts and workflow recovery. These automated checks exercise app actions, not spoken Siri.
+
+The extracted gallery passed the forest fog changes, the 1024 spp lake, Drift, queue, image sequence and movie. Stable geometry and RGBA matched the CLI, with identical MCP replay on the three gallery scenes. USD current frame and full-shot export, Finder document opening, map consent and moved PNG checks passed. Added the generated Eclipse scene and PNG beside the signed app. Extracted the final archive afresh and verified the signature, stapled ticket, Gatekeeper, every example and the unchanged app against the tested local copy.
+
+The full development window run, `python3 -u tests/mac_app.py --foreground`, passed. Checked native orbit and hair undo and redo, region resize and cancellation, USD and mesh import, scene drops and saved presets. The scrub test presented 46 distinct previews from 80 updates. Baseline raw, PNG, geometry and EXR matched the CLI. MCP comparisons passed through Galleria.
+
+## Convex fog boundary probes
+
+31 December 2026 · Research for the next milestone. Preview 56 still accepts a single local box. Run `MTL_DEBUG_LAYER=1 python3 bench/fog_boundary.py --clip` and repeat the film measurements with `--cli` pointing to the baseline build. No new scene fields or rendering modes are enabled by these tests.
+
+[The image benchmark](../bench/fog_boundary.py) uses the positive octant cut by x + y + z ≤ 1. Each cell stores its true occupied fraction, one of 0, 1/6, 5/6 and 1. Total occupied volume is 1/6 m³ at every resolution. The test casts near-axial rays at x = 0.217 and y = 0.141 with a unit background and extinction 1.7/m. The independent chord is 0.642 m. A separate point source illuminates a diffuse receiver from 3 m away, with a clear primary ray. Its shadow segment crosses the same column. Both tests use 16 × 16, 8 spp, depth 1, seed 42. The control box spans one metre.
+
+| Grid | Effective length on this column | Relative transmission bias vs the exact tetrahedron |
+| --- | ---: | ---: |
+| 8³ | 0.625 m | +2.93217% |
+| 16³ | 0.625 m | +2.93217% |
+| 32³ | 0.65625 m | −2.39339% |
+| 64³ | 0.640625 m | +0.23402% |
+
+Through and shadow results agree. Starting inside produces a 0.425 m chord. The camera clipped to 1.622 m gives 0.378 m. Both match the analytic lengths at all four resolutions. Worst absolute linear error against the **cell** integral was 5.2e−8, and CPU vs Metal differed by at most 2.99e−8. Both builds produced the same report. Conserving total volume does not conserve transmission on every ray. The table describes one column and is not a bound on the silhouette.
+
+The [separate compute probe](../bench/convex_span.mm) uses the existing closed convex mesh classifier to generate four outward planes and rejects a missing face. A [shared interval calculation](../bench/convex_span.h) clips rays against those planes. Compare against two endpoints derived algebraically from the line (x + uz, y + vz, z). Include reversed finite shadow segments, starting inside, clipped rays, complete misses, a parallel exterior ray and a coplanar ray. The coplanar control has zero interior length. Repeat with a translated, rotated, reflected and nonuniformly scaled instance.
+
+Both transforms passed 65,538 queries each. Worst error in entry or length was 3.58e−7 m and GPU repeat was byte-identical. The debug-layer run took 677 and 562 µs for the CPU loops, 10 and 64 µs in warm GPU commands. Setup and shader compilation are excluded. This is an interval microbenchmark. It does not measure integrated shading, general near-tangent stability, overlapping hulls or production performance.

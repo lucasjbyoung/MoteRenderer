@@ -17,7 +17,7 @@ def outside_smoke(work,command,read,opts):
     def source(mask):
         return [mask*v for v in unit]
 
-    # Smoke alone sets the current bounds. A weighting edit after import
+    # By default, smoke alone sets the bounds. A weighting edit after import
     # cannot recover the lights outside them or undo a mass-weighted mix.
     halo=read("Halo",*opts)["snapshot"]["medium"]
     assert halo["density"]["values"]==[1] and halo["temperature"]["radiance"]==[source(0)]
@@ -42,6 +42,13 @@ def outside_smoke(work,command,read,opts):
         fixture["medium"]=dict(center=[0,0,center],size=[1,1,length],extinction=mu,albedo=0,g=0,
                                density=dict(profile="custom",resolution=[1,1,len(values)],values=values),
                                temperature=temp)
+        imported=read(name,*opts,"--strength","1","--weighting","independent")
+        assert imported["report"]["light_only_cells"]==sum(m>0 and d==0 for m,d in zip(masks,values))
+        medium=imported["snapshot"]["medium"]
+        assert medium["density"]==fixture["medium"]["density"] and medium["size"]==[1,1,length]
+        assert medium["temperature"]["values"]==temp["values"]
+        converted=work/(name+"-import.mote")
+        converted.write_text(json.dumps(dict(fixture,medium=dict(medium,extinction=mu,albedo=0,g=0))))
         path=work/(name+".mote")
         path.write_text(json.dumps(fixture))
         for device in ("cpu","metal"):
@@ -49,6 +56,10 @@ def outside_smoke(work,command,read,opts):
             command("render",path,"--backend",device,"--spp","8","--seed","42",
                     "--format","raw","--output",out)
             data=array("f",(out/"frame.rgba").read_bytes())
+            actual=work/(name+"-import-"+device)
+            command("render",converted,"--backend",device,"--spp","8","--seed","42",
+                    "--format","raw","--output",actual)
+            assert (actual/"frame.rgba").read_bytes()==data.tobytes()
             target=source(expected)
             error=max(abs(v-target[i%4]) for i,v in enumerate(data) if i%4<3)
             assert error<3e-6,(name,device,error)
@@ -58,6 +69,86 @@ def outside_smoke(work,command,read,opts):
     chart("HaloClear",0,3,[0,0,0],[.25,0,.75],math.log(2),1)
     # Two metres per reduced cell, with half of each cell glowing.
     chart("HaloWide",63.5,128,rho,[.5]+[0]*62+[.25],0,1.5)
+
+
+def light_motion(work,command,read,path,luminance,vel,mask,temp):
+    """Active tile reduction, distinct light keys, outflow and MCP replay."""
+    independent=("--weighting","independent")
+    for name,extra in [("Halo",()),("HaloSpan",temp),("HaloWide",(*temp,"--sampling","exact")),
+                       ("HaloConflict",(*temp,*mask,*vel)),("Cold",temp)]:
+        command("import-vdb",path(name),*independent,*extra,fail=True)
+    assert read("HaloConflict",*temp,*mask,*independent)["report"]["reduced"]
+    assert read("HaloClear",*mask,*independent)["report"]["light_only_cells"]==2
+    assert read("Halo",*temp,*mask,*independent,"--strength","0")["report"]["light_only_cells"]==2
+    tile=read("HaloTile",*temp,*independent)
+    assert tile["report"]["light_only_cells"]==512 and tile["report"]["source_resolution"]==[65,8,8]
+    settings=tile["report"]["settings"]
+    def transfer(sparse):
+        return json.loads(subprocess.check_output([ROOT/"build/mote-vdb",path("HaloTile"),"density","1","y","fit",
+                           json.dumps(dict(settings,sparse_transfer=sparse))]))
+    dense,packed=transfer(False),transfer(True)
+    assert packed["occupied"]==[i for i,(d,t) in enumerate(zip(dense["values"],dense["temperatures"])) if d or t]
+    for key in ("values","temperatures","radiance"):
+        assert packed[key]==[dense[key][i] for i in packed["occupied"]]
+    # Every row spans 65 source voxels. Seven full cells plus 57/65 of
+    # the eighth remain luminous in the 64-cell output.
+    rgb=tile["snapshot"]["medium"]["temperature"]["radiance"]
+    for offset in range(0,len(rgb),64):
+        assert all(math.isclose(luminance(rgb[offset+i]),v,abs_tol=2e-6)
+                   for i,v in enumerate([1]*7+[57/65]+[0]*56))
+    glide=[path("GlideA"),path("GlideB")]
+    # Without the second key the box is exactly one metre wide. A source
+    # moving at 2 m/s is halfway out after 6 frames and gone after 12.
+    exiting=work/"exit.mote"
+    exiting.write_bytes(command("import-vdb",glide[0],*temp,*independent,*vel).encode())
+    for t,remaining in [(7,.5),(13,0),(25,0)]:
+        m=json.loads(command("evaluate",exiting,"--time",str(t)))["medium"]
+        assert m["size"]==[1,1,1]
+        assert math.isclose(luminance(m["temperature"]["radiance"][0]),remaining,abs_tol=2e-6)
+    args=[*temp,*independent,"--next",glide[1],"--frame-step","24",*vel]
+    wire=command("import-vdb",glide[0],*args).encode()
+    scene=work/"glide.mote"
+    scene.write_bytes(wire)
+    for t,x in [(1,0),(7,0.5),(13,1),(19,1.5),(25,2)]:
+        m=json.loads(command("evaluate",scene,"--time",str(t)))["medium"]
+        assert m["density"]["values"]==[0]*3
+        h=m["temperature"]
+        assert h["weighting"]=="independent"
+        if "radiance" in h:
+            assert all(math.isclose(luminance(v),max(0,1-abs(i-x)),abs_tol=2e-6)
+                       for i,v in enumerate(h["radiance"]))
+        else:
+            assert h["values"]==[3000 if i==x else 0 for i in range(3)]
+    launch=[sys.executable,ROOT/"tools/mote_mcp.py","--scene",glide[0],"--vdb-next",glide[1],
+            "--vdb-temperature-grid","temperature","--vdb-weighting","independent"]
+    with subprocess.Popen(launch,cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
+        try:
+            c=Client(proc)
+            c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},clientInfo=dict(name="glide",version="1")))
+            c.send("notifications/initialized",notify=True)
+            assert json.loads(c.snapshot("GlideA"))["medium"]["temperature"]["weighting"]=="independent"
+            for f in glide:
+                f.unlink()
+            opt=dict(scene="GlideA",temperature_grid="temperature",velocity_grid="vel",frame_step=24)
+            for mode in ("density","unsupported"):
+                c.call("import_vdb",weighting=mode,error=True,**opt)
+            opt.update(weighting="independent")
+            r=c.call("import_vdb",dry_run=True,**opt)["report"]
+            assert [k["light_only_cells"] for k in r["frames"]]==[1,1]
+            assert r["resolution"]==[3,1,1] and r["settings"]["weighting"]=="independent"
+            rev=c.call("import_vdb",**opt)["revision"]
+            assert rev==1 and c.snapshot("GlideA",rev)==wire
+            for device in ("cpu","metal"):
+                out=work/("glide-"+device)
+                command("render",scene,"--time","13","--width","80","--height","48","--spp","16",
+                        "--seed","42","--backend",device,"--format","raw","--output",out)
+                job=c.call("render",scene="GlideA",revision=rev,time=13,width=80,height=48,spp=16,seed=42,
+                           backend=device,format="raw")["job"]
+                assert c.wait(job)["state"]=="complete" and c.read(job,"rgba")==(out/"frame.rgba").read_bytes()
+        finally:
+            proc.stdin.close()
+            proc.wait(timeout=10)
+    print("Independent VDB tiles, moving light, frozen MCP and raw replay PASS")
 
 
 def test(work,command):
@@ -77,6 +168,7 @@ def test(work,command):
     mask=("--flame-grid","flame")
     temp=("--temperature-grid","temperature")
     outside_smoke(work,command,read,(*mask,*temp))
+    light_motion(work,command,read,path,luminance,vel,mask,temp)
     fields=(*vel,*mask,"--strength","4")
     centered=("--velocity-layout","centered")
     forced=("--velocity-layout","staggered")

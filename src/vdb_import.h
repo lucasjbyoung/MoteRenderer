@@ -2,8 +2,8 @@
 #include "cache_reader.h"
 
 namespace mote::exchange::vdb {
-// Rebuild the public dense arrays before snapshot validation. Empty cells
-// carry no heat, radiance or velocity in the density-weighted conversion.
+// Rebuild dense arrays before snapshot validation. Packed offsets cover
+// both smoke and any independent source, including its velocity.
 inline NSDictionary *expandSample(NSDictionary *sample,NSArray *resolution,size_t cells) {
     check([sample isKindOfClass:NSDictionary.class] && [sample[@"resolution"] isEqual:resolution],
           "Inconsistent OpenVDB sample resolution");
@@ -38,6 +38,8 @@ inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
     auto options=model.options;
     bool temperature=options[@"temperature_grid"]!=nil,flame=options[@"flame_grid"]!=nil;
     bool hot=temperature || flame,flow=options[@"velocity_grid"]!=nil;
+    bool independent=[options[@"weighting"] isEqual:@"independent"];
+    check(!independent || hot,"Independent weighting requires a temperature or flame grid");
     bool normalized=[options[@"temperature_mode"] isEqual:@"normalized"];
     check(!hot || ![options[@"grid"] isEqual:options[@"temperature_grid"]],"Choose a distinct temperature grid");
     check(!flame || (![options[@"grid"] isEqual:options[@"flame_grid"]] &&
@@ -79,7 +81,12 @@ inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
         cells*=axis.intValue;
     }
     check(cells*(extra.count+1)<=524288,"OpenVDB frames exceed 524288 output cells in total");
-    data=expandSample(data,resolution,cells);
+    auto expand=[&](NSDictionary *sample) {
+        auto full=expandSample(sample,resolution,cells);
+        check(independent==(full[@"light_only_cells"]!=nil),"OpenVDB weighting mismatch. Rebuild mote-vdb.");
+        return full;
+    };
+    data=expand(data);
     check([data[@"bounds"] count]==2,"Missing OpenVDB bounds");
     for (NSArray *p in data[@"bounds"])
         model.bounds.include(double3{[p[0] doubleValue],[p[1] doubleValue],[p[2] doubleValue]});
@@ -104,6 +111,7 @@ inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
         NSMutableDictionary *medium=[scene[@"medium"] mutableCopy];
         NSMutableDictionary *heat=[@{@"values":data[@"temperatures"],@"strength":options[@"strength"]} mutableCopy];
         if (data[@"radiance"]) heat[@"radiance"]=data[@"radiance"];
+        if (independent) heat[@"weighting"]=@"independent";
         medium[@"temperature"]=heat;
         scene[@"medium"]=medium;
     }
@@ -111,7 +119,7 @@ inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
     if (files.count || flow) {
         auto keys=[NSMutableArray array];
         for (NSUInteger i=0;i<=extra.count;++i) {
-            NSDictionary *sample=i?expandSample(extra[i-1],resolution,cells):data;
+            NSDictionary *sample=i?expand(extra[i-1]):data;
             NSNumber *time=@(start+int(keys.count)*spacing);
             NSMutableDictionary *key=[@{@"time":time} mutableCopy];
             if (keys.count) for (NSString *field in @[@"values",@"temperatures",@"radiance",@"vectors"])
@@ -119,7 +127,7 @@ inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
             [keys addObject:key];
             NSMutableDictionary *stats=[@{@"time":time} mutableCopy];
             for (NSString *field in @[@"active_voxels",@"active_tiles",@"peak",@"peak_kelvin",@"peak_flame",
-                                       @"peak_speed",@"velocity_layout",@"velocity_tag"])
+                                       @"peak_speed",@"velocity_layout",@"velocity_tag",@"light_only_cells"])
                 if (sample[field]) stats[field]=sample[field];
             [summaries addObject:stats];
         }
@@ -140,8 +148,11 @@ inline NSDictionary *read(Model &model,bool (^cancelled)(),NSArray *files) {
     report[@"maps"]=@[];
     if ([data[@"reduced"] boolValue]) [model.warnings addObject:@"Fit averaged the grid. Fine detail may soften."];
     if ([data[@"grids"] count]>1 && !hot && !flow) [model.warnings addObject:@"Only the selected grid is imported as density."];
-    if (flow) [model.warnings addObject:@"Velocity moves smoke inside the shared density bounds. Outflow leaves the box."];
-    if (flame) [model.warnings addObject:@"Flame weights thermal emission only where smoke has density."];
+    if (flow) [model.warnings addObject:independent
+        ? @"Velocity moves fields inside the shared box. Outflow leaves the box."
+        : @"Velocity moves smoke inside the shared density bounds. Outflow leaves the box."];
+    if (independent) [model.warnings addObject:@"Independent light includes the selected scalar grids, even where smoke is absent."];
+    else if (flame) [model.warnings addObject:@"Flame weights thermal emission only where smoke has density."];
     report[@"warnings"]=model.warnings.array;
     return @{@"snapshot":scene,@"report":report};
 }

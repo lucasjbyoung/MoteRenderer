@@ -26,6 +26,14 @@ def main():
             raise SystemExit("Run make build/mote-render-usd or make app-portable-usd for USD or USDZ.")
         scenes = [scene]
     args = [item for scene in scenes for item in ("--scene",str(scene))]
+    if len(scenes)==1 and scenes[0].suffix.lower()==".vdb":
+        fields = []
+        for key in ("temperature","flame"):
+            value = os.environ.pop("MOTE_VDB_"+key.upper(),"")
+            if value and value!="${user_config.vdb_"+key+"}":
+                fields.append("--vdb-"+key+"-grid="+value)
+        if fields:
+            args.extend(["--vdb-weighting","independent",*fields])
     os.execv(sys.executable,[sys.executable,"-E","-s","-B",str(script),*args])
 
 

@@ -144,6 +144,50 @@ int main(int argc,char **argv) {
             mask->tree().setValue(Coord(0,0,z),z==1?1.f:.5f);
         }
         channels("HaloWide",smoke,heat,still,mask);
+        still->tree().setValue(Coord(0,0,1),Vec3s(1,0,0));
+        channels("HaloConflict",smoke,heat,still,mask);
+        smoke->clear(); heat->clear(); still->clear();
+        still->tree().setValue(Coord(700,0,0),Vec3s(1,0,0));
+        heat->tree().setValue(Coord(),3000.f);
+        still->tree().setValue(Coord(),Vec3s(2,0,0));
+        channels("GlideA",smoke,heat,still);
+        heat->clear();
+        heat->tree().setValue(Coord(2,0,0),3000.f);
+        still->tree().setValue(Coord(2,0,0),Vec3s(2,0,0));
+        channels("GlideB",smoke,heat,still);
+        heat->clear();
+        heat->tree().addTile(1,Coord(),3000.f,true);
+        smoke->tree().setValue(Coord(64,0,0),1.f);
+        channels("HaloTile",smoke,heat,still);
+        heat->tree().setValue(Coord(256,0,0),3000.f);
+        channels("HaloSpan",smoke,heat,still);
+    }
+    // Corona. Two braided solar prominences and a cool, displaced smoke plume.
+    {
+        auto smoke=FloatGrid::create(),heat=FloatGrid::create(),mask=FloatGrid::create();
+        auto still=Vec3SGrid::create();
+        auto transform=math::Transform::createLinearTransform(.065);
+        for (GridBase::Ptr grid:GridPtrVec{smoke,heat,mask,still}) grid->setTransform(transform);
+        for (int z=-15;z<=15;++z) for (int y=-27;y<=27;++y) for (int x=-31;x<=31;++x) {
+            Coord c(x,y,z);
+            Vec3d p(x/21.,y/18.,z/17.);
+            double a=atan2(p.y(),p.x()), r=hypot(p.x(),p.y());
+            double f=noise(p*3.)+.55*noise(p*7.)+.28*noise(p*15.);
+            double wave=3*a+.8*sin(5*a)+1.2*f;
+            double edge=r-1+.1*f+.06*cos(4*a),depth=p.z()-.12*sin(2*a);
+            double mist=.43-hypot(edge+.31,depth+.18)+.35*f;
+            if (mist>.2) smoke->tree().setValue(c,float(.045*(mist-.2)));
+            double glow=0;
+            for (int i:{-1,1}) {
+                double d=hypot(edge-.13*i*cos(wave),depth-.17*i*sin(wave));
+                glow+=.72*exp(-95*d*d)+.2*exp(-17*d*d);
+            }
+            glow*=std::clamp(.68+.55*f+.24*cos(a*5),.04,1.);
+            if (glow<.008) continue;
+            heat->tree().setValue(c,float(std::clamp(1350+2200*glow+390*f,1050.,5500.)));
+            mask->tree().setValue(c,float(std::min(glow,1.)));
+        }
+        channels("Corona",smoke,heat,still,mask);
     }
     auto temp=DoubleGrid::create();
     auto wind=Vec3DGrid::create();

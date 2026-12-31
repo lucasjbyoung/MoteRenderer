@@ -16,7 +16,7 @@ LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 # Original large Metal renders and real application windows have distinct sources.
 RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
-SHOTS = {'Aurora','FireColour','Atmosphere','Beacon','Cinder','Volume','ForestHeat','ForestWind','ForestMotion','ForestRotation','ForestWisps','Compact','Organise','Support','Jobs','Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
+SHOTS = {'Corona','Aurora','FireColour','Atmosphere','Beacon','Cinder','Volume','ForestHeat','ForestWind','ForestMotion','ForestRotation','ForestWisps','Compact','Organise','Support','Jobs','Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
          'Drift','RangeQueue','ContactSheet','ImageSequence','Movie','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
@@ -65,7 +65,7 @@ def chapters():
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
     # Keep pipeline handoff, import and host setup together on Connections.
     split = next(i for i, item in enumerate(entries) if item['id']=='gltf-export')
-    assert 0 < split <= 34 and 0 < len(entries)-split <= 34
+    assert 0 < split <= 34 and 0 < len(entries)-split <= 36
     assert all(i >= split for i,item in enumerate(entries)
                if item['group'] in {'Automation','AI clients','AI agents','3D software'})
     return dict(edition=header.strip().splitlines()[-1],chapters=entries,connections=split)
@@ -135,7 +135,7 @@ def render(book,folder):
         link(pages[1-side][0],385,555,234,36)
         start,stop=(0,book['connections']) if side==0 else (book['connections'],len(book['chapters']))
         rows=(stop-start+1)//2
-        spacing = 15 if rows>16 else 16 if rows>15 else 17 if rows>14 else 18 if rows>13 else 19 if rows>12 else 21 if rows>11 else 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
+        spacing = 14 if rows>17 else 15 if rows>16 else 16 if rows>15 else 17 if rows>14 else 18 if rows>13 else 19 if rows>12 else 21 if rows>11 else 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
         for j,a in enumerate(book['chapters'][start:stop]):
             x,top=44+295*(j//rows),607+spacing*(j%rows)
             baseline=top+spacing/2+4

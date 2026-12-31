@@ -5,6 +5,7 @@
 #include <openvdb/io/File.h>
 #include <tbb/global_control.h>
 #include <sys/resource.h>
+#include <bit>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -33,6 +34,7 @@ struct Span {
 struct Sample {
     GridBase::Ptr density,heat,flame,velocity;
     size_t tiles=0;
+    CoordBBox heatBounds,flameBounds;
 };
 
 // A tagged MAC grid stores the negative face at the cell index. At a
@@ -52,7 +54,7 @@ struct Budget {
     CoordBBox bounds;
     size_t visits=0,leaves=0;
     template<class Grid,class Validate>
-    void inspect(const Grid &g,Validate validate,Sample *density=nullptr) {
+    void inspect(const Grid &g,Validate validate,Sample *density=nullptr,CoordBBox *support=nullptr) {
         using T=typename Grid::ValueType;
         require(g.background()==T(0),"OpenVDB grids need zero background");
         leaves+=g.tree().leafCount();
@@ -71,13 +73,53 @@ struct Budget {
                 bounds.expand(box);
                 if (it.isTileValue()) ++density->tiles;
             }
+            if (support) support->expand(box);
         }
     }
 };
 
+// For independent light expand only active scalar regions, once per source
+// coordinate even when the same tile is active in all three input grids.
+// The 256 per axis bound limits the transient bit set to 2 MiB.
+template<class Grid,class Integrate>
+void visitSupport(const Grid &density,const Sample &frame,CoordBBox bounds,size_t &visits,Integrate integrate) {
+    const Coord n=bounds.dim(),origin=bounds.min();
+    size_t plane=size_t(n.x())*n.y();
+    std::vector<uint64_t> bits((plane*n.z()+63)/64);
+    auto add=[&](const auto &g) {
+        for (auto it=g.cbeginValueOn();it;++it) {
+            auto box=it.getBoundingBox();
+            for (int z=box.min().z();z<=box.max().z();++z)
+                for (int y=box.min().y();y<=box.max().y();++y) {
+                    size_t row=(z-origin.z())*plane+(y-origin.y())*n.x();
+                    size_t first=row+(box.min().x()-origin.x()),end=row+(box.max().x()-origin.x())+1;
+                    while (first<end) {
+                        size_t len=std::min(end-first,64-first%64);
+                        auto mask=(UINT64_MAX>>(64-len))<<(first%64);
+                        auto &word=bits[first/64];
+                        visits+=std::popcount(mask & ~word);
+                        require(visits<=16777216,"OpenVDB channel sampling exceeds 16777216 active voxels");
+                        word|=mask;
+                        first+=len;
+                    }
+                }
+        }
+    };
+    add(density);
+    for (const auto &p:{frame.heat,frame.flame}) if (p) {
+        if (auto g=gridPtrCast<FloatGrid>(p)) add(*g);
+        else add(*gridPtrCast<DoubleGrid>(p));
+    }
+    for (size_t i=0;i<bits.size();++i) for (auto word=bits[i];word;word&=word-1) {
+        size_t j=i*64+std::countr_zero(word);
+        Coord c=origin+Coord(int(j%n.x()),int(j%plane/n.x()),int(j/plane));
+        integrate(CoordBBox(c,c),density.tree().getValue(c));
+    }
+}
+
 template<class Grid>
 NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,double metres,
-                      bool zUp,bool exact,NSDictionary *options,size_t count) {
+                      bool zUp,bool exact,NSDictionary *options,size_t count,size_t &visits) {
     require(!bounds.empty(),"OpenVDB grid is empty");
     Coord n=bounds.dim(),dst=n;
     for (int i=0;i<3;++i) {
@@ -126,6 +168,7 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
     NSString *layout=options[@"velocity_layout"] ?: @"auto";
     bool staggered=[layout isEqual:@"auto"]?tagged:[layout isEqual:@"staggered"];
     bool thermal=frame.heat || frame.flame;
+    bool independent=[options[@"weighting"] isEqual:@"independent"];
     bool storeRGB=thermal && (n!=dst || frame.flame);
     double flameK=[options[@"flame_kelvin"] ?: @3000 doubleValue],peakFlame=0;
     struct Mix {
@@ -133,6 +176,8 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
         Vec3d radiant=Vec3d(0),velocity=Vec3d(0);
     };
     std::vector<Mix> field(thermal || frame.velocity?cells:0);
+    struct Flow { Vec3d first=Vec3d(0); bool set=false,mixed=false; };
+    std::vector<Flow> flows(independent && frame.velocity?cells:0);
     std::vector<double> sum(cells,0.);
     auto integrate=[&](const CoordBBox &box,double rho) {
         Coord c=box.min();
@@ -148,9 +193,11 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
                 heat=heatF?double(heatF->tree().getValue(c)):heatD->tree().getValue(c);
                 if (normalized && heat>0) heat=low+(high-low)*heat;
             } else heat=mask>0?flameK:0;
+            if (independent && mask==0) heat=0;
             auto rgb=mote::blackbodyRGB(float(heat));
             source=Vec3d(rgb.x,rgb.y,rgb.z)*mask;
         }
+        if (independent && rho==0 && heat==0) return;
         if (frame.velocity) {
             auto v=velF?centeredVelocity(*velF,c,staggered):centeredVelocity(*velD,c,staggered);
             auto world=axes(index?tr.baseMap()->applyJacobian(v):v);
@@ -172,15 +219,22 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
                     if (field.empty()) continue;
                     auto &m=field[slot];
                     if (heat>0) {
-                        m.hot+=mass;
-                        m.kelvin+=heat*mass;
-                        m.radiant+=source*mass;
+                        double part=independent?s[2].overlap(k)*s[1].overlap(j)*s[0].overlap(i):mass;
+                        m.hot+=part;
+                        m.kelvin+=heat*part;
+                        m.radiant+=source*part;
+                    }
+                    if (!flows.empty()) {
+                        auto &flow=flows[slot];
+                        if (!flow.set) { flow.first=velocity; flow.set=true; }
+                        else flow.mixed|=flow.first!=velocity;
                     }
                     m.velocity+=velocity*mass;
                 }
             }
     };
-    for (auto it=grid.cbeginValueOn();it;++it) {
+    if (independent) visitSupport(grid,frame,bounds,visits,integrate);
+    else for (auto it=grid.cbeginValueOn();it;++it) {
         if (*it==0) continue;
         auto box=it.getBoundingBox();
         // A density tile may contain different temperatures and velocities.
@@ -191,7 +245,11 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
     // standalone response dense, and avoid index overhead on filled grids.
     // An index costs up to seven JSON bytes. Empty scalar fields cost two
     // each and a vector eight. Pack only when that saves space.
-    size_t occupied=std::count_if(sum.begin(),sum.end(),[](double d){return d!=0;});
+    size_t occupied=0,lightOnly=0;
+    for (size_t i=0;i<cells;++i) {
+        if (sum[i]) ++occupied;
+        else if (independent && field[i].hot) { ++occupied; ++lightOnly; }
+    }
     size_t stride=2+(thermal?2:0)+(storeRGB?8:0)+(frame.velocity?8:0);
     bool sparse=[options[@"sparse_transfer"] boolValue] && occupied*2<cells &&
                 7*occupied+16<stride*(cells-occupied);
@@ -201,7 +259,7 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
     float peak=0;
     double maxK=0,maxSpeed=0;
     for (size_t i=0;i<cells;++i) {
-        if (sparse && sum[i]==0) continue;
+        if (sparse && sum[i]==0 && !(independent && field[i].hot)) continue;
         if (sparse) [offsets addObject:@(i)];
         float sample=float(sum[i]);
         require(sum[i]==0 || sample>0,"OpenVDB density underflows float precision");
@@ -213,10 +271,14 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
             double k=m.hot?std::clamp(m.kelvin/m.hot,1000.,12000.):0;
             maxK=std::max(maxK,k);
             [temperatures addObject:@(float(k))];
-            if (storeRGB) [radiance addObject:xyz(sum[i]?m.radiant/sum[i]:Vec3d(0))];
+            if (storeRGB) [radiance addObject:xyz(independent?m.radiant:(sum[i]?m.radiant/sum[i]:Vec3d(0)))];
         }
         if (frame.velocity) {
             auto v=sum[i]?m.velocity/sum[i]:Vec3d(0);
+            if (independent && m.hot) {
+                require(!flows[i].mixed,"Fit merges different velocities in an emitting cell. Use a smaller cache or omit velocity.");
+                v=flows[i].first;
+            }
             maxSpeed=std::max(maxSpeed,v.length());
             [vectors addObject:xyz(v)];
         }
@@ -228,6 +290,7 @@ NSDictionary *convert(const Grid &grid,const Sample &frame,CoordBBox bounds,doub
         @"active_voxels":@(grid.activeVoxelCount()),@"active_tiles":@(frame.tiles),
         @"peak":@(peak),@"values":values} mutableCopy];
     if (sparse) result[@"occupied"]=offsets;
+    if (independent) result[@"light_only_cells"]=@(lightOnly);
     if (thermal) {
         result[@"temperatures"]=temperatures;
         if (storeRGB) result[@"radiance"]=radiance;
@@ -253,6 +316,10 @@ NSDictionary *readVolume(int argc,char **argv) {
     NSString *selected=[NSString stringWithUTF8String:argv[2]];
     double scale=std::stod(argv[3]);
     bool zUp=std::string(argv[4])=="z",exact=std::string(argv[5])=="exact";
+    bool independent=[options[@"weighting"] isEqual:@"independent"];
+    require(!options[@"weighting"] || independent || [options[@"weighting"] isEqual:@"density"],"Unknown OpenVDB weighting");
+    require(!independent || options[@"temperature_grid"] || options[@"flame_grid"],
+            "Independent weighting requires a temperature or flame grid");
     bool normalized=[options[@"temperature_mode"] isEqual:@"normalized"];
     auto scalar=[](double v){ require(v>=0 && v<=16,"OpenVDB density must be finite and within 0 to 16"); };
     auto kelvin=[&](double v) {
@@ -263,8 +330,26 @@ NSDictionary *readVolume(int argc,char **argv) {
         for (int a=0;a<3;++a) require(std::isfinite(v[a]),"Nonfinite OpenVDB velocity");
     };
     Budget budget;
-    // Only density establishes the common bounds. Keep the same opened
-    // files for the second phase so an approved path is never reopened.
+    auto mask=[](double v){require(v>=0 && v<=1,"Flame values must be finite and within 0 to 1");};
+    // Check bounds on the actual trees instead of trusting file metadata.
+    // A sequence preflight retains only the two scalar bounds per sample.
+    auto channels=[&](io::File &file,Sample &f,Budget &limits,bool preflight) {
+        auto load=[&](NSString *name,auto validate,CoordBBox &previous) -> GridBase::Ptr {
+            if (!name) return {};
+            auto field=file.readGrid(name.UTF8String);
+            CoordBBox support;
+            if (auto g=gridPtrCast<FloatGrid>(field)) limits.inspect(*g,validate,nullptr,&support);
+            else limits.inspect(*gridPtrCast<DoubleGrid>(field),validate,nullptr,&support);
+            if (preflight) {
+                previous=support;
+                if (!support.empty()) limits.bounds.expand(support);
+            } else if (independent) require(previous==support,"OpenVDB active bounds changed during import");
+            return field;
+        };
+        f.heat=load(options[@"temperature_grid"],kelvin,f.heatBounds);
+        f.flame=load(options[@"flame_grid"],mask,f.flameBounds);
+    };
+    // Keep the same opened, privately staged inputs across passes.
     std::vector<std::unique_ptr<io::File>> inputs;
     std::vector<Sample> frames;
     NSMutableArray *available=nil;
@@ -326,45 +411,41 @@ NSDictionary *readVolume(int argc,char **argv) {
         if (NSString *name=options[@"temperature_grid"]) checkGrid(name,false);
         if (NSString *name=options[@"flame_grid"]) checkGrid(name,false);
         if (NSString *name=options[@"velocity_grid"]) checkGrid(name,true);
+        if (independent) {
+            channels(file,f,budget,true);
+            if (count>1) { f.heat.reset(); f.flame.reset(); }
+        }
     }
     auto samples=[NSMutableArray array];
     bool nonzero=false;
     size_t visits=0;
+    Budget replay;
     bool floatGrid=frames.front().density->isType<FloatGrid>();
     // Materialise auxiliary trees for one sample only. Cumulative
     // validation limits still apply to the entire sequence.
     for (size_t i=0;i<count;++i) @autoreleasepool {
         auto &f=frames[i];
         auto &file=*inputs[i];
-        if (NSString *name=options[@"temperature_grid"]) {
-            f.heat=file.readGrid(name.UTF8String);
-            if (auto g=gridPtrCast<FloatGrid>(f.heat)) budget.inspect(*g,kelvin);
-            else budget.inspect(*gridPtrCast<DoubleGrid>(f.heat),kelvin);
-        }
-        if (NSString *name=options[@"flame_grid"]) {
-            f.flame=file.readGrid(name.UTF8String);
-            auto mask=[](double v){require(v>=0 && v<=1,"Flame values must be finite and within 0 to 1");};
-            if (auto g=gridPtrCast<FloatGrid>(f.flame)) budget.inspect(*g,mask);
-            else budget.inspect(*gridPtrCast<DoubleGrid>(f.flame),mask);
-        }
+        if (!independent) channels(file,f,budget,false);
+        else if (count>1) channels(file,f,replay,false);
         if (NSString *name=options[@"velocity_grid"]) {
             f.velocity=file.readGrid(name.UTF8String);
             if (auto g=gridPtrCast<Vec3SGrid>(f.velocity)) budget.inspect(*g,velocity);
             else budget.inspect(*gridPtrCast<Vec3DGrid>(f.velocity),velocity);
         }
-        if (f.heat || f.flame || f.velocity) {
+        if (!independent && (f.heat || f.flame || f.velocity)) {
             visits+=f.density->activeVoxelCount();
             require(visits<=16777216,"OpenVDB channel sampling exceeds 16777216 active voxels");
         }
-        auto sample=[&](const auto &grid){ return convert(grid,f,budget.bounds,scale,zUp,exact,options,count); };
+        auto sample=[&](const auto &grid){ return convert(grid,f,budget.bounds,scale,zUp,exact,options,count,visits); };
         auto data=f.density->isType<FloatGrid>()?sample(*gridPtrCast<FloatGrid>(f.density))
                                                 :sample(*gridPtrCast<DoubleGrid>(f.density));
-        nonzero|=[data[@"peak"] doubleValue]>0;
+        nonzero|=[data[@"peak"] doubleValue]>0 || [data[@"light_only_cells"] unsignedIntegerValue]>0;
         [samples addObject:data];
         f=Sample{};
         inputs[i].reset();
     }
-    require(nonzero,"OpenVDB density contains only zeroes");
+    require(nonzero,independent?"OpenVDB contains neither smoke nor a light source":"OpenVDB density contains only zeroes");
     NSMutableDictionary *result=[samples.firstObject mutableCopy];
     result[@"grids"]=available;
     for (NSMutableArray *names in @[scalarNames,vectorNames])

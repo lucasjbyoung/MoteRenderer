@@ -79,9 +79,9 @@ The favourite, thumbnail and status choice live under `~/Library/Application Sup
 
 ## Scene inspection
 
-Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 55** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
+Use **File → Inspect Scene** in the macOS app or **Quick Actions → Inspect in Mote 56** in the [Finder-enabled private preview](MAC.md#finder-quick-action). Select one original local file. The sheet displays the format, size and import route. The initial inspection reads metadata only. Click **Render Preview** for a trusted .mote, PLY or STL up to 8 MiB. The preview reports the original film dimensions, mesh and material counts, actual preview dimensions and elapsed time, including conversion, rendering and display conversion. Animated snapshots use the saved time. PLY and STL use the existing native defaults. **Stop** cancels work. **Render Again** repeats it. **Done** dismisses the inspector without loading a scene. A changed file must be selected again. Other types and larger files use **Open in Mote** for the full workflow.
 
-**Finder handoff.** Launch Preview 55 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 55** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
+**Finder handoff.** Launch Preview 56 once. Check **Quick Actions → Customise** for the numbered entry. The **Preview 56** badge above the filename identifies the code running in the panel. **About Mote** only identifies the running app. With **Spiral.ply** or **Spiral.stl**, **Open in Mote** requests the original file in the copy containing the action. Check units, axes and dimensions in the import sheet. **Cancel** keeps the previous render. If the badge is absent, close the older panel and choose the numbered action. **File → Inspect Scene** in the current copy works independently.
 
 This preview uses existing controls. The longest allowed dimensions are 480 × 300, preserving the aspect ratio without enlarging a smaller source. Scale is the minimum of 1, 480 divided by source width and 300 divided by source height. Round each positive dimension to the nearest integer with a minimum of one. For an 800 × 600 scene the corresponding CLI invocation is
 
@@ -362,7 +362,7 @@ python3 tools/mcp_config.py json --scene build/mesh-examples/Spiral.stl
 
 ### OpenVDB import
 
-Use a trusted local .vdb file. [Build the optional reader](DEPENDENCIES.md#openvdb-reader) with `make openvdb`, then run `make build/mote-render`. Keep `mote-vdb` next to the CLI or build the Mac app with `WITH_VDB=1`. [Preview 55](https://moterenderer.com/guide/#openvdb) waits for **Load Preview**. The Finder inspector shows file details and opens the app. Neither path requires Blender.
+Use a trusted local .vdb file. [Build the optional reader](DEPENDENCIES.md#openvdb-reader) with `make openvdb`, then run `make build/mote-render`. Keep `mote-vdb` next to the CLI or build the Mac app with `WITH_VDB=1`. [Preview 56](https://moterenderer.com/guide/#openvdb) waits for **Load Preview**. The Finder inspector shows file details and opens the app. Neither path requires Blender.
 
 ```sh
 make build/vdb-fixtures
@@ -383,7 +383,7 @@ python3 tools/mote_mcp.py --scene build/guide-cache/Plume.vdb
 
 Plain output is a validated .mote document. With `--report` the result contains `snapshot` and `report`. Check `grids`, `grid`, `settings`, `value_type`, inclusive `index_bounds`, metre `bounds`, `center`, `size`, XYZ `rotation`, `reflected`, `active_voxels`, `active_tiles`, `source_resolution`, `resolution`, `peak`, `reduced` and warnings. An active cell can have zero density. The app shows source occupancy and world dimensions. Open the converted scene and use **Fog** to edit the medium. A hidden box supplies geometry for framing. The camera, lighting and extinction are starting settings chosen by Mote.
 
-For MCP, register a file using `--scene`. If the field has another name, pass `--vdb-grid "thin smoke"` at startup to select that initial field for all registered volumes. The Scene extension uses the default. Ask `mote_describe` for `import_vdb`, then call `mote_import_vdb` with `{"scene":"Plume","grid":"thin smoke","sampling":"exact","up_axis":"z","units":"cm","view":"front","dry_run":true}`. Remove dry_run to publish a revision. Every import starts from the frozen source with registry defaults for omitted fields. `mote_inspect` pages the snapshot and `mote_edit` can replace `/medium/density/scale` when present or add it otherwise. The session snapshot cap is separate from the file cap.
+For MCP, register a file using `--scene`. If the field has another name, pass `--vdb-grid "thin smoke"` at startup to select that initial field for all registered volumes. The Scene extension uses density as the grid name and supports [optional initial light fields](#openvdb-light). Ask `mote_describe` for `import_vdb`, then call `mote_import_vdb` with `{"scene":"Plume","grid":"thin smoke","sampling":"exact","up_axis":"z","units":"cm","view":"front","dry_run":true}`. Remove dry_run to publish a revision. Every import starts from the frozen source with registry defaults for omitted fields. `mote_inspect` pages the snapshot and `mote_edit` can replace `/medium/density/scale` when present or add it otherwise. The session snapshot cap is separate from the file cap.
 
 Choose standard float or double scalar grids for density, temperature and flame, and a Vec3S or Vec3D grid for velocity. All grids need zero background and zero inactive values. Use a fog or unclassified grid class. Only vectors can also be staggered. Level sets, shear, non-finite samples and nonlinear transforms fail explicitly. Density is in 0–16. Fit conserves integrated density before rounding and can change transmittance along individual rays. See [limits and implementation](DESIGN.md#openvdb-conversion) and [measurements](RESULTS.md#openvdb-channels-and-sequences).
 
@@ -417,13 +417,39 @@ build/mote-render evaluate build/Cinder.mote --time 4.5 > build/Cinder-still.mot
 
 For MCP start the server with one `--scene FIRST.vdb` and repeat `--vdb-next FILE.vdb` for each additional sample. Other non-VDB scenes can share the session. All VDB files are frozen at startup. Only the operator chooses paths. The one-file MCPB can use the same channel controls. For large imports select a suitable `--max-scene-mib` at launch. Ask `mote_import_vdb` with `{"scene":"Cinder-01","temperature_grid":"temperature","temperature_mode":"normalized","strength":2,"velocity_grid":"vel","frame_step":4,"dry_run":true}`. Check common `grids`, the first grid's statistics and `frames` for each key time, occupancy, density peak, representative peak kelvin and speed before velocity scale. Omit dry_run to commit the revision.
 
-For the [Beacon example](https://moterenderer.com/guide/#vdb-fields) choose `--flame-grid flame --velocity-grid vel --velocity-layout auto`. Add `--flame-kelvin 2400` for a fixed colour or `--temperature-grid temperature --temperature-mode normalized` for varying heat. MCP uses flame_grid, flame_kelvin and velocity_layout. Use scalar_grids and vector_grids for candidate names common to all files. These lists check metadata only. Each frames entry reports velocity_tag (the file convention) and velocity_layout (the resolved choice) when velocity is selected, and peak_flame in occupied smoke when a mask is selected. Fields are baked to cell velocities and linear radiance. Reimport to change the original layout or mask.
+For the [Beacon example](https://moterenderer.com/guide/#vdb-fields) choose `--flame-grid flame --velocity-grid vel --velocity-layout auto`. Add `--flame-kelvin 2400` for a fixed colour or `--temperature-grid temperature --temperature-mode normalized` for varying heat. MCP uses flame_grid, flame_kelvin and velocity_layout. Use scalar_grids and vector_grids for candidate names common to all files. These lists check metadata only. Each frames entry reports velocity_tag (the file convention) and velocity_layout (the resolved choice) when velocity is selected, and peak_flame over the sampled support when a mask is selected. Fields are baked to cell velocities and linear radiance. Reimport to change the original layout or mask.
 
-All samples share one index transform and the union of active density bounds. Only smoke emits. Faces just outside the smoke can affect the adjacent occupied cell. Empty density samples are valid within a nonempty sequence. Use at most 16 files of 32 MiB each, 128 MiB total, 256 source cells per axis and 524,288 output cells across all keys. The helper also enforces leaf, visit, output and resident memory budgets. Only one sample’s auxiliary trees are decoded at a time. All density trees and the [full client snapshot](RESULTS.md#openvdb-sequence-memory) still need to fit. There is no directory search, sparse streaming, volume export or automatic simulation unit detection.
+All samples share one index transform. By default only smoke emits and active density sets the shared bounds. [Independent light](#openvdb-light) extends the bounds. Faces just outside the smoke can affect the adjacent occupied cell. Empty density samples are valid within a nonempty sequence. Use at most 16 files of 32 MiB each, 128 MiB total, 256 source cells per axis and 524,288 output cells across all keys. The helper also enforces leaf, visit, output and resident memory budgets. Only one sample’s auxiliary trees are decoded at a time. All density trees and the [full client snapshot](RESULTS.md#openvdb-sequence-memory) still need to fit. There is no directory search, sparse streaming, volume export or automatic simulation unit detection.
+
+### OpenVDB light
+
+[Corona walkthrough](https://moterenderer.com/guide/#vdb-light) · Preview 56. In **Fields** choose a temperature or flame grid. **Weighting → Density** is the default. **Independent** integrates linear RGB per metre and includes active cells in all chosen scalar grids across the shot. A density grid must exist but may be empty. Enter field names in Fields before Load Preview for empty smoke. In the example use **Kelvin**, **Front** and **Strength** 4.
+
+```sh
+make openvdb
+make build/mote-render build/vdb-fixtures
+build/vdb-fixtures build/guide-cache
+build/mote-render import-vdb build/guide-cache/Corona.vdb --view front \
+  --temperature-grid temperature --flame-grid flame --weighting independent --strength 4 > build/Corona.mote
+python3 tools/mote_mcp.py --scene build/guide-cache/HaloClear.vdb \
+  --vdb-temperature-grid temperature --vdb-flame-grid flame --vdb-weighting independent
+```
+
+The MCP server accepts these initial field options with one VDB scene, including a sequence. Use `--vdb-temperature-mode normalized` for unitless heat. Mote Scene can start with independent lighting when you supply an optional temperature name in kelvin or a flame mask name. Leave both blank for the original density import. For custom mapping or sequences, use the manual server. Each `mote_import_vdb` request starts from registry defaults, so repeat all desired fields. Try this dry run, then remove dry_run to keep the new revision.
+
+```json
+{"scene":"HaloClear","temperature_grid":"temperature","flame_grid":"flame","weighting":"independent","strength":4,"view":"front","dry_run":true}
+```
+
+Expect `report.light_only_cells` to be 2. This counts emitting output cells with zero density **before** Strength. The top level describes the first sample. Check `report.frames` for each key and `report.settings.weighting` for the selection. Runtime `medium_stats` reports the evaluated pose. `active_voxels` still describes the source density tree alone. A temperature with zero flame mask contributes no independent light. An exact, unmasked temperature remains editable. Masking or Fit reduction bakes linear RGB. Reimport to change the original weighting, mask or mixing.
+
+Velocity never expands the box. Light can move through clear cells and leave the domain. Fit rejects a glowing destination that combines contributing cells with different velocities. Supply a smaller span or omit velocity. A larger box also changes the fitted camera and preview extinction. Match these settings for transport comparisons. See [conversion](DESIGN.md#openvdb-light-preservation) and [results](RESULTS.md#openvdb-light).
+
+For a dressed example after generating the caches, run `python3 fixtures/eclipse.py > build/Eclipse.mote` and open [Eclipse](RESULTS.md#eclipse). In MCP register the saved scene, render revision 0, then use `mote_edit` with `{"scene":"Eclipse","changes":[{"op":"replace","path":"/medium/temperature/weighting","value":"density"}]}`. Compare the new revision with the original using matching render settings. This keeps the camera and imported fields fixed while changing final emission.
 
 ### Native Alembic
 
-With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 55 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
+With `make alembic` and `make build/mote-render`, the CLI and server can open trusted Ogawa polygon caches. In Preview 56 or `make WITH_ALEMBIC=1 app`, open or drop a .abc file. **Start**, **Middle** and **End** choose times within the reported interval. Enter a time in seconds and press Return. Change units, up axis, normals and fitted camera before **Import Scene**. **Reset** goes back to the initial pose. Save a .mote copy to keep the selected pose independently of the cache.
 
 ```sh
 build/mote-render import-abc Sail.abc --report
@@ -432,7 +458,7 @@ build/mote-render render build/sail.mote --backend metal --spp 32 --output build
 python3 tools/mote_mcp.py --scene Sail.abc
 ```
 
-In Preview 55, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
+In Preview 56, select **Full shot** for native animation. This creates editable, self-contained tracks for positions, normals and instance transforms. **Seconds** sets the initial playhead without trimming the clip. The fitted camera and lights use one union of sampled world bounds.
 
 `build/mote-render import-abc Sail.abc --mode animation --seconds 0.5 --fps 24 > build/gust.mote`
 
@@ -704,7 +730,7 @@ With Solstice loaded as `solstice`, pass this edit to `mote_edit`. For a differe
 {"scene":"solstice","revision":0,"changes":[{"op":"remove","path":"/medium/center"},{"op":"remove","path":"/medium/size"}]}
 ```
 
-Use the returned revision on `mote_inspect` at `/medium`, `mote_validate` and `mote_render`. Check `medium_stats.shape` for `global` and `interior_stats.model` for `containment`. The eye readout describes the centre of the lens. Each ray can start in a different solid at its pupil sample or near plane. Since Preview 55, clipping removes primary global fog before that plane even in scenes without glass. Use zero near clip to retain a flight from the pupil. [Illustrated study](https://moterenderer.com/guide/#global-fog).
+Use the returned revision on `mote_inspect` at `/medium`, `mote_validate` and `mote_render`. Check `medium_stats.shape` for `global` and `interior_stats.model` for `containment`. The eye readout describes the centre of the lens. Each ray can start in a different solid at its pupil sample or near plane. Since Preview 56, clipping removes primary global fog before that plane even in scenes without glass. Use zero near clip to retain a flight from the pupil. [Illustrated study](https://moterenderer.com/guide/#global-fog).
 
 ```sh
 build/mote-render validate fixtures/solstice.mote
@@ -746,7 +772,7 @@ Rotation is static. The [density inside the box](#density-animation) can change.
 
 ### Density animation
 
-[Preview 55 walkthrough](https://moterenderer.com/guide/#density-motion). Select a local box in **Fog**. **Animate Wisps** changes Uniform to Wisps at scale 1.5. **Animate density** uses the current grid. A still scene gets frames 1–49 at 24 fps. An existing shot keeps its tracks, range, playhead, rate and shutter. The first and last keys use the source field, with a small positive Y offset at the end. A single-layer grid fades to half instead. A one-frame shot starts with one key.
+[Preview 56 walkthrough](https://moterenderer.com/guide/#density-motion). Select a local box in **Fog**. **Animate Wisps** changes Uniform to Wisps at scale 1.5. **Animate density** uses the current grid. A still scene gets frames 1–49 at 24 fps. An existing shot keeps its tracks, range, playhead, rate and shutter. The first and last keys use the source field, with a small positive Y offset at the end. A single-layer grid fades to half instead. A one-frame shot starts with one key.
 
 Set **Playhead** to a frame within the shot, including fractions. **Edit key** selects a key and seeks if it is in range. **Key time** moves that key independently. **Add key** copies the previous sample at a vacant playhead, or the first sample before the track begins. **Delete key** removes one. **Clear** removes the track, retains the timeline and unlocks Profile and Region. Use Undo to reverse a change. The grid scale, storage and orientation stay editable. Save a separate .mote file for Preview 47 or newer.
 
@@ -775,7 +801,7 @@ For a saved scene use `build/mote-render validate shot.mote --time 25`, `render`
 
 ### Fog velocity
 
-[Preview 55 walkthrough](https://moterenderer.com/guide/#fog-velocity). Select **Sunbreak → Fog → Density → Drift** for one key at the start of the shot. This keeps the current profile or changes Uniform to Wisps at scale 1.5. The default speed lifts the mist by one eighth of the box height over the shot. In **Fog velocity**, set local X, Y and Z in metres per second. Rotate the box to rotate the flow. Set **Velocity scale** to −1 to reverse the motion or 0 to return to the original key interpolation. **Remove** keeps the keys. **Add velocity** on an existing track matches the offset difference of its first two keys if they differ. Save a separate scene for Preview 48 or later.
+[Preview 56 walkthrough](https://moterenderer.com/guide/#fog-velocity). Select **Sunbreak → Fog → Density → Drift** for one key at the start of the shot. This keeps the current profile or changes Uniform to Wisps at scale 1.5. The default speed lifts the mist by one eighth of the box height over the shot. In **Fog velocity**, set local X, Y and Z in metres per second. Rotate the box to rotate the flow. Set **Velocity scale** to −1 to reverse the motion or 0 to return to the original key interpolation. **Remove** keeps the keys. **Add velocity** on an existing track matches the offset difference of its first two keys if they differ. Save a separate scene for Preview 48 or later.
 
 Register the original `fixtures/solstice.mote` as `solstice` and send this to `mote_edit`.
 
@@ -801,7 +827,7 @@ Linear moves both fields independently before mixing. Hold moves only the preced
 
 ### Independent thermal emission
 
-[Preview 55 walkthrough](https://moterenderer.com/guide/#independent-light). In **Studies → Aurora → Fog → Thermal emission**, **Weighting** chooses how a cell produces light. The existing **Density** response multiplies the source by final smoke density. **Independent** integrates the source per physical metre, including at zero density. Both attenuate incoming light and light generated inside the cell with the actual extinction. Manual `medium.emission` stays density weighted. In a box without a grid the two choices are identical and the app hides this menu.
+[Preview 56 walkthrough](https://moterenderer.com/guide/#independent-light). In **Studies → Aurora → Fog → Thermal emission**, **Weighting** chooses how a cell produces light. The existing **Density** response multiplies the source by final smoke density. **Independent** integrates the source per physical metre, including at zero density. Both attenuate incoming light and light generated inside the cell with the actual extinction. Manual `medium.emission` stays density weighted. In a box without a grid the two choices are identical and the app hides this menu.
 
 Generate `python3 fixtures/aurora.py > build/Aurora.mote` and run `build/mote-render validate build/Aurora.mote`. Register the file with `python3 tools/mote_mcp.py --scene build/Aurora.mote`. Ask your agent to “Render Aurora at seed 42 with Stable hit order. Change only thermal weighting to density, render at the same settings and compare both linear films and geometry.” Use `mote_describe` with section `snapshot` for the enum and `mote_inspect` with view `resolved` for its default. Call `mote_edit` on the original Aurora with these arguments.
 
@@ -811,16 +837,16 @@ Generate `python3 fixtures/aurora.py > build/Aurora.mote` and run `build/mote-re
 ]}
 ```
 
-Use the returned revision with `mote_validate` and `mote_render`. Render the original revision for comparison. In an existing temperature object without this field use `add` with `"independent"`. The same field works in CLI scene JSON. Omitting it restores `"density"`. Save scenes containing the field for Preview 55 or later.
+Use the returned revision with `mote_validate` and `mote_render`. Render the original revision for comparison. In an existing temperature object without this field use `add` with `"independent"`. The same field works in CLI scene JSON. Omitting it restores `"density"`. Save scenes containing the field for Preview 56 or later.
 
 - Read `medium_stats.temperature.weighting` and `light_only_cells` in validation, job status or `result.json`. The count includes zero-density cells with positive thermal RGB after strength. A dark colour or strength zero contributes no light. `medium_stats.density.active_cells` counts smoke alone. `directory_bytes` plus `payload_bytes` gives `render_bytes`.
 - Weighting is separate from the temperature source. **Uniform** can light every cell. **Density** as a source still uses final density to select kelvin, so its cold endpoint also matters in clear air. **Grid** follows the supplied values or baked RGB. For a shape such as Aurora, set unused temperatures to zero.
 - With `temperature_transport` set to `follow`, independent RGB follows moving cells by their translated volume fractions. A density key’s `weight` and grid `scale` affect smoke only. Time interpolation still blends the sources. Collisions add their light. The resulting RGB in a baked cell must fit [0, 1000000] before strength. Check the whole shot.
-- The current OpenVDB reader crops and mixes with respect to density. Changing weighting after conversion cannot recover discarded heat or undo that mixing. Use native scene data for a smoke-free source. See [transport](DESIGN.md#independent-thermal-emission) and [measurements](RESULTS.md#independent-thermal-emission).
+- Choose [Independent during OpenVDB import](#openvdb-light) to retain light outside smoke. Changing weighting after conversion cannot recover discarded heat or undo mixing. See [transport](DESIGN.md#independent-thermal-emission) and [measurements](RESULTS.md#independent-thermal-emission).
 
 ### Fire colour ramps
 
-[Ember walkthrough](https://moterenderer.com/guide/#fire-colour) · Preview 55. Choose **Studies → Ember**, select **Fog** and change **Fire colour**. Blackbody is the default. Copper, Iris and Lagoon copy editable stops into the scene. **Custom** means the values differ from the presets. Select a dot or choose a stop by number. **+** inserts the midpoint of the widest interval with its interpolated colour. **−** deletes the selected point down to two. Enter linear RGB, including values above one, and kelvin. Use **Strength** to scale all stops. The preview strip limits each swatch to display range. Judge brightness on the render.
+[Ember walkthrough](https://moterenderer.com/guide/#fire-colour) · Preview 56. Choose **Studies → Ember**, select **Fog** and change **Fire colour**. Blackbody is the default. Copper, Iris and Lagoon copy editable stops into the scene. **Custom** means the values differ from the presets. Select a dot or choose a stop by number. **+** inserts the midpoint of the widest interval with its interpolated colour. **−** deletes the selected point down to two. Enter linear RGB, including values above one, and kelvin. Use **Strength** to scale all stops. The preview strip limits each swatch to display range. Judge brightness on the render.
 
 Create a scene with `python3 fixtures/ember.py > build/Ember.mote`. Register the file with `python3 tools/mote_mcp.py --scene build/Ember.mote`. Discover the same stops through `mote_describe` section `snapshot` or `build/mote-render schema`. The presets are under `snapshot.properties.medium.properties.temperature.properties.colour_ramp.x-mote-presets`. The app and CLI store the numbers, so a saved look has no dependency on preset names.
 
@@ -844,7 +870,7 @@ Use the returned revision in `mote_inspect` at `/medium/temperature`, `mote_vali
 
 ### Thermal emission
 
-[Light fog with heat](https://moterenderer.com/guide/#thermal) in Preview 55. Select **Fog → Add heat** on a local box. Choose **Uniform** for a single temperature. With a density profile, **Density** starts at 1200 K and reaches 2200 K at unit density. The energy of a blackbody rises steeply with temperature. Lower **Strength** to retain highlight detail. Setting strength to zero preserves manual RGB emission. **Remove** drops the optional temperature object. Save a new copy for Preview 49 or later.
+[Light fog with heat](https://moterenderer.com/guide/#thermal) in Preview 56. Select **Fog → Add heat** on a local box. Choose **Uniform** for a single temperature. With a density profile, **Density** starts at 1200 K and reaches 2200 K at unit density. The energy of a blackbody rises steeply with temperature. Lower **Strength** to retain highlight detail. Setting strength to zero preserves manual RGB emission. **Remove** drops the optional temperature object. Save a new copy for Preview 49 or later.
 
 To reproduce the moving Solstice example, register `fixtures/solstice.mote` as `solstice` and call `mote_edit`.
 
@@ -1352,7 +1378,7 @@ With either helper available, call `mote_describe` with `{"section":"export_scen
 
 **One package.** For [USDZ](USD.md#usdz-export) pass `{"scene":"studio","format":"usdz"}` to `mote_export_scene`. The plan lists only `Scene.usdz` in `files`. The `maps` count describes the embedded PNGs. Review losses before requesting `dry_run: false`. Fetch file 0 until `next` is null. Keep the bytes in order, including the final page. A revision remains frozen even if you later edit the source. With no USD helper the server omits all three USD formats.
 
-**Full shot.** In Preview 55 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
+**Full shot.** In Preview 56 choose **Studies → Motion**, then **File → Export → USD Scene → Full shot**. A format or scope change clears approval. The default is **Current frame**. The full-shot option appears only for animated documents. Reopening the result with OpenUSD in Mote reads a static start pose. Keep the editable master.
 
 With a USD helper, `mote_describe` and tool discovery expose the boolean `animated` (default false). Start the server with `--scene fixtures/motion.mote`. Try `{"scene":"motion","format":"usdc","animated":true}` and check `animation.start`, `end`, `step`, the `fps` numerator and denominator, `tracks`, `keys` and `vectors`. A full shot has `time: null`. The `time` override and `animated: true` are exclusive. A single-frame USD report has `animation: null`. Keep the same revision and use the retrieval steps above. [Supported tracks and limits](USD.md#animated-scene-export) apply at preflight and delivery.
 
@@ -1377,7 +1403,7 @@ Use scene names studio and lens-zup-cm in that session. The latter exposes `/lig
 
 Implements the [2025-11-25 lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle), [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [tool calls](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) using the Python standard library. Each line is one UTF-8 JSON-RPC message. Complete initialization before tools/list and tools/call. No subscriptions, durable tasks or HTTP.
 
-Server 0.30.0 exposes eighteen baseline tools and adds `mote_import_vdb`, `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
+Server 0.31.0 exposes eighteen baseline tools and adds `mote_import_vdb`, `mote_import_abc`, `mote_import_ply`, `mote_import_stl`, `mote_import_3ds`, `mote_import_obj`, `mote_import_gltf` and `mote_import_scene` individually when a source of the corresponding type is registered. With the layered build and project-local MaterialX environment it also advertises the MaterialX tool. Successful non-binary replies include structuredContent and equivalent JSON text. Errors from operations use isError and text. The snapshot schema describes field structure and material variants. Native validation also checks physical and cross-field constraints, such as lens focus, geometry, limits and medium compatibility.
 
 | Tool | Arguments and result |
 |---|---|

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-30 December 2026 | Preview 55 | Aurora
+31 December 2026 | Preview 56 | Corona
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -481,10 +481,21 @@ Open **Cinder-01.vdb** and choose **Load Preview**. This example uses five files
 Open **Beacon.mote** for the finished shot. To try the controls, open **Beacon-01.vdb** instead and click **Load Preview**.
 
 1. In **Fields**, set **Flame** to **flame** and **Strength** to 2. Try **Flame K** at 2400 and 4000 to compare a warmer and a cooler glow. Zero mask means dark smoke.
-2. Set **Temperature** to **temperature** and **Input** to **Normalized**. This replaces Flame K. Keep the mask or turn it off to compare. Only cells with density can emit.
+2. Set **Temperature** to **temperature** and **Input** to **Normalized**. This replaces Flame K. Keep the mask or turn it off to compare. By default only smoke emits.
 3. In **Motion**, choose **vel**. **Auto** shows **Using face averages** for Beacon. Choose **Faces** or **Cell centres** manually only to correct a wrongly labelled file.
 
 > MCP accepts flame_grid, flame_kelvin and velocity_layout in mote_import_vdb. Use flame_kelvin only without a temperature grid. Reimport to change the mask after saving.
+
+## Import light outside smoke
+<!-- vdb-light | Pipeline | Corona | Corona.vdb with a flame mask and 25,537 cells that glow without smoke. -->
+
+Choose **Independent** during import to keep light beyond the smoke. Changing the setting after import cannot bring back discarded cells.
+
+1. Open **Corona.vdb** and click **Load Preview**. In **Grid**, set the camera to **Front**. In **Fields**, choose **temperature** for Temperature and **flame** for Flame.
+2. Set **Strength** to 4. Switch **Weighting** from **Density** to **Independent**. Check the light-only count for the first sample, then click **Import Scene**.
+3. For **HaloClear.vdb** the density grid is empty. Before loading, type **temperature** and **flame** in Fields. Choose **Independent**, then click **Load Preview**.
+
+> For MCP use weighting independent in mote_import_vdb. Check light_only_cells. If Fit merges different speeds in a glowing cell, remove velocity or supply a smaller grid.
 
 ## Open an Alembic cache
 <!-- alembic | Pipeline | Flag | Flag.abc at 0.0625 seconds. The middle field beneath the preview shows Height Y at 2.25 metres. -->
@@ -544,9 +555,9 @@ A USDZ file can carry a scene and its textures together. Mote opens supported pa
 ## Inspect a scene from Finder
 <!-- finder | Pipeline | Inspect | The same inspector in Mote’s File menu. Mosaic Study renders at 400 × 300 without replacing the open scene. -->
 
-Launch Preview 55 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
+Launch Preview 56 once. Older copies may leave an unnumbered action in Finder. Look for the number in both the menu and the inspector.
 
-1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 55**. If missing, enable it in **Customise**. Check for **Preview 55** above the filename.
+1. Control-click one trusted file in Finder. Choose **Quick Actions → Inspect in Mote 56**. If missing, enable it in **Customise**. Check for **Preview 56** above the filename.
 2. Try **Mosaic Study.mote** or **Spiral.ply**. Click **Render Preview** for an 8 spp Metal image. **Render Again** repeats it. **Stop** cancels the render.
 3. Choose **Done** to keep your scene. For **Spiral.ply**, click **Open in Mote** to review scale and axes. Choose **Import Scene** to continue or **Cancel** to keep your work.
 
@@ -558,7 +569,7 @@ Launch Preview 55 once. Older copies may leave an unnumbered action in Finder. L
 Turn a saved scene into a PNG without changing the shot you have open. Try a small render first. You can see the image before deciding where to keep it.
 
 ### Choose the scene
-Open Preview 55 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
+Open Preview 56 once. In Apple Shortcuts on your Mac, create a shortcut and add **Select File**. Leave multiple selection off. Add **Render Mote Frame** and use the selected file for **Scene**.
 
 Start with **Drift.mote** from the preview folder. For another format, import the model in Mote and choose **File > Save Scene As**. The shortcut reads the saved copy, so save any edits first.
 
@@ -651,7 +662,7 @@ A desktop extension (.mcpb) can fill in the launch command for you. Use one of t
 
 ### Share one scene
 
-[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.glb**, **.gltf**, **.obj**, **.ply**, **.stl**, **.vdb**, **.abc**, **.usd**, **.usda**, **.usdc** or **.usdz** file. Run **make openvdb** for VDB, **make alembic** for ABC or **make build/mote-render-usd** for USD. Reconnect after changes. Launch manually for snapshots over 8 MiB.
+[Download Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb) for one trusted **.mote**, **.fbx**, **.glb**, **.gltf**, **.obj**, **.ply**, **.stl**, **.vdb**, **.abc**, **.usd**, **.usda**, **.usdc** or **.usdz** file. Run **make openvdb** for VDB, **make alembic** for ABC or **make build/mote-render-usd** for USD. For light without smoke, enter a VDB temperature grid in kelvin or a flame mask grid. Otherwise leave both blank. Reconnect after changes. Launch manually above 8 MiB.
 
 ### Install in Claude Desktop
 
@@ -942,7 +953,7 @@ In Maya, enable the USD exporter available for your installation. Frame a simple
 
 ### Choose the reader
 
-Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 55. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
+Open the .usda, .usdc, .usd or self-contained .usdz file in Preview 56. Choose **Open with OpenUSD** for a static snapshot without Blender. Use a root layer up to 128 MiB. Missing layers can prevent import. Try a simple mesh with a perspective camera, rectangle light and USD Preview Surface first.
 
 For CLI rendering, build the standalone SDK first. MCP also accepts trusted USD via **--scene** with this CLI or the portable reader built in the checkout. It freezes the composed stage at launch.
 

@@ -2,6 +2,7 @@
 from array import array
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ def test(work, command):
     data = read("Plume")
     r = data["report"]
     defaults = dict(grid="density",units="m",up_axis="y",sampling="fit",view="perspective")
-    defaults.update(velocity_layout="auto",flame_kelvin=3000,temperature_mode="kelvin",kelvin_min=1200,kelvin_max=3200,strength=.25,
+    defaults.update(weighting="density",velocity_layout="auto",flame_kelvin=3000,temperature_mode="kelvin",kelvin_min=1200,kelvin_max=3200,strength=.25,
                     velocity_units="world",velocity_scale=1,start_frame=1,frame_step=1,duration=25,
                     interpolation="linear",fps="24")
     assert {k:v["default"] for k,v in schema.items() if "default" in v} == defaults == r["settings"]
@@ -139,6 +140,29 @@ def test(work, command):
             finally:
                 proc.stdin.close()
                 proc.wait(timeout=10)
+    # The extension can freeze a file even when the first density grid is empty.
+    clear=work/"HaloClear.vdb"
+    clear_source=clear.read_bytes()
+    expected=command("import-vdb",clear,"--temperature-grid","temperature","--flame-grid","flame",
+                     "--weighting","independent").encode()
+    env={**os.environ,**{k:v.replace("${user_config.vdb_temperature}","temperature")
+                               .replace("${user_config.vdb_flame}","flame") for k,v in settings["env"].items()}}
+    with subprocess.Popen([*launch[:-1],clear],cwd=work,env=env,text=True,
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
+        try:
+            c=Client(proc)
+            c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},clientInfo=dict(name="clear",version="1")))
+            c.send("notifications/initialized",notify=True)
+            assert c.snapshot("HaloClear")==expected
+            clear.unlink()
+            c.call("import_vdb",scene="HaloClear",weighting="independent",error=True)
+            rev=c.call("import_vdb",scene="HaloClear",weighting="independent",
+                       temperature_grid="temperature",flame_grid="flame")["revision"]
+            assert rev==1 and c.snapshot("HaloClear",rev)==expected
+        finally:
+            proc.stdin.close()
+            proc.wait(timeout=10)
+    clear.write_bytes(clear_source)
     cloud=work/"Nimbus.vdb"
     wire=command("import-vdb",cloud).encode()
     assert len(wire)>48*1024

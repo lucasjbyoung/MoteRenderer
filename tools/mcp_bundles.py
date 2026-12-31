@@ -7,7 +7,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[1]
 FOLDER=ROOT/"mcp"
-VERSION="0.30.0"
+VERSION="0.31.0"
 
 
 def manifest(scene):
@@ -15,10 +15,17 @@ def manifest(scene):
     fields={"checkout":dict(type="directory",title="Trusted Mote source folder",required=True,
                             description="Choose the checkout containing tools/mote_mcp.py and build/mote-render. Its local code will run.")}
     args=["-I","-B","${__dirname}/server/launch.py","${user_config.checkout}"]
+    config=dict(command="/usr/bin/python3",args=args)
     if scene:
         fields["scene"]=dict(type="file",title="Mote scene or 3D model",required=True,
                              description="Select one trusted .mote, .fbx, .glb, .gltf, .obj, .ply, .stl, OpenVDB .vdb, Ogawa .abc or USD stage including .usdz. Build the matching reader first. The snapshot limit is 8 MiB.")
         args.append("${user_config.scene}")
+        config["env"]={}
+        for field,label in (("temperature","temperature grid in kelvin"),("flame","flame mask grid")):
+            key="vdb_"+field
+            fields[key]=dict(type="string",title="VDB "+label,required=False,default="",
+                             description="Optional. Enter the exact name to start with independent light, including empty smoke. Leave both blank for density only.")
+            config["env"]["MOTE_"+key.upper()]="${user_config."+key+"}"
     return dict(manifest_version="0.3",name="mote-"+mode.lower(),display_name="Mote "+mode,
                 version=VERSION,author=dict(name="Mote Renderer"),license="Apache-2.0",
                 description="Run a trusted local Mote build on Apple silicon with "+
@@ -26,7 +33,7 @@ def manifest(scene):
                 homepage="https://moterenderer.com/",documentation="https://moterenderer.com/guide/#mcp-bundles",
                 compatibility=dict(platforms=["darwin"],runtimes=dict(python=">=3.9")),
                 server=dict(type="python",entry_point="server/launch.py",
-                            mcp_config=dict(command="/usr/bin/python3",args=args)),
+                            mcp_config=config),
                 user_config=fields,tools_generated=True,prompts_generated=True)
 
 

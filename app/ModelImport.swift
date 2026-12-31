@@ -111,13 +111,16 @@ final class ModelImport: ObservableObject, Identifiable {
         numbers["start_frame"] = nil
         settings["fps"] = "24"
     }
-    func channel(_ key:String,_ name:String?) {
+    func channel(_ key:String,_ name:String?, typed:Bool = false) {
         settings[key] = name
         if settings["temperature_grid"] == nil {
             settings["temperature_mode"] = "kelvin"
             numbers["kelvin_min"] = nil
             numbers["kelvin_max"] = nil
-            if settings["flame_grid"] == nil { numbers["strength"] = nil }
+            if settings["flame_grid"] == nil {
+                numbers["strength"] = nil
+                settings["weighting"] = "density"
+            }
         }
         if settings["temperature_grid"] != nil || settings["flame_grid"] == nil {
             numbers["flame_kelvin"] = nil
@@ -129,7 +132,7 @@ final class ModelImport: ObservableObject, Identifiable {
             numbers["duration"] = nil
             if frames.isEmpty { clearTiming() }
         }
-        if started { refresh() }
+        if started && !typed { refresh() }
     }
     func volumeValue(_ key:String,_ value:Double) {
         numbers[key] = value
@@ -401,7 +404,7 @@ struct ImportSheet: View {
                 }
                 Spacer()
                 Button("Cancel") { model.importer = nil }.keyboardShortcut(.cancelAction)
-                if session.nativeVDB && gridName != session.settings["grid"] {
+                if session.nativeVDB && (gridName != session.settings["grid"] || session.converted == nil) {
                     Button("Load Preview") { loadGrid() }.disabled(gridName.isEmpty || session.busy).keyboardShortcut(.defaultAction)
                 } else if session.started {
                     Button("Import Scene") { model.accept(session) }.keyboardShortcut(.defaultAction)
@@ -452,12 +455,18 @@ struct ImportSheet: View {
         }
         let current = session.settings[key]
         return SettingRow(title:title) {
-            Menu(current ?? "Off") {
-                Button("Off") { session.channel(key,nil) }
-                ForEach(grids,id:\.self) { name in
-                    Button(name) { session.channel(key,name) }
-                }
-            }.lineLimit(1).disabled(grids.isEmpty && current == nil)
+            if session.converted == nil && key != "velocity_grid" {
+                TextField("Grid name",text:Binding(get:{ session.settings[key] ?? "" },set:{
+                    session.channel(key,$0.isEmpty ? nil : $0,typed:true)
+                })).onSubmit { if !session.busy { loadGrid() } }
+            } else {
+                Menu(current ?? "Off") {
+                    Button("Off") { session.channel(key,nil) }
+                    ForEach(grids,id:\.self) { name in
+                        Button(name) { session.channel(key,name) }
+                    }
+                }.lineLimit(1).disabled(grids.isEmpty && current == nil)
+            }
         }.help(session.registry[key]?["description"] as? String ?? title)
     }
     private func volumeValue(_ key:String,_ title:String) -> some View {
@@ -506,11 +515,16 @@ struct ImportSheet: View {
             Text("Add frames or choose a velocity grid to animate this volume.").foregroundStyle(Theme.subtle)
         }
     }
+    private var independent:Bool { session.settings["weighting"] == "independent" }
     @ViewBuilder var volumeOptions: some View {
         HStack {
             Label("OpenVDB",systemImage:"cloud").font(.headline)
             Spacer()
-            GuideButton(topic:session.volumeTab == 0 ? "openvdb" : session.volumeTab == 1 ? "vdb-fields" : "vdb-motion")
+            if session.volumeTab == 1 {
+                GuideButton(topic:independent ? "vdb-light" : "vdb-fields")
+            } else {
+                GuideButton(topic:session.volumeTab == 0 ? "openvdb" : "vdb-motion")
+            }
         }
         Picker("Volume settings",selection:$session.volumeTab) {
             Text("Grid").tag(0)
@@ -535,10 +549,17 @@ struct ImportSheet: View {
                         volumeValue("flame_kelvin","Flame K")
                     }
                     if session.settings["temperature_grid"] != nil || session.settings["flame_grid"] != nil {
+                        choice("weighting","Weighting",["Density","Independent"])
                         volumeValue("strength","Strength")
+                        if let count = report["light_only_cells"] as? Int {
+                            Label("\(count.formatted()) light-only cells · first sample",systemImage:"sparkles")
+                                .font(Theme.label).foregroundStyle(Theme.accent)
+                        }
                     }
                     Rule()
-                    Text(session.started ? "Flame scales the light emitted by smoke from 0 to 1. Choose a temperature grid for varying colour or set Flame K for a single colour." : "Load Preview to discover the available grids.")
+                    Text(session.converted == nil
+                        ? "Load Preview to discover fields. For empty smoke, type a temperature or flame grid name and choose Independent first."
+                        : "Flame masks the light. Density ties brightness to smoke. Independent keeps light in clear cells too.")
                         .font(Theme.label).foregroundStyle(Theme.subtle).fixedSize(horizontal:false,vertical:true)
                 case 3:
                     channel("velocity_grid","Velocity")
