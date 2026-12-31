@@ -10,7 +10,7 @@ Preserve the [source licence split](README.md#licensing). The core uses Apache-2
 
 For the standalone Hydra and viewer builds see [USD integration](docs/USD.md). The [roadmap](ROADMAP.md) records host gates and the [results](docs/RESULTS.md) distinguish headless, viewport and recorder evidence.
 
-See [local CLI, MCP and Blender](docs/INTERFACES.md) for the shared snapshot and worker protocol. Keep Blender tests in isolated factory sessions. Follow the source publication instructions in AGENTS.md for [MoteRenderer](https://github.com/lucasjbyoung/MoteRenderer). Keep website and community launch work separate.
+See [local CLI, MCP and Blender](docs/INTERFACES.md) for the shared snapshot and worker protocol. Keep Blender tests in isolated factory sessions. Follow the source publication instructions in AGENTS.md for [MoteRenderer](https://github.com/lucasjbyoung/MoteRenderer). Each main commit gets a [source release](docs/MAC.md#source-releases) with guide data for moterenderer.com. Keep Mac distribution and community announcements separate.
 
 For the [optional material build](docs/MATERIALS.md), preserve both the baseline build and layered tests. Read [dependency decisions](docs/DEPENDENCIES.md) before using the local bootstrap. With the SDKs present run `make test` including the furnace and MCP cases, `python3 bench/atelier.py --glaze` including repeated large frames, and the individual [integration targets](docs/USD.md#openpbr-networks). Keep all generated SDKs, shaders, external data and results under ignored build/. Never conflate XML acceptance, native validation, actual renders and visual parity.
 

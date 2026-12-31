@@ -17,7 +17,7 @@ Say you’re lighting a shot and want to check a reflection as the camera moves.
 
 ## Where things stand
 
-**Mote is in development.** You can build it from source today. The first public Mac release is still ahead. Production quality is the goal, and the [test results](docs/RESULTS.md) show what I’ve verified so far.
+**Mote is in development.** Each commit on `main` gets a [source release](https://github.com/lucasjbyoung/MoteRenderer/releases) with matching documentation, a PDF guide and source-only MCP launchers. [Build it on your Mac](#standalone-macos-app). The first public Mac release is still ahead. Production quality is the goal, and the [test results](docs/RESULTS.md) show what I’ve verified so far.
 
 The standalone app, command line and [MCP server](#use-mote-with-an-ai-agent) share a host-independent rendering core. The Metal path tracer and CPU reference use the same scene data and light transport code.
 

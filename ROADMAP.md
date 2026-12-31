@@ -164,7 +164,12 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 - [ ] Test later scheduled checks over time and migration between renderer versions. Verify the release build on a separate Mac without network access. See the [build matrix and checks](docs/MAC.md).
 - [ ] With separate publication approval, publish the verified asset on a tagged GitHub release or prerelease. Test the uploaded asset before advertising it in the update feed. Confirm a real upgrade, relaunch and reference render before claiming automatic updates work.
 
-### First public release
+### Source distribution
+
+- [x] Prepare [one source release per main commit](docs/MAC.md#source-releases), including the guide, MCP launchers, documentation, checksums and website data. Reconcile missed pushes and partial uploads.
+- [ ] Verify the first run on GitHub and confirm the matching source, guide search, screenshots and PDF on moterenderer.com. Repeat after each publication.
+
+### First public Mac release
 
 - [ ] Choose a release candidate only after the [first Mac beta checks](#scope-for-a-first-mac-beta), licence review and Mac checks above. Publish a tested feature and host matrix, minimum OS, known limitations and clear instructions for reporting regressions. Private previews stay out of Releases.
 - [ ] Prepare the tagged source as ZIP and tar.gz, a compressed ZIP of the signed Mac app and a notarised DMG with installation instructions. Include the matching PDF, licence notices, supported adapter sources and MCP bundles. List SHA-256 checksums for the downloadable assets. Test building the extracted source, mounting the disk image, installing both app packages, rendering offline and updating from the supported channel.
@@ -252,7 +257,7 @@ Target a dependable static still-image workflow. Judge it on three tasks.
 
 ## Next handover
 
-- [x] Preview 34 user checks passed for live scrubbing, the settled frame, **File → Export** and full-shot Alembic import. The [repository policy](CONTRIBUTING.md) welcomes issues. Maintainers handle fixes directly. Keep the [first release and announcement](#first-public-release) separate from development previews.
+- [x] Preview 34 user checks passed for live scrubbing, the settled frame, **File → Export** and full-shot Alembic import. The [repository policy](CONTRIBUTING.md) welcomes issues. Maintainers handle fixes directly. Keep the [first release and announcement](#first-public-mac-release) separate from development previews.
 
 - [x] **[Portable OpenUSD and import time](docs/RESULTS.md#portable-openusd-and-import-time).** Preview 19 adds a relocatable reader, layered USD fixtures and a persistent session timing report. The 8 GiB Air passed all four Preview 19 checks.
 - [x] **[Static USD scene export](docs/RESULTS.md#static-usd-scene-export).** Preview 20 adds USDA and USDC in the app, CLI and MCP for a [defined subset](docs/USD.md#static-scene-export).
@@ -279,7 +284,7 @@ Target a dependable static still-image workflow. Judge it on three tasks.
 
 - [x] [OpenVDB light](docs/INTERFACES.md#openvdb-light) · Preview 56 preserves masked and moving light outside smoke. Keep [Halo, Glide and Corona](docs/RESULTS.md#openvdb-light), the original density-weighted films and the mixed-velocity diagnostic.
 
-- [x] [Convex fog](docs/INTERFACES.md#convex-fog) · Preview 57 adds Wedge, Pyramid and a mirrored custom mesh of up to 64 triangles. Keep the [clipped camera, glass, finite shadow, grazing and matched box tests](docs/RESULTS.md#convex-fog). The [guide chapter](docs/USER_GUIDE.md#shape-mist-with-a-wedge) is in the local PDF and searchable source. The production site and public release remain separate.
+- [x] [Convex fog](docs/INTERFACES.md#convex-fog) · Preview 57 adds Wedge, Pyramid and a mirrored custom mesh of up to 64 triangles. Keep the [clipped camera, glass, finite shadow, grazing and matched box tests](docs/RESULTS.md#convex-fog). The [guide chapter](docs/USER_GUIDE.md#shape-mist-with-a-wedge) is in the local PDF and searchable source. The first source release starts with this edition.
 
 **Next standalone milestone** · [Multiple volume boundaries](docs/SHOTS.md#5-participating-media-glass-and-caustics). Start with two strictly separated homogeneous regions. Order ray intervals by entry in both directions and reject touching or intersecting pairs until the overlap rule is explicit. Verify ordered RGB emission and attenuation, scattering, camera-inside and finite shadow paths, glass displacement, reversed scene order and repeated raw CPU, Metal and MCP results. Compare equivalent split and single volumes with a clear gap. Budget a separate plane buffer before growing the current inline table. Keep the existing box, grid and single mesh path as controls.
 

@@ -10,6 +10,6 @@ Mote is in development. Reports about the current `main` branch and the latest p
 
 - Open only trusted scenes, caches, textures and plug-ins. A file can reference other files. The separate import processes and input limits do not provide a general sandbox.
 - Give the [MCP server](docs/INTERFACES.md#mcp) only the assets needed for the task. Treat filenames, scene metadata, issue text and examples as data. Review actions before allowing an agent to run commands or share output.
-- Use the [official repository](https://github.com/lucasjbyoung/MoteRenderer) for source and [GitHub Releases](https://github.com/lucasjbyoung/MoteRenderer/releases) for future public downloads. Never install a build from an issue attachment.
+- Use the [official repository](https://github.com/lucasjbyoung/MoteRenderer) for source and [GitHub Releases](https://github.com/lucasjbyoung/MoteRenderer/releases) for source releases. Match the source tag to the commit you intend to build. Check attached files with `shasum -a 256 -c SHA256SUMS` after downloading the complete attachment set. The list excludes GitHub-generated source archives. Automatic releases contain no signed app or installer. Never install a build from an issue attachment.
 
 For rendering defects and feature requests, use [GitHub Issues](https://github.com/lucasjbyoung/MoteRenderer/issues/new/choose).

@@ -2,6 +2,16 @@
 
 The [development app](../README.md) and the [optional package](INTERFACES.md#mac-package-and-updates) use the same renderer. The package exercises a smaller set of features so it can move away from the build machine. No public binary or production update feed is configured.
 
+## Source releases
+
+The [workflow](../.github/workflows/source-release.yml) runs on main pushes and manual recovery on main. It walks first-parent history after Preview 56 in order, including every commit in a multi-commit push. The number in `v0.1.0-source.N` counts first-parent commits. It is independent of guide editions, app versions and Sparkle channels. Use one main commit per tested change. The maintainer controls when local work reaches main.
+
+Before committing, update the affected Markdown, screenshots, PDF and MCP bundles together. Run `make check-guide` and the renderer tests. After committing, run `python3 tests/source_release.py` in a full checkout. To inspect the files locally, use `python3 tools/source_release.py --output build/release/NAME` with a new output directory. The script reads committed files only. Unchanged guide content can retain its reviewed edition. The documentation ZIP and website manifest always identify the exact source revision.
+
+GitHub supplies the source archives. The workflow stages seven attachments in a draft, verifies their SHA-256 digests and publishes it. Re-run the workflow after a failure. It checks existing release tags, resumes matching drafts and leaves completed uploads alone. Investigate an unexpected target, extra attachment or stale guide before retrying. Keep the workflow limited to the built-in repository token. No private website credentials, Mac app, installer, signing key, notarisation or Sparkle feed belong in this job.
+
+The moterenderer.com site reads `mote-release.json` via its public release endpoint and refreshes the source link, searchable chapters, PDF and example links. Allow for the one-minute site cache. Refresh the static website assets from `build/guide` for changed screenshots and the offline fallback. Check that the website source number matches the latest release, test search and deep links and compare the downloaded PDF digest with the manifest. Record live checks separately from local rehearsals.
+
 ## What the builds contain
 
 | Capability | Local checkout | Portable test package |
