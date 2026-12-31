@@ -1,6 +1,6 @@
 # Mote User Guide
 
-31 December 2026 | Preview 57 | Convex fog
+31 December 2026 | Preview 58 | Two fog regions
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -100,6 +100,17 @@ Keep a foreground clear or slope the top of the mist across a hillside. A bounda
 3. Adjust **Centre** and **Size** under **Fog box**. Save a scene copy. **Command-Z** restores the previous edit. Choose **Box** to return to the full volume.
 
 > Shapes need Uniform density. Save a copy before replacing a grid or custom mesh. An AI agent can supply a closed convex mesh of up to 64 triangles in /medium/boundary.
+
+## Split fog into two regions
+<!-- fog-pair | Lighting | ForestPair | Sunbreak has a box of mist and a wedge. The Fog controls now edit the box. -->
+
+Keep a clear strip between two banks of mist. Give each bank its own shape, tint and scattering.
+
+1. Open **Sunbreak** and select **Fog**. Under **Fog regions**, click **Split Fog**. Each half takes 45% of the original depth. The middle 10% stays clear.
+2. Choose **Wedge** under **Boundary**. Render with **Command-R**. Click **Swap regions** to edit the other bank. Swapping leaves the rendered image unchanged.
+3. Adjust **Extinction** or **Fog colour** and render again. Leave space between the banks when moving or rotating them. **Remove second** keeps the bank you’re editing. **Command-Z** restores both.
+
+> Start with uniform local fog without heat or animation. For an agent, ask it to inspect /medium/second, reduce its extinction by half and render the new revision with the same seed.
 
 ## Light glass in global fog
 <!-- global-fog | Lighting | Atmosphere | The Atmosphere study uses nested glass, fluted brass caps and five area lights in a continuous mist. -->

@@ -198,6 +198,16 @@ inline Snapshot renderVisibility(Snapshot s) {
         check(a.mask<=255,"Invalid instance mask");
         if (a.mask) a.mask=AllRayMask&~a.hidden;
     }
+    // Fix shader slot assignment before choosing specializations. Even
+    // one rounded multiply-add on the shadow path can break exact replay.
+    // The public snapshot and diagnostics retain the artist's order.
+    if (s.secondFirst) {
+        std::swap(s.settings.medium,s.settings.second);
+        std::swap(s.fogHull,s.secondHull);
+        std::swap(s.fogRotation,s.secondRotation);
+        std::swap(s.fogMirror,s.secondMirror);
+        s.secondFirst=false;
+    }
     return s;
 }
 
@@ -336,7 +346,7 @@ class CpuRenderer final:public Renderer {
 #ifdef MOTE_PBR
                 scene.surfaces.program.empty()?nullptr:scene.surfaces.program.data(),
 #endif
-                &distribution};
+                &distribution,&scene.secondHull};
     }
     void geometryPass(GeometryFilm &out) override {
         auto data=tables();

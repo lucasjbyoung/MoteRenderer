@@ -64,8 +64,9 @@ float3 vector3(id value) {
     NSArray *a=array(value,3);
     return vec(scalar(a[0]),scalar(a[1]),scalar(a[2]));
 }
-void readFogBoundary(Snapshot &s,NSDictionary *m) {
-    check(s.settings.medium.bounded && !m[@"density"],"Convex fog requires a local box without a density grid");
+void readFogBoundary(const Medium &medium,NSDictionary *m,FogHull &hull,uint &mirrorIndex,
+                     interiors::Body *placed) {
+    check(medium.bounded && !m[@"density"],"Convex fog requires a local box without a density grid");
     auto b=object(m[@"boundary"],@"medium.boundary");
     NSArray *positions=array(b[@"vertices"]),*corners=array(b[@"indices"]);
     check(positions.count>=4 && positions.count<=2+FogFaceLimit/2 && corners.count>=12 &&
@@ -83,8 +84,8 @@ void readFogBoundary(Snapshot &s,NSDictionary *m) {
     NSArray *axes=controls()[@"snapshot"][@"properties"][@"medium"][@"properties"][@"boundary"][@"properties"][@"mirror"][@"enum"];
     auto mirror=[axes indexOfObject:b[@"mirror"] ?: axes.firstObject];
     check(mirror!=NSNotFound,"Invalid fog mirror axis");
-    s.fogMirror=uint(mirror);
-    s.fogHull=interiors::fogBoundary(s.settings.medium,vector3(m[@"center"]),vector3(m[@"size"]),s.fogMirror,vertices,indices);
+    mirrorIndex=uint(mirror);
+    hull=interiors::fogBoundary(medium,vector3(m[@"center"]),vector3(m[@"size"]),mirrorIndex,vertices,indices,placed);
 }
 void readTemperature(Snapshot &s,id value) {
     auto &m=s.settings.medium;
@@ -668,32 +669,44 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     }
     if (d[@"medium"]) {
         auto m=object(d[@"medium"],@"medium");
-        r.medium={float(scalar(m[@"extinction"])),float(scalar(m[@"albedo"])),float(scalar(m[@"g"])),0,{},{}};
-        if (m[@"center"] || m[@"size"]) {
-            check(m[@"center"] && m[@"size"],"Local fog requires both center and size");
-            float3 center=vector3(m[@"center"]),radius=vector3(m[@"size"])*.5f;
-            r.medium.bounded=1;
-            if (m[@"rotation"]) {
-                NSArray *angles=array(m[@"rotation"],3);
-                for (id angle in angles) check(std::abs(scalar(angle))<=360,"Fog rotation outside -360 to 360 degrees");
-                s.fogRotation=vector3(angles);
-            }
-            orientFog(r.medium,center,radius,s.fogRotation);
-        } else check(!m[@"rotation"],"Fog rotation requires center and size");
-        auto coefficient=[&](NSString *key) {
-            if (!m[key]) return vec(0);
-            check(r.medium.bounded,"RGB fog requires center and size");
-            NSArray *v=array(m[key],3);
-            for (id channel in v) {
-                double value=scalar(channel);
-                check(value>=0 && value<=1.e6,"Fog coefficient outside 0 to 1000000");
-            }
-            return vector3(v);
+        auto region=[](NSDictionary *m,Medium &fog,float3 &rotation,FogHull &hull,uint &mirror,
+                       interiors::Body *body) {
+            fog={float(scalar(m[@"extinction"])),float(scalar(m[@"albedo"])),float(scalar(m[@"g"])),0,{},{}};
+            if (m[@"center"] || m[@"size"]) {
+                check(m[@"center"] && m[@"size"],"Local fog requires both center and size");
+                float3 center=vector3(m[@"center"]),radius=vector3(m[@"size"])*.5f;
+                fog.bounded=1;
+                if (m[@"rotation"]) {
+                    NSArray *angles=array(m[@"rotation"],3);
+                    for (id angle in angles) check(std::abs(scalar(angle))<=360,"Fog rotation outside -360 to 360 degrees");
+                    rotation=vector3(angles);
+                }
+                orientFog(fog,center,radius,rotation);
+            } else check(!m[@"rotation"],"Fog rotation requires center and size");
+            auto coefficient=[&](NSString *key) {
+                if (!m[key]) return vec(0);
+                check(fog.bounded,"RGB fog requires center and size");
+                NSArray *v=array(m[key],3);
+                for (id channel in v) {
+                    double value=scalar(channel);
+                    check(value>=0 && value<=1.e6,"Fog coefficient outside 0 to 1000000");
+                }
+                return vector3(v);
+            };
+            fog.absorption=coefficient(@"absorption");
+            fog.scattering=coefficient(@"scattering");
+            fog.emission=coefficient(@"emission");
+            if (m[@"boundary"]) readFogBoundary(fog,m,hull,mirror,body);
+            else if (body) *body=interiors::fogBox(fog);
         };
-        r.medium.absorption=coefficient(@"absorption");
-        r.medium.scattering=coefficient(@"scattering");
-        r.medium.emission=coefficient(@"emission");
-        if (m[@"boundary"]) readFogBoundary(s,m);
+        interiors::Body first{},second{};
+        region(m,r.medium,s.fogRotation,s.fogHull,s.fogMirror,m[@"second"]?&first:nullptr);
+        if (m[@"second"]) {
+            check(r.medium.bounded && !m[@"density"] && !m[@"temperature"],
+                  "Two regions require local fog without density or temperature fields");
+            region(object(m[@"second"],@"medium.second"),r.second,s.secondRotation,s.secondHull,s.secondMirror,&second);
+            s.secondFirst=interiors::secondFogFirst(first,second);
+        }
         if (m[@"density"]) readDensity(s,m[@"density"]);
         if (m[@"temperature"]) readTemperature(s,m[@"temperature"]);
     }

@@ -737,7 +737,31 @@ Run `build/mote-render schema`, `build/mote-render validate shaped.mote` and `bu
 
 > On the uniform Sunbreak scene, add the tetrahedron above. Validate the revision and render it. Set /medium/boundary/mirror to y in a second revision and render with the same seed. Compare the linear films and confirm the geometry pass is unchanged.
 
-`mote_validate`, `mote_status` and CLI results include `medium_stats.shape = convex_mesh` and `boundary` with `vertices`, `triangles` and `mirror`. Bounds describe the enclosing box. The eye test uses the actual mesh interior and glass displacement. The camera centre may be outside even if a ray enters fog after clipping. Use the [native tests](RESULTS.md#convex-fog) for reference. Non-convex shells, grids inside meshes, multiple fog regions and host exchange remain open.
+`mote_validate`, `mote_status` and CLI results include `medium_stats.shape = convex_mesh` and `boundary` with `vertices`, `triangles` and `mirror`. Bounds describe the enclosing box. The eye test uses the actual mesh interior and glass displacement. The camera centre may be outside even if a ray enters fog after clipping. Use the [native tests](RESULTS.md#convex-fog) for reference. Non-convex shells, grids inside meshes, overlapping regions and host exchange remain open.
+
+### Two fog regions
+
+Preview 58 accepts one optional `medium.second` object. Both records require `center`, `size`, `extinction`, `albedo` and `g`. The optional rotation, absorption, scattering, emission, vertices, triangles and mirror work independently with the same units and defaults as [one convex region](#convex-fog). Each mesh gets up to 64 triangles. Both regions must be local and uniform. Leave out temperature, density and density animation. Touching, nested, intersecting or numerically inseparable shapes fail validation. Move them apart or reduce their dimensions. A rotated box can pass even if its world bounding box overlaps the other one.
+
+Replace `medium` in [Solstice](../fixtures/solstice.mote) with this example and save as `banks.mote`.
+
+```json
+{
+  "center": [0,1.5,1.5], "size": [6,3,1], "rotation": [0,5,0],
+  "extinction": 0.14, "albedo": 0.92, "g": 0.15,
+  "second": {
+    "center": [0,1.5,-1], "size": [6,3,2],
+    "extinction": 0.2, "albedo": 0.7, "g": -0.15,
+    "absorption": [0.08,0.04,0.01], "emission": [0.01,0.02,0.03]
+  }
+}
+```
+
+Run `build/mote-render validate banks.mote` then `build/mote-render render banks.mote --backend metal --format raw --seed 42 --spp 64 --output build/banks`. Use a fresh folder for a CPU comparison. In the app, **Split Fog** divides the current region along local Z. The positive half is edited first. **Swap regions** brings the other record into the same controls. **Remove second** keeps only the bank currently being edited. Undo restores the previous pair.
+
+With MCP, discover the record through `mote_describe` with section `snapshot`. Use `mote_edit` to add or replace `/medium/second` or change individual fields, for example `/medium/second/absorption/0`. Remove the object to return to a single region. Use the returned revision with `mote_inspect` in resolved mode, `mote_validate` and `mote_render`. CLI, validation and job status include `medium_stats.second`. The top-level `eye_in_fog` covers either active region. Read `eye_region` for the camera centre in air (0), the first active bank (1) or the second (2). Glass displaces both. Clipping and lens samples can start elsewhere. The first record and the nested second report keep their own density and world bounds.
+
+> On banks.mote, inspect both regions, halve /medium/second/extinction and render both revisions with Metal, seed 42 and 64 samples. Compare the raw frames and report the camera region.
 
 ### Global fog
 

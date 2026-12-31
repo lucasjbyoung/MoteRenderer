@@ -605,6 +605,25 @@ struct Inspector: View {
             }
         }
         if let center = model.fog?["center"] as? [Double], let size = model.fog?["size"] as? [Double] {
+            if model.canSplitFog || model.secondFog != nil {
+                InspectorGroup(title:"Fog regions",icon:"square.split.2x1",topic:"fog-pair") {
+                    if model.secondFog != nil {
+                        HStack {
+                            Button("Swap regions") { model.swapFog() }
+                                .help("Bring the second region into the controls without changing the image.")
+                            Spacer()
+                            Button("Remove second") { model.removeSecondFog() }
+                        }.controlSize(.small)
+                        Text("Editing the first region. Swap to edit the other. Leave a clear gap between them.")
+                            .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+                    } else {
+                        SettingRow(title:"Local depth") {
+                            Button("Split Fog") { model.splitFog() }.controlSize(.small)
+                                .help("Divide this uniform region in two with a clear gap along local Z.")
+                        }
+                    }
+                }
+            }
             InspectorGroup(title:"Boundary",icon:"pyramid",topic:"fog-boundary") {
                 SettingRow(title:"Shape") {
                     Choices(label:"Fog boundary",selected:model.fogShape,
@@ -625,7 +644,7 @@ struct Inspector: View {
                 }
             }
             if let heat=model.fogHeat { heatPanel(heat) }
-            else {
+            else if model.secondFog == nil {
                 SettingRow(title:"Thermal emission") {
                     Button("Add heat") { model.addFogHeat() }.controlSize(.small)
                         .help("Add blackbody emission to this fog. A grid maps density to temperature.")
@@ -684,7 +703,7 @@ struct Inspector: View {
                           "Pockets of mist move and resize with the box."))
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                 }
-            }.disabled(model.fogBoundary != nil)
+            }.disabled(model.fogBoundary != nil || model.secondFog != nil)
             InspectorGroup(title:"Fog colour",icon:"paintpalette",topic:"fog-colour") {
                 ForEach(["absorption","scattering","emission"],id:\.self) { key in
                     axis(key.capitalized+"  ·  R, G, B",model.fog?[key] as? [Double] ?? [0,0,0],range:0...1e6) {

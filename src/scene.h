@@ -214,7 +214,10 @@ struct Snapshot {
     std::vector<AreaLight> lights;
     Settings settings{};
     FogTemperature temperature;
-    FogHull fogHull{};
+    FogHull fogHull{},secondHull{};
+    uint secondMirror=0;
+    bool secondFirst=false;
+    float3 secondRotation={};
     uint fogMirror=0;
     std::vector<float> density;
     float3 fogRotation={}; // Fixed-axis X, Y, Z degrees, for inspection.
@@ -277,17 +280,30 @@ struct Snapshot {
             }
         }
         surfaces.prepare(geometry,materials);
+        auto validateFog=[](const Medium &fog) {
+            check(std::isfinite(fog.extinction) && fog.extinction>=0 && fog.albedo>=0 && fog.albedo<=1 &&
+                  std::abs(fog.g)<=.95f,"Invalid medium");
+            if (fog.bounded)
+                check(finite3(fog.lower) && finite3(fog.upper) && finite3(fog.upper-fog.lower) &&
+                      simd_reduce_min(fog.upper-fog.lower)>0,"Fog size must be positive and representable at its centre");
+            if (fog.pivot.w) {
+                float3 radius=fogExtent(fog),center=fog.pivot.xyz;
+                check(fog.bounded && finite3(center-radius) && finite3(center+radius) &&
+                      simd_reduce_min((center+radius)-(center-radius))>0,
+                      "Rotated fog bounds must be representable");
+            }
+            for (auto rgb:{fog.absorption,fog.scattering,fog.emission})
+                check(finite3(rgb) && simd_reduce_min(rgb)>=0 && simd_reduce_max(rgb)<=1.e6f,
+                      "Fog RGB coefficients must be between 0 and 1000000");
+            check(fog.bounded || !colouredFog(fog),"RGB fog needs a local box");
+        };
         auto fog=settings.medium;
-        check(std::isfinite(fog.extinction) && fog.extinction>=0 && fog.albedo>=0 && fog.albedo<=1 &&
-              std::abs(fog.g)<=.95f,"Invalid medium");
-        if (fog.bounded)
-            check(finite3(fog.lower) && finite3(fog.upper) && finite3(fog.upper-fog.lower) &&
-                  simd_reduce_min(fog.upper-fog.lower)>0,"Fog size must be positive and representable at its centre");
-        if (fog.pivot.w) {
-            float3 radius=fogExtent(fog),center=fog.pivot.xyz;
-            check(fog.bounded && finite3(center-radius) && finite3(center+radius) &&
-                  simd_reduce_min((center+radius)-(center-radius))>0,
-                  "Rotated fog bounds must be representable");
+        auto &second=settings.second;
+        validateFog(fog);
+        if (second.bounded) {
+            validateFog(second);
+            check(fog.bounded && !fog.nx && !fog.hotCells && !second.nx && !second.hotCells &&
+                  secondHull.count<=FogFaceLimit,"Two regions require uniform local fog");
         }
         check(!fogHull.count || (fogHull.count>=4 && fogHull.count<=FogFaceLimit && fog.bounded &&
               !fog.nx && !fog.ny && !fog.nz && density.empty()),"Convex fog requires a uniform local medium");
@@ -308,14 +324,10 @@ struct Snapshot {
             for (float value:density)
                 check(std::isfinite(value) && value>=0 && value<=256,"Invalid scaled fog density");
         }
-        for (auto rgb:{fog.absorption,fog.scattering,fog.emission})
-            check(finite3(rgb) && simd_reduce_min(rgb)>=0 && simd_reduce_max(rgb)<=1.e6f,
-                  "Fog RGB coefficients must be between 0 and 1000000");
-        check(fog.bounded || !colouredFog(fog),"RGB fog needs a local box");
-        bool activeFog=fog.extinction>0 || colouredFog(fog);
+        bool activeFog=fog.extinction>0 || colouredFog(fog) || second.extinction>0 || colouredFog(second);
         check(!fog.hotCells || (fog.nx && (temperature.values.empty() || temperature.values.size()==density.size())),
               "Temperature grid requires matching density");
-        bool emissive=fog.hotCells || simd_reduce_max(fog.emission)>0;
+        bool emissive=fog.hotCells || simd_reduce_max(fog.emission)>0 || simd_reduce_max(second.emission)>0;
         for (auto m:materials) {
             check(finite3(m.emission) && simd_reduce_min(m.emission)>=0 && simd_reduce_max(m.emission)<=1.e20f &&
                   (m.kind==Diffuse || simd_reduce_max(m.emission)==0),"Invalid mesh radiance");

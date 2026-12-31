@@ -149,7 +149,23 @@ inline NSDictionary *controls() {
                 @"items":@{@"anyOf":@[@{@"const":@0},@{@"type":@"number",@"minimum":@1000,@"maximum":@12000}]},
                 @"description":@"Local temperatures, X fastest. One per density cell, 0 for dark. Representative K for mixed sources."}
         });
-        NSDictionary *medium=record(@"extinction albedo g",@{
+        NSDictionary *uniformFog=@{
+            @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Omit both box fields for global grey fog. Smooth closed glass displaces local and global fog. Use finite lights in global fog."},
+            @"center":vector(@"World centre in metres. Requires size. Inside a supported solid, glass displaces fog."),
+            @"size":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"exclusiveMinimum":@0},
+                      @"description":@"Positive full local X, Y and Z extents in metres. Requires center."},
+            @"rotation":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"default":@[@0,@0,@0],
+                          @"items":@{@"type":@"number",@"minimum":@(-360),@"maximum":@360},
+                          @"description":@"Local box only. Right-handed degrees about the centre, fixed world X then Y then Z. Rotates the field with the box."},
+            @"absorption":fogRGB(@"Local box only. Linear RGB absorption per metre added to the grey medium."),
+            @"scattering":fogRGB(@"Local box only. Linear RGB scattering per metre added to the grey medium. Uses g."),
+            @"emission":fogRGB(@"Local box only. Isotropic linear RGB radiance emitted per metre, including at zero extinction."),
+            @"albedo":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"description":@"Grey scattering albedo."},
+            @"g":@{@"type":@"number",@"minimum":@(-.95),@"maximum":@.95,@"description":@"HG anisotropy. Positive scatters forward."}
+        };
+        NSMutableDictionary *fogFields=[uniformFog mutableCopy];
+        [fogFields addEntriesFromDictionary:@{
+            @"density":density,
             @"boundary":record(@"vertices indices",@{
                 @"vertices":@{@"type":@"array",@"minItems":@4,@"maxItems":@34,
                     @"items":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
@@ -161,20 +177,13 @@ inline NSDictionary *controls() {
                 @"mirror":option(@[@"none",@"x",@"y",@"z"],@"Reflect across a local midplane before rotation. Keep the original winding.")
             }),
             @"temperature":thermal,
-            @"extinction":@{@"type":@"number",@"minimum":@0,@"description":@"Inverse metres. Omit both box fields for global grey fog. Smooth closed glass displaces local and global fog. Use finite lights in global fog."},
-            @"center":vector(@"World centre in metres. Requires size. Inside a supported solid, glass displaces fog."),
-            @"size":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"exclusiveMinimum":@0},
-                      @"description":@"Positive full local X, Y and Z extents in metres. Requires center."},
-            @"rotation":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"default":@[@0,@0,@0],
-                          @"items":@{@"type":@"number",@"minimum":@(-360),@"maximum":@360},
-                          @"description":@"Local box only. Right-handed degrees about the centre, fixed world X then Y then Z. Rotates the field with the box."},
-            @"density":density,
-            @"absorption":fogRGB(@"Local box only. Linear RGB absorption per metre added to the grey medium."),
-            @"scattering":fogRGB(@"Local box only. Linear RGB scattering per metre added to the grey medium. Uses g."),
-            @"emission":fogRGB(@"Local box only. Isotropic linear RGB radiance emitted per metre, including at zero extinction."),
-            @"albedo":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"description":@"Grey scattering albedo."},
-            @"g":@{@"type":@"number",@"minimum":@(-.95),@"maximum":@.95,@"description":@"HG anisotropy. Positive scatters forward."}
-        });
+        }];
+        NSMutableDictionary *secondFields=[fogFields mutableCopy];
+        [secondFields removeObjectsForKeys:@[@"density",@"temperature"]];
+        NSMutableDictionary *second=[record(@"extinction albedo g center size",secondFields) mutableCopy];
+        second[@"description"]=@"Optional second uniform local region. Both regions need a clear gap, no density grids or temperature. Each can use a convex boundary.";
+        fogFields[@"second"]=second;
+        NSDictionary *medium=record(@"extinction albedo g",fogFields);
         auto list=[](NSDictionary *entry,NSString *description) {
             return @{@"type":@"array",@"items":entry,@"minItems":@1,@"description":description};
         };

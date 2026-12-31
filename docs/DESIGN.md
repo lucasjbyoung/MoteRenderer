@@ -380,7 +380,15 @@ For outward unit normal n and offset b, keep n·(o + td) ≤ b with o relative t
 
 The immutable `FogHull` occupies 1,040 bytes alongside the light and glass records. The slot 10 upload is now 3,924 bytes for all scenes. The 192-byte Medium and the glass plane budget stay unchanged. Metal function constant 13 selects the hull in basic, measured and layered beauty kernels. No plane iteration is needed for boxes. Primary, continuation, direct light and split visibility connections all call [mediumSpan](../src/path.h). The uniform flight sampler receives just the entry and length. Gridded fields still use the slab path with local coordinates. The sample sequence is unchanged.
 
-One local or global fog region per scene. The existing supported smooth glass displaces it. No priority system, coincident surface arbitration, non-convex interval lists or animated hulls. Very shallow slopes can amplify plane rounding. Recentring planes cannot recover coordinates already lost to input rounding.
+A single region can be global or local. Supported smooth glass displaces fog. No priority system, coincident surface arbitration, non-convex interval lists or animated hulls. Very shallow slopes can amplify plane rounding. Recentring planes cannot recover coordinates already lost to input rounding.
+
+### Two fog regions
+
+The second record is optional. The host projects both sets of world vertices onto face normals and edge cross products using the [convex separation test](../src/interiors.h). Accept a gap greater than 2⁻¹⁷ times the maximum absolute world vertex coordinate. This conservative guard can reject small gaps far from the origin. There is no priority or blending rule. Both banks are homogeneous, with the same per-metre controls and independent Henyey-Greenstein anisotropy. A density grid or temperature field still requires a single region.
+
+Canonicalise the private render copy by each region’s lexicographically first world vertex. This fixes the plane slots and shader specialisation even when an author swaps two records. Preserve the original snapshot order in app, CLI and MCP reports. The second 192-byte Medium brings Settings to 528 bytes. A separate 1,040-byte plane table uses Metal slot 24 only for pairs. Slot 10 stays at 3,924 bytes. Function constant 14 selects the paired path. Each box uses its own orientation. The CPU uses the same intervals and free-flight code.
+
+Clip both intervals to the current air segment, omit empty intervals and visit them by increasing entry distance. Add the analytic source integral weighted by the incoming throughput, then sample free flight. Only a surviving path visits the next bank. The clear gap consumes distance but no optical depth. The first occupied interval uses dimensions 710 and 388 plus depth as before. The next uses 840 and 905 plus depth for channel and flight, disjoint through depth 64. Use the anisotropy of the collision region. For explicit light segments, combine the two RGB optical depths over their individually clipped lengths. Apply the same rule to split visibility. Glass prevents participation until the next exit. See [ordered layer tests](RESULTS.md#two-fog-regions).
 
 ### Density grids
 

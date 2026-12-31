@@ -13,6 +13,14 @@ def resolve(doc, schema):
         for key, prop in fields["medium"]["properties"].items():
             if "default" in prop:
                 doc["medium"].setdefault(key,prop["default"].copy())
+        if "second" in doc["medium"]:
+            other=doc["medium"]["second"]
+            props=fields["medium"]["properties"]["second"]["properties"]
+            for key,prop in props.items():
+                if "default" in prop:
+                    other.setdefault(key,prop["default"].copy())
+            if "boundary" in other:
+                other["boundary"].setdefault("mirror",props["boundary"]["properties"]["mirror"]["default"])
         if "boundary" in doc["medium"]:
             props=fields["medium"]["properties"]["boundary"]["properties"]
             doc["medium"]["boundary"].setdefault("mirror",props["mirror"]["default"])
@@ -134,10 +142,18 @@ def inactive(doc, settings):
               and doc.get("animation",{}).get("density",{}).get("temperature_transport")!="follow"):
             notes["/medium/temperature"] = "All cell temperatures are zero."
             glowing = False
+        if "second" in fog:
+            other=fog["second"]
+            if not other["extinction"]:
+                notes["/medium/second/albedo"]="Zero grey extinction."
+                if not any(any(other.get(k,[])) for k in ("absorption","scattering","emission")):
+                    notes["/medium/second"]="Zero extinction and emission."
+            if not (other["extinction"] and other["albedo"]) and not any(other.get("scattering",[])):
+                notes["/medium/second/g"]="No phase scattering."
         if not fog["extinction"]:
             notes["/medium/albedo"] = "Zero grey extinction."
             if not glowing and not any(any(fog.get(k,[])) for k in ("absorption","scattering","emission")):
-                notes["/medium"] = "Zero extinction and emission."
+                notes["/medium/extinction" if "second" in fog else "/medium"] = "Zero extinction and emission."
         if not (fog["extinction"] and fog["albedo"]) and not any(fog.get("scattering",[])):
             notes["/medium/g"] = "No phase scattering."
         density = fog.get("density", {})

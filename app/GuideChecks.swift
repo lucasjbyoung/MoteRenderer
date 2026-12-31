@@ -268,6 +268,33 @@ extension AppChecks {
         model.undo()
         try require(model.fogBoundary == nil && model.fogShape == "Box","Restore fog box")
         print("Convex fog, mirror, unchanged geometry and undo PASS")
+        model.splitFog()
+        try await wait("split fog") { !model.checkingFog }
+        try require(model.secondFog != nil && !model.canSplitFog,"Create two local regions")
+        model.setFogShape("Wedge")
+        try await wait("near wedge") { !model.checkingFog }
+        model.render()
+        let pair=try await finished("Two fog regions")
+        try require(pair.geometry==forest.geometry && pair.rgba != forest.rgba,"Paired fog passes")
+        model.swapFog()
+        try await wait("far fog") { !model.checkingFog }
+        try require(model.fogShape=="Box" && model.secondFog?["boundary"] != nil,"Swap fog regions")
+        model.render()
+        let swapped=try await finished("Swapped fog")
+        try await wait("split drawable") { lastSample == swapped.samples && lastPass == 0 }
+        try require(pair.rgba==swapped.rgba && pair.geometry==swapped.geometry,"Pair order independence")
+        model.select(.fog)
+        try await mark("ForestPair")
+        model.removeSecondFog()
+        try await wait("remove second fog") { !model.checkingFog }
+        try require(model.secondFog == nil && model.canSplitFog,"Remove second region")
+        model.undo()
+        try require(model.secondFog != nil,"Restore both regions")
+        model.undo()
+        model.undo()
+        model.undo()
+        try require(model.secondFog == nil && model.fogBoundary == nil && model.canSplitFog,"Restore one box")
+        print("Fog regions, swapped exact film, geometry, removal and undo PASS")
         model.animateFog()
         try await wait("animate uniform fog") { !model.checkingFog }
         try require(model.fogProfile == "Wisps" && model.densityKeys.count == 2 &&

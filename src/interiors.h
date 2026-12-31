@@ -179,7 +179,7 @@ inline GlassAnalysis analyse(const Snapshot &s) {
 // The author supplies unit-cube vertices. Translate only after classification
 // so its thickness and support tolerances are independent of world position.
 inline FogHull fogBoundary(const Medium &m,float3 center,float3 size,uint mirror,
-                           const std::vector<float3> &vertices,const std::vector<uint> &indices) {
+                           const std::vector<float3> &vertices,const std::vector<uint> &indices,Body *placed=nullptr) {
     check(m.bounded && finite3(size) && simd_reduce_min(size)>0 && mirror<=3,
           "Convex fog requires positive local dimensions");
     Geometry g;
@@ -201,7 +201,45 @@ inline FogHull fogBoundary(const Medium &m,float3 center,float3 size,uint mirror
         auto n=face.normal;
         h.planes[h.count++]={float(n.x),float(n.y),float(n.z),float(dot(n,face.point))};
     }
+    if (placed) {
+        // Separation uses world vertices and edge directions. Keep the
+        // renderer planes relative to the local centre for precision.
+        for (auto &v:body.vertices) v+=precise(center);
+        *placed=std::move(body);
+    }
     return h;
+}
+
+inline Body fogBox(const Medium &m) {
+    Body body{};
+    double3 x={1,0,0},y={0,1,0},z={0,0,1},p={};
+    if (m.pivot.w) {
+        p=precise(m.pivot.xyz);
+        x=precise(m.axisX); y=precise(m.axisY); z=precise(m.axisZ);
+    }
+    for (auto axis:{x,y,z}) {
+        body.faces.push_back({axis,p});
+        body.edges.push_back({p,axis});
+    }
+    for (uint i=0;i<8;i++)
+        body.vertices.push_back(p+x*(i&1?m.upper.x:m.lower.x)+y*(i&2?m.upper.y:m.lower.y)+
+                                z*(i&4?m.upper.z:m.lower.z));
+    return body;
+}
+inline bool secondFogFirst(const Body &a,const Body &b) {
+    double scale=0;
+    for (const Body *body:{&a,&b}) for (auto p:body->vertices)
+        scale=std::max(scale,simd_reduce_max(simd_abs(p)));
+    check(a.separated(b,scale*0x1p-17),"Leave a clear gap between fog regions. Touching or overlapping fog is unsupported.");
+    // A vertex of one strictly separated region cannot coincide with
+    // a vertex of the other, even when the two box centres coincide.
+    auto first=[](const Body &body) {
+        return *std::min_element(body.vertices.begin(),body.vertices.end(),[](double3 p,double3 q) {
+            return p.x!=q.x?p.x<q.x:p.y!=q.y?p.y<q.y:p.z<q.z;
+        });
+    };
+    auto p=first(b),q=first(a);
+    return p.x!=q.x?p.x<q.x:p.y!=q.y?p.y<q.y:p.z<q.z;
 }
 } // namespace interiors
 } // namespace mote

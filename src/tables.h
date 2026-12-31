@@ -24,8 +24,10 @@ struct Tables {
 #endif
 #ifdef __METAL_VERSION__
     constant LightDistribution *distribution;
+    constant FogHull *secondHull;
 #else
     const LightDistribution *distribution;
+    const FogHull *secondHull=nullptr;
 #endif
 };
 inline Contact traceScene(WORLD world,Tables data,Query q) {

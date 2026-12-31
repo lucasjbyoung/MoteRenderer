@@ -903,7 +903,7 @@ final class Workspace: ObservableObject {
         } else {
             next.removeValue(forKey:"center")
             next.removeValue(forKey:"size")
-            for key in ["absorption","scattering","emission","density","rotation","temperature","boundary"] { next.removeValue(forKey:key) }
+            for key in ["absorption","scattering","emission","density","rotation","temperature","boundary","second"] { next.removeValue(forKey:key) }
         }
         setFog(mode == "Off" ? nil : next)
     }
@@ -915,6 +915,38 @@ final class Workspace: ObservableObject {
         "Pyramid":["vertices":[[0.0,0,0],[1,0,0],[1,0,1],[0,0,1],[0.5,1,0.5]],
                    "indices":[0,1,2, 0,2,3, 0,4,1, 1,4,2, 2,4,3, 3,4,0]]
     ]
+    var secondFog:Record? { fog?["second"] as? Record }
+    var canSplitFog:Bool {
+        fogMode == "Local" && secondFog == nil && fogHeat == nil && fogDensity == nil && densityTrack == nil
+    }
+    func splitFog() {
+        guard canSplitFog, var first=fog, let center=first["center"] as? [Double],
+              var size=first["size"] as? [Double] else { return }
+        // Divide along local Z. Leave a tenth of the depth clear, even
+        // when the parent box is rotated about all three world axes.
+        let r=fogRotation.map { $0 * Double.pi / 180 }
+        let x=sin(r[1])*cos(r[0]), y = -sin(r[0])
+        let axis=[cos(r[2])*x-sin(r[2])*y, sin(r[2])*x+cos(r[2])*y, cos(r[1])*cos(r[0])]
+        let offset=axis.map { $0 * size[2] * 0.275 }
+        size[2] *= 0.45
+        first["size"]=size
+        var second=first
+        first["center"]=(0..<3).map { center[$0]+offset[$0] }
+        second["center"]=(0..<3).map { center[$0]-offset[$0] }
+        first["second"]=second
+        setFog(first)
+    }
+    func swapFog() {
+        guard var first=fog, var second=secondFog else { return }
+        first.removeValue(forKey:"second")
+        second["second"]=first
+        setFog(second)
+    }
+    func removeSecondFog() {
+        guard var first=fog, secondFog != nil else { return }
+        first.removeValue(forKey:"second")
+        setFog(first)
+    }
     var fogBoundary:Record? { fog?["boundary"] as? Record }
     var fogShape:String {
         guard var shape=fogBoundary else { return "Box" }
@@ -978,7 +1010,7 @@ final class Workspace: ObservableObject {
         fogField("density",field)
     }
     func setFogProfile(_ name:String) {
-        guard var next = fog, fogMode == "Local", name != fogProfile, fogBoundary == nil, densityTrack == nil, fogHeat?["values"] == nil else { return }
+        guard var next = fog, fogMode == "Local", name != fogProfile, secondFog == nil, fogBoundary == nil, densityTrack == nil, fogHeat?["values"] == nil else { return }
         if name == "Uniform" {
             next.removeValue(forKey:"density")
             if var heat=fogHeat {

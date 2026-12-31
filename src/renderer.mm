@@ -31,7 +31,7 @@ struct StaticGeometry {
 };
 }
 struct MetalCache::Impl {
-    static constexpr uint variantCount=1u<<14;
+    static constexpr uint variantCount=1u<<15;
     NSString *base;
     Device device;
     // Attribute a miss to the requesting frame, including lazy creation
@@ -137,6 +137,8 @@ class MetalRenderer final:public Renderer {
         Buffer args[]={accel.vertices,accel.indices,geometry->meshes,objects,materials,previous,output,lights};
         [enc setBytes:&distribution length:sizeof(distribution) atIndex:10];
         for (int i=0;i<8;i++) [enc setBuffer:args[i] offset:0 atIndex:i+2];
+        if (output==next && s.second.bounded)
+            [enc setBytes:&scene.secondHull length:sizeof(scene.secondHull) atIndex:24];
         if (output==next && density) [enc setBuffer:density offset:0 atIndex:23];
         if (output==next && extended()) {
             if (scene.policy.ceiling) {
@@ -256,11 +258,15 @@ public:
             printf("Mote Metal fog density cells=%zu bytes=%zu storage=%s active_tiles=%u/%u\n",
                    scene.density.size(),size_t(density.length),layout.sparse?"sparse":"dense",layout.active,layout.tiles);
         }
+        if (frame.second.bounded) {
+            variant|=16384;
+            printf("Mote Metal paired fog triangles=%u,%u\n",scene.fogHull.count,scene.secondHull.count);
+        }
         if (colouredFog(scene.settings.medium)) {
             variant|=256;
             puts("Mote Metal RGB fog");
         }
-        if (scene.settings.medium.bounded && (scene.settings.medium.extinction>0 || (variant&256))) {
+        if (scene.settings.medium.bounded && (frame.second.bounded || scene.settings.medium.extinction>0 || (variant&256))) {
             variant|=128;
             if (scene.fogHull.count) {
                 variant|=8192;

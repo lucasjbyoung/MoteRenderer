@@ -4118,3 +4118,53 @@ Both full suites passed. Ran `make -j4 test` with the layered SDK and OpenEXR an
 ## Source release rehearsal
 
 On the development Mac, `python3 tests/source_release.py` prepared Preview 57 from e413e9e as source 126. The seven files included the 70-topic guide manifest, PDF, agent bundles, example, documentation ZIP and checksums. Offline tests simulated two commits in one push, a second run, mismatched draft targets, unknown assets, missing uploads and a late retry. The site imported 57 verified files. Its 52 Node tests and the Python manifest comparison passed. Local Chrome checks at 1200 and 390 points found a simulated new chapter. At 915 points the fallback guide remained searchable with the release endpoint unavailable. These are local checks. Public tag creation, Actions permissions, Vercel caching and downloads still need a live run.
+
+## Two fog regions
+
+Preview 58, 31 December 2026. Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21 and Python 3.13.12. The [format](INTERFACES.md#two-fog-regions) supports strictly separated uniform regions. The [design](DESIGN.md#two-fog-regions) describes the gap test, two random dimension ranges, independent orientations and extra Metal binding. No grids, temperature, overlap or host transfer for a pair.
+
+### Ordered transport
+
+Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-pair`. [The tests](../tests/fog_pair.py) use 8 × 8, 8 spp, depth 4, roulette from 5 and seed 42. Integrate the far source and background first, then the near source and its attenuation. The camera points either way and the records are also exchanged without moving the camera. The finite shadow test switches both sources off to isolate a point inside the far region. The glass ball displaces a quarter metre inside the second bank.
+
+| Reference | Largest absolute linear channel error across CPU and Metal |
+| --- | ---: |
+| Forward or reverse | 1.50e-7 |
+| Camera inside second | 1.50e-7 |
+| Clipped near plane | 2.09e-7 |
+| Two tetrahedra | 9.41e-6 |
+| Tetrahedron and turned box | 1.69e-5 |
+| Finite point shadow | 7.64e-9 |
+| Smooth glass | 1.50e-7 |
+| Emissive OpenPBR card | 1.50e-7 |
+
+The tilted faces are compared to a central ray through a narrow bundle. The existing 1e-4 oblique tolerance includes its finite angular width. Other tests include strict gaps, nested and rotated intersections, disjoint boxes with overlapping world bounds, invalid parameters and a frozen MCP session after removing its source. Adding an invalid edit did not consume a revision. Both revisions matched their corresponding CLI raw frames.
+
+A 32 × 32 constant-sky test at 256 spp and depth 1 used two half-metre slabs separated by 0.5 m, extinction 0.4/m and albedo 0.75. The single-scatter integral gave 0.82040022. CPU and Metal both gave 0.82026931. The first implementation changed four of 1,024 red pixels by one FP32 step (5.96e-8) on Metal when swapping the records. Canonical private slot assignment restored byte equality without changing the thresholds or the authored order.
+
+`MTL_DEBUG_LAYER=1 python3 bench/fog_pair.py --phase` exercised different phase functions in the two regions with a directional light at the camera. At 64 × 64, 256 spp, depth 1 and seed 42, the analytic backscatter values for the two directions were 0.35612774 and 0.62661537. CPU gave 0.35572951 and 0.62670346. Metal gave 0.35572952 and 0.62670347. The integral includes the squared transmission of each intervening layer.
+
+### Cost of the second region
+
+`python3 bench/fog_pair.py --before DIR/mote-render` compared the previous worker with its own shaders against the current one. Same total optical depth and gap as the sky test, 192 × 108, 128 spp, depth 1, seed 42. One warm-up then three runs alternating order. Medians exclude startup and shader compilation. Concurrent development work on the Mac can affect timings.
+
+| Case | Previous single (ms) | Current single (ms) | Current pair (ms) |
+| --- | ---: | ---: | ---: |
+| CPU integration, absorption | 171.88 | 176.19 | 289.68 |
+| Metal shading, absorption | 4.75 | 5.57 | 9.15 |
+| CPU integration, scattering | 314.81 | 314.34 | 502.53 |
+| Metal shading, scattering | 14.01 | 10.39 | 26.93 |
+
+The original single-region films matched the preceding worker byte for byte on each backend. All repeats matched. The absorbing mean was 0.67031926. For scattering the single and split means were 0.82024518 and 0.82011063 on both backends. The second interval uses a separate free flight. Its extra intersection, source evaluation and shadow work cost 2.59 times the single-slab Metal shading time in this test. This ratio is specific to these small, nearly normal rays and this workload.
+
+### Preview 58 integration checks
+
+The [Solstice example](INTERFACES.md#two-fog-regions) at 480 × 300, 64 spp, seed 42 and the default depth took 33,926 ms CPU and 1,426 ms Metal wall time including 511 ms GPU shading. CPU to Metal relative L2 in untransformed linear RGB was 0.00018751. A separate OpenEXR read checked all 144,000 RGB pixels per file against the half conversion of the raw film. The 64 spp preview remains visibly noisy.
+
+The Sunbreak guide test used 1024 × 576 at 256 spp. The wedge and box took 5,543 ms wall and 5,305 ms GPU. Swapping took 5,497 ms wall and 5,252 ms GPU with identical linear film and picking data. Removal and Undo restored the expected records. The stable 64 spp Sunbreak, Alpenglow and Drift images matched app, CLI and MCP. The [illustrated guide](USER_GUIDE.md#split-fog-into-two-regions) has 71 topics and 73 PDF pages. Page titles, outlines, page links, online fragments and word bounds passed. The static website import checked 58 files including the PDF.
+
+Both `make -j4 test` with the layered SDK and OpenEXR and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` in the baseline tree passed. Room, thin lens and fog relative linear L2 were 1.04e-6, 3.0e-7 and 4.0e-7 on both builds. The layered run checked 64,000 and 19,200 RGB half pixels. The Metal minification stress test, stable hit stress test and upstream Hydra primvar check passed.
+
+`python3 -u tests/mac_app.py --foreground` passed on the development app. The gallery check also passed after extraction of a local ad hoc build. Under concurrent load the extracted app took 7,775 ms for the two regions and 7,025 ms after swapping them. This was a deployment build targeting macOS 15 on the newer development OS. No Developer ID signature, notarisation or minimum OS run.
+
+The local website passed 53 Node tests. In Chrome at 360, 390, 800, 1024 and 1440 CSS pixels wide, the carousel, workspace tabs and full-size viewer loaded the original forest, particle and lake images. The gallery also opened Aurora. These checks used the local site and a simulated release endpoint.

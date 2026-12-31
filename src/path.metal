@@ -17,10 +17,11 @@ kernel void integrate(instance_acceleration_structure accel [[buffer(0)]],
                       device const AreaLight *lights [[buffer(9)]],
                       constant LightDistribution &distribution [[buffer(10)]],
                       device const float *density [[buffer(23)]],
+                      constant FogHull &secondHull [[buffer(24)]],
                       uint i [[thread_position_in_grid]]) {
     Settings s=config;
     Tables data={positions,indices,meshes,objects,materials,lights,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,
-                 density,&distribution};
+                 density,&distribution,&secondHull};
     float3 sum=s.first?previous[i]:vec(0);
     uint pixel=filmIndex(s,i);
     for (uint j=0;j<s.count;++j) sum+=basicSample(accel,data,s,pixel,s.first+j);
@@ -63,6 +64,7 @@ kernel void integrateMeasured(instance_acceleration_structure accel [[buffer(0)]
                       device const AreaLight *lights [[buffer(9)]],
                       constant LightDistribution &distribution [[buffer(10)]],
                       device const float *density [[buffer(23)]],
+                      constant FogHull &secondHull [[buffer(24)]],
                       device const SurfaceSlot *slots [[buffer(11)]],
                       device const Corner *corners [[buffer(12)]],
                       device const TextureInfo *images [[buffer(13)]],
@@ -87,7 +89,7 @@ kernel void integrateMeasured(instance_acceleration_structure accel [[buffer(0)]
 #ifdef MOTE_PBR
                  program,
 #endif
-                 &distribution};
+                 &distribution,&secondHull};
     float3 sum=s.first?previous[i]:vec(0);
     Moment record=s.first?current[i]:Moment{};
     measuredPath(accel,data,s,policy,filmIndex(s,i),record,sum);
@@ -110,6 +112,6 @@ kernel void geometryAovs(instance_acceleration_structure accel [[buffer(0)]],
 #ifdef MOTE_PBR
                  nullptr,
 #endif
-                 nullptr,&distribution};
+                 nullptr,&distribution,nullptr};
     out[i]=geometrySample(accel,data,s.camera,s.width,s.height,filmIndex(s,i));
 }

@@ -260,12 +260,13 @@ inline float fogAlbedo(float scatterRate,float sigma) {
     return sigma>0 ? scatterRate/sigma : 0.f;
 }
 inline float fogFlight(LOCAL const Medium &fog,float distance,uint key,uint depth,
-                       LOCAL float3 &weight,LOCAL float3 &result) {
+                       LOCAL float3 &weight,LOCAL float3 &result,bool later=false) {
     float3 t=fogExtinction(fog),s=fogScattering(fog);
     result+=weight*fog.emission*vec(emissionLength(t.x,distance),emissionLength(t.y,distance),
                                     emissionLength(t.z,distance));
     float3 a=vec(fogAlbedo(s.x,t.x),fogAlbedo(s.y,t.y),fogAlbedo(s.z,t.z));
-    return freeFlight(Interior{t,a,fog.g},distance,dimension(key,710+depth),dimension(key,388+depth),weight);
+    return freeFlight(Interior{t,a,fog.g},distance,dimension(key,(later?840:710)+depth),
+                      dimension(key,(later?905:388)+depth),weight);
 }
 // A ray steps over cell faces in increasing distance. Work relative to
 // the clipped entry, with no epsilon offsets even at shared edges.
@@ -384,9 +385,47 @@ inline FogSpan mediumSpan(LOCAL const Medium &m,Tables data,float3 o,float3 d,fl
         return hullSpan(data.distribution->hull,o,d,start,end);
     return fogSpan(m,o,d,start,end);
 }
+inline bool hasPair(LOCAL const Medium &second) {
+#ifdef __METAL_VERSION__
+    return pairedFog;
+#else
+    return second.bounded!=0;
+#endif
+}
+inline FogSpan secondSpan(LOCAL const Medium &m,Tables data,float3 o,float3 d,float start,float end) {
+    if (data.secondHull->count) return hullSpan(*data.secondHull,o,d,start,end);
+    return fogSpan(m,o,d,start,end);
+}
+// Sort nonempty intervals along this ray. Assign random dimensions by
+// encounter order, so swapping authored records preserves every sample.
+inline float pairFlight(LOCAL Medium &fog,LOCAL const Medium &second,Tables data,
+                        float3 o,float3 d,float start,float end,uint key,uint depth,
+                        LOCAL float3 &weight,LOCAL float3 &result) {
+    FogSpan a=mediumSpan(fog,data,o,d,start,end),b=secondSpan(second,data,o,d,start,end);
+    bool reverse=b.length>0 && (!a.length || b.start<a.start);
+    for (uint i=0;i<2;++i) {
+        bool other=(i==0)==reverse;
+        float distance=other?b.length:a.length;
+        if (distance<=0) break;
+        float step=fogFlight(other?second:fog,distance,key,depth,weight,result,i!=0);
+        if (step<distance) {
+            // Retain the original extinction fields for shadow connections.
+            if (other) fog.g=second.g;
+            fog.albedo=1;
+            return (other?b.start:a.start)+step;
+        }
+    }
+    return end;
+}
 // Explicit light connections account for survival analytically. A local
 // medium only contributes on the part of the shadow segment inside it.
-inline float3 shadowBeer(LOCAL const Medium &fog,Tables data,float3 sigma,float3 p,float3 l,float distance) {
+inline float3 shadowBeer(LOCAL const Medium &fog,LOCAL const Medium &second,Tables data,
+                         float3 sigma,float3 p,float3 l,float distance) {
+    if (fog.bounded && hasPair(second)) {
+        float a=mediumSpan(fog,data,p,l,0,distance).length;
+        float b=secondSpan(second,data,p,l,0,distance).length;
+        return beer(sigma,distance)*beer(a*fogExtinction(fog)+b*fogExtinction(second),1);
+    }
     if (!fog.bounded || (!fog.extinction && !colouredFog(fog))) return beer(sigma+fog.extinction,distance);
     float lengthInFog=densityLength(fog,data.density,mediumSpan(fog,data,p,l,0,distance));
     if (colouredFog(fog)) return beer(sigma,distance)*beer(fogExtinction(fog),lengthInFog);

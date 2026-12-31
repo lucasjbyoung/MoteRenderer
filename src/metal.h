@@ -82,6 +82,8 @@ struct Device {
             [options setConstantValue:&rotated type:MTLDataTypeBool atIndex:11];
             bool hull=(specialization&8192)!=0;
             [options setConstantValue:&hull type:MTLDataTypeBool atIndex:13];
+            bool paired=(specialization&16384)!=0;
+            [options setConstantValue:&paired type:MTLDataTypeBool atIndex:14];
             bool thermal=(specialization&4096)!=0;
             [options setConstantValue:&thermal type:MTLDataTypeBool atIndex:12];
             fn=[(source ?: library) newFunctionWithName:name constantValues:options error:&err];

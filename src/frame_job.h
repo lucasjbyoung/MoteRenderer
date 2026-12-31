@@ -111,6 +111,18 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass) {
             stats[@"lower"]=rgb(fog.pivot.w ? fog.pivot.xyz-fogExtent(fog) : fog.lower);
             stats[@"upper"]=rgb(fog.pivot.w ? fog.pivot.xyz+fogExtent(fog) : fog.upper);
         }
+        if (s.settings.second.bounded) {
+            Snapshot other;
+            other.settings.camera=camera;
+            other.settings.medium=s.settings.second;
+            other.fogRotation=s.secondRotation;
+            other.fogMirror=s.secondMirror;
+            other.fogHull=s.secondHull;
+            NSDictionary *region=mediumStats(other,glass);
+            stats[@"second"]=region;
+            stats[@"eye_region"]=[stats[@"eye_in_fog"] boolValue]?@1:[region[@"eye_in_fog"] boolValue]?@2:@0;
+            stats[@"eye_in_fog"]=@([stats[@"eye_region"] intValue]!=0);
+        }
         return stats;
     }
     return nil;

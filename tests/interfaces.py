@@ -790,7 +790,7 @@ def controls_test(c, tools):
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="label group kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
-                  medium="extinction albedo g center size rotation absorption scattering emission density temperature boundary", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
+                  medium="extinction albedo g center size rotation absorption scattering emission density temperature boundary second", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
                   textures="width height tiles space wrap filter bias missing",
                   meshes="vertices indices uv_sets normals refinement primitive strands", instances="label group id mesh material transform mask visibility")
     if "openpbr" in native:
@@ -997,7 +997,7 @@ def controls_test(c, tools):
     local["medium"].update(COLOUR,rotation=[12,-25,18],density={"profile":"wisps","scale":1.5,"storage":"sparse"},
                            temperature=dict(kelvin=3000,strength=.5,base_kelvin=1200,density_range=[0,3]))
     from convex_fog import TETRA
-    boundary = dict(medium=dict(boundary=dict(TETRA,mirror="x")))
+    boundary = dict(medium=dict(boundary=dict(TETRA,mirror="x"),second=dict(center=[0,0,4],size=[1]*3,extinction=.2,albedo=.1,g=.2)))
     labelled = {k:dict(label="Copper", group="Set/West") for k in ("light", "materials", "instances")}
     for key, names in groups.items():
         covered = set()
@@ -1481,6 +1481,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             import fog_motion
             fog_motion.test(work,command)
             if "--fog-motion" in sys.argv:
+                sys.exit(0)
+        if "--fog-pair" in sys.argv or len(sys.argv) == 1:
+            import fog_pair
+            fog_pair.test(work,command)
+            if "--fog-pair" in sys.argv:
                 sys.exit(0)
         if "--fog-boundary" in sys.argv or len(sys.argv) == 1:
             import convex_fog

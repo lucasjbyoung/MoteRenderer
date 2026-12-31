@@ -131,7 +131,7 @@ inline bool thermalFog(LOCAL const Medium &m) {
 }
 inline bool rotatedFog(LOCAL const Medium &m) {
 #ifdef __METAL_VERSION__
-    return rotatedDensity;
+    return pairedFog ? m.pivot.w!=0 : rotatedDensity;
 #else
     return m.pivot.w!=0;
 #endif
@@ -237,6 +237,7 @@ struct Settings {
     Medium medium;
     // width and height are the full projection. Zero extent selects all of it.
     uint originX=0,originY=0,windowWidth=0,windowHeight=0;
+    Medium second={}; // Bounded only for a separated pair of uniform regions.
 };
 inline uint filmWidth(LOCAL const Settings &s) { return s.windowWidth?s.windowWidth:s.width; }
 inline uint filmHeight(LOCAL const Settings &s) { return s.windowHeight?s.windowHeight:s.height; }
@@ -244,7 +245,7 @@ inline uint filmIndex(LOCAL const Settings &s,uint i) {
     if (!s.windowWidth) return i;
     return (s.originY+i/s.windowWidth)*s.width+s.originX+i%s.windowWidth;
 }
-static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==336 && sizeof(AreaLight)==80);
+static_assert(sizeof(Material)==80 && sizeof(Camera)==96 && sizeof(Settings)==528 && sizeof(AreaLight)==80);
 
 // Uniform pupil, constant exposure. Focus is measured along the optical axis.
 struct CameraRay { float3 o,d; };

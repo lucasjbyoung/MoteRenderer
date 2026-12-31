@@ -13,7 +13,7 @@ I started Mote as a hobby project because I wanted to see if I could build a pro
 
 Say you’re lighting a shot and want to check a reflection as the camera moves. In Mote you can scrub through the shot, stop on a frame and draw a box around the reflection to render just that detail at higher quality.
 
-[![Sunbreak open in Mote for macOS, with the scene outline, Metal controls and example strip visible.](https://moterenderer.com/guide/Sunbreak.webp)](https://moterenderer.com/guide/#first-render)
+[![Sunbreak in Mote for macOS with two separate banks of forest mist, the scene outline and fog controls.](https://moterenderer.com/guide/ForestPair.webp)](https://moterenderer.com/guide/#fog-pair)
 
 ## Where things stand
 
@@ -39,6 +39,7 @@ What would make your next shot easier? [Suggest an idea or vote on the public ro
 | [![A red sail and the mountains reflected in the lake at sunset](https://moterenderer.com/guide/AlpenglowRender.webp)](https://moterenderer.com/guide/AlpenglowRender.webp) | [![Copper and cyan trails of moving particles in shallow focus](https://moterenderer.com/guide/DriftRender.webp)](https://moterenderer.com/guide/DriftRender.webp) |
 | --- | --- |
 | **Alpenglow** · [Inspect the sail and reflection](https://moterenderer.com/guide/#render-region) | **Drift** · [Explore particle motion](https://moterenderer.com/guide/#animation) |
+| [![Alpenglow in Explore with the camera orbit and pan tools](https://moterenderer.com/guide/LakeExplore.webp)](https://moterenderer.com/guide/#explore) | [![Drift at frame 24 with 40,000 moving particles and the timeline visible](https://moterenderer.com/guide/Drift.webp)](https://moterenderer.com/guide/#animation) |
 
 All three full-size images are original Mote renders. [See the render settings, timings and known limitations](docs/RESULTS.md#window-and-large-frames).
 
@@ -68,7 +69,9 @@ Open **Studies → Atmosphere** to light faceted glass in [global fog](docs/INTE
 
 [![The Atmosphere study shows two tinted glass bottles with brass caps, illuminated arches and the global fog inspector.](https://moterenderer.com/guide/Atmosphere.webp)](https://moterenderer.com/guide/#global-fog)
 
-**[Shape mist with a wedge](docs/USER_GUIDE.md#shape-mist-with-a-wedge)** in the Preview 57 development build. In **Sunbreak → Fog → Boundary**, choose **Wedge** and render. Set **Mirror** to **X** to raise the mist on the opposite side of the path. Try **Pyramid** to taper it towards the top. For a custom shape, use [one closed convex mesh](docs/INTERFACES.md#convex-fog) in the scene file or edit it with MCP. The boundary affects light and leaves the geometry passes alone. Use **Box** for density grids.
+**[Split fog into two regions](docs/USER_GUIDE.md#split-fog-into-two-regions)** in Preview 58. In **Sunbreak → Fog → Fog regions** click **Split Fog**. Shape the near bank into a wedge and use **Swap regions** to tint the far bank. Leave a clear gap. Each region has independent RGB absorption, scattering and emission. [Scene format, CLI and MCP](docs/INTERFACES.md#two-fog-regions) cover both boxes and convex meshes. Use a single region for smoke grids or heat.
+
+**[Shape mist with a wedge](docs/USER_GUIDE.md#shape-mist-with-a-wedge)**. In **Sunbreak → Fog → Boundary**, choose **Wedge** and render. Set **Mirror** to **X** to raise the mist on the opposite side of the path. Try **Pyramid** to taper it towards the top. For a custom shape, use [one closed convex mesh](docs/INTERFACES.md#convex-fog) in the scene file or edit it with MCP. The boundary affects light and leaves the geometry passes alone. Use **Box** for density grids.
 
 Open [Solstice](fixtures/solstice.mote) for [local fog](docs/INTERFACES.md#local-fog). Light passes through slats around a blue glass sphere. Choose **Fog** in the scene list, change **Extinction** from 0.14 to 0 and re-render to see which shadows remain on the surfaces. [Illustrated guide](https://moterenderer.com/guide/#local-fog).
 

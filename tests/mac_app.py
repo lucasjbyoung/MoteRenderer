@@ -195,6 +195,7 @@ def window(work):
         assert "Sequence preview, renumber, collision and linear export PASS" in text
         if env.get("MOTE_GUIDE_GALLERY") == "1":
             assert "Convex fog, mirror, unchanged geometry and undo PASS" in text
+            assert "Fog regions, swapped exact film, geometry, removal and undo PASS" in text
             assert "Gallery guide controls PASS" in text
             assert "Density animation, fractional key, hold, clear and undo PASS" in text
             assert "Velocity alignment, drift, reverse, removal and undo PASS" in text

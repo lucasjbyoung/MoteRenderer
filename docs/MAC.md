@@ -361,6 +361,10 @@ Open Sunbreak, select Fog and click Animate Wisps. Choose Sparse for the illustr
 
 Use `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=1 python3 tests/mac_app.py --gallery` for ForestMotion. Compare the raw held frame to static Wisps, check the changed interpolated film, geometry, fractional retiming, clear and undo. Repeat against the extracted app. The [interface reference](INTERFACES.md#density-animation) covers custom grids and limits.
 
+## Two fog regions check
+
+Run `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestPair python3 -u tests/mac_app.py --gallery`. The guide test splits a fresh Sunbreak box and sets Wedge on the positive local Z half. It compares the 256 spp film and picking data before and after **Swap regions**, then removes the second region and checks Undo back to the original box. Repeat on the extracted build. Review [the illustrated steps](USER_GUIDE.md#split-fog-into-two-regions). Heat and density controls require one bank. Use `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-pair` for the transport and MCP checks.
+
 ## Convex fog check
 
 Run `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestWedge python3 -u tests/mac_app.py --gallery`. Repeat with `--bundle` and the matching CLI tree for an extracted app. In **Sunbreak** select **Fog → Boundary**. Compare the full box, Wedge and Wedge mirrored on X at 1024 × 576 and 256 spp. Require changed linear colour, unchanged geometry and the completed drawable. Check Pyramid resets the mirror and undo restores both the mirrored wedge and the initial box. With a grid selected the shape control is unavailable. Choose Uniform to enable it. Choosing Box re-enables the grid controls. See [controls and limits](INTERFACES.md#convex-fog).
