@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from subprocess import CompletedProcess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -61,6 +62,36 @@ tags = [f"v0.1.0-source.{n}" for n in range(first, first + 2)]
 rows = {}
 edits = []
 
+# Exercise the GitHub CLI argument and JSON boundaries without network access.
+with patch.object(release.subprocess, "check_output", return_value='{"id":123}') as cli:
+    assert release.release_api("POST", draft=True, target_commitish=head)["id"] == 123
+    assert cli.call_args.args[0][-3:] == [f"repos/{release.REPO}/releases", "--input", "-"]
+    assert json.loads(cli.call_args.kwargs["input"]) == dict(draft=True, target_commitish=head)
+    release.release_api("GET", 123)
+    assert cli.call_args.args[0][-1].endswith("/releases/123")
+    release.release_api("PATCH", 123, draft=False, make_latest="true")
+    assert cli.call_args.args[0][-3].endswith("/releases/123")
+    fails(lambda: release.release_api("GET", "123"), "Invalid release ID")
+
+with (
+    patch.object(release.subprocess, "run") as cli,
+    patch.object(release.time, "sleep") as wait,
+):
+    cli.side_effect = [
+        CompletedProcess([], 1, stderr="release not found\n"),
+        CompletedProcess([], 0),
+        CompletedProcess([], 1, stderr="permission denied"),
+    ]
+    release.upload(tags[0], ["example"])
+    wait.assert_called_once_with(1)
+    try:
+        release.upload(tags[0], ["example"])
+    except RuntimeError as exc:
+        assert "permission denied" in str(exc)
+    else:
+        raise AssertionError("Upload failure ignored")
+    assert cli.call_count == 3 and wait.call_count == 1
+
 
 def mock_prepare(commit, out):
     out.mkdir()
@@ -68,24 +99,29 @@ def mock_prepare(commit, out):
     return dict(tag=tags[ids.index(commit)], guide=meta["guide"], summary="Test")
 
 
-def mock_gh(command, tag, *args):
-    if command == "create":
-        assert tag not in rows and "--draft" in args
+def mock_api(method, release_id=None, **fields):
+    if method == "POST":
+        tag = fields["tag_name"]
+        assert tag not in rows and fields["draft"] and release_id is None
         rows[tag] = dict(
-            draft=True, target_commitish=args[args.index("--target") + 1], assets=[]
+            id=101 + tags.index(tag), html_url=f"Mock {tag}", assets=[], **fields
         )
-    elif command == "upload":
-        assert rows[tag]["draft"] and len(args) == 2
-        rows[tag]["assets"] = [
-            dict(name="asset", digest="sha256:" + release.sha(args[0]))
-        ]
-    elif command == "edit":
-        assert rows[tag]["draft"] and "--draft=false" in args
-        rows[tag]["draft"] = False
-        edits.append((tag, args[-1]))
+        return rows[tag].copy()
+    row = next(r for r in rows.values() if r["id"] == release_id)
+    if method == "PATCH":
+        assert row["draft"] and fields["draft"] is False
+        row["draft"] = False
+        edits.append((row["tag_name"], fields["make_latest"]))
     else:
-        raise AssertionError(command)
-    return "Mock " + command
+        assert method == "GET" and not fields
+    return row.copy()
+
+
+def mock_upload(tag, files):
+    assert rows[tag]["draft"] and len(files) == 1
+    rows[tag]["assets"] = [
+        dict(name="asset", digest="sha256:" + release.sha(files[0]))
+    ]
 
 
 def mock_git(command, *args):
@@ -107,28 +143,48 @@ with (
     ),
     patch.multiple(
         release,
-        releases=lambda: rows,
-        gh=mock_gh,
+        releases=lambda: rows.copy(),
+        release_api=mock_api,
+        upload=mock_upload,
         prepare=mock_prepare,
         history=lambda _: ids,
         git=mock_git,
     ),
+    patch.object(release.time, "sleep") as sleep,
 ):
     fails(lambda: release.publish("bad"), "main workflow")
     run = lambda: release.publish(head)
+    # Freeze the list for the entire run, even after a successful POST.
+    # The first asset read also returns the pre-upload state.
+    def delayed(method, release_id=None, **fields):
+        row = mock_api(method, release_id, **fields)
+        if method == "GET" and not sleep.called:
+            row["assets"] = []
+        return row
+
+    with patch.object(release, "releases", return_value={}) as listing, patch.object(
+        release, "release_api", delayed
+    ):
+        run()
+        listing.assert_called_once()
+        sleep.assert_called_once_with(1)
     run()
-    run()
-    assert edits == [(tag, "--latest=true") for tag in tags]
+    assert edits == [(tag, "true") for tag in tags]
     draft = rows[tags[0]]
     draft["draft"] = True
+    for override in (dict(id=199), dict(tag_name=tags[1]), dict(draft=False)):
+        with patch.object(release, "release_api", return_value={**draft, **override}):
+            fails(run, "draft target")
     draft["target_commitish"] = ids[1]
     fails(run, "draft target")
     draft["target_commitish"] = ids[0]
     draft["assets"] = [dict(name="Mote.app")]
     fails(run, "Unrecognised")
     draft["assets"] = []
-    with patch.object(release, "gh", lambda *a: None):
+    sleep.reset_mock()
+    with patch.object(release, "upload", lambda *a: None):
         fails(run, "asset digests")
+    assert sleep.call_count == 5 and len(edits) == 2
     run()
-    assert edits[-1] == (tags[0], "--latest=false") and len(edits) == 3
+    assert edits[-1] == (tags[0], "false") and len(edits) == 3
 print("Source release PASS", meta["tag"], len(chain), "main commits since baseline")

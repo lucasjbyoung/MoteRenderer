@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import guide
 import tempfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,7 @@ ASSETS = (
     "fixtures/Drift-Review.json",
 )
 MANIFEST = "mote-release.json"
+READ_DELAYS = (0, 1, 2, 4, 8, 16)
 
 
 def git(*args):
@@ -132,10 +134,18 @@ def prepare(commit, out):
     return manifest
 
 
-def gh(*args):
-    return subprocess.check_output(
-        ["gh", "release", *args, "--repo", REPO], text=True
-    ).strip()
+def release_api(method, release_id=None, **fields):
+    path = f"repos/{REPO}/releases"
+    if release_id is not None:
+        if type(release_id) is not int or release_id <= 0:
+            raise ValueError("Invalid release ID")
+        path += f"/{release_id}"
+    command = ["gh", "api", "--method", method, path]
+    if fields:
+        command.extend(["--input", "-"])
+    return json.loads(subprocess.check_output(
+        command, input=json.dumps(fields) if fields else None, text=True
+    ))
 
 
 def releases():
@@ -154,11 +164,44 @@ def releases():
     return {row["tag_name"]: row for page in pages for row in page}
 
 
-def draft_info(tag, commit):
-    row = releases().get(tag)
-    if not row or not row["draft"] or row["target_commitish"] != commit:
+def check_draft(row, release_id, tag, commit):
+    if (type(release_id) is not int or release_id <= 0 or row["id"] != release_id
+            or row["tag_name"] != tag or not row["draft"]
+            or row["target_commitish"] != commit):
         raise ValueError(f"Unexpected draft target for {tag}")
-    return row
+
+
+def upload(tag, files):
+    # gh locates the draft by tag. Only retry a lookup miss, never a failed
+    # transfer, a permission error or an unknown response.
+    for delay in READ_DELAYS:
+        if delay:
+            time.sleep(delay)
+        result = subprocess.run(
+            ["gh", "release", "upload", tag, *files, "--clobber", "--repo", REPO],
+            stderr=subprocess.PIPE, text=True,
+        )
+        if result.returncode == 0:
+            return
+        if result.stderr.strip().lower() != "release not found":
+            raise RuntimeError(f"Upload failed for {tag}: {result.stderr.strip()}")
+    raise ValueError(f"Draft {tag} unavailable for upload")
+
+
+def verify_assets(release_id, tag, commit, expected):
+    # The API may briefly report the previous asset set after an upload.
+    for delay in READ_DELAYS:
+        if delay:
+            time.sleep(delay)
+        row = release_api("GET", release_id)
+        check_draft(row, release_id, tag, commit)
+        assets = row["assets"]
+        actual = {a["name"]: a.get("digest") for a in assets}
+        if len(actual) != len(assets) or actual.keys() - expected.keys():
+            raise ValueError("Unrecognised draft assets")
+        if actual == expected:
+            return
+    raise ValueError(f"Release asset digests differ for {tag}")
 
 
 def publish(head):
@@ -196,36 +239,35 @@ def publish(head):
                 "Download the source ZIP or tarball below. SHA256SUMS covers the attached documentation, "
                 "scene example, release metadata and source-only MCP launchers."
             )
-            if tag not in rows:
-                gh(
-                    "create",
-                    tag,
-                    "--draft",
-                    "--target",
-                    commit,
-                    "--title",
-                    title,
-                    "--notes",
-                    notes,
+            # A new draft can be absent from the repository list. Keep the
+            # creation response and address that exact draft through publication.
+            if tag in rows:
+                release_id = rows[tag]["id"]
+                info = release_api("GET", release_id)
+            else:
+                info = release_api(
+                    "POST", tag_name=tag, target_commitish=commit,
+                    name=title, body=notes, draft=True,
                 )
-            info = draft_info(tag, commit)
+                release_id = info["id"]
+            check_draft(info, release_id, tag, commit)
             expected = {p.name: "sha256:" + sha(p) for p in out.iterdir()}
             if any(item["name"] not in expected for item in info["assets"]):
                 raise ValueError("Unrecognised draft assets")
-            gh("upload", tag, *sorted(out.iterdir()), "--clobber")
-            assets = draft_info(tag, commit)["assets"]
-            if (
-                len(assets) != len(expected)
-                or {a["name"]: a["digest"] for a in assets} != expected
-            ):
-                raise ValueError("Release asset digests differ")
+            upload(tag, sorted(out.iterdir()))
+            verify_assets(release_id, tag, commit, expected)
             # A late retry of an older workflow must not move the website back.
             latest = not any(
                 int(t.split(".")[-1]) > number
                 for t in published
                 if re.fullmatch(r"v0\.1\.0-source\.\d+", t)
             )
-            print(gh("edit", tag, "--draft=false", "--latest=" + str(latest).lower()))
+            result = release_api(
+                "PATCH", release_id, draft=False, make_latest=str(latest).lower()
+            )
+            if result["id"] != release_id or result["draft"] or result["tag_name"] != tag:
+                raise ValueError(f"Unexpected publication response for {tag}")
+            print(result["html_url"])
             published.add(tag)
 
 

@@ -167,7 +167,7 @@ Prepare Sparkle 2 for the **first downloadable Mac build** so it can receive the
 ### Source distribution
 
 - [x] Prepare [one source release per main commit](docs/MAC.md#source-releases), including the guide, MCP launchers, documentation, checksums and website data. Reconcile missed pushes and partial uploads.
-- [ ] Verify the first run on GitHub and confirm the matching source, guide search, screenshots and PDF on moterenderer.com. Repeat after each publication.
+- [x] Verify the [first public source release](docs/RESULTS.md#first-public-source-release) on GitHub and confirm the matching source, guide search, screenshots and PDF on moterenderer.com. Repeat after each publication.
 
 ### First public Mac release
 

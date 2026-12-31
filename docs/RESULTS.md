@@ -4119,6 +4119,14 @@ Both full suites passed. Ran `make -j4 test` with the layered SDK and OpenEXR an
 
 On the development Mac, `python3 tests/source_release.py` prepared Preview 57 from e413e9e as source 126. The seven files included the 70-topic guide manifest, PDF, agent bundles, example, documentation ZIP and checksums. Offline tests simulated two commits in one push, a second run, mismatched draft targets, unknown assets, missing uploads and a late retry. The site imported 57 verified files. Its 52 Node tests and the Python manifest comparison passed. Local Chrome checks at 1200 and 390 points found a simulated new chapter. At 915 points the fallback guide remained searchable with the release endpoint unavailable. These are local checks. Public tag creation, Actions permissions, Vercel caching and downloads still need a live run.
 
+### First public source release
+
+On 31 December 2026 the [first publication run](https://github.com/lucasjbyoung/MoteRenderer/actions/runs/53018902189) created the source 126 draft but its immediate list check failed. The draft later showed the correct target and no assets. Retrying published [source 126](https://github.com/lucasjbyoung/MoteRenderer/releases/tag/v0.1.0-source.126), then stopped at the same check for the new source 127 draft. The public 126 tag matched e413e9e, all seven attachments appeared and the downloaded checksum file matched the local build. Both website endpoints reported source 126. This is consistent with delayed visibility in the release listing.
+
+Chrome showed the 70 chapters of Preview 57 on moterenderer.com. Searching for “Shape mist with a wedge” returned just that chapter. All 53 distinct chapter screenshots matched the site checkout, as did the additional ForestPair image for Preview 58. The PDF linked from the guide matched the local source 126 PDF byte for byte and its SHA-256 matched both website endpoints and the release manifest.
+
+The [release tests](../tests/source_release.py) now freeze the release list while two drafts are created, delay the first upload lookup and asset response, and reject identity changes, unknown files, incomplete digests and permission failures. The [workflow](MAC.md#source-releases) uses the creation response and verifies the draft by ID before publication.
+
 ## Two fog regions
 
 Preview 58, 31 December 2026. Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21 and Python 3.13.12. The [format](INTERFACES.md#two-fog-regions) supports strictly separated uniform regions. The [design](DESIGN.md#two-fog-regions) describes the gap test, two random dimension ranges, independent orientations and extra Metal binding. No grids, temperature, overlap or host transfer for a pair.
