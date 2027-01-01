@@ -115,6 +115,8 @@ Open [Stillwater](fixtures/stillwater.mote) for a [nested glass study](docs/INTE
 
 [Glass and liquid tests](docs/RESULTS.md#glass-and-liquid-beams) check how far light travels through each material, including rays that reflect back into the glass. The test scene is a sealed rectangular cell with flat walls. Open vessels and moving water need separate work.
 
+[Rough glass](docs/RESULTS.md#rough-glass-and-camera-visibility) can transmit light even at angles where a polished surface would reflect it all. We check the direction and amount of transmitted light separately from reflection. A [frosted slab](docs/RESULTS.md#rough-slab) tests internal reflections and coloured absorption. The current model loses energy on very rough surfaces.
+
 Open **Tresses** to try the [hair material](docs/INTERFACES.md#hair-material). Pick **Amber** under Materials, change Melanin to 2 and render. The same controls are available through the scene format, CLI and MCP. Use **Apply Hair** on imported linear strands. **Undo Apply Hair** restores the previous material. In [Free view](docs/INTERFACES.md#explore), choose **Undo Hair** in the inspector’s **Scene** row to restore the material at the current angle. The [CPU and Metal measurements](docs/RESULTS.md#fibre-scattering) include a white furnace, backlighting and the remaining noise on dense grooms.
 
 Open **Plume** to try [tapered strands](docs/INTERFACES.md#tapered-strands). Select **Lagoon** in the outline, change **Width scale** to 1.65 and render again. The 411 strands use existing metal and diffuse surfaces. For a root-textured variation, run `python3 fixtures/plume.py --roots > build/Quill.mote`. Open it and click a coloured strand after rendering to inspect the source ID and UV.

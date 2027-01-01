@@ -4672,3 +4672,69 @@ Built `make -j4 WITH_FINDER=1 WITH_ALEMBIC=1 WITH_VDB=1 app-usd check-release-gu
 Both the macOS 15.0 deployment build without optional SDKs (`make -j4 HAVE_EXR=no test`) and the layered `make -j4 test` passed on macOS 27.4. Room and sphere PNGs matched across builds. All 19,200 and 64,000 RGB half pixels passed the EXR checks. With an idle GPU, `python3 bench/lights.py` gave CPU/Metal relative L2 of 9e-8 for uniform and 5e-8 for power sampling across 64 lights. At 128 spp the respective RMS relative errors against quadrature were 0.44733 and 0.01105. In `python3 bench/geometry.py` all six 640 × 400, 128 spp pairs had identical beauty and invariant geometry. The median geometry command took 0.082 ms.
 
 A separate rough-interface experiment exposed a pre-existing Metal visibility gap for very narrow oblique beams aimed at the diagonal of a triangulated plane. A black blocker reproduced it without any glass on the previous worker. The sealed-cell probes use an off-diagonal target. Track the blocker separately before relying on diagonal rough-interface results.
+
+## Rough glass and camera visibility
+
+1 January 2027. Apple M5 Max on macOS 27.4, Xcode 27.3 and Python 3.13.12. Built `make build/mote-render build/rough-reference`. Ran `MTL_DEBUG_LAYER=1 python3 bench/rough.py --before OLD/build/mote-render` against `a2d9aa1` with its own shaders. The root test runs the eight single-seed cases with `--check`.
+
+**Setup.** A 24 × 24 pinhole film sees an index 1.5 boundary at the origin. The camera is 0.1 m above the plane. Beam half-spans are 2e-6. Trace one event at 512 spp with roulette disabled, using seeds 42, 314, 2718 and 1729. Two adjacent rectangles at z = −0.25 m measure transmission to either side of the ideal Snell direction. Above the smooth escape angle, split at x = 0.375 m. A third rectangle at z = 0.25 m measures reflection. Each side covers an 8 × 8 m square. Scale transmitted radiance by the squared relative index. Compare the three raw channel means directly to the [independent slope integral](DESIGN.md#rough-glass-and-camera-visibility).
+
+| Incidence | GGX α | Left transmission | Right transmission | Reflection | Full outgoing power |
+|---|---:|---:|---:|---:|---:|
+| Air 0° | 0.36 | 0.474808 | 0.474808 | 0.033479 | 0.983178 |
+| Air 35° | 0.02 | 0.470800 | 0.485999 | 0.043119 | 0.999922 |
+| Air 60° | 0.20 | 0.283443 | 0.615301 | 0.072517 | 0.972057 |
+| Air 75° | 0.70 | 0.018122 | 0.613870 | 0.044571 | 0.677032 |
+| Glass 0° | 0.36 | 0.405139 | 0.405139 | 0.047178 | 0.859176 |
+| Glass 39° | 0.25 | 0.469386 | 0.044697 | 0.365910 | 0.881746 |
+| Glass 45° | 0.20 | 0.061453 | 0.246820 | 0.591727 | 0.903126 |
+| Glass 52° | 0.20 | 0.025548 | 0.118721 | 0.739787 | 0.889263 |
+
+The table gives quadrature targets. The final column integrates the full outgoing hemispheres, including power outside the detectors. Doubling the slope grid from 1,024 × 2,048 to 2,048 × 4,096 changed any integral by at most 8.29e-6. The visible-normal measure integrated to within 2e-6 of one in every case. Test each detector within six standard errors estimated from the per-pixel means plus 2e-5 for quadrature and 1e-4 for the finite camera and single precision. Worst absolute channel error was 0.000757. Worst difference of paired CPU and Metal channel means was 0.0000467 against a separate limit of 0.0003.
+
+**Physical limit.** At 52° from inside, local facets can still transmit even though a smooth boundary would totally reflect. At 75° from air with α = 0.70, the single-scattering model accounts for only 67.70% of incident power. The missing 32.30% cannot be explained by detector size. This is a model limitation. The comparison does not validate multiple scattering, nested rough materials, water motion or an open vessel.
+
+**Opaque control.** Before the fix, the 60° air test measured 0.671180 in the right detector on Metal against 0.615137 on CPU. Replacing the interface with black diffuse material left 101 of 576 pixels illuminated at 60° and 214 at 52° with 64 spp, seed 42 in both Fast and Stable modes. Translating the box 0.137 m in y moved the shared diagonal off the beam and removed the signal. Widening the neighbour search alone still leaked. Compensating the edge arithmetic alone still left 28 lit pixels at 52°. With both changes every pixel was black. A real 2⁻²¹ m opening between two panels passed unit radiance at every pixel and retained the light ID. The search changes camera misses in front of finite lights. It cannot recover a missed foreground object when traversal already returned a more distant triangle.
+
+**Replay.** After rejecting α = 0.019, MCP retained revision zero at 0.2 and accepted revision one at 0.65. Both revisions reproduced their CLI colour and geometry bytes on both backends after source deletion. The edit changed colour and left geometry unchanged. There is no new control or workflow in the app.
+
+## Rough slab
+
+1 January 2027 on the same M5 Max. Ran `MTL_DEBUG_LAYER=1 python3 bench/rough_slab.py` on the layered build and added `--check` for a separate single-seed run without the optional SDKs. A 0.1 m thick solid has index 1.5, GGX α of 0.2 or 0.6 and absorption coefficients of (2, 8, 25) per metre. A unit white environment illuminates both faces. The beam intersects the top face 0.367 m off the centre of a 16 m square. Compare 24 × 24 raw films at 512 spp over seeds 42, 314, 2718 and 1729. Disable roulette. Use the default environment sampling and BSDF-only sampling separately.
+
+The [reference](DESIGN.md#rough-glass-and-camera-visibility) propagates power using 256 and then 512 intervals in the internal direction cosine. Double the slope resolution with the cosine resolution. The worst change of any target between depths 1 and 8 was 0.0000245. The first reflection and direct traversal contribute at depth 2. Depth 3 admits one internal reflection and depth 8 admits up to six. The table shows the red channel with the default sky proposal.
+
+| Incidence | GGX α | Depth | Reference | CPU | Metal |
+|---|---:|---:|---:|---:|---:|
+| Air 0° | 0.2 | 2 | 0.744637 | 0.744529 | 0.744529 |
+| Air 0° | 0.2 | 8 | 0.763990 | 0.763887 | 0.763887 |
+| Air 60° | 0.2 | 2 | 0.438967 | 0.439347 | 0.439347 |
+| Air 60° | 0.2 | 3 | 0.480670 | 0.481183 | 0.481184 |
+| Air 60° | 0.2 | 8 | 0.511824 | 0.512484 | 0.512484 |
+| Air 60° | 0.6 | 8 | 0.285618 | 0.286165 | 0.286165 |
+
+Every channel and the same-seed red increments passed six estimated standard errors plus 0.00014. This reserves 0.00004 for the measured quadrature refinement and 0.0001 for finite precision and beam width. No pixel darkened when an internal path became available. Across both sky strategies the four-seed worst channel error was 0.000777. The largest CPU/Metal disagreement in a channel mean was 3.93e-7. The single-seed baseline had a worst channel error of 0.001745. The four-seed median render times were 199.50 ms CPU and 154.72 ms Metal, with 37.81 ms in the Metal beauty command. Other checks were running. These are validation timings.
+
+This verifies repeated macroscopic encounters in one absorbing solid surrounded by air. Each encounter still uses the same single-scattering response. The calculation does not measure an angular exit distribution after multiple crossings, the response of a non-absorbing slab at grazing angles or an interface shared by two rough nested media.
+
+### Integration checks for rough glass
+
+Both the layered `make -j4 test` and clean `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` passed on macOS 27.4. The two PNG controls matched across builds and 83,200 RGB half pixels passed the EXR checks. The baseline also passed the full four-seed single-interface sweep. The single-interface quadrature outputs at both resolutions remained byte-identical after sharing the slope integration with the slab test.
+
+Ran `MTL_DEBUG_LAYER=1 build/traversal` and `MTL_DEBUG_LAYER=1 build/boundaries`. Retained the subpixel slit, adaptive splits, camera return and shared-edge checks. Ran `python3 tests/interfaces.py` separately with `--interiors`, `--hits --stress` and `--minify --stress`. The rebuilt upstream Hydra delegate rendered, accepted editing and restarted under `PXR_PLUGINPATH_NAME=$PWD/build/hdMote ./build/mote-usd --check-primvars`. All four `python3 bench/immersed.py --before OLD/build/mote-render` comparisons had zero ID mismatches. `python3 bench/lights.py` retained the 64-light checks and `python3 bench/geometry.py` kept six identical beauty pairs with invariant geometry.
+
+Built `make -j4 WITH_FINDER=1 WITH_ALEMBIC=1 WITH_VDB=1 app-usd check-release-guide`. Verified both updated headers in the local app and its Finder extension. Direct window tests stalled waiting for keyboard focus at OrbitHistory. A foreground attempt also failed the first-use timings check under concurrent load. On the completed run of `python3 -u tests/mac_app.py --foreground`, activated the exact isolated test window at OrbitHistory. Native Undo and Redo and the Reeds Free view checks passed. Tidepool, matched glass and Stillwater at 640 × 400, 256 spp took 1.666, 1.417 and 1.737 s during concurrent work. All three app films matched CLI and MCP exactly. These smooth glass scenes check for regressions in the app. The rough-interface charts use the native scene format and command line.
+
+**Cost.** Repeated `python3 bench/rough.py --before OLD/build/mote-render` without other test jobs. Compared Metal beauty commands at 192 × 120, 128 spp, depth 8 and roulette from 3. Alternate worker order, warm with seed 42 and report the median for seeds 43 through 48. Each control film was byte-identical to its earlier counterpart. The separate black blocker tests retained the correction.
+
+| Scene | Previous ms | Current ms |
+|---|---:|---:|
+| Studio | 9.78 | 11.37 |
+| Stillwater | 101.47 | 91.03 |
+| Solstice | 97.35 | 97.47 |
+| Directly visible light | 1.34 | 2.58 |
+| Full film through a narrow opening | 2.24 | 7.90 |
+
+Visible lights can require four extra candidate queries per camera miss. In the opening stress case the neighbouring rays also hit triangles, requiring edge arithmetic. The direction of timing changes on Studio and Stillwater varied between runs. The direct-light cost was present in both runs. Do not infer a general speedup. Compare a conservative early rejection of candidates far outside geometry before expanding this method to other ray classes.
+
+The isolated four-seed repeats retained the worst errors above. The 24 × 24, 512 spp single-interface sweep had median CPU and Metal render times of 84.69 and 100.71 ms, with 24.17 ms of Metal beauty work. Repeated `python3 bench/rough_slab.py` under the same conditions. Median CPU and Metal render times were 149.61 and 113.63 ms, with 36.19 ms of Metal beauty work. Each small film starts its own CLI process.

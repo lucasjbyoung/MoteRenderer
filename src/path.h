@@ -145,10 +145,13 @@ struct GeometrySample {
 };
 static_assert(sizeof(GeometrySample)==32);
 #ifdef __METAL_VERSION__
-// On a pinhole miss, use nearby rays only to locate candidate triangles.
-// Test the original centre ray against their actual vertices. Accepting a
+// On a camera miss, use nearby rays only to locate candidate triangles.
+// Test the original camera ray against their actual vertices. Accepting a
 // neighbour's hit directly would fill narrow gaps and expand silhouettes.
-inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float nearT,float farT) {
+// When a light is visible, a very narrow probe can also miss both
+// triangles on an oblique seam. Widen only the candidate search.
+constant float lightProbe=0x1p-14f;
+__attribute__((noinline)) Contact retryGeometry(WORLD world,Tables data,CameraRay r,float nearT,float farT,float offset) {
     uint k=fabs(r.d.y)>fabs(r.d.x)?1:0;
     if (fabs(r.d.z)>fabs(r.d[k])) k=2;
     uint i=(k+1)%3,j=(k+2)%3;
@@ -157,7 +160,7 @@ inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float nearT,flo
     Contact best={-1,0,0,~0u,~0u};
     for (uint n=0;n<4;++n) {
         float3 direction=r.d;
-        direction[n<2?i:j]+=(n&1)?0x1p-20f:-0x1p-20f;
+        direction[n<2?i:j]+=(n&1)?offset:-offset;
         Contact h=traceScene(world,data,Query{r.o,direction,nearT,farT,CameraRayMask,0});
         if (h.t<0) continue;
         Instance a=data.objects[h.object];
@@ -169,8 +172,12 @@ inline Contact retryGeometry(WORLD world,Tables data,CameraRay r,float nearT,flo
             float3 x=point(a,data.positions[m.firstVertex+id])-r.o;
             p[v]=float3(float2(x[i],x[j])-shear*x[k],x[k]);
         }
-        float3 area=float3(p[1].x*p[2].y-p[1].y*p[2].x,p[2].x*p[0].y-p[2].y*p[0].x,
-                           p[0].x*p[1].y-p[0].y*p[1].x);
+        // Recover both product residuals. Reversing a shared edge must
+        // reverse its sign even when the rounded products coincide.
+        float3 u=float3(p[0].x,p[1].x,p[2].x);
+        float3 v=float3(p[0].y,p[1].y,p[2].y);
+        float3 left=u.yzx*v.zxy,right=u.zxy*v.yzx;
+        float3 area=(left-right)+(fma(u.yzx,v.zxy,-left)-fma(u.zxy,v.yzx,-right));
         if (any(area<0.f) && any(area>0.f)) continue;
         float sum=area.x+area.y+area.z;
         if (sum==0.f) continue;
@@ -192,7 +199,7 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
     float nearT=cameraMinimum(c,ray0.d);
     Contact hit=closest(world,data,ray0.o,ray0.d,CameraRayMask,nearT,cameraMaximum(c,ray0.d),t,emitter,FibreOrigin{});
 #ifdef __METAL_VERSION__
-    if (hit.t<0) hit=retryGeometry(world,data,ray0,nearT,t);
+    if (hit.t<0) hit=retryGeometry(world,data,ray0,nearT,t,emitter<data.distribution->count?lightProbe:0x1p-20f);
 #endif
     float axial=dot(ray0.d,c.forward);
     if (hit.t>=0) {

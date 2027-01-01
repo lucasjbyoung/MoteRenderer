@@ -37,6 +37,12 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         float nearT=depth?0x1p-126f:cameraMinimum(s.camera,d);
         float farT=depth?1.e20f:cameraMaximum(s.camera,d);
         Contact hit=closest(world,data,o,d,visibilityMask,nearT,farT,t,emitter,source);
+#ifdef __METAL_VERSION__
+        // Match the geometry pass before admitting a direct camera
+        // view of a finite light through a potential triangle seam.
+        if (!depth && hit.t<0 && emitter<data.distribution->count)
+            hit=retryGeometry(world,data,ray0,nearT,t,lightProbe);
+#endif
 #ifdef MOTE_LAYERED
         hit=covered(world,data,leaving(Query{o,d,nearT,t,visibilityMask,0},source),hit,s,depth,key,0,spread);
         OpenPBR_PreparedBsdf prepared;

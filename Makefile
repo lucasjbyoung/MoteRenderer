@@ -14,7 +14,7 @@ build/mote: src/output.h src/main.mm src/trace.h src/render.metal Makefile
 	$(CXX) $(FLAGS) src/main.mm -o $@ $(LIBS)
 
 .PHONY: test
-test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh build/pose-order build/focus test-interfaces
+test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh build/pose-order build/focus build/rough-reference test-interfaces
 	python3 tests/licensing.py
 	python3 tests/phase_review.py
 	./build/pose-order
@@ -22,6 +22,7 @@ test: build/mote build/fibre build/analytic build/traversal build/transport buil
 	python3 bench/ball_focus.py
 	python3 bench/focus.py
 	python3 bench/liquid.py --check
+	python3 bench/rough.py --check
 	python3 tests/deliver_preview.py
 	python3 tests/material_graph.py
 	python3 bench/visibility.py
@@ -38,6 +39,10 @@ test: build/mote build/fibre build/analytic build/traversal build/transport buil
 .PHONY: test-focus-timing
 test-focus-timing:
 	python3 tests/focus_timing.py
+
+build/rough-reference: bench/rough_reference.cpp
+	mkdir -p build
+	$(CXX) -std=c++17 -O3 -ffp-contract=off -Wall -Wextra $< -o $@
 
 build/analytic: tests/analytic.cpp src/trace.h Makefile
 	mkdir -p build
