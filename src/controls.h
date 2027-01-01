@@ -181,7 +181,7 @@ inline NSDictionary *controls() {
         }];
         NSMutableDictionary *secondFields=[fogFields mutableCopy];
         NSMutableDictionary *second=[record(@"extinction albedo g center size",secondFields) mutableCopy];
-        second[@"description"]=@"Optional second local region. Leave a clear gap unless overlap is enabled. Both boxes can carry independent static density grids and temperature. Density animation requires exactly one grid. A uniform region can be convex. In a pair temperature requires density on the same box.";
+        second[@"description"]=@"Optional second local region. Leave a clear gap unless overlap is enabled. Both boxes can carry independent grids and heat. Use animation.density_pair for motion with two grids. A uniform region can be convex. In a pair temperature requires density on the same box.";
         fogFields[@"second"]=second;
         fogFields[@"overlap"]=option(fogOverlapNames(),@"Requires second. Separate requires a clear gap. Add combines extinction, emission and both scattering lobes. First or second selects only that region wherever both are present, including a clear cutout.");
         NSDictionary *medium=record(@"extinction albedo g",fogFields);
@@ -436,9 +436,14 @@ inline NSDictionary *controls() {
                     @"description":@"Optional extra XYZ metres per second per source cell, X fastest. Move each key to shutter time before mixing. Empty inflow, discard exits. Unscaled density after transport must not exceed 16."}}),
             @"interpolation":option(@[@"linear",@"hold"],@"Blend matching cell densities at each shutter time or hold the preceding key."),
             @"keys":@{@"type":@"array",@"minItems":@1,@"maxItems":@256,@"items":sample,
-                      @"description":@"Targets the sole grid at medium.density or medium.second.density, even after swapping regions. Each key uses the base field or replaces its values for a custom profile. Fixed resolution, at most 4194304 cells across keys."}});
+                      @"description":@"Each key uses the base field or replaces its values for a custom profile. Fixed resolution, at most 4194304 cells across keys."}});
+        NSMutableDictionary *pairedKeys=[record(@"",@{@"first":fogKeys,@"second":fogKeys}) mutableCopy];
+        pairedKeys[@"minProperties"]=@1;
+        pairedKeys[@"description"]=@"Two grids only. First targets medium.density and second targets medium.second.density. Omit a track to keep that grid fixed. Share one shutter and at most 4194304 key cells. Cannot combine with animation.density.";
+        NSMutableDictionary *singleKeys=[fogKeys mutableCopy];
+        singleKeys[@"description"]=@"Targets the only density grid, including one on medium.second. With two grids use density_pair.";
         NSDictionary *animation=record(@"start end tracks",@{
-            @"density":fogKeys,
+            @"density":singleKeys,@"density_pair":pairedKeys,
             @"start":frame,@"end":frame,@"step":stride,@"frame":time,@"shutter":shutter,@"points":points,
             @"fps":@{@"type":@"array",@"minItems":@2,@"maxItems":@2,@"default":@[@24,@1],
                      @"items":integer(1,1000000,nil,@"Frame rate numerator then denominator.")},

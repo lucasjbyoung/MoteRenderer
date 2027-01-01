@@ -45,8 +45,11 @@ def resolve(doc, schema):
             density=fields["medium"]["properties"]["density"]["properties"]
             for key in ("scale","storage"):
                 doc["medium"]["density"].setdefault(key,density[key]["default"])
-    track = doc.get("animation",{}).get("density")
-    if track:
+    clip = doc.get("animation",{})
+    pair = clip.get("density_pair",{})
+    for track in (clip.get("density"),pair.get("first"),pair.get("second")):
+        if not track:
+            continue
         props = fields["animation"]["properties"]["density"]["properties"]
         track.setdefault("interpolation",props["interpolation"]["default"])
         track.setdefault("temperature_transport",props["temperature_transport"]["default"])
@@ -142,6 +145,10 @@ def inactive(doc, settings):
             if owner is None:
                 continue
             prefix = "/medium/second" if nested else "/medium"
+            clip = doc.get("animation",{})
+            track = clip.get("density_pair",{}).get("second" if nested else "first")
+            if "density" in owner and track is None:
+                track = clip.get("density")
             heat = owner.get("temperature")
             heat_path = prefix + "/temperature"
             glowing = heat is not None
@@ -152,7 +159,7 @@ def inactive(doc, settings):
                 notes[heat_path] = "All fire colour stops are black."
                 glowing = False
             elif (glowing and "values" in heat and not any(heat["values"]) and not heat.get("radiance")
-                  and doc.get("animation",{}).get("density",{}).get("temperature_transport")!="follow"):
+                  and (track or {}).get("temperature_transport")!="follow"):
                 notes[heat_path] = "All cell temperatures are zero."
                 glowing = False
             if not owner["extinction"]:
@@ -165,7 +172,7 @@ def inactive(doc, settings):
                 notes[prefix+"/g"] = "No phase scattering."
             # A zero grid neither disables its neighbour nor removes a priority cutout.
             density = owner.get("density", {})
-            animated = "density" in doc.get("animation",{})
+            animated = track is not None
             if density.get("scale",1)==0 or (not animated and "values" in density and not any(density["values"])):
                 if not glowing or heat.get("weighting")!="independent":
                     path = prefix+"/density" if "second" in fog else prefix

@@ -1,6 +1,6 @@
 # Mote User Guide
 
-31 December 2026 | Preview 62 | Two fog grids
+1 January 2027 | Preview 63 | Two moving grids
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -154,7 +154,18 @@ Layer two kinds of mist without flattening them into one field.
 2. Raise **Density scale** or rotate the first box. Click **Swap regions** to edit the other grid. Swapping preserves the image. Each box has its own **Storage** and **Add heat** controls.
 3. **Add** combines both fields. **First** or **Second** gives one box priority, even in empty cells. Use **Command-Z** to undo an edit.
 
-> An agent can edit /medium/second/density/scale independently. To animate density, remove heat from one box and set its profile to **Uniform**. Swap to the remaining grid and click **Drift**.
+> An agent can edit /medium/second/density/scale independently. Click **Drift** to animate the first grid. Leave the other box still or give it its own wind.
+
+## Animate two fog grids
+<!-- fog-pair-motion | Lighting | ForestTwoWinds | At frame 25 in Sunbreak, Wisps rise between the trees while Billows drift down. -->
+
+Give two layers of mist different winds. Both use the same timeline and shutter.
+
+1. In **Sunbreak → Fog**, click **Drift**. Set **Playhead** to **25** and press Return. Click **Add bank**, then **Swap regions**. Choose **Billows** under **Density**.
+2. Click **Drift** again. Set **Velocity scale** to **-1** and press Return. Check **Moving mist** reads **Both grids**. Press **Command-R** to render.
+3. **Swap regions** to edit the rising wisps. Click **Clear** in the density keys to stop just that layer. **Command-Z** restores its motion.
+
+> Ask an agent to set /animation/density_pair/second/velocity/scale to 0 and compare frame 25 with the previous revision. The other wind keeps blowing.
 
 ## Light glass in global fog
 <!-- global-fog | Lighting | Atmosphere | The Atmosphere study uses nested glass, fluted brass caps and five area lights in a continuous mist. -->

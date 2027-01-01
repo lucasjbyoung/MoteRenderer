@@ -211,6 +211,17 @@ struct DensityField {
     std::string densityProfile="uniform";
     std::string densityStorage="auto";
     float densityScale=1;
+    struct DensityTime {
+        double frame=0,lower=0,upper=0,mix=0;
+        size_t keys=0;
+        bool hold=false;
+    } densityTime;
+    struct DensityFlow {
+        bool enabled=false;
+        simd_double3 velocity={},lowerShift={},upperShift={};
+        double scale=1,lowerSeconds=0,upperSeconds=0,sourceSum=0,escapedSum=0;
+        size_t vectors=0;
+    } densityFlow;
 };
 struct Snapshot : DensityField {
     RefinementStats detail;
@@ -228,18 +239,10 @@ struct Snapshot : DensityField {
     uint fogMirror=0;
     DensityField secondField;
     float3 fogRotation={}; // Fixed-axis X, Y, Z degrees, for inspection.
-    // Density animation is limited to scenes with a single field.
-    struct DensityTime {
-        double frame=0,lower=0,upper=0,mix=0;
-        size_t keys=0;
-        bool hold=false;
-    } densityTime;
-    struct DensityFlow {
-        bool enabled=false;
-        simd_double3 velocity={},lowerShift={},upperShift={};
-        double scale=1,lowerSeconds=0,upperSeconds=0,sourceSum=0,escapedSum=0;
-        size_t vectors=0;
-    } densityFlow;
+    bool orderByDensity=false; // Add, identical optics, placement and dimensions.
+    void orderFogPose() {
+        if (orderByDensity) secondFirst=secondField.density<density;
+    }
     bool uniformLights=false;
     bool stableHits=false;
     bool refinedGlass=false;

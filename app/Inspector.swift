@@ -589,7 +589,7 @@ struct Inspector: View {
         InspectorGroup(title:"Fog",icon:"cloud.fog",topic:model.fogMode == "Global" ? "global-fog" : "local-fog") {
             SettingRow(title:"Region") {
                 Choices(label:"Fog region",selected:model.fogMode,names:["Off","Local","Global"],change:model.setFogMode)
-                    .disabled(model.densityTrack != nil)
+                    .disabled(model.hasFogMotion)
             }
             if let fog = model.fog {
                 fogNumber(fog,"extinction","Extinction · /m",0...1e6)
@@ -624,10 +624,10 @@ struct Inspector: View {
                                     GuideButton(topic:"fog-grid-pair")
                                 }
                             }
-                            if model.densityTrack != nil {
+                            if model.hasFogMotion {
                                 SettingRow(title:"Moving mist") {
-                                    Text(model.protectsFogTrack ? "Swap to edit" : "Editing grid")
-                                    GuideButton(topic:"fog-layer-motion")
+                                    Text(model.protectsFogTrack ? (model.densityTrack == nil ? "Second" : "Both grids") : "First")
+                                    GuideButton(topic:model.fogDensity != nil && model.secondDensity != nil ? "fog-pair-motion" : "fog-layer-motion")
                                 }
                             }
                         }
@@ -644,7 +644,7 @@ struct Inspector: View {
                             Spacer()
                             Button("Remove second") { model.removeSecondFog() }
                                 .disabled(model.protectsFogTrack)
-                                .help(model.protectsFogTrack ? "Swap regions to keep the moving grid, or clear its density keys first." : "Keep only the first region.")
+                                .help(model.protectsFogTrack ? "Swap regions and clear the other grid’s keys before removing it." : "Keep only the first region.")
                         }.controlSize(.small)
                         Text(model.fogOverlap == "Separate" ? "Editing the first region. Leave a clear gap or choose an overlap rule." :
                              model.fogOverlap == "Add" ? "Editing the first region. Both contribute where they meet." :
@@ -692,10 +692,8 @@ struct Inspector: View {
                 }.padding(.horizontal,16).padding(.vertical,10).disabled(model.checkingFog)
                 Rule()
             }
-            if model.secondDensity == nil {
-                if let flow = model.fogVelocity { windPanel(flow) }
-                if model.densityTrack != nil { FogAnimation(model:model) }
-            }
+            if let flow = model.fogVelocity { windPanel(flow) }
+            if model.densityTrack != nil { FogAnimation(model:model).id(model.fogProfile) }
             InspectorGroup(title:"Orientation",icon:"rotate.3d",topic:"fog-rotation") {
                 axis("Degrees  ·  X, Y, Z",model.fogRotation,range:-360...360,change:model.setFogRotation)
                 HStack {
@@ -716,11 +714,10 @@ struct Inspector: View {
                               "Choose Uniform or a density grid.")
                 }
                 if model.secondDensity != nil {
-                    Text(model.protectsFogTrack ? "Swap regions to edit the moving grid." :
-                         model.fogDensity == nil ? "Choose a profile to add a second grid. Both grids will be static." :
-                         "Swap to edit the other grid. Set one profile to Uniform before animating density.")
+                    Text("Edit the first region here. Swap regions to edit the other field and its motion.")
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
-                } else if model.densityTrack == nil {
+                }
+                if model.densityTrack == nil {
                     HStack {
                         Button(model.fogDensity == nil ? "Animate Wisps" : "Animate density") { model.animateFog() }
                             .help("Add density keys at the start and end. Uniform fog switches to Wisps.")
@@ -753,7 +750,7 @@ struct Inspector: View {
                           "Pockets of mist move and resize with the box."))
                         .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
                 }
-            }.disabled(model.fogBoundary != nil || model.protectsFogTrack)
+            }.disabled(model.fogBoundary != nil)
             InspectorGroup(title:"Fog colour",icon:"paintpalette",topic:"fog-colour") {
                 ForEach(["absorption","scattering","emission"],id:\.self) { key in
                     axis(key.capitalized+"  ·  R, G, B",model.fog?[key] as? [Double] ?? [0,0,0],range:0...1e6) {

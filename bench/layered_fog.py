@@ -40,9 +40,18 @@ def cases(args):
     yield "two-dense",CLI,dual
     second["density"]["storage"]="sparse"
     yield "two-sparse",CLI,dual
+    moving=deepcopy(dual)
+    pair=dict(first=dict(keys=[dict(time=1)],velocity=dict(vector=[0,.125,0])))
+    moving["animation"]=dict(start=1,end=49,frame=25,tracks=[],fps=[24,1],density_pair=pair)
+    yield "one-wind",CLI,moving
+    pair["second"]=dict(keys=[dict(time=1)],velocity=dict(vector=[0,-.125,0]))
+    yield "two-winds",CLI,moving
+    moving["animation"]["shutter"]=dict(open=-1,close=1,slices=4,pattern="midpoint")
+    yield "two-blur",CLI,moving
     second["temperature"]=dict(kelvin=1900,strength=.5,weighting="independent")
     dual["medium"]["temperature"]=dict(base_kelvin=1200,kelvin=3000,strength=.25)
     yield "two-hot",CLI,dual
+    yield "two-hot-blur",CLI,dict(dual,animation=moving["animation"])
     track=dict(keys=[dict(time=1),dict(time=49,offset=[0,8,0])])
     doc["animation"]=dict(start=1,end=49,frame=25,tracks=[],density=track)
     yield "keys",CLI,doc
@@ -94,11 +103,13 @@ def benchmark(folder,args):
                 if trial==0 and backend=="cpu":
                     density=report["medium_stats"]["density"]
                     other=report["medium_stats"].get("second",{}).get("density",{})
-                    print(name,"grid",density["render_bytes"],"second",other.get("render_bytes",0),"density keys",density.get("motion",{}).get("key_bytes",0))
+                    print(name,"grid",density["render_bytes"],"second",other.get("render_bytes",0),"density keys",sum(d.get("motion",{}).get("key_bytes",0) for d in (density,other)))
         if args.before:
             assert films["before",backend]==films["pair",backend]
         assert films["two-dense",backend]==films["two-sparse",backend]
         assert len({films[variant,backend] for variant in ("pair","two-dense","two-hot")})==3
+        variants=("two-sparse","one-wind","two-winds","two-blur","two-hot","two-hot-blur")
+        assert len({films[name,backend] for name in variants})==len(variants)
         for name,rows in stats.items():
             print(backend,name,"load / render / integration / device ms",
                   " ".join(f"{median(col):.2f}" for col in zip(*rows)))

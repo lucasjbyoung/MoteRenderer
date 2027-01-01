@@ -48,6 +48,9 @@ def test(work,command):
         x["medium"]=dict(far,second=x["medium"])
         if mode:
             x["medium"]["overlap"]={"first":"second","second":"first"}.get(mode,mode)
+        clip=x.get("animation",{})
+        if "density_pair" in clip:
+            clip["density_pair"]={("second" if key=="first" else "first"):v for key,v in clip["density_pair"].items()}
         return x
     def reference(layers):
         rgb=[1.]*3
@@ -139,6 +142,8 @@ def test(work,command):
     fog_bank.test(scene,render,reverse,command,save)
     import dual_fog
     dual_fog.test(scene,render,reverse,command,save)
+    import paired_motion
+    paired_motion.test(work,command,save,render,reverse)
     import layered_motion
     layered_motion.test(work,command,save,render,reverse)
     layered_motion.distant_probe(render,reverse)

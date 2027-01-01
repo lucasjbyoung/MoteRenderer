@@ -33,6 +33,6 @@ app = Path(__file__).resolve().parents[1]/"app"
 links = {link for file in app.glob("*.swift")
          for expr in re.findall(r'\btopic:\s*([^\n)]*)',file.read_text())
          for link in re.findall(r'"([a-z-]+)"',expr)}
-assert {"organise","support","inspector","hair","density","density-motion","fog-velocity","thermal","openvdb","vdb-motion","vdb-fields","vdb-light","local-fog","fog-boundary","fog-pair","fog-overlap","fog-grid-pair","fog-layer-motion","fog-two-grids","global-fog","fire-colour","independent-light","render-region"} <= links
+assert {"organise","support","inspector","hair","density","density-motion","fog-velocity","thermal","openvdb","vdb-motion","vdb-fields","vdb-light","local-fog","fog-boundary","fog-pair","fog-overlap","fog-grid-pair","fog-layer-motion","fog-two-grids","fog-pair-motion","global-fog","fire-colour","independent-light","render-region"} <= links
 assert links <= topics, links-topics
 print("Mac help links PASS",len(links))

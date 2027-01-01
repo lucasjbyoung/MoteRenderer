@@ -70,13 +70,13 @@ inline NSDictionary *mediumStats(const Snapshot &s,const GlassAnalysis &glass,
                 @"render_bytes":@(layout.words()*sizeof(float)),@"active_tiles":@(layout.active),@"tile_count":@(layout.tiles),
                 @"resolution":@[@(fog.nx),@(fog.ny),@(fog.nz)],@"active_cells":@(active),
                 @"bytes":@(field.density.size()*sizeof(float)),@"eye_density":@(clear?rho:0.f)};
-            if (s.densityTime.keys) {
-                auto &t=s.densityTime;
+            if (field.densityTime.keys) {
+                auto &t=field.densityTime;
                 NSMutableDictionary *report=[stats[@"density"] mutableCopy];
                 report[@"motion"]=@{@"frame":@(t.frame),@"lower":@(t.lower),@"upper":@(t.upper),
                     @"mix":@(t.mix),@"interpolation":t.hold?@"hold":@"linear",
                     @"keys":@(t.keys),@"key_bytes":@(t.keys*field.density.size()*sizeof(float))};
-                auto &flow=s.densityFlow;
+                auto &flow=field.densityFlow;
                 if (flow.enabled) {
                     NSMutableDictionary *motion=[report[@"motion"] mutableCopy];
                     motion[@"velocity"]=@{@"vector":shot::triple(flow.velocity),@"scale":@(flow.scale),

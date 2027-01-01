@@ -90,7 +90,8 @@ class ExposureRenderer final : public Renderer {
     }
 public:
     ExposureRenderer(Snapshot s,Shutter window,uint samples,Make build):
-        Renderer(std::move(s)),shutter(window),budget(samples),steps(shutter.strata(samples)),
+        // Retime authored tracks first. Only the child renderer may reorder the evaluated pair.
+        Renderer(std::move(s),FogOrder::Authored),shutter(window),budget(samples),steps(shutter.strata(samples)),
         make(std::move(build)),committed(size,vec(0)),display(size),pending(size) {
         check(!scene.policy.ceiling,"Shutter sampling requires a fixed sample budget");
     }

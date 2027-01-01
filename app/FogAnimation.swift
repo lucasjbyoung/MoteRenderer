@@ -3,7 +3,30 @@ import SwiftUI
 private func keyTime(_ key:Record) -> Double { (key["time"] as? NSNumber)?.doubleValue ?? 0 }
 
 extension Workspace {
-    var densityTrack:Record? { shot.animation?["density"] as? Record }
+    // Track ownership follows the authored regions, never the renderer's private order.
+    var densityTrack:Record? {
+        if let pair=shot.animation?["density_pair"] as? Record { return pair["first"] as? Record }
+        return fogDensity == nil ? nil : shot.animation?["density"] as? Record
+    }
+    var secondTrack:Record? {
+        if let pair=shot.animation?["density_pair"] as? Record { return pair["second"] as? Record }
+        return secondDensity == nil ? nil : shot.animation?["density"] as? Record
+    }
+    var hasFogMotion:Bool { densityTrack != nil || secondTrack != nil }
+
+    func storeFogMotion(_ clip:inout Record,box:Record,first:Record?,second:Record?) {
+        clip["density"] = nil
+        clip["density_pair"] = nil
+        guard first != nil || second != nil else { return }
+        if box["density"] != nil && (box["second"] as? Record)?["density"] != nil {
+            var pair:Record=[:]
+            pair["first"]=first
+            pair["second"]=second
+            clip["density_pair"]=pair
+        } else {
+            clip["density"]=first ?? second
+        }
+    }
     var densityKeys:[Record] { densityTrack?["keys"] as? [Record] ?? [] }
 
     var fogVelocity:Record? { densityTrack?["velocity"] as? Record }
@@ -36,7 +59,7 @@ extension Workspace {
         setFogVelocity(initialFlow(clip,field:field,keys:densityKeys))
     }
     func setFogVelocity(_ flow:Record?) {
-        guard var clip = shot.animation, var track = densityTrack else { return }
+        guard var clip = shot.animation, var track = densityTrack, let box=fog else { return }
         track["velocity"] = flow
         if flow == nil {
             track["keys"] = densityKeys.map { row -> Record in
@@ -45,13 +68,13 @@ extension Workspace {
                 return key
             }
         }
-        clip["density"] = track
+        storeFogMotion(&clip,box:box,first:track,second:secondTrack)
         var scene = shot.scene
         scene["animation"] = clip
         validateFogScene(scene)
     }
     func animateFog(drift:Bool = false) {
-        guard fogMode == "Local", var box = fog, secondDensity == nil, fogBoundary == nil, densityTrack == nil else { return }
+        guard fogMode == "Local", var box = fog, fogBoundary == nil, densityTrack == nil else { return }
         var scene = shot.scene
         var clip = shot.animation ?? ["start":1,"end":49,"tracks":[Record]()]
         guard let start = clip["start"] as? Int, let end = clip["end"] as? Int else { return }
@@ -65,7 +88,7 @@ extension Workspace {
         }
         var track:Record = ["keys":keys]
         if drift { track["velocity"] = initialFlow(clip,field:field,keys:keys) }
-        clip["density"] = track
+        storeFogMotion(&clip,box:box,first:track,second:secondTrack)
         scene["medium"] = box
         scene["animation"] = clip
         validateFogScene(scene)
@@ -74,12 +97,11 @@ extension Workspace {
     // Keep the source grids and other animation tracks intact, including
     // custom samples that cannot be reconstructed from the visible fields.
     func changeDensityKeys(_ keys:[Record],interpolation:String? = nil) {
-        guard var clip = shot.animation, var track = densityTrack else { return }
+        guard var clip = shot.animation, var track = densityTrack, let box=fog else { return }
         var scene = shot.scene
         if let interpolation { track["interpolation"] = interpolation }
         track["keys"] = keys.sorted { keyTime($0) < keyTime($1) }
-        if keys.isEmpty { clip.removeValue(forKey:"density") }
-        else { clip["density"] = track }
+        storeFogMotion(&clip,box:box,first:keys.isEmpty ? nil : track,second:secondTrack)
         scene["animation"] = clip
         validateFogScene(scene)
     }

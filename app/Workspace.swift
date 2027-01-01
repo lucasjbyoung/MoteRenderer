@@ -895,7 +895,7 @@ final class Workspace: ObservableObject {
         surfaceQueue.asyncAfter(deadline:.now()+0.06,execute:task)
     }
     func setFogMode(_ mode:String) {
-        guard mode != fogMode, densityTrack == nil else { return }
+        guard mode != fogMode, !hasFogMotion else { return }
         var next:Record = fog ?? ["extinction":0.14,"albedo":0.92,"g":0.15]
         if mode == "Local" {
             next["center"] = [0.0,1,0]
@@ -975,9 +975,9 @@ final class Workspace: ObservableObject {
             second["overlap"] = rule=="first" ? "second" : rule=="second" ? "first" : rule
         }
         second["second"]=first
-        setFog(second)
+        setFog(second,swapping:true)
     }
-    var protectsFogTrack:Bool { secondDensity != nil && densityTrack != nil }
+    var protectsFogTrack:Bool { secondTrack != nil }
     func removeSecondFog() {
         guard var first=fog, secondFog != nil, !protectsFogTrack else { return }
         first.removeValue(forKey:"second")
@@ -1025,7 +1025,7 @@ final class Workspace: ObservableObject {
                 key["radiance"] = nil
                 return key
             }
-            clip["density"] = track
+            storeFogMotion(&clip,box:next,first:track,second:secondTrack)
             var scene = shot.scene
             scene["medium"] = next
             scene["animation"] = clip
@@ -1074,9 +1074,14 @@ final class Workspace: ObservableObject {
         next[key] = value
         setFog(next)
     }
-    private func setFog(_ value:Record?) {
+    private func setFog(_ value:Record?,swapping:Bool = false) {
         var candidate = shot.scene
         candidate["medium"] = value
+        if hasFogMotion, let box=value, var clip=shot.animation {
+            storeFogMotion(&clip,box:box,first:swapping ? secondTrack : densityTrack,
+                           second:swapping ? densityTrack : secondTrack)
+            candidate["animation"]=clip
+        }
         validateFogScene(candidate)
     }
     func validateFogScene(_ candidate:Record) {

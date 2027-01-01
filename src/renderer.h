@@ -211,7 +211,8 @@ inline std::vector<float> packFields(const Snapshot &scene,Settings &frame,const
 }
 // Snapshot v1 masks were a global on/off gate. Preserve every legacy
 // nonzero value and keep the raw traversal API's eight bits independent.
-inline Snapshot renderVisibility(Snapshot s) {
+enum class FogOrder { Authored, Render };
+inline Snapshot renderVisibility(Snapshot s,FogOrder order) {
     for (auto &a:s.geometry.instances) {
         check(a.mask<=255,"Invalid instance mask");
         if (a.mask) a.mask=AllRayMask&~a.hidden;
@@ -219,7 +220,7 @@ inline Snapshot renderVisibility(Snapshot s) {
     // Fix shader slot assignment before choosing specializations. Even
     // one rounded multiply-add on the shadow path can break exact replay.
     // The public snapshot and diagnostics retain the artist's order.
-    if (s.secondFirst) {
+    if (order==FogOrder::Render && s.secondFirst) {
         // Put the priority region first. Keep policy on the pair, never
         // on a subordinate record that could later be reused in isolation.
         uint policy=s.settings.medium.overlap;
@@ -279,7 +280,8 @@ protected:
     bool cancelled() const { return stopped.load(); }
 public:
     const size_t size;
-    explicit Renderer(Snapshot s):scene(renderVisibility(std::move(s))),frame(scene.settings),size(size_t(filmWidth(frame))*filmHeight(frame)) {
+    explicit Renderer(Snapshot s,FogOrder order=FogOrder::Render):
+        scene(renderVisibility(std::move(s),order)),frame(scene.settings),size(size_t(filmWidth(frame))*filmHeight(frame)) {
         GlassAnalysis analysis{};
         scene.validate(&analysis);
         distribution=lightDistribution(scene);

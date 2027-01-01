@@ -323,7 +323,7 @@ void readTextures(Snapshot &s,id textures,MeshReader &reader) {
     }
 }
 }
-void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArray *fps) {
+void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArray *fps,size_t &remaining) {
     fields(curve,@[@"keys"],@[@"interpolation",@"velocity",@"temperature_transport"]);
     id mapping=curve[@"temperature_transport"] ?: @"fixed";
     follow=[mapping isEqual:@"follow"];
@@ -335,12 +335,6 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
     check([rows isKindOfClass:NSArray.class] && rows.count && rows.count<=256,
           "Density needs 1 to 256 keys");
     check([medium isKindOfClass:NSDictionary.class],"Density keys require a local fog grid");
-    if (medium[@"density"] && medium[@"second"])
-        check(!object(medium[@"second"],@"medium.second")[@"density"],
-              "Density animation requires a single grid. Remove one field or bake a static pose.");
-    // The track follows the sole grid, including its own size and thermal sources.
-    if (!medium[@"density"] && medium[@"second"])
-        medium=object(medium[@"second"],@"medium.second");
     check(medium[@"center"] && medium[@"size"] && [medium[@"density"] isKindOfClass:NSDictionary.class],
           "Density keys require a local fog grid");
     // Keep the global scale outside the keys, including when it is zero.
@@ -351,7 +345,8 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
     unscaled[@"scale"]=@1;
     readDensity(field,m,unscaled);
     size_t n=field.density.size();
-    check(n*rows.count<=4194304,"Density keys exceed 4194304 cells (16 MiB)");
+    check(n*rows.count<=remaining,"Combined density keys exceed 4194304 cells (16 MiB)");
+    remaining-=n*rows.count;
     if (follow) {
         readTemperature(field,m,medium[@"temperature"]);
         check(!field.temperature.values.empty(),"Follow needs per-cell temperatures");
@@ -439,8 +434,7 @@ void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArra
 // Remap each constant-density cell by its translated overlap with up to
 // eight destination cells. A fixed source order makes collisions repeatable.
 // Always start from keys, including on seeks and subframe shutter samples.
-void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double mix,double frame) const {
-    const auto &m=s.settings.medium;
+void shot::DensityTrack::transport(DensityField &s,const Medium &m,const Key &a,const Key &b,double mix,double frame) const {
     const int nx=int(m.nx),ny=int(m.ny),nz=int(m.nz);
     auto &flow=s.densityFlow;
     flow={};
@@ -537,16 +531,16 @@ void shot::DensityTrack::transport(Snapshot &s,const Key &a,const Key &b,double 
     }
 }
 
-void shot::DensityTrack::bake(NSMutableDictionary *scene,double frame) const {
+void shot::DensityTrack::bake(NSMutableDictionary *scene,double frame,bool nested) const {
     NSMutableDictionary *outer=[scene[@"medium"] mutableCopy];
-    NSMutableDictionary *medium=outer[@"density"] ? outer : [outer[@"second"] mutableCopy];
+    NSMutableDictionary *medium=(!nested && outer[@"density"]) ? outer : [outer[@"second"] mutableCopy];
     NSMutableDictionary *grid=[medium[@"density"] mutableCopy];
     Snapshot field;
     auto &m=field.settings.medium;
     m.bounded=1;
     readDensity(field,m,grid);
     field.densityScale=1;
-    apply(field,frame);
+    apply(field,m,frame);
     NSMutableArray *values=[NSMutableArray arrayWithCapacity:field.density.size()];
     for (float v:field.density) [values addObject:@(double(v))];
     grid[@"profile"]=@"custom";
@@ -764,7 +758,9 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
                 if (dual && left==right) {
                     auto dimensions=[](const Medium &v) { return std::make_tuple(v.nx,v.ny,v.nz); };
                     auto a=dimensions(r.medium),b=dimensions(r.second);
-                    s.secondFirst=b<a || (a==b && s.secondField.density<s.density);
+                    s.secondFirst=b<a;
+                    s.orderByDensity=a==b;
+                    s.orderFogPose();
                 }
             } else if (r.medium.overlap!=FogSeparate) s.secondFirst=r.medium.overlap==FogSecond;
         }

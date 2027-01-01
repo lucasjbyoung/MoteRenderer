@@ -13,7 +13,7 @@ I started Mote as a hobby project because I wanted to see if I could build a pro
 
 Say you’re lighting a shot and want to check a reflection as the camera moves. In Mote you can scrub through the shot, stop on a frame and draw a box around the reflection to render just that detail at higher quality.
 
-[![Sunbreak in Mote for macOS with Billows and Wisps in two overlapping regions and the fog controls.](https://moterenderer.com/guide/ForestTwoGrids.webp)](https://moterenderer.com/guide/#fog-two-grids)
+[![Sunbreak in Mote for macOS at frame 25 with two moving layers of mist and the Fog inspector.](https://moterenderer.com/guide/ForestTwoWinds.webp)](https://moterenderer.com/guide/#fog-pair-motion)
 
 ## Where things stand
 
@@ -69,7 +69,9 @@ Open **Studies → Atmosphere** to light faceted glass in [global fog](docs/INTE
 
 [![The Atmosphere study shows two tinted glass bottles with brass caps, illuminated arches and the global fog inspector.](https://moterenderer.com/guide/Atmosphere.webp)](https://moterenderer.com/guide/#global-fog)
 
-**[Combine two fog grids](docs/USER_GUIDE.md#combine-two-fog-grids)** in Preview 62. Open **Sunbreak → Fog**, choose **Wisps**, click **Add bank** and **Swap regions**, then choose **Billows**. Turn the second field or light it from within. [CPU, Metal, CLI and MCP](docs/INTERFACES.md#two-static-grids) support both grids with independent storage and heat. Density animation still needs a single grid. [Results and limits](docs/RESULTS.md#two-static-grids).
+**[Animate two fog grids](docs/USER_GUIDE.md#animate-two-fog-grids)** in Preview 63. Let mist rise through a steady cloud bank or send two winds in opposite directions. In **Sunbreak → Fog**, give each layer its own **Drift** and use **Swap regions** to switch between them. [CLI and MCP](docs/INTERFACES.md#two-moving-grids) expose each track, including temperature transport, velocity and interpolation. Both layers share a shutter. [Measurements and limits](docs/RESULTS.md#two-moving-grids).
+
+**[Combine two fog grids](docs/USER_GUIDE.md#combine-two-fog-grids)** in Preview 62. Open **Sunbreak → Fog**, choose **Wisps**, click **Add bank** and **Swap regions**, then choose **Billows**. Turn the second field or light it from within. [CPU, Metal, CLI and MCP](docs/INTERFACES.md#two-static-grids) support both grids with independent storage and heat. [Results and limits](docs/RESULTS.md#two-static-grids).
 
 **[Move mist through haze](docs/USER_GUIDE.md#move-mist-through-haze)** in Preview 61. In **Sunbreak → Fog** click **Drift**, go to frame 25 and choose **Add bank**. Change the wind while keeping the distant trees in haze. You can also bring an OpenVDB fire sequence into a smoky room. [CPU, Metal, CLI and MCP](docs/INTERFACES.md#animated-layered-fog) share the same motion, heat and overlap controls. [See the checks](docs/RESULTS.md#animated-layered-fog).
 

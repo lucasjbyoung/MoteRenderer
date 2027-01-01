@@ -785,7 +785,12 @@ def controls_test(c, tools):
     exposed = tools["mote_sequence"]["inputSchema"]["properties"]
     assert {k:v for k,v in native["sequence"].items() if k!="time"} == {
         k:v for k,v in exposed.items() if k in native["sequence"]}
-    assert set(fields["animation"]["properties"])==set("start end step fps frame tracks shutter points density".split())
+    clip=fields["animation"]["properties"]
+    assert set(clip)==set("start end step fps frame tracks shutter points density density_pair".split())
+    owners=clip["density_pair"]["properties"]
+    assert set(owners)=={"first","second"} and clip["density_pair"]["minProperties"]==1
+    for owner in owners.values():
+        assert owner["properties"]==clip["density"]["properties"] and owner["required"]==["keys"]
     assert set(fields) == set("version width height camera light lights medium materials meshes instances textures environment animation".split())
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="label group kind center u v emission intensity radius direction irradiance angle",

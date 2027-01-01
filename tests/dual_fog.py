@@ -152,4 +152,6 @@ def mcp(call,client,scaled,field,render,reverse):
             assert client.read(job,"rgba")==raw
             films.add(raw)
         assert len(films)==2
+    import paired_motion
+    paired_motion.mcp(call,client,dual,render)
     print("Two-grid MCP heat, scale, invalid edits, frozen films and statistics PASS")

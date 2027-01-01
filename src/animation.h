@@ -269,9 +269,9 @@ struct DensityTrack {
     int rateNum=24,rateDen=1;
     simd_double3 wind={},boxSize={};
     std::vector<simd_double3> velocities;
-    void compile(NSDictionary *curve,NSDictionary *medium,NSArray *fps);
-    void transport(Snapshot &s,const Key &a,const Key &b,double mix,double frame) const;
-    void apply(Snapshot &s,double time) const {
+    void compile(NSDictionary *curve,NSDictionary *medium,NSArray *fps,size_t &remaining);
+    void transport(DensityField &s,const Medium &medium,const Key &a,const Key &b,double mix,double frame) const;
+    void apply(DensityField &s,const Medium &medium,double time) const {
         if (keys.empty()) return;
         auto it=std::upper_bound(keys.begin(),keys.end(),time,
             [](double t,const Key &key){return t<key.time;});
@@ -280,14 +280,14 @@ struct DensityTrack {
         double w=hold || a.time==b.time ? 0. : (time-a.time)/(b.time-a.time);
         check(s.density.size()==a.cells.size(),"Changed density grid");
         s.densityTime={time,a.time,b.time,w,keys.size(),hold};
-        if (moving || follow) return transport(s,a,b,w,time);
+        if (moving || follow) return transport(s,medium,a,b,w,time);
         for (size_t i=0;i<a.cells.size();++i) {
             double x=a.cells[i],y=b.cells[i];
             s.density[i]=float(x+(y-x)*w)*s.densityScale;
         }
     }
     // A CLI frame is a standalone, editable, static v1 grid.
-    void bake(NSMutableDictionary *scene,double frame) const;
+    void bake(NSMutableDictionary *scene,double frame,bool nested) const;
 };
 
 // Compile targets and validate all keys once. Only animated tables and rows
@@ -299,14 +299,20 @@ struct Clip {
     double time;
     Shutter shutter;
     Points points;
-    DensityTrack density;
+    DensityTrack density,secondDensity;
+    void applyFields(Snapshot &s,double frame) const {
+        density.apply(s,s.settings.medium,frame);
+        secondDensity.apply(s.secondField,s.settings.second,frame);
+        // Re-evaluate the tie-breaker after transport, as in a baked pose.
+        s.orderFogPose();
+    }
     size_t baseCount;
     bool instancesOnly=true,deforms=false;
     std::vector<Track> tracks;
     explicit Clip(NSDictionary *doc) {
         check([doc isKindOfClass:NSDictionary.class],"Expected a scene with animation");
         NSDictionary *a=doc[@"animation"];
-        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter",@"points",@"density"]);
+        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter",@"points",@"density",@"density_pair"]);
         if (NSDictionary *window=a[@"shutter"]) {
             fields(window,@[@"open",@"close"],@[@"slices",@"pattern"]);
             shutter.open=real(window[@"open"],-10,10);
@@ -324,7 +330,24 @@ struct Clip {
         NSMutableDictionary *scene=[doc mutableCopy];
         [scene removeObjectForKey:@"animation"];
         base=scene;
-        if (a[@"density"]) density.compile(a[@"density"],scene[@"medium"],rate);
+        if (a[@"density"] || a[@"density_pair"]) {
+            size_t remaining=4194304;
+            NSDictionary *outer=scene[@"medium"];
+            check([outer isKindOfClass:NSDictionary.class],"Density keys require a local medium");
+            NSDictionary *nested=outer[@"second"];
+            check(!nested || [nested isKindOfClass:NSDictionary.class],"Invalid second medium");
+            bool both=outer[@"density"] && nested[@"density"];
+            if (NSDictionary *pair=a[@"density_pair"]) {
+                fields(pair,@[],@[@"first",@"second"]);
+                check(both && pair.count && !a[@"density"],
+                      "Use one or both density_pair tracks on two grids without animation.density");
+                if (pair[@"first"]) density.compile(pair[@"first"],outer,rate,remaining);
+                if (pair[@"second"]) secondDensity.compile(pair[@"second"],nested,rate,remaining);
+            } else {
+                check(!both,"Use density_pair to identify the moving grids");
+                density.compile(a[@"density"],outer[@"density"]?outer:nested,rate,remaining);
+            }
+        }
         NSArray *instances=scene[@"instances"];
         check([instances isKindOfClass:NSArray.class],"Missing animation instances");
         points=readPoints(a[@"points"],scene,start,rate);
@@ -368,13 +391,13 @@ struct Clip {
             } else instance.mask=[value unsignedIntValue];
         }
         points.apply(s.geometry,baseCount,frame);
-        density.apply(s,frame);
+        applyFields(s,frame);
         return s;
     }
     Snapshot pose(double frame,bool handle=false) const {
         check(handle || (frame>=start && frame<=end),"Frame outside authored range");
         Snapshot s=decodeSnapshot(sample(frame));
-        density.apply(s,frame);
+        applyFields(s,frame);
         if (points.size()) {
             uint64_t faces=0;
             for (const auto &a:s.geometry.instances) faces+=Geometry::primitiveCount(s.geometry.meshes.at(a.mesh));
@@ -389,9 +412,10 @@ struct Clip {
     NSDictionary *at(double frame) const {
         check(frame>=start && frame<=end,"Frame outside authored range");
         NSDictionary *result=sample(frame);
-        if (!points.size() && density.keys.empty()) return result;
+        if (!points.size() && density.keys.empty() && secondDensity.keys.empty()) return result;
         NSMutableDictionary *doc=[result mutableCopy];
-        if (!density.keys.empty()) density.bake(doc,frame);
+        if (!density.keys.empty()) density.bake(doc,frame,false);
+        if (!secondDensity.keys.empty()) secondDensity.bake(doc,frame,true);
         if (!points.size()) return doc;
         NSMutableArray *rows=[doc[@"instances"] mutableCopy];
         auto axis=[](float3 v){ return @[@(v.x),@(v.y),@(v.z)]; };

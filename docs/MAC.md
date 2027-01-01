@@ -381,7 +381,11 @@ Use `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestLayerMotion python3 -u tests/mac_ap
 
 ### Two static grids check
 
-Run `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestTwoGrids python3 -u tests/mac_app.py --gallery`. After the layered Sunbreak check, swap the uniform bank to the first position and choose Billows. Check the [two profiles](USER_GUIDE.md#combine-two-fog-grids), disabled motion, changed radiance, unchanged geometry, exact swap and undo back to one grid. Repeat with `--bundle` against the extracted app in its matching build tree. For CLI and MCP run `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-pair`.
+Run `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestTwoGrids python3 -u tests/mac_app.py --gallery`. After the layered Sunbreak check, swap the uniform bank to the first position and choose Billows. Check the [two profiles](USER_GUIDE.md#combine-two-fog-grids), available motion controls, changed radiance, unchanged geometry, exact swap and undo back to one grid. Repeat with `--bundle` against the extracted app in its matching build tree. For CLI and MCP run `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-pair`.
+
+### Two moving grids check
+
+Run `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestTwoWinds python3 -u tests/mac_app.py --gallery`. At frame 25 give the first box Billows and a downward drift while the second keeps two rising Wisps keys. Verify **Moving mist** shows **Both grids**. Check changed colour, unchanged geometry, exact replay after swapping, protection against removal, clearing one track, restoration of the single-grid file format and undo. Repeat with the extracted app via `--bundle`. Retain the Cinder and Beacon checks for the original one-grid importer. See the [artist walkthrough](USER_GUIDE.md#animate-two-fog-grids).
 
 ## Convex fog check
 

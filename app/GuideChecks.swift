@@ -382,8 +382,6 @@ extension AppChecks {
         model.setFogProfile("Billows")
         try await wait("Second field") { !model.checkingFog }
         try require(model.fogProfile=="Billows" && model.secondDensity != nil,"Both fields present")
-        model.animateFog()
-        try require(!model.checkingFog && model.densityTrack == nil,"Two fields stay static")
         model.render()
         let dual=try await finished("Two grids")
         try await wait("Two grids drawable") { lastSample == dual.samples && lastPass == 0 }
@@ -451,6 +449,36 @@ extension AppChecks {
         let swapWind = try await finished("Swapped wind")
         try require(swapWind.rgba == windBank.rgba && swapWind.geometry == windBank.geometry,
                     "Swap changed density motion")
+        model.setFogProfile("Billows")
+        try await wait("Moving neighbour") { !model.checkingFog }
+        try require(model.densityTrack == nil && model.secondTrack != nil &&
+                    model.shot.animation?["density"] == nil,"Keep ownership on adding a grid")
+        model.animateFog(drift:true)
+        try await wait("Add independent drift") { !model.checkingFog }
+        model.setFogVelocity(["vector":[0.0,-0.9375,0]])
+        try await wait("Reverse drift") { !model.checkingFog }
+        model.render()
+        let winds=try await finished("Two winds")
+        try await wait("Two winds drawable") { lastSample == winds.samples && lastPass == 0 }
+        try require(model.shot.time==25 && model.densityKeys.count==1 && model.protectsFogTrack &&
+                    winds.rgba != windBank.rgba && winds.geometry==windBank.geometry,"Two moving grids")
+        try await mark("ForestTwoWinds")
+        model.swapFog()
+        try await wait("Swap moving fields") { !model.checkingFog }
+        model.removeSecondFog()
+        try require(!model.checkingFog && model.densityKeys.count==2 && model.protectsFogTrack,"Both tracks protected")
+        model.render()
+        let reversed=try await finished("Swapped winds")
+        try require(reversed.rgba==winds.rgba && reversed.geometry==winds.geometry,"Moving fields must swap exactly")
+        model.changeDensityKeys([])
+        try await wait("Clear one track") { !model.checkingFog }
+        model.setFogProfile("Uniform")
+        try await wait("Restore one owner") { !model.checkingFog }
+        try require(model.shot.animation?["density_pair"] == nil && model.protectsFogTrack &&
+                    model.shot.animation?["density"] != nil,"Restore single field format")
+        for _ in 0..<6 { model.undo() }
+        try require(model.fogDensity==nil && model.protectsFogTrack && model.shot.time==25,"Undo both tracks")
+        print("Independent fog tracks, swap, protection and undo PASS")
         for _ in 0..<4 { model.undo() }
         try require(model.secondFog == nil && model.shot.spp == 256 && model.fogVelocity == nil &&
                     model.shot.time == 25,"Velocity undo")

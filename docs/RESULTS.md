@@ -4460,3 +4460,77 @@ The shared guide now contains 75 topics and 77 PDF pages. Checked page bounds, t
 Ran `MOTE_GUIDE_GALLERY=1 python3 -u tests/mac_app.py --gallery` plus both Cinder and Beacon `--vdb` checks on the development and extracted apps with matching workers. Sunbreak, Alpenglow and Drift matched the CLI and MCP. The new [Sunbreak edit](MAC.md#two-static-grids-check) changed light while preserving picking. A swap preserved the raw film and geometry. Undo restored the single field. At 1024 × 576 and 128 spp the first dual-grid render took 7,784 ms in development and 4,855 ms after extraction, including 6,241 and 3,650 ms on the GPU. Peak gallery child RSS was 1,579 and 1,518 MiB respectively. Other suites shared the machine so these are functional observations. Both five-file OpenVDB shots retained motion on their original field when paired with a uniform neighbour.
 
 Both full suites passed. Ran `make -j4 test` in the layered tree and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` in the separate baseline. The room, thin lens and fog relative linear RGB L2 values were 1.04e-6, 3.0e-7 and 4.0e-7 in both builds. Inspected the room and sphere PNGs, the layered room EXR header and both half-float round trips. `python3 -u tests/mac_app.py --foreground` passed the Reeds native Edit menu, Free view, region, preset and field workflows with 33 app to CLI and 27 app to MCP comparisons.
+
+## Two moving grids
+
+Preview 63, 1 January 2027. Apple M5 Max, macOS 27.4 (26D5036l), Xcode 27.3, Apple Clang 21.0.0 and Python 3.13.12. See [controls](INTERFACES.md#two-moving-grids), [design](DESIGN.md#two-moving-grids) and the [Sunbreak guide](USER_GUIDE.md#animate-two-fog-grids).
+
+Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-pair`, `--fog-motion` and `--fog-velocity` separately on the layered and baseline builds. The new 4 × 1 × 1 moving grid and 1 × 1 × 2 held grid shared one shutter. Checked either field alone in motion, both together, Add and both priorities on both pose paths. Maximum absolute transmission error was 3.84e-8 rounded up. The heated case transferred independent light through empty smoke, matched the static bake and reversed order exactly, changed at a fractional frame and rejected a changed second track on resume. MCP checked both sets of defaults, invalid owners, atomic edits and exact frozen replay. Eight 64³ keys per box validated and a ninth on the second failed.
+
+`MTL_DEBUG_LAYER=1 python3 bench/two_grid_motion.py` compared twelve native CPU and Metal shutters with the [48 single poses](#two-moving-grids-reference) and independent nine-layer integrals. Two 1 × 1 × 4 boxes, 8 × 8 film, 8 spp, depth 4, seed 42, two fps, four midpoint times. The first bank travelled at +0.5 m/s along Z. The second stayed fixed or travelled at −0.5 m/s. The moving layers reported outflow. Worst absolute channel error was 9.96e-8 against the integral and 7.46e-8 against separately baked frames. Combining densities before transport instead lost up to 0.02497 in a channel.
+
+`python3 bench/two_grid_motion.py --capacity` used two dense Wisps grids with eight offset keys each, opposite uniform velocities, frame 3.5 at 24 fps, four midpoint samples over one frame, 32 × 20, 8 spp, depth 4, seed 42. Source density scalars cost 16 MiB in both cases. A pose used 2 MiB packed without heat and 8 MiB with following temperatures at 1800 and 2200 K. Peak process RSS from macOS time -l was 34.6 and 164.7 MiB on CPU, 57.5 and 197.8 MiB on Metal. The two maximum absolute CPU/Metal differences were both 2.39e-7 rounded up. These fresh workers use uniform wind. Per-cell velocity keys, larger scenes and the app have separate costs.
+
+### Finite receiver flux
+
+Ran `MTL_DEBUG_LAYER=1 python3 bench/receiver_flux.py`. A 1.5 m square emitter of radiance 4 faces a 1 m square patch of a diffuse plane with reflectance 0.75 at a distance of 2 m. The pinhole maps equal pixel areas to equal receiver areas. Multiplying mean linear radiance by π and the patch area recovers reflected flux per channel. Seed 42 replayed exactly on each backend. The four-seed mean uses 42, 314, 2718 and 1729, 32 × 32 pixels, 1024 spp per seed.
+
+| Path | Depth | Reference flux | CPU | Metal | Largest relative error | Two-seed relative RMS |
+|---|---:|---:|---:|---:|---:|---:|
+| Direct | 1 | 1.3424001 | 1.3423456 | 1.3423455 | 0.0041% | 0.181% |
+| Vertical glass reflection | 2 | 0.1161426 | 0.1164838 | 0.1164837 | 0.294% | 2.20% |
+| Two transmissions | 3 | 1.4473038 | 1.4428556 | 1.4428556 | 0.308% | 8.68% |
+
+Integrate over source minus receiver offsets. Each axis has a trapezoidal weight equal to the overlap of the translated intervals. Split at the corners before Simpson integration. Doubling the subdivisions changed each reference by less than 1e-7. For reflection, unfold the source across x = 1 m and weight by dielectric Fresnel at index 3. Subtract the analytical direct contribution from the measured total. The noise column uses the complete film, including direct illumination, and divides the RMS seed difference by √2 and the first mean. For transmission, invert the lateral shift through 0.5 m of index 1.5 glass. Integrate projected solid angle with both interface transmissions. Refraction can increase the light reaching this particular patch even with Fresnel losses.
+
+These depth limits isolate the intended paths. The reflection uses a smooth dielectric surface with angular losses. A perfect mirror, curved focusing, internal round trips and a dedicated caustic estimator need their own checks.
+
+### Ball lens and photon radius
+
+`MTL_DEBUG_LAYER=1 python3 bench/ball_focus.py` tests a smooth ball of radius 0.45 m centred a metre above the receiver. A square emitter of radiance 4 is 3 m above the plane. The centre of the receiver lies fully in geometric shadow. A small camera footprint extends 2.5 micrometres to either side of the axis. Depth 2 returned black. Depth 3 allows light through both interfaces. The [angular reference](DESIGN.md#focused-light-references) integrates 262,144 midpoints. A 65,536-point calculation agreed within 7e-8. Both backends gave the same measured means and noise below. Settings and seeds match the [flat test](#finite-receiver-flux). Noise uses the axial reference as denominator.
+
+| Index | Emitter side | Reference | CPU and Metal | Gain over unobstructed reference | Two-seed relative RMS |
+|---|---:|---:|---:|---:|---:|
+| 1.33 | 20 cm | 0.284578 | 0.283768 | 67.15× | 11.13% |
+| 1.50 | 20 cm | 0.202044 | 0.201886 | 47.68× | 13.73% |
+| 1.50 | 5 cm | 0.096794 | 0.096790 | 364.94× | 20.04% |
+
+These are local radiance ratios relative to the corresponding unobstructed square. The smaller source emits less power and has a lower absolute peak at this probe. Neither the gain nor agreement of the means measures image convergence.
+
+`python3 bench/ball_photons.py` ran a separate NumPy 2.4.4 forward experiment on CPU. Eight PCG64 seeds (42 to 49), each 524,288 paths in eight batches. Seed 42 repeated exactly. Mean incident flux was 0.025367 against 0.025383 for the 20 cm source and 0.001589 against 0.001590 for the 5 cm source. The reference is π times radius squared times source radiance times the solid angle of the emitter at the sphere centre. Tracked transmitted and downward power separately. Each is bounded by the incident estimate.
+
+For the 5 cm source at index 1.5, a 25 mm disk gave 0.04042, 58.25% below the axial value. At 12.5 mm it gave 0.08733, 9.78% low. At 6.25 mm it gave 0.09480, 2.06% low. The corresponding sample standard deviations across seeds were 0.11%, 0.47% and 0.86% of the axial value. A smaller disk resolves the peak at a noise cost. These are differences between a finite-area estimator and a point reference. This is a bounded reference experiment without a spatial index, production photon pass, Metal photon tracer or equal-time comparison.
+
+### Two winds in Sunbreak
+
+For a separate high-sample test start with the [Preview 62 Sunbreak pair](#preview-62-integration-checks). Give Wisps a local Y velocity of +0.9375 m/s and Billows −0.6875 m/s. Both have one key at frame 1. At frame 25 in a 49-frame 24 fps clip the reported shifts were +4 and −3 cells. The first field retained its density, while the second lost 2541.54 of 81247.80 unscaled cell units through the boundary. Use four midpoint slices from −0.5 to +0.5 frames.
+
+Rendered at 1280 × 720, 1024 spp, depth 6, seed 42, Metal, no AOVs, image output. Wall render time was 187.29 s including 186.06 s in beauty command timestamps while other tests used the GPU. This is a functional check. Do not use this timing for speed comparisons. Inspected the PNG and PIZ half RGB EXR header. The writer verified all 921,600 pixels. Grain remains on shaded trunks, branches and in the mist. The app walkthrough uses its own 128 spp shot and different winds.
+
+### Preview 63 integration checks
+
+The guide has 76 topics, 59 illustrated tasks and 17 reference chapters. Ran `make check-guide` and `make -j5 WITH_FINDER=1 WITH_VDB=1 WITH_ALEMBIC=1 app-usd check-release-guide`. Checked 32 app help topics, both contents pages, links, titles, bounds and bookmarks across 78 PDF pages. The current two contents pages now hold 38 entries each. Expand the index before adding another chapter. Both source-only MCP bundles passed the launcher checks. The site passed 58 tests and the metadata check. The deployed guide matched all 63 local asset hashes.
+
+The local portable build targeted macOS 15.0 without EXR writing or OpenPBR. Verified the app and three helper minimum OS entries, the embedded guide, ad hoc signature and a byte-for-byte archive extraction. Actual runs were on macOS 27.4. There was no public Mac binary.
+
+Under Metal validation ran `build/boundaries`, `python3 bench/two_grids.py`, `python3 bench/fog_grid_pair.py` and `make test-openvdb`. The dense 381-interval reverse probes with 2 and 8 MiB packed fields both gave maximum error 6.53e-7 rounded up on both backends. The OpenVDB checks cover the existing single-sequence importer. Combining two cache sequences in one import remains separate.
+
+Ran `MOTE_GUIDE_GALLERY=1 MOTE_CAPTURE=ForestTwoWinds python3 -u tests/mac_app.py --gallery` in development and repeated the illustrated gallery on the extracted app without capture. At frame 25 the two moving layers changed beauty and preserved geometry. Swapping replayed both buffers exactly. Protected removal, clearing one track, reverting to the original single-track form and undo all passed. The new 1024 × 576, 128 spp Sunbreak render took 9.51 s and 14.75 s respectively with concurrent work. Sunbreak, Alpenglow and Drift matched the CLI and MCP workers. Both apps accepted Cinder and Beacon via `tests/mac_app.py --vdb`.
+
+The first suite runs caught the missing guide chapter and an outdated exact list of animation fields. Added the chapter, retained the exact inventory and now check the required keys and full properties on each owner. Repeated `make -j4 test` in the layered tree and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test` in the isolated baseline. Both passed, including licence checks for the five Blender API scripts. Room, thin lens and fog relative linear L2 were 1.04e-6, 3.0e-7 and 4.0e-7 respectively in each tree. Inspected the two original PNG controls, identical across builds. Both layered EXRs passed the writer checks. The room EXR has a 160 × 120 PIZ data window. `python3 -u tests/mac_app.py --foreground` passed, including the native Reeds Edit menu checks and CLI and MCP comparisons.
+
+### Paired wind timings
+
+After the suites finished, ran `python3 bench/layered_fog.py --before OLD/mote-render --vdb` against b06af3f with its shaders. The 160 × 100 chart uses 32 spp, depth 4, seed 42 and no AOVs. Wisps and rotated Billows each have sparse storage. Winds use ±0.125 m/s along each local Y at frame 25 and 24 fps. Blur divides the same budget across four midpoint poses over two frames. The hot pair adds density-driven colour to Wisps and independent 1900 K emission to Billows. Four draws per backend and case with alternating traversal of the cases, first timings discarded. All repetitions matched byte for byte within each backend. The uniform neighbour control also matched the previous worker exactly.
+
+| Case | CPU integration ms | Metal load ms | Metal render ms | Metal beauty commands ms | Relative RGB L2 |
+|---|---:|---:|---:|---:|---:|
+| Two stationary fields | 1197.10 | 7.07 | 142.49 | 65.58 | 2.43e-7 |
+| Moving Wisps | 1228.54 | 12.02 | 139.69 | 60.30 | 4.87e-7 |
+| Opposing winds | 1173.51 | 14.39 | 153.37 | 60.87 | 1.74e-7 |
+| Opposing winds with blur | 1203.85 | 14.20 | 146.52 | 49.88 | 3.01e-5 |
+| Both heated with blur | 2832.61 | 15.37 | 198.81 | 100.54 | 2.37e-5 |
+
+Reported medians are separate, not additive. Motion changes occupancy and path lengths. The two winds used 1,343,488 bytes of scalar keys. At the playhead the two packed fields used 172,032 and 227,584 bytes without heat, 638,976 and 1,184,256 bytes with it. Host preparation, pipeline setup and readback affect total time. Lower command time for one blurred case does not establish a speedup. Layered Cinder and Beacon relative errors were below 2.52e-7. These keep one imported grid and a uniform neighbour.
+
+Also ran `bench/grid_sampling.py`, `bench/phase_sampling.py`, `bench/fog_grid_pair.py --timing`, `bench/fog_pair.py` with separation, overlap and phase, and both single-field benchmarks with the previous worker. In `bench/fog_motion.py`, Solstice at 480 × 300 and 64 spp took median GPU times of 631.25 ms dense and 881.27 ms sparse over 15 draws. The sparse field used 172,032 to 275,200 bytes versus 1,048,576 dense. In `bench/fog_velocity.py` the single-key wind took 624.28 ms and the two-key wind 605.46 ms on the same chart. The old fade replayed exactly on both backends.

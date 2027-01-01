@@ -384,7 +384,7 @@ A single region can be global or local. Supported smooth glass displaces fog. Th
 
 ### Two fog regions
 
-The second record is optional. The host projects both sets of world vertices onto face normals and edge cross products using the [convex separation test](../src/interiors.h). Accept a gap greater than 2⁻¹⁷ times the maximum absolute world vertex coordinate. This conservative guard can reject small gaps far from the origin. This remains the default Separate policy. The banks have independent per-metre controls and Henyey-Greenstein anisotropy. Both boxes can carry [static density and heat](#two-static-grids). A [moving grid](#layered-grid-fog) still requires a uniform neighbour.
+The second record is optional. The host projects both sets of world vertices onto face normals and edge cross products using the [convex separation test](../src/interiors.h). Accept a gap greater than 2⁻¹⁷ times the maximum absolute world vertex coordinate. This conservative guard can reject small gaps far from the origin. This remains the default Separate policy. The banks have independent per-metre controls and Henyey-Greenstein anisotropy. Both boxes can carry [static density and heat](#two-static-grids). Use [one track](#layered-grid-fog) with a uniform neighbour or [paired motion](#two-moving-grids) when both boxes have grids.
 
 For uniform pairs, canonicalise the private render copy by each region’s lexicographically first world vertex. This fixes the plane slots and shader specialisation even when an author swaps two records. Preserve the original snapshot order in app, CLI and MCP reports. The second 192-byte Medium brings Settings to 528 bytes. A separate 1,040-byte plane table uses Metal slot 24 only for pairs. Slot 10 stays at 3,924 bytes. Function constant 14 selects the paired path. Each box uses its own orientation. The CPU uses the same intervals and free-flight code.
 
@@ -421,6 +421,14 @@ Only an additive intersection requires two simultaneous cell walks. Initialise b
 On the shared chord, let t be summed RGB extinction at the current cell densities and S the sum of both local source rates, including the independently weighted heat. Add exp(−τ) S (1 − exp(−t d)) / t for length d, with limit S d before attenuation at zero rate. Accumulate optical depth τ from the chord entry. Retain the collision position, both densities and optical depth at the first crossing of the sampled target. Finish the source integral even when a collision has already been found. For free flight use the same RGB channel mixture as for a grid and a uniform bank.
 
 At a shared collision let x and y be the two RGB scattering rates after density scaling. Select a direction from either Henyey-Greenstein lobe with the existing bounded probability p. Evaluate both phases h₁ and h₂ at that direction. The directional density is q = p h₁ + (1 − p) h₂. The RGB kernel is K = (x h₁ + y h₂) / t, zero in a channel with zero extinction. The continuation weight is K / q after the flight weight. Direct lighting evaluates K and competes against q where there is a second technique. The next light hit must use that same q. Equal anisotropies or one contributing lobe reduce to a single phase. No extra random dimensions are needed. The [noise comparison](RESULTS.md#two-static-grids) measures this choice against evaluating only the selected lobe.
+
+#### Two moving grids
+
+[Preview 63](INTERFACES.md#two-moving-grids) binds tracks to the author's first and second regions. A single field keeps its original track even when a uniform bank comes first. With two fields, one or both tracks can be present. Compile each against its own unscaled grid, consuming a shared budget of 4,194,304 scalar key cells. Allocate optional velocity, temperature and radiance separately.
+
+Evaluate both fields at the same shutter time on the CPU. Each track applies its own interpolation, local transport, exit loss and thermal weighting. Keep the unmodified other field when it has no track. Bake each affected box separately for a static export. Preserve authored order for edits, motion diagnostics and the parent exposure. After evaluation, break ties between otherwise identical additive regions with the current density arrays. Only the child renderer may reorder the fields for sampling. Reversing them sooner can send one wind to the other lattice.
+
+Each pose uses the existing two-grid CPU or Metal traversal. Average linear radiance across poses. Blending density before tracing changes both extinction and the visibility of one layer through the other. See the [analytic shutter and peak memory checks](RESULTS.md#two-moving-grids). The boxes stay fixed, pose preparation runs on the host and both tracks use one frame rate.
 
 #### Distance precision for a pair
 
@@ -660,6 +668,14 @@ This local model does not transport the exit point along the axis, solve polaris
 The CPU reference already resolves equal distances in snapshot order. Hardware traversal can choose a different triangle when several share the closest distance. Fast mode retains that behaviour. For [stable hit order](INTERFACES.md#hit-order) first query the hardware closest hit. On a hit, use a non-opaque candidate query with the same origin, direction, lower bound and visibility mask. Bound the upper end by the next representable positive float above the first hit, clamped to the original ray interval. This includes equal candidates even if the hardware excludes the endpoint. Compare the actual FP32 distances, breaking exact ties by instance and primitive. Never merge nearly equal surfaces. Committing a candidate during enumeration can prune other ties and failed the private replay test.
 
 Specialise Metal function constant 3 independently from procedural noise, anisotropy and glass footprints. Cache distinct basic, measured, layered and geometry kernels. Reuse the same acceleration structures across setting changes. This does not fix missed intersections, force different devices to calculate identical distances or change the random sequence. Benchmark with `python3 bench/hit_order.py FILE.mote`.
+
+## Focused light references
+
+The existing integrator follows smooth reflection and transmission by sampling the surface path. Measure the light arriving at a diffuse receiver before changing that strategy. For a plane, integrate the projected solid angle of a finite source over a square patch. A single specular reflection unfolds the light into a virtual source with angular Fresnel weighting. Two transmissions through parallel faces preserve the final direction, but the lateral shift changes the area Jacobian. See [receiver flux](RESULTS.md#finite-receiver-flux).
+
+For a sphere, work backwards from an axial point on the plane. In a meridian, let θ be the polar angle of the initial ray, i the air incidence angle and t the transmitted angle. The exit direction has signed polar angle θ − 2(i − t). The surface normal there has angle θ − i + 2t. Project onto the source plane, count the fraction of azimuths inside the square, then integrate both Fresnel transmissions over sin²θ. This includes paths that cross the axis.
+
+A separate [forward check](RESULTS.md#ball-lens-and-photon-radius) launches paths from the source and samples an enclosing square at the ball centre. Weight by the product of cosines, both sampled areas and inverse squared distance. Keep only two transmitted events and account for Fresnel losses at both. Compare photon power at the sphere against its analytic projected solid angle. Sum deposited flux over a disk, divide by area, then multiply by diffuse reflectance over π. This disk average has a finite footprint even with unlimited samples. Never add it to a beauty pass already counting the same paths.
 
 ## Host gates
 

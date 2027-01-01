@@ -741,7 +741,7 @@ Run `build/mote-render schema`, `build/mote-render validate shaped.mote` and `bu
 
 ### Two fog regions
 
-Preview 58 accepts one optional `medium.second` object. Both records require `center`, `size`, `extinction`, `albedo` and `g`. The optional rotation, absorption, scattering, emission, vertices, triangles and mirror work independently with the same units and defaults as [one convex region](#convex-fog). Each mesh gets up to 64 triangles. Both regions must be local. Use [two static grids](#two-static-grids) or [one animated grid with heat](#animated-layered-fog). With the default **Separate** rule, touching, nested, intersecting or numerically inseparable shapes fail validation. Move them apart or reduce their dimensions. A rotated box can pass even if its world bounding box overlaps the other one.
+Preview 58 accepts one optional `medium.second` object. Both records require `center`, `size`, `extinction`, `albedo` and `g`. The optional rotation, absorption, scattering, emission, vertices, triangles and mirror work independently with the same units and defaults as [one convex region](#convex-fog). Each mesh gets up to 64 triangles. Both regions must be local. Use [two grids with independent tracks](#two-moving-grids) or [one animated grid with heat](#animated-layered-fog). With the default **Separate** rule, touching, nested, intersecting or numerically inseparable shapes fail validation. Move them apart or reduce their dimensions. A rotated box can pass even if its world bounding box overlaps the other one.
 
 Replace `medium` in [Solstice](../fixtures/solstice.mote) with this example and save as `banks.mote`.
 
@@ -783,7 +783,7 @@ For the CLI, add `"overlap": "add"` beside `"second"` in banks.mote and set the 
 
 ### Layered grid fog
 
-Preview 60 accepts one [density grid](#fog-density) on either box of a local pair. The other region must be uniform and can use a box or a [convex mesh](#convex-fog). Only a box can hold a grid. The regions can have independent orientations, absorption, scattering, emission and anisotropy. From Preview 62 both boxes can instead carry [static fields](#two-static-grids). Preview 61 adds keys, velocity and heat to the single grid. A lone grid keeps its existing controls.
+Preview 60 accepts one [density grid](#fog-density) on either box of a local pair. The other region must be uniform and can use a box or a [convex mesh](#convex-fog). Only a box can hold a grid. The regions can have independent orientations, absorption, scattering, emission and anisotropy. Preview 61 adds keys, velocity and heat to the single grid. Two boxes can instead carry [static fields](#two-static-grids) or [independent animation](#two-moving-grids). A lone grid keeps its existing controls.
 
 In [Sunbreak](USER_GUIDE.md#layer-fog-over-wisps) choose Wisps, then **Add bank**. This copies the grid’s position, dimensions, rotation, albedo and anisotropy into a uniform box. Grey extinction starts at half the grid’s base rate (0.05 per metre if that rate was zero). RGB overrides start at zero. The grid and its storage stay intact. **Swap regions** to edit the other bank. **Density grid** shows the current owner and profile.
 
@@ -819,7 +819,30 @@ For the CLI start from the overlapping banks.mote example, without a density ani
 
 > Start the server with `--scene banks.mote`. Use mote_inspect in resolved mode on /medium/second/density. Use mote_edit to add /medium/second/density/scale with 0.4 and /medium/temperature with {"kelvin":1800,"strength":0.1}. Check both fields with mote_validate, then render the original and new revisions with the same seed and compare the linear frames.
 
-`animation.density` needs a single grid. To animate one, remove the other field's temperature and density together. To keep its uniform haze, leave that region's grey and RGB coefficients in place. The OpenVDB reader still imports one field or sequence at a time. See [design](DESIGN.md#two-static-grids) and [tests](RESULTS.md#two-static-grids).
+For motion on either or both fields see [two moving grids](#two-moving-grids). The OpenVDB reader still imports one field or sequence at a time. See [design](DESIGN.md#two-static-grids) and [tests](RESULTS.md#two-static-grids).
+
+### Two moving grids
+
+[Animate two fog grids](https://moterenderer.com/guide/#fog-pair-motion) in Preview 63. **Moving mist** identifies the active layers. **Swap regions** switches the first box, its settings and the editable track. **Clear** removes the first track and keeps the other one. Clear keys and remove heat before changing the first field to Uniform. To remove a moving second region, swap and clear its keys first.
+
+With two grids, replace the animation in the [two-field example](#two-static-grids) with this member. Omit either track to keep that layer still. Omit the entire pair for two still fields. A single grid continues to use `animation.density`, including when it belongs to the second box. Mote refuses an empty pair, both forms together or a pair on a single grid.
+
+```json
+"animation": {
+  "start": 1, "end": 49, "frame": 25, "fps": [24, 1], "tracks": [],
+  "shutter": {"open": -0.5, "close": 0.5, "slices": 4, "pattern": "midpoint"},
+  "density_pair": {
+    "first": {"keys": [{"time": 1}], "velocity": {"vector": [0, -0.125, 0]}},
+    "second": {"keys": [{"time": 1}], "velocity": {"vector": [0, 0.125, 0]}}
+  }
+}
+```
+
+`first` targets `medium.density` and `second` targets `medium.second.density`. Each accepts [density keys](#density-animation), [velocity](#fog-velocity) in local metres per second and its own [heat transport](#thermal-emission). Interpolation defaults to linear, temperature transport to fixed and velocity scale to 1. Each track allows 1 to 256 keys. The two together can store 4,194,304 scalar cells across keys, including held samples. Eight 64³ keys on each grid fill that budget. Temperature, radiance and velocity use additional memory.
+
+Run `build/mote-render evaluate banks.mote --time 25.5 > build/baked.mote` to freeze both layers at a single time. Render the animated original for motion blur. Check `medium_stats.density.motion` and `medium_stats.second.density.motion` in result.json for playhead values in authored order, including velocity shifts and escaped sums. A stationary field omits motion. [Design](DESIGN.md#two-moving-grids) and [comparisons](RESULTS.md#two-moving-grids).
+
+> Start with banks.mote. Use mote_inspect in resolved mode on /animation/density_pair. Use mote_edit to add /animation/density_pair/second/velocity/scale with -1. Use mote_validate and mote_render on both revisions at frame 25, 64 spp, seed 42. Compare linear RGB and report both motion records. Keep the first track unchanged.
 
 ### Global fog
 
@@ -1043,7 +1066,7 @@ For a custom grid, put this field inside `medium` or supply the inner object as 
 
 Only `custom` accepts `resolution` and `values`. Both are required. Use 1 to 64 cells per axis and exactly X × Y × Z values between 0 and 16. Start at the lower corner. X changes fastest, then Y, then Z. The example has an empty left half. Its right half has density 3 at low Z and 1 at high Z. Use `mote_inspect` on `/medium/density/values` for paged reads. Replace `/medium/density/values/1` on that revision to edit the second cell. The app loads custom data, adjusts scale and saves the result. Changing profiles replaces custom cells. Use the CLI or MCP to author cells.
 
-Run `python3 tests/interfaces.py --fog` and `python3 bench/density.py`. [Transport and limitations](DESIGN.md#density-grids) include hard cell edges, at most [two static boxes](#two-static-grids) and [bounded OpenVDB import](#openvdb-import).
+Run `python3 tests/interfaces.py --fog` and `python3 bench/density.py`. [Transport and limitations](DESIGN.md#density-grids) include hard cell edges, at most [two boxes with independent motion](#two-moving-grids) and [bounded OpenVDB import](#openvdb-import).
 
 ### Tapered strands
 
