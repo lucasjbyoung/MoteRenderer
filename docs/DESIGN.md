@@ -677,6 +677,12 @@ For a sphere, work backwards from an axial point on the plane. In a meridian, le
 
 A separate [forward check](RESULTS.md#ball-lens-and-photon-radius) launches paths from the source and samples an enclosing square at the ball centre. Weight by the product of cosines, both sampled areas and inverse squared distance. Keep only two transmitted events and account for Fresnel losses at both. Compare photon power at the sphere against its analytic projected solid angle. Sum deposited flux over a disk, divide by area, then multiply by diffuse reflectance over π. This disk average has a finite footprint even with unlimited samples. Never add it to a beauty pass already counting the same paths.
 
+### Checking the spatial profile
+
+The [off-axis reference](RESULTS.md#preview-63-independent-review) uses a polar axis pointing from receiver coordinate (x, 0, 0) to the ball centre. Write D = √(1+x²), s = sin θ, β = θ − 2(i − t) and u = cos φ. The emitter intercept has common denominator cos β + x sin β u. Its numerators are (2 sin β + D² s)u − 2x cos β and D(2 sin β + s) sin φ. These expressions assume the chart's fixed one-metre centre height and two-metre centre-to-source spacing. Clip against the two X edges with linear inequalities. The Y edges exclude the interval between the real roots of a quadratic. Integrate (1 + x tan θ cos φ)/D over the remaining azimuths to project onto the horizontal receiver. The existing axial expression independently checks x = 0. This samples a cross-section along X, not an azimuthally symmetric source.
+
+For each of four equal strips of the flat receiver, integrate the source with the translated strip's trapezoidal overlap, normalised by strip area. Use pixelwise variance across seeds to estimate the standard error of the strip mean. This excludes the actual spatial gradient. Negative controls flatten the film or reverse the reflection strips. Whole-patch energy is unchanged in either case.
+
 ## Host gates
 
 1. Use upstream OpenUSD separately from the host. See [local integration evidence](USD.md). Follow [Hydra scene indices](https://openusd.org/25.11/api/_page__hydra__getting__started__guide.html) and [delegate adaptation](https://openusd.org/release/api/class_hd_render_delegate_adapter_renderer.html). Translate supported primitives and dirty updates to snapshots. Publish a render buffer, AOV descriptors, progress and cancellation. Test headless loading, camera edit, material edit, convergence and teardown.

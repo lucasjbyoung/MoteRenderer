@@ -200,6 +200,7 @@ def window(work):
             assert "Overlapping fog, priority swap, removal and undo PASS" in text
             assert "Static grid, uniform bank, swap, storage and undo PASS" in text
             assert "Two static grids, swap and undo PASS" in text
+            assert "Same-profile density key swap PASS" in text
             assert "Independent fog tracks, swap, protection and undo PASS" in text
             assert "Layered wind, swap, protected keys and undo PASS" in text
             assert "Gallery guide controls PASS" in text

@@ -459,6 +459,8 @@ Use [performance reports and linear comparisons](docs/INTERFACES.md#performance-
 
 ## Regression tests
 
+The [ten development phases](ROADMAP.md#ten-development-phases) each finish with an [independent code review](docs/REVIEW_PROTOCOL.md) and a maintainer check against measurements and regression tests. These review tools are optional for building and using Mote.
+
 The development suite runs on an Apple M5 Max with macOS 27.4 and Xcode 27.3. [8 GiB MacBook Air M2 checks](docs/RESULTS.md#macbook-air-repeat-launches) on macOS 27.4 covered the standalone Studio render, Metal replay, laptop layout and Atelier completion on earlier builds. The [notarised motion preview](docs/RESULTS.md#private-motion-archive) passed its extracted-app tests on the M5 Max and [private delivery](docs/MAC.md#private-preview-delivery) completed. [Air preview 5](docs/RESULTS.md#macbook-air-motion-check) rendered Meridian Motion in 4.64 s and 4.48 s. The tester confirmed the [preview 6 Finder drop fix](docs/RESULTS.md#private-preview-6) on the Air. The [Preview 15 Air test](docs/RESULTS.md#macbook-air-region-check) recorded 1.93 s for a Match Final region around the Solstice sphere and 8.32 s for the full frame. Run from the repository root. The mesh GPU code explicitly requires Metal ray tracing.
 
 ```sh

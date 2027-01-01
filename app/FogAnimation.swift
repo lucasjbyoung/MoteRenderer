@@ -29,6 +29,11 @@ extension Workspace {
     }
     var densityKeys:[Record] { densityTrack?["keys"] as? [Record] ?? [] }
 
+    var densityKeyIndex:Int {
+        let t = selectedDensityKey ?? shot.time
+        return densityKeys.lastIndex { keyTime($0) <= t } ?? 0
+    }
+
     var fogVelocity:Record? { densityTrack?["velocity"] as? Record }
 
     // A new drift travels one eighth of the local height over the shot.
@@ -96,14 +101,14 @@ extension Workspace {
 
     // Keep the source grids and other animation tracks intact, including
     // custom samples that cannot be reconstructed from the visible fields.
-    func changeDensityKeys(_ keys:[Record],interpolation:String? = nil) {
+    func changeDensityKeys(_ keys:[Record],interpolation:String? = nil,focus:DensityFocus = .keep) {
         guard var clip = shot.animation, var track = densityTrack, let box=fog else { return }
         var scene = shot.scene
         if let interpolation { track["interpolation"] = interpolation }
         track["keys"] = keys.sorted { keyTime($0) < keyTime($1) }
         storeFogMotion(&clip,box:box,first:keys.isEmpty ? nil : track,second:secondTrack)
         scene["animation"] = clip
-        validateFogScene(scene)
+        validateFogScene(scene,focus:keys.isEmpty ? .playhead : focus)
     }
 
     func addDensityKey() {
@@ -112,35 +117,30 @@ extension Workspace {
               var key = keys.last(where:{ keyTime($0) < shot.time }) ?? keys.first else { return }
         key["time"] = shot.time
         keys.append(key)
-        changeDensityKeys(keys)
+        changeDensityKeys(keys,focus:.key(shot.time))
     }
 }
 
 struct FogAnimation: View {
     @ObservedObject var model: Workspace
-    @State private var selected:Double?
     private var keys:[Record] { model.densityKeys }
     private var bounds:ClosedRange<Double> {
         let clip = model.shot.animation
         return Double(clip?["start"] as? Int ?? 0)...Double(clip?["end"] as? Int ?? 0)
     }
-    private var index:Int {
-        let t = selected ?? model.shot.time
-        return keys.lastIndex { keyTime($0) <= t } ?? 0
-    }
+    private var index:Int { model.densityKeyIndex }
     private func update(_ name:String,_ value:Any) {
         var next = keys
         guard next.indices.contains(index) else { return }
         next[index][name] = value
-        if name == "time" { selected = value as? Double }
-        model.changeDensityKeys(next)
+        model.changeDensityKeys(next,focus:name == "time" ? .key(keyTime(next[index])) : .keep)
     }
     @ViewBuilder private func controls(_ key:Record) -> some View {
         SettingRow(title:"Edit key") {
             Menu("Frame " + keyTime(key).formatted()) {
                 ForEach(keys.map(keyTime),id:\.self) { time in
                     Button("Frame " + time.formatted()) {
-                        selected = time
+                        model.selectedDensityKey = time
                         if bounds.contains(time) { model.seek(time) }
                     }
                 }
@@ -170,7 +170,6 @@ struct FogAnimation: View {
         }
         HStack {
             Button("Add key") {
-                selected = model.shot.time
                 model.addDensityKey()
             }.disabled(keys.contains { keyTime($0) == model.shot.time })
                 .help("Copy the preceding key at the playhead, or the first key before the track begins")
@@ -179,11 +178,9 @@ struct FogAnimation: View {
                 var next = keys
                 guard next.indices.contains(index) else { return }
                 next.remove(at:index)
-                selected = nil
-                model.changeDensityKeys(next)
+                model.changeDensityKeys(next,focus:.playhead)
             }
             Button("Clear") {
-                selected = nil
                 model.changeDensityKeys([])
             }.help("Remove all density keys and keep the timeline")
         }.controlSize(.small)
@@ -217,6 +214,8 @@ struct FogAnimation: View {
             if keys.indices.contains(index) { controls(keys[index]) }
             Text("Clear keys to change the region or profile. The timeline stays in place.")
                 .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
-        }.disabled(model.checkingFog).onChange(of:model.shot.time) { _,_ in selected = nil }
+        }.disabled(model.checkingFog)
+            .onChange(of:model.shot.time) { _,_ in model.selectedDensityKey = nil }
+            .onDisappear { model.selectedDensityKey = nil }
     }
 }

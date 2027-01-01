@@ -4473,6 +4473,8 @@ Ran `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-pair`, `--fog-motion` a
 
 ### Finite receiver flux
 
+The original flat and ball measurements below used the production roulette threshold of 3. See the [subsequent independent review](#preview-63-independent-review) for the isolated-depth baseline now used by default in both scripts.
+
 Ran `MTL_DEBUG_LAYER=1 python3 bench/receiver_flux.py`. A 1.5 m square emitter of radiance 4 faces a 1 m square patch of a diffuse plane with reflectance 0.75 at a distance of 2 m. The pinhole maps equal pixel areas to equal receiver areas. Multiplying mean linear radiance by π and the patch area recovers reflected flux per channel. Seed 42 replayed exactly on each backend. The four-seed mean uses 42, 314, 2718 and 1729, 32 × 32 pixels, 1024 spp per seed.
 
 | Path | Depth | Reference flux | CPU | Metal | Largest relative error | Two-seed relative RMS |
@@ -4534,3 +4536,44 @@ After the suites finished, ran `python3 bench/layered_fog.py --before OLD/mote-r
 Reported medians are separate, not additive. Motion changes occupancy and path lengths. The two winds used 1,343,488 bytes of scalar keys. At the playhead the two packed fields used 172,032 and 227,584 bytes without heat, 638,976 and 1,184,256 bytes with it. Host preparation, pipeline setup and readback affect total time. Lower command time for one blurred case does not establish a speedup. Layered Cinder and Beacon relative errors were below 2.52e-7. These keep one imported grid and a uniform neighbour.
 
 Also ran `bench/grid_sampling.py`, `bench/phase_sampling.py`, `bench/fog_grid_pair.py --timing`, `bench/fog_pair.py` with separation, overlap and phase, and both single-field benchmarks with the previous worker. In `bench/fog_motion.py`, Solstice at 480 × 300 and 64 spp took median GPU times of 631.25 ms dense and 881.27 ms sparse over 15 draws. The sparse field used 172,032 to 275,200 bytes versus 1,048,576 dense. In `bench/fog_velocity.py` the single-key wind took 624.28 ms and the two-key wind 605.46 ms on the same chart. The old fade replayed exactly on both backends.
+
+## Preview 63 independent review
+
+1 January 2027. Apple M5 Max, macOS 27.4, Xcode 27.3, Python 3.13.12. [Phase 0](REVIEW_PROTOCOL.md) reviewed source 135 (`055f91e`) against source 134 (`b06af3f`). Claude Code 2.1.358 inspected a source export. T3 Code recorded the baseline as requiring changes. The review covered the moving grid changes, the associated interfaces and the focused-light references. It was a targeted review, with no claim of a complete renderer audit.
+
+### Reference corrections
+
+Ran `MTL_DEBUG_LAYER=1 python3 bench/receiver_flux.py` and `MTL_DEBUG_LAYER=1 python3 bench/ball_focus.py` with both `--roulette 3` and `--roulette 65`. Each camera used 32 × 32 pixels, 1,024 spp and seeds 42, 314, 2718 and 1729. The first seed replayed exactly on each backend. Both scripts now default to 65, above the maximum test depth. The artist default remains 3.
+
+| Probe | Original relative RMS | Isolated relative RMS | Isolated prediction |
+|---|---:|---:|---:|
+| Flat slab | 8.68% | 7.17% | Spatially varying |
+| Ball 1.33, 20 cm | 11.13% | 9.43% | 9.65% |
+| Ball 1.50, 20 cm | 13.73% | 11.59% | 11.63% |
+| Ball 1.50, 5 cm | 20.04% | 17.13% | 17.11% |
+
+For the ball, a successful path contributes source radiance times reflectance divided by survival probability. At event three survival is 0.75 with production roulette or 1 with termination disabled. The predicted relative RMS for the pixel mean is √((successful contribution / reference − 1) / spp). Two-seed RMS must be within 12% of this value, about five relative standard errors for 1,024 independent Gaussian differences. The four-seed mean must be within six predicted standard errors plus 0.000002 for quadrature. These are regression margins, not confidence guarantees. Replacing the old fixed 3% error allowance makes the axial test stricter while accounting for fewer contributing samples at the edge.
+
+| Offset from axis | Analytic radiance | CPU and Metal, 5 cm source at index 1.50 |
+|---|---:|---:|
+| 0 mm | 0.0967942 | 0.0967619 |
+| 6.25 mm | 0.0927223 | 0.0924983 |
+| 12.5 mm | 0.0565036 | 0.0564945 |
+| 25 mm | 0.0121408 | 0.0122459 |
+| 40 mm | 0.0057498 | 0.0057306 |
+
+The [off-axis integral](DESIGN.md#checking-the-spatial-profile) agreed within 0.000002 between 65,536 and 262,144 midpoints. Depth two stayed black. The flat slab gave 1.444873 against 1.447304. The four receiver strips passed within six empirical standard errors plus 0.000002, capped at 1% of each target. All three flattened films and the reversed reflection failed the spatial checks as intended. These tests cover ideal interfaces and the selected cross-section. Internal reflections, additional source shapes and an equal-budget estimator comparison remain open.
+
+### Grid ordering and editing
+
+`MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --fog-pair` passed with two coincident Wisps grids, extinction 2/m, albedo 0.85, anisotropy 0.45 and velocities ±0.25 m/s. At frames −1 and 1, 2 fps, 16 × 16, 8 spp and seed 42, both backends reproduced their own linear film exactly after swapping and baking. Still renders always use the full pose path. The coincident case now also compares four midpoint shutter samples across frames −1 to 1 with and without a fixed camera track to exercise full evaluation and retiming separately. `build/pose-order` checks the internal order through retiming as density falls from one to zero and returns to a tie. This also catches a stale order when equal films would hide it.
+
+The key editor previously retained a retimed selection when swapping tracks with the same profile. The new gallery check sets the playhead to 25, selects 40 on one Wisps track and swaps to the other with keys at 1 and 30. The expected selection is 1. A duplicate retime must keep the current key and Reset must clear the selection. This checks editor state separately from transport and render replay.
+
+The phase runner's offline tests cover omitted links and private directories, staged versus working files, rejected and empty reports, reuse, corrections and stale evidence. The full suite includes the direct ordering check and both light scripts. The [guide](USER_GUIDE.md) retains 76 chapters. Both contents pages and the two-grid animation page changed. The other 75 rasterised pages matched the previous edition.
+
+### Review corrections
+
+A corrections-only pass identified three weaknesses in the checks. The original export sat inside the checkout and Claude Code detected parent Git metadata. The runner now uses a system temporary directory and checks that Git cannot discover a repository there. The phase base is pinned so later reviews cover the original delta and its fixes. The runner lists omitted files locally. Reviewers only receive the count. These controls do not inspect source for private text.
+
+The initial ordering test target preceded its Make variable dependencies. After moving the rule, `make -n -W src/scene.h build/pose-order` scheduled a rebuild. Removing the pose-order update in a disposable copy made the test fail at frame 1. The unmodified test passed. The probe compiles without the optional material flag. `python3 tests/phase_review.py` exercised both the outside-repository check and a rejected change of comparison base. A separate test commits an intermediate milestone in a temporary repository and checks that the next phase cannot start there.

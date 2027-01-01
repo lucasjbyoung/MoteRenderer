@@ -1,6 +1,6 @@
 # Mote User Guide
 
-1 January 2027 | Preview 63 | Two moving grids
+1 January 2027 | Preview 63 | Fog key selection
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -163,7 +163,7 @@ Give two layers of mist different winds. Both use the same timeline and shutter.
 
 1. In **Sunbreak → Fog**, click **Drift**. Set **Playhead** to **25** and press Return. Click **Add bank**, then **Swap regions**. Choose **Billows** under **Density**.
 2. Click **Drift** again. Set **Velocity scale** to **-1** and press Return. Check **Moving mist** reads **Both grids**. Press **Command-R** to render.
-3. **Swap regions** to edit the rising wisps. Click **Clear** in the density keys to stop just that layer. **Command-Z** restores its motion.
+3. **Swap regions** to edit the rising wisps. **Edit key** follows the playhead on the new layer, even when both use Wisps. **Clear** stops just that layer. **Command-Z** restores its motion.
 
 > Ask an agent to set /animation/density_pair/second/velocity/scale to 0 and compare frame 25 with the previous revision. The other wind keeps blowing.
 

@@ -2,7 +2,26 @@
 
 The [public roadmap](https://theroadmapai.com/r/moterenderer) highlights selected work for community feedback and voting. Keep reproducible defects in [GitHub Issues](https://github.com/lucasjbyoung/MoteRenderer/issues). Review incoming reports before publishing and remove private details. Mark an item **Completed** only when users can get the change and every linked issue is resolved. This sends notifications and can close those issues automatically.
 
-Updated 2026-12-31. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
+Updated 2027-01-01. Milestones describe tested subsets. Use the [production backlog](docs/PARITY.md) for the combined feature target, outstanding controls and quality tests. No parity or release forecast.
+
+## Ten development phases
+
+Each phase groups several milestones. Start from the Preview 63 baseline. Apply the [independent review protocol](docs/REVIEW_PROTOCOL.md) before closing each phase and publishing its final change. Record the last accepted commit as the comparison base for the next phase. Earlier partial features remain subject to the detailed checks below.
+
+| Phase | Scope | Evidence required to finish |
+|---|---|---|
+| 1 | Focused light and caustics | Compare guided paths and progressive photon merging at equal time and memory. Measure integrated flux, off-axis concentration, bias, noise, temporal stability and Metal replay against independent references. |
+| 2 | Glass, liquids and water | Check nested interfaces, absorption by path length, total internal reflection, rough transmission and moving water against measured or analytic references. |
+| 3 | GPU denoising | Compare raw, spatial and temporal results against independent high-sample frames. Track fine detail, ghosting, latency and peak memory. Keep raw output available. |
+| 4 | Lighting and physical skies | Verify units, sun and sky energy, sampling, shadows, linking and convergence at difficult sun angles and high light counts. |
+| 5 | MaterialX, OpenPBR and textures | Confirm graph evaluation, resource and colour handling, filtering and layered energy. Compare rendered swatches and animated textured scenes. |
+| 6 | Production passes | Independently decode EXR channels, reconstruct beauty from light groups and test Cryptomatte identity and filtered coverage through motion. |
+| 7 | Memory and interaction | Measure cold and warm builds, residency, edit latency, cancellation and memory pressure on representative scenes including an 8 GiB target. |
+| 8 | Photorealistic showcases | Render original interiors and landscapes, verify asset rights, inspect motion and close crops, publish reproducible settings and timings for the actual frames. |
+| 9 | First public Mac beta | Test clean installation, channels, upgrades, recovery and documentation. Public binaries, signing and notarisation still need separate approval. |
+| 10 | Host integration | Verify real viewport and final renders, edits and animation per supported host, SDK and ABI. Respect licence and installation gates. Record unavailable targets separately. |
+
+For every phase, test the relevant controls through the app, CLI and MCP and keep the two guide editions aligned. An unavailable host, a research script or a passing code review alone cannot establish feature support.
 
 ## Standalone import order
 

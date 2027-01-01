@@ -1,4 +1,5 @@
 """Finite-source flux on a square diffuse receiver, with zero to two glass events."""
+import argparse
 from array import array
 import json
 import math
@@ -44,17 +45,40 @@ def response(x,y,mode):
     return weight*h*h/length2**2
 
 
-def quadrature(mode,n):
-    # Convolving the unit receiver and 1.5 m emitter in each dimension
-    # reduces four area integrals to two. Split at both trapezoid corners.
-    nodes=[]
-    reach=(WIDTH+1)/2
-    for a,b in ((-reach,1-reach),(1-reach,reach-1),(reach-1,reach)):
-        for i in range(2*n+1):
-            x=a+(b-a)*i/(2*n)
-            simpson=1 if i in (0,2*n) else 4 if i%2 else 2
-            nodes.append((x,min(1,reach-abs(x))*simpson*(b-a)/(6*n)))
-    return RHO*LE*math.fsum(wx*wy*response(x,y,mode) for x,wx in nodes for y,wy in nodes)
+def quadrature(mode,n,centre=0.,width=1.):
+    # Convolve each receiver strip with the source. The overlap is
+    # trapezoidal in each dimension. Return flux per unit receiver area.
+    def nodes(length):
+        reach=(WIDTH+length)/2
+        for a,b in ((-reach,length-reach),(length-reach,reach-length),(reach-length,reach)):
+            for i in range(2*n+1):
+                x=a+(b-a)*i/(2*n)
+                simpson=1 if i in (0,2*n) else 4 if i%2 else 2
+                yield x,min(length,reach-abs(x))*simpson*(b-a)/(6*n*length)
+    vertical=list(nodes(1.))
+    return RHO*LE*math.fsum(wx*wy*response(x-centre,y,mode)
+                            for x,wx in nodes(width) for y,wy in vertical)
+
+
+def strips(films):
+    # For each strip estimate the standard error of its mean from the
+    # sample variance at each pixel. Do not include the spatial gradient.
+    result=[]
+    for i in range(4):
+        pixels=[tuple(f[j]*math.pi for f in films) for j in range(SIZE*SIZE)
+                if (j%SIZE)*4//SIZE==i]
+        n=len(films)
+        means=list(map(fmean,pixels))
+        variance=math.fsum((x-m)**2 for p,m in zip(pixels,means) for x in p)/(n*(n-1))
+        result.append((fmean(means),math.sqrt(variance)/len(pixels)))
+    return result
+
+
+def settings():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--roulette", type=int, choices=(3,65), default=65,
+                   help="3 reproduces the original production baseline. 65 isolates the test paths.")
+    return p.parse_args()
 
 
 def box(lo,hi):
@@ -80,11 +104,15 @@ def scene(mode):
     return doc
 
 
-def run(folder):
+def run(folder,roulette):
     direct=quadrature("direct",32)
     for depth,mode in enumerate(("direct","reflection","slab"),1):
         target=quadrature(mode,32)
         assert abs(target-quadrature(mode,16))<1e-7
+        profile=[quadrature(mode,24,(i-1.5)/4,.25) for i in range(4)]
+        assert abs(fmean(profile)-target)<1e-7
+        if mode=="reflection":
+            profile=[x+quadrature("direct",24,(i-1.5)/4,.25) for i,x in enumerate(profile)]
         source=folder/(mode+".mote")
         source.write_text(json.dumps(scene(mode)))
         for backend in ("cpu","metal"):
@@ -92,7 +120,7 @@ def run(folder):
             for i,seed in enumerate((*SEEDS,SEEDS[0])):
                 out=folder/f"{mode}-{backend}-{i}"
                 subprocess.run([ROOT/"build/mote-render","render",source,"--depth",str(depth),"--backend",backend,
-                                "--seed",str(seed),"--spp",str(SPP),"--aovs","none","--format","raw","--output",out],
+                                "--roulette",str(roulette),"--seed",str(seed),"--spp",str(SPP),"--aovs","none","--format","raw","--output",out],
                                check=True,stdout=subprocess.DEVNULL)
                 raw=array("f",(out/"frame.rgba").read_bytes())
                 assert len(raw)==SIZE*SIZE*4 and all(map(math.isfinite,raw))
@@ -107,8 +135,17 @@ def run(folder):
             print(mode,backend,"expected contribution",target,"observed",total-(reference-target),
                   "relative error",error,"two-seed relative RMS",noise)
             assert error<(.03 if mode=="reflection" else .01)
+            observed=strips(films)
+            def passes(values):
+                return all(abs(v-x)<=min(.01*x,6*se+2e-6)
+                           for (v,se),x in zip(values,profile))
+            print("strip targets",profile,"measured and SE",observed)
+            assert passes(observed)
+            assert not passes([(total,se) for _,se in observed]),"Flat image passed"
+            if mode=="reflection":
+                assert not passes(observed[::-1]),"Reversed reflection passed"
 
 
 if __name__=="__main__":
     with TemporaryDirectory(dir=ROOT/"build") as tmp:
-        run(Path(tmp))
+        run(Path(tmp),settings().roulette)

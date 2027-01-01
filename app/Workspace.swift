@@ -140,6 +140,7 @@ final class Workspace: ObservableObject {
     private var surfaceGeneration = 0
     private var renderAfterSurface = false
     @Published private(set) var checkingFog = false
+    @Published var selectedDensityKey:Double?
     private var renderAfterFog = false
     @Published private(set) var surfaceDraft: [Int:Record]?
     enum SceneEdit: Equatable {
@@ -588,6 +589,7 @@ final class Workspace: ObservableObject {
                     pointOrder = order; objectLabels = objects; materialLabels = materials
                     selection = nil; panel = .render; importReport = converted?.report
                     importSeconds = imported
+                    selectedDensityKey = nil
                     shot = next; original = next
                     triangleCount = counts.triangles; segmentCount = counts.segments; strandEnds = counts.ends
                     basis = CGSize(width:next.width,height:next.height)
@@ -1082,9 +1084,10 @@ final class Workspace: ObservableObject {
                            second:swapping ? densityTrack : secondTrack)
             candidate["animation"]=clip
         }
-        validateFogScene(candidate)
+        validateFogScene(candidate,focus:swapping ? .playhead : .keep)
     }
-    func validateFogScene(_ candidate:Record) {
+    enum DensityFocus { case keep, playhead, key(Double) }
+    func validateFogScene(_ candidate:Record,focus:DensityFocus = .keep) {
         guard !exploring && !loading && !checkingFog && source != nil && surfaceDraft == nil else { return }
         let token = generation
         pending?.cancel()
@@ -1101,6 +1104,12 @@ final class Workspace: ObservableObject {
                 if case .failure(let problem) = validation {
                     self.error = problem.localizedDescription
                     return
+                }
+                // A rejected retime must leave the current key selected.
+                switch focus {
+                case .keep: break
+                case .playhead: self.selectedDensityKey = nil
+                case .key(let time): self.selectedDensityKey = time
                 }
                 // A concurrent outline rename need not invalidate a render.
                 // Only publish the fields checked by this edit.
@@ -1354,6 +1363,7 @@ final class Workspace: ObservableObject {
             surfaceDraft = nil; renderAfterSurface = false
             return
         }
+        selectedDensityKey = nil
         let metadata = (redo ? redoAction : undoAction)?.metadata == true
         if redo {
             guard let next = redoStack.popLast() else { return }
@@ -1378,6 +1388,7 @@ final class Workspace: ObservableObject {
     }
     func restore() {
         if let original {
+            selectedDensityKey = nil
             surfaceDraft = nil
             edit(scene:false) { $0 = original }
         }

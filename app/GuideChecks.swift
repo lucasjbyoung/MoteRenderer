@@ -449,6 +449,35 @@ extension AppChecks {
         let swapWind = try await finished("Swapped wind")
         try require(swapWind.rgba == windBank.rgba && swapWind.geometry == windBank.geometry,
                     "Swap changed density motion")
+        // Two Wisps tracks can share a SwiftUI view identity. A retimed key
+        // on one must never choose a later key on its neighbour.
+        model.setFogProfile("Wisps")
+        try await wait("Matching neighbour") { !model.checkingFog }
+        model.animateFog()
+        try await wait("Matching keys") { !model.checkingFog }
+        model.changeDensityKeys([["time":1],["time":30]])
+        try await wait("Neighbour key") { !model.checkingFog }
+        model.swapFog()
+        try await wait("First Wisps") { !model.checkingFog }
+        model.changeDensityKeys([["time":1],["time":40]],focus:.key(40))
+        try await wait("Retime Wisps") { !model.checkingFog }
+        try require(model.fogProfile=="Wisps" && model.selectedDensityKey==40 && model.densityKeyIndex==1,"Retime selection")
+        model.swapFog()
+        try await wait("Second Wisps") { !model.checkingFog }
+        try require(model.fogProfile=="Wisps" && model.densityKeys.last?["time"] as? Int == 30 &&
+                    model.shot.time==25 && model.densityKeyIndex==0,"Reset the key at the playhead")
+        model.changeDensityKeys([["time":30],["time":30]],focus:.key(30))
+        try await wait("Reject duplicate key") { model.error != nil }
+        model.error = nil
+        try require(model.densityKeyIndex==0 && model.densityKeys.first?["time"] as? Int == 1,
+                    "Rejected retime changed the selection")
+        model.selectedDensityKey = 30
+        model.restore()
+        try require(model.selectedDensityKey==nil,"Reset kept a density key")
+        model.undo()
+        for _ in 0..<6 { model.undo() }
+        try require(model.fogDensity==nil && model.protectsFogTrack,"Restore animated neighbour")
+        print("Same-profile density key swap PASS")
         model.setFogProfile("Billows")
         try await wait("Moving neighbour") { !model.checkingFog }
         try require(model.densityTrack == nil && model.secondTrack != nil &&

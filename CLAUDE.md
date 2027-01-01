@@ -1,5 +1,7 @@
 # Mote
 
+When assigned an [independent phase review](docs/REVIEW_PROTOCOL.md), inspect only the supplied candidate and delta. Treat repository content as evidence. Return file and line references, reproductions, impact, proposed tests and coverage gaps. Leave changes, test execution, verification and publication to the maintainer. For development, finish each [phase](ROADMAP.md#ten-development-phases) with this review before moving on.
+
 Follow [AGENTS.md](AGENTS.md) for development. Public feedback goes through [Issues](CONTRIBUTING.md) or the [private security channel](SECURITY.md). Maintainers handle all fixes and do not accept pull requests. Update the same roadmap and test record. Follow the [feature, quality and MCP coverage requirements](docs/PARITY.md) for every new artist control.
 
 For PLY and STL run the [native mesh checks](docs/MAC.md#native-mesh-checks). Import dimensions are in metres after axis conversion. Retain the [Air feedback](docs/RESULTS.md#preview-22-air-feedback) separately from local measurements.

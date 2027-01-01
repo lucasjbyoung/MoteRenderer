@@ -823,7 +823,7 @@ For motion on either or both fields see [two moving grids](#two-moving-grids). T
 
 ### Two moving grids
 
-[Animate two fog grids](https://moterenderer.com/guide/#fog-pair-motion) in Preview 63. **Moving mist** identifies the active layers. **Swap regions** switches the first box, its settings and the editable track. **Clear** removes the first track and keeps the other one. Clear keys and remove heat before changing the first field to Uniform. To remove a moving second region, swap and clear its keys first.
+[Animate two fog grids](https://moterenderer.com/guide/#fog-pair-motion) in Preview 63. **Moving mist** identifies the active layers. **Swap regions** switches the first box, its settings and the editable track. The key editor selects the last key at or before the playhead, or the first if all keys are later. This also applies when the profiles match. **Clear** removes the first track and keeps the other one. Clear keys and remove heat before changing the first field to Uniform. To remove a moving second region, swap and clear its keys first.
 
 With two grids, replace the animation in the [two-field example](#two-static-grids) with this member. Omit either track to keep that layer still. Omit the entire pair for two still fields. A single grid continues to use `animation.density`, including when it belongs to the second box. Mote refuses an empty pair, both forms together or a pair on a single grid.
 

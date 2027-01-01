@@ -14,8 +14,12 @@ build/mote: src/output.h src/main.mm src/trace.h src/render.metal Makefile
 	$(CXX) $(FLAGS) src/main.mm -o $@ $(LIBS)
 
 .PHONY: test
-test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh test-interfaces
+test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh build/pose-order test-interfaces
 	python3 tests/licensing.py
+	python3 tests/phase_review.py
+	./build/pose-order
+	python3 bench/receiver_flux.py
+	python3 bench/ball_focus.py
 	python3 tests/deliver_preview.py
 	python3 tests/material_graph.py
 	python3 bench/visibility.py
@@ -65,6 +69,10 @@ endif
 SHADING = src/fibre.h src/integrate.h src/moments.h src/program.h src/surface_types.h src/tables.h src/shading.h
 CORE = $(SHADING) src/temperature.h src/refine.h src/material_network.h src/environment.h src/sky_input.h src/image.h src/attributes.h src/renderer.h src/scene.h src/interiors.h src/geometry.h src/trace.h src/transport.h src/path.h
 METAL = src/renderer.mm src/metal.h src/path.metal
+
+build/pose-order: tests/pose_order.mm src/animation.h src/particles.h src/exposure.h src/controls.h src/snapshot.mm $(CORE) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< src/snapshot.mm -o $@ $(LIBS)
 
 build/mesh: src/mesh.mm src/output.h src/fixture.h $(CORE) $(METAL) Makefile
 	mkdir -p build

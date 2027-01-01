@@ -19,7 +19,45 @@ def shot():
     return dict(scene,camera=dict(scene["camera"],eye=[-.5,0,2]),medium=dict(a,second=b,overlap="add"),animation=clip)
 
 
+def coincident(command,save,render,reverse):
+    # All sort keys match until the velocities move the grids. Reverse the
+    # sign of time to force each authored grid into the first shader slot.
+    box=dict(center=[0,0,0],size=[2]*3,extinction=2,albedo=.85,g=.45,
+             density=dict(profile="wisps",storage="dense"))
+    pair={name:dict(keys=[dict(time=0)],velocity=dict(vector=[0,v,0]))
+          for name,v in (("first",.25),("second",-.25))}
+    clip=dict(start=-1,end=1,fps=[2,1],tracks=[],density_pair=pair)
+    camera=dict(scene["camera"],eye=[0,0,2],right=[.4,0,0],up=[0,.4,0])
+    track=dict(path="/camera/eye",keys=[dict(time=0,value=camera["eye"])])
+    orders=[]
+    for time in (-1,1):
+        doc=dict(scene,camera=camera,medium=dict(box,second=box,overlap="add"),
+                 animation=dict(clip,frame=time))
+        baked=json.loads(command("evaluate",save(doc),"--time",str(time)))
+        a=baked["medium"]["density"]["values"]
+        b=baked["medium"]["second"]["density"]["values"]
+        assert a!=b
+        orders.append(a<b)
+        for backend in ("cpu","metal"):
+            raw=render(doc,backend)[0]
+            assert len(set(array("f",raw)[0::4]))>8
+            for other in (reverse(doc),baked):
+                assert raw==render(other,backend)[0],(time,backend)
+    assert orders[0]!=orders[1]
+    # Only shutter samples use the fast retime path in a single CLI frame.
+    blur=dict(clip,frame=0,shutter=dict(open=-1,close=1,slices=4,pattern="midpoint"))
+    fast=dict(doc,animation=blur)
+    full=dict(doc,animation=dict(blur,tracks=[track]))
+    for backend in ("cpu","metal"):
+        raw=render(fast,backend)[0]
+        assert raw!=render(dict(fast,animation=dict(clip,frame=0)),backend)[0]
+        for other in (reverse(fast),full,reverse(full)):
+            assert raw==render(other,backend)[0],backend
+    print("Coincident scattering grids, reversed pose order and baked replay PASS")
+
+
 def test(work,command,save,render,reverse):
+    coincident(command,save,render,reverse)
     doc=shot()
     clip=doc["animation"]
     pair=clip["density_pair"]

@@ -4,6 +4,8 @@ Engineering inventory for the public source tree. [Original source licences](../
 
 ## Repository checks
 
+The [phase review](REVIEW_PROTOCOL.md) uses Git, Python's standard library and a separately installed, authenticated [Claude Code CLI](https://code.claude.com/docs/en/cli-reference). [T3 Code Workflows](https://t3.codes/docs/workflows) can track review and verification on the maintainer's Mac. These tools are for maintainers only. No provider executable, credentials or reports ship with Mote. Building, testing and using the renderer require no review account. Review only material cleared for public source distribution.
+
 The [security workflow](../.github/workflows/codeql.yml) uses two GitHub Actions on standard hosted runners. Both action repositories use the MIT licence. The workflow pins the verified release commits below. Review updates and change the commit and version comment together.
 
 - [actions/checkout v7.0.1](https://github.com/actions/checkout/tree/3d3c42e5aac5ba805825da76410c181273ba90b1) reads the public tree without retaining Git credentials.
