@@ -1,6 +1,7 @@
 """Equal-time Metal comparison for the isolated two-transmission ball chart."""
 import argparse
 import json
+import os
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -26,6 +27,15 @@ def norm(array):
 
 def flux(array):
     return np.pi*(N*PITCH)**2*array.mean(axis=(-2, -1))
+
+
+def paired_error(cpu, metal):
+    paired = norm(metal-cpu)/norm(cpu)
+    # This chart shares 4096 camera paths per pixel between devices. The
+    # 0.002 bound allows isolated disagreements at the emitter's edge.
+    if not paired < .002:
+        raise AssertionError(f"Production CPU/Metal disagreement {paired}")
+    return paired
 
 
 def analytic():
@@ -88,7 +98,7 @@ def existing(areas):
                 if control is None:
                     control = np.array(samples)
                 else:
-                    print("Production paired CPU/Metal L2", norm(samples-control)/norm(control))
+                    print("Production paired CPU/Metal L2", paired_error(control, np.array(samples)))
 
 
 def calibrate(request, mode, radius, goal):
@@ -219,6 +229,16 @@ def inverse_time_offset(a, b, ms):
     return np.sqrt(ms*((1-t)/a+t/b))-1
 
 
+def save(output, status, **data):
+    if output is None:
+        return
+    # Replace the checkpoint only after writing a complete archive.
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        archive = Path(folder)/"run.npz"
+        np.savez(archive, status=status, **data)
+        archive.replace(output)
+
+
 def checked_measure(ms, batch, output):
     configs, costs, images, controls = measure(ms, batch)
     data = dict(frames=images, costs=costs, offsets=MOVES, seeds=RUNS, configs=configs,
@@ -226,9 +246,9 @@ def checked_measure(ms, batch, output):
     try:
         timings(ms, configs, costs, controls)
     except RuntimeError:
-        if output:
-            np.savez(output, status="rejected", **data)
+        save(output, "rejected", **data)
         raise
+    save(output, "measured", **data)
     return data
 
 
@@ -256,6 +276,24 @@ def report(ref, areas, data):
               {k: round(float(np.sqrt(v)), 6) if v >= 0 else "unresolved" for k, v in fields.items()})
 
 
+def study(ms, batch, output):
+    for path in (ROOT/"build/focus", ROOT/"build/mote-render"):
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise FileNotFoundError(f"Run make build/focus build/mote-render before timing ({path.name})")
+    if output is not None:
+        if not str(output).endswith(".npz"):
+            output = Path(str(output)+".npz")
+        if output.exists() or output.is_symlink():
+            raise FileExistsError(f"Choose a new archive path: {output}")
+        with tempfile.TemporaryDirectory(dir=output.parent):
+            pass
+    measured = checked_measure(ms, batch, output)
+    points, pixels = analytic()
+    existing(pixels)
+    report(points, pixels, measured)
+    save(output, "accepted", points=points, areas=pixels, **measured)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ms", type=float, default=2.)
@@ -264,9 +302,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not 0 < args.ms <= 100:
         parser.error("Choose a positive GPU budget up to 100 ms")
-    measured = checked_measure(args.ms, args.batch, args.output)
-    points, pixels = analytic()
-    existing(pixels)
-    report(points, pixels, measured)
-    if args.output:
-        np.savez(args.output, status="accepted", points=points, areas=pixels, **measured)
+    study(args.ms, args.batch, args.output)

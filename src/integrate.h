@@ -94,8 +94,19 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         // the final segment to an emitter at maximum depth.
         if (!depth && inGlass) {
             weight*=beer(absorption,boundary-startT);
-        } else if (absorption.x>0 || absorption.y>0 || absorption.z>0)
-            weight*=beer(absorption,length(boundary*d+displacement));
+        } else if (absorption.x>0 || absorption.y>0 || absorption.z>0) {
+            float reach=length(boundary*d+displacement);
+            // A surface-normal spawn offset shifts a grazing beam sideways.
+            // Adding it back to the endpoint vector misses the extra travel
+            // along the beam. For an ideal path, re-intersect the same finite
+            // light from the physical vertex. Keep the traced segment when
+            // only the displaced ray hits the light's edge.
+            if (inGlass && lastPdf==0 && hit.t<0 && emitter<data.distribution->count) {
+                float optical=emitterHit(data.lights[emitter],o-displacement,d);
+                if (optical>0 && optical<farT) reach=optical;
+            }
+            weight*=beer(absorption,reach);
+        }
         // Sample from the first visible point in air. Scattering flights
         // already include survival. An absorbing box can integrate it exactly.
         float flight=boundary,flightEnd=boundary;

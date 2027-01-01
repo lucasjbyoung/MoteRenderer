@@ -15,6 +15,38 @@ import focus_budget as study
 
 
 class TimingTests(unittest.TestCase):
+    def test_paired_gain(self):
+        film = np.linspace(0, .1, 128)
+        self.assertEqual(study.paired_error(film, film), 0.)
+        with self.assertRaisesRegex(AssertionError, "disagreement"):
+            study.paired_error(film, 1.015*film)
+
+    @patch.object(study, "measure")
+    def test_checkpoints(self, measure):
+        measure.return_value = ([], [], [.45], np.ones((len(study.RUNS), len(study.MOVES))))
+        with tempfile.TemporaryDirectory() as folder, patch.object(study, "ROOT", Path(folder)):
+            path = Path(folder)/"run.npz"
+            build = Path(folder)/"build"
+            build.mkdir()
+            (build/"focus").touch(mode=0o700)
+            with self.assertRaises(FileNotFoundError):
+                study.study(2, 65536, path)
+            (build/"mote-render").touch(mode=0o700)
+            with self.assertRaises(FileNotFoundError):
+                study.study(2, 65536, build/"absent"/"run.npz")
+            measure.assert_not_called()
+            with patch.object(study, "analytic", return_value=([1], [1])), \
+                    patch.object(study, "existing", side_effect=RuntimeError("renderer stopped")), \
+                    self.assertRaisesRegex(RuntimeError, "renderer stopped"), contextlib.redirect_stdout(io.StringIO()):
+                study.study(2, 65536, path)
+            with self.assertRaises(FileExistsError):
+                study.study(2, 65536, path.with_suffix(""))
+            with patch.object(study.np, "savez", side_effect=OSError), self.assertRaises(OSError):
+                study.save(path, "accepted")
+            with np.load(path) as data:
+                self.assertEqual(data["status"], "measured")
+                np.testing.assert_array_equal(data["frames"], [.45])
+
     @patch.object(study, "trial")
     def test_calibration(self, trial):
         trial.side_effect = lambda req, mode, seed, count, mm, radius: ((count*.042,), [])
