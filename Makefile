@@ -14,12 +14,13 @@ build/mote: src/output.h src/main.mm src/trace.h src/render.metal Makefile
 	$(CXX) $(FLAGS) src/main.mm -o $@ $(LIBS)
 
 .PHONY: test
-test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh build/pose-order test-interfaces
+test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh build/pose-order build/focus test-interfaces
 	python3 tests/licensing.py
 	python3 tests/phase_review.py
 	./build/pose-order
 	python3 bench/receiver_flux.py
 	python3 bench/ball_focus.py
+	python3 bench/focus.py
 	python3 tests/deliver_preview.py
 	python3 tests/material_graph.py
 	python3 bench/visibility.py
@@ -33,9 +34,17 @@ test: build/mote build/fibre build/analytic build/traversal build/transport buil
 	./build/mote --check
 	./build/mesh --check
 
+.PHONY: test-focus-timing
+test-focus-timing:
+	python3 tests/focus_timing.py
+
 build/analytic: tests/analytic.cpp src/trace.h Makefile
 	mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@
+
+build/focus: bench/focus.mm bench/focus.h bench/focus.metal bench/focus_reference.h src/metal.h $(wildcard src/*.h) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@ -framework Metal -framework Foundation
 
 build/traversal: tests/traversal.mm src/environment.h src/attributes.h src/surface_types.h src/metal.h src/scene.h src/interiors.h src/geometry.h src/geometry.metal src/trace.h src/transport.h Makefile
 	mkdir -p build

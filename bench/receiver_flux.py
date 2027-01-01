@@ -37,7 +37,7 @@ def response(x,y,mode):
         assert abs(t*(h-d+d/q)-r)<1e-12
         transmission=1-fresnel(1/math.sqrt(1+t*t),n)
         return transmission**2/((h-d+d/q)*slope*(1+t*t)**2)
-    if mode=="reflection":
+    if mode in ("reflection","mirror"):
         # Reflect the emitter across x=1. The plane is vertical.
         x+=2
     length2=x*x+y*y+h*h
