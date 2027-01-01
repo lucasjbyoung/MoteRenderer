@@ -240,6 +240,7 @@ public:
             if (mesh.shape==LinearStrands) { variant|=32; break; }
         }
         if (usesFacets) variant|=65536;
+        if (usesNestedFacets) variant|=131072;
         if (variant&16) puts("Mote Metal analytic shapes");
         if (variant&32) puts("Mote Metal tapered strands");
         for (const auto &mat:scene.materials) if (mat.kind==Hair) {

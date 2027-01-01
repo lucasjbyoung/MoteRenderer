@@ -455,7 +455,7 @@ final class Workspace: ObservableObject {
         if let alpha {
             guard (alpha == 0 || (0.02...1).contains(alpha)) && (alpha == 0 || fogMode == "Off") else { return }
         }
-        if let scattering, !["single","multiple"].contains(scattering) { return }
+        if let scattering, !["single","multiple","nested"].contains(scattering) { return }
         edit { shot in
             var items = shot.materials
             if let alpha { items[index]["alpha"] = alpha }

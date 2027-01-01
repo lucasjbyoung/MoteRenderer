@@ -645,6 +645,50 @@ extension AppChecks {
         print("Gallery guide controls PASS")
     }
 
+    func checkNestedGlass() async throws {
+        model.live = false
+        trackPresentation()
+        model.open(Workspace.example("Stillwater"))
+        _ = try await finished("Stillwater")
+        model.edit(scene:false) { $0.options["spp"] = 256; $0.options["hit_order"] = "stable" }
+        model.render()
+        let clear = try await finished("Clear liquid")
+        model.select(.material(1))
+        model.setGlass(1,alpha:0.2,scattering:"nested")
+        model.render()
+        let rough = try await finished("Frosted liquid")
+        let boundaries = model.interiors?["boundaries"] as? [Record] ?? []
+        let lagoon = boundaries.first { $0["instance"] as? Int == 2 }
+        try require(lagoon?["outside_instance"] as? Int == 1 && rough.rgba != clear.rgba &&
+                    rough.geometry == clear.geometry,"Nested liquid lost its enclosure or its surface")
+        try await mark("FrostedLagoon")
+        try await save("FrostedLagoon",.rgba)
+        try await save("FrostedLagoon",.mote)
+        model.undoScene()
+        try require(model.shot.materials[1]["alpha"] == nil,"Undo nested glass")
+        model.undoScene(true)
+        try require(model.shot.materials[1]["glass_scattering"] as? String == "nested","Redo nested glass")
+        model.edit { shot in
+            // Drop shares Lagoon's material but has air outside it.
+            // Keep that surface fixed while matching the enclosed liquid.
+            var materials = shot.materials
+            var objects = shot.instances
+            objects[5]["material"] = materials.count
+            materials.append(materials[1])
+            shot.scene["instances"] = objects
+            materials[1]["ior"] = 1.52
+            shot.scene["materials"] = materials
+        }
+        model.render()
+        let matched = try await finished("Matched rough liquid")
+        model.setGlass(1,alpha:0)
+        model.render()
+        let polished = try await finished("Matched polished liquid")
+        try require(matched.rgba == polished.rgba && matched.geometry == polished.geometry,
+                    "A matched index must transmit straight through rough glass")
+        print("Rough liquid containment, history and matched index PASS")
+    }
+
     func checkLakeGlass() async throws {
         model.live = false
         if model.exampleName != "Alpenglow" {

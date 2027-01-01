@@ -87,15 +87,16 @@ def scene(eye, angle, path, expected, shift):
                 instances=[dict(mesh=i, material=i) for i in range(2)])
 
 
-def render(folder, source, depth, backend, seed, label, medium):
+def render(folder, source, depth, backend, seed, label, medium, order="fast", outside=GLASS):
     out = folder/label
     subprocess.run([ROOT/"build/mote-render", "render", source, "--backend", backend,
                     "--spp", str(SPP), "--depth", str(depth), "--roulette", "65", "--seed", str(seed),
-                    "--aovs", "none", "--format", "raw", "--output", out], check=True, stdout=subprocess.DEVNULL)
+                    "--hit-order", order, "--aovs", "none", "--format", "raw", "--output", out],
+                   check=True, stdout=subprocess.DEVNULL)
     result = json.loads((out/"result.json").read_text())
     stats = result["interior_stats"]
     assert stats["model"] == "containment" and stats["camera_instance"] == medium
-    assert {r["instance"]: r["outside_instance"] for r in stats["boundaries"]} == {1: 0, 2: 1}
+    assert {r["instance"]: r["outside_instance"] for r in stats["boundaries"]} == {1: 0, 2: outside}
     film = array("f", (out/"frame.rgba").read_bytes())
     assert len(film) == SIZE*SIZE*4 and all(isfinite(x) and x >= 0 for x in film)
     return film, result["render_ms"]
@@ -119,6 +120,46 @@ def verify(case, films, expected):
     errors = [abs(distances[i-1]-length[i]) for i in (GLASS, WATER)]
     assert max(errors) < 2e-5, (case, errors, distances, length)
     return (abs(measured-probability), *errors, measured)
+
+
+def diagonals(folder, seeds):
+    # A ray through the centre crosses four shared diagonals. The
+    # original detector was deliberately offset to isolate refraction.
+    _,eye,medium,angle,path=next(cases())
+    expected=beam(eye,medium,angle,path)
+    doc=scene(eye,angle,path,expected,0)
+    doc["camera"]["eye"][1]=doc["light"]["center"][1]=0
+    source=folder/"diagonal.mote"
+    for width in (2e-6,3e-4):
+        doc["camera"].update(right=[width,0,0],up=[0,width,0])
+        source.write_text(json.dumps(doc))
+        signals=[]
+        for backend,order in (("cpu","fast"),("metal","fast"),("metal","stable")):
+            label=f"centre-{width}-{backend}-{order}"
+            frames=[render(folder,source,4,backend,s,label+str(s),medium,order)[0] for s in seeds]
+            signals.append(verify(label,frames,expected)[-1])
+        assert max(signals)-min(signals)<.0003,signals
+        print("Shared diagonals",width,"CPU, Metal Fast, Stable",signals,flush=True)
+
+    # A blocker inside the liquid should only see secondary rays.
+    # A candidate found by a neighbouring probe must not fill a real gap.
+    doc["camera"].update(right=[2e-6,0,0],up=[0,2e-6,0])
+    doc["materials"].append(dict(kind="diffuse",color=[0]*3))
+    for mode in ("hidden","opaque","gap"):
+        doc["meshes"]=doc["meshes"][:2]
+        doc["instances"]=doc["instances"][:2]
+        spans=[(-1,-1e-6),(1e-6,1)] if mode=="gap" else [(-1,1)]
+        for left,right in spans:
+            doc["instances"].append(dict(mesh=len(doc["meshes"]),material=2,
+                                         visibility=dict(camera=mode=="hidden",secondary=mode!="hidden")))
+            doc["meshes"].append(dict(vertices=[[left,-1,0],[right,-1,0],[right,1,0],[left,1,0]],
+                                      indices=[0,1,2,0,2,3]))
+        source.write_text(json.dumps(doc))
+        for backend,order in (("cpu","fast"),("metal","fast"),("metal","stable")):
+            label=f"diagonal-{mode}-{backend}-{order}"
+            film=render(folder,source,4,backend,seeds[0],label,medium,order)[0]
+            verify(label,[film],None if mode=="opaque" else expected)
+    print("Secondary visibility and a two-micrometre slit inside the liquid PASS")
 
 
 def run(folder, seeds):
@@ -153,6 +194,7 @@ def run(folder, seeds):
                 verify(label, [shifted], None)
     print("Worst probability, glass and liquid distance errors (m)", worst)
     print("Median render ms", {k: median(v) for k, v in times.items()})
+    diagonals(folder,seeds)
 
 
 if __name__ == "__main__":

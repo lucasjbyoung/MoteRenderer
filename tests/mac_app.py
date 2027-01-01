@@ -111,6 +111,8 @@ def window(work):
         args.append("--gallery")
         if "--launch-model" in sys.argv:
             args.append(work / "Galleria.glb")
+    elif "--nested" in sys.argv:
+        args.append("--nested")
     elif "--facets" in sys.argv:
         args.append("--facets")
     elif "--fire" in sys.argv:
@@ -167,6 +169,12 @@ def window(work):
                 if proc.poll() is None:
                     proc.kill()
     text = "".join(log)
+    if "--nested" in sys.argv:
+        assert "Rough liquid containment, history and matched index PASS" in text and "Mote app PASS" in text
+        glass=dict(backend="metal",spp=256,seed=42,aovs="geometry",hit_order="stable")
+        direct(work,"FrostedLagoon",work/"FrostedLagoon.mote",**glass)
+        replay(work,[("FrostedLagoon",bundle/"Contents/Resources/Examples/Stillwater.mote",glass)])
+        return
     if "--facets" in sys.argv or ("--gallery" in sys.argv and env.get("MOTE_GUIDE_GALLERY")=="1"):
         assert "Mote app PASS" in text
         assert "Lake scattering, unchanged geometry and history PASS" in text
@@ -485,11 +493,12 @@ def replay(work, cases):
                     edits = [dict(op="replace",path="/medium/extinction",value=0)]
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"clear.mote").read_bytes())
-                if name == "LakeGlass":
-                    edits = [dict(op="add",path="/materials/0/"+key,value=value)
-                             for key,value in (("alpha",.2),("glass_scattering","multiple"))]
+                if name in ("LakeGlass","FrostedLagoon"):
+                    index,mode=(0,"multiple") if name=="LakeGlass" else (1,"nested")
+                    edits = [dict(op="add",path=f"/materials/{index}/"+key,value=value)
+                             for key,value in (("alpha",.2),("glass_scattering",mode))]
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
-                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"LakeGlass.mote").read_bytes())
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/(name+".mote")).read_bytes())
                 if name == "matched":
                     edits = [dict(op="replace",path="/materials/1/ior",value=1.52)]
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
@@ -520,7 +529,7 @@ def replay(work, cases):
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/(name+".mote")).read_bytes())
                 job = client.call("render", scene=scene.stem, revision=revision, format="raw", **settings)["job"]
-                result = client.wait(job,timeout=45 if name=="LakeGlass" else 10)
+                result = client.wait(job,timeout=45 if name in ("LakeGlass","FrostedLagoon") else 10)
                 assert result["state"] == "complete", result
                 for ext in (["rgba", "geom"] if name in ("baseline","plume","Sunbreak","Alpenglow","Drift","aurora") else ["rgba"]):
                     assert client.read(job, ext) == (work/(name+"."+ext)).read_bytes(), (name, ext)
@@ -537,7 +546,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--gallery","--region","--fire","--facets","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--vdb","--inspect")):
+        if any(opt in sys.argv for opt in ("--gallery","--region","--fire","--facets","--nested","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--vdb","--inspect")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

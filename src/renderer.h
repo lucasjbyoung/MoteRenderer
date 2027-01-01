@@ -274,7 +274,7 @@ protected:
     std::vector<SkyCell> sky;
     GpuProfile gpuProfile{};
     uint spp=0;
-    bool usesFacets=false;
+    bool usesFacets=false,usesNestedFacets=false;
     virtual bool run(Settings config)=0;
     virtual void geometryPass(GeometryFilm &out)=0;
     virtual void publish()=0;
@@ -287,7 +287,10 @@ public:
         scene(renderVisibility(std::move(s),order)),frame(scene.settings),size(size_t(filmWidth(frame))*filmHeight(frame)) {
         GlassAnalysis analysis{};
         scene.validate(&analysis);
-        for (auto m:scene.materials) if (m.kind==Dielectric && m.pad==1) usesFacets=true;
+        for (auto m:scene.materials) if (m.kind==Dielectric && m.pad) {
+            usesFacets=true;
+            if (m.pad==2 && m.alpha>0) usesNestedFacets=true;
+        }
         distribution=lightDistribution(scene);
         distribution.layers=analysis.layers;
         setGlassOrigin();

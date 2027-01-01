@@ -146,6 +146,7 @@ guide-captures:
 	MOTE_CAPTURE=1 $(MAKE) test-app
 	MOTE_CAPTURE=1 python3 tests/mac_app.py --workspace
 	MOTE_CAPTURE=1 MOTE_GUIDE_GALLERY=1 python3 tests/mac_app.py --gallery
+	MOTE_CAPTURE=FrostedLagoon python3 tests/mac_app.py --nested
 	python3 fixtures/arcade.py build/Arcade.fbx
 	BLENDER=/unavailable MOTE_CAPTURE=NativeFBX python3 tests/mac_app.py --exchange build/Arcade.fbx
 	$(MAKE) alembic

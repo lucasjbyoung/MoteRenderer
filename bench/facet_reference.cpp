@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <random>
 #include <stdexcept>
 
@@ -36,12 +37,14 @@ struct Oracle {
         return unit({width*h.x,width*h.y,std::max(0.,h.z)});
     }
 
-    void run(double angle,int count) {
+    void run(double angle,int count,bool orders) {
         double theta=angle*pi/180;
         double tangent=std::sin(theta)/ratio;
         double split=tangent<1?tangent/std::sqrt(1-tangent*tangent):1.5;
         std::array<int,8> bins{};
         int highest=0;
+        double steps=0,steps2=0,cosine=0,cosine2=0;
+        int reflected=0;
         for (int i=0;i<count;++i) {
             Vector d{std::sin(theta),0,-std::cos(theta)};
             double height=1;
@@ -55,7 +58,7 @@ struct Oracle {
                     if (u<=std::pow(height,lambda)) break;
                     height/=std::pow(u,1/lambda);
                 } else height*=std::pow(u,1/(1+lambda));
-                if (++order>4096 || !(height>=0 && height<=1))
+                if (++order>(orders?32768:4096) || !(height>=0 && height<=1))
                     throw std::runtime_error("Invalid reference path");
                 Vector m=normal(d*(-1));
                 double c=-dot(m,d),eta=glass?1/ratio:ratio;
@@ -74,10 +77,22 @@ struct Oracle {
             }
             if (!(d.z>0 && order>0)) throw std::runtime_error("Invalid exit");
             highest=std::max(highest,order);
+            if (orders) {
+                steps+=order;
+                steps2+=double(order)*order;
+                reflected+=!glass;
+                cosine+=glass?-d.z:d.z;
+                cosine2+=d.z*d.z;
+                continue;
+            }
             bool miss=std::max(std::abs(d.x),std::abs(d.y))>=16*d.z;
             int bin=miss?3:!glass?2:d.x<split*d.z?0:1;
             ++bins[bin];
             if (order==1) ++bins[4+bin];
+        }
+        if (orders) {
+            std::printf("%.17g %.17g %d %.17g %.17g %d\n",steps,steps2,reflected,cosine,cosine2,highest);
+            return;
         }
         for (int n:bins) std::printf("%d ",n);
         std::printf("%d\n",highest);
@@ -85,13 +100,15 @@ struct Oracle {
 };
 }
 
-int main() {
+int main(int argc,char **argv) {
+    bool orders=argc==2 && !std::strcmp(argv[1],"--orders");
+    if (argc!=1 && !orders) return 1;
     double angle;
     int count,fields;
     Oracle run;
     while ((fields=std::scanf("%lf%lf%lf%d",&angle,&run.width,&run.ratio,&count))!=EOF) {
-        if (fields!=4 || !(angle>=0 && angle<=89.99 && run.width>=.02 && run.width<=1 &&
-            run.ratio>=1./3 && run.ratio<=3 && count>=1 && count<=4194304)) return 1;
-        run.run(angle,count);
+        if (fields!=4 || !(angle>=0 && angle<=(orders?89.9999:89.99) && run.width>=.02 && run.width<=1 &&
+            run.ratio>=1./3 && run.ratio<=3 && count>=1 && count<=(orders?32768:4194304))) return 1;
+        run.run(angle,count,orders);
     }
 }

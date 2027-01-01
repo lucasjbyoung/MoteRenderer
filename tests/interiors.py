@@ -145,7 +145,7 @@ def exercise(work,command):
             assert math.isclose(lagoon["outside_ior"],1.52,rel_tol=1e-6)
             crossing=replace("/instances/1/transform/3/0",.28)
             c.call("edit",scene="stillwater",changes=[crossing],error=True)
-            view,_=replay(0,crystal,"stillwater")
+            view,clear_picks=replay(0,crystal,"stillwater")
             inside=dict(pose["camera"],eye=[-.49,.88,0],near_clip=.01,radius=.025,focus=.6)
             previous=rev
             rev=c.call("edit",scene="stillwater",changes=[replace("/camera",inside)])["revision"]
@@ -155,6 +155,20 @@ def exercise(work,command):
             assert stats["camera_instance"]==2 and stats["sampled_origin"] is True
             new,_=replay(rev,probe,"stillwater")
             assert view!=new
+            def add(key,value):
+                return dict(op="add",path=key,value=value)
+            edits=[add("/materials/1/alpha",.2),add("/materials/1/glass_scattering","nested")]
+            for invalid in (crossing,add("/materials/0/alpha",.2),
+                            add("/medium",dict(extinction=.1,albedo=.5,g=0))):
+                c.call("edit",scene="stillwater",revision=0,changes=edits+[invalid],error=True)
+            rough=c.call("edit",scene="stillwater",revision=0,changes=edits)["revision"]
+            assert rough==rev+1
+            assert c.call("inspect",scene="stillwater",revision=rough,view="resolved",
+                          path="/materials/1/glass_scattering")["value"]=="nested"
+            probe.write_bytes(c.snapshot("stillwater",rough))
+            assert interior(probe)==interior(crystal)
+            frosted,picks=replay(rough,probe,"stillwater")
+            assert frosted!=view and picks==clear_picks
         finally:
             proc.stdin.close()
             assert proc.wait(timeout=10)==0

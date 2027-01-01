@@ -4791,3 +4791,87 @@ With Multiple disabled, compared the previous worker and its shaders against thi
 | Direct light | 3.06 / 4.23 | 2.84 / 3.57 |
 
 Stillwater and direct light were slower in both sweeps. The benchmark does not isolate the cause. Profile the camera coverage check and the single-scattering pipeline separately before attempting to reduce the cost. Keep the translated opaque box and real slit as correctness controls.
+
+## Rough nested glass
+
+1 January 2027, Preview 65. Apple M5 Max, macOS 27.4, Xcode 27.3, Python 3.13.12. [Nested](INTERFACES.md#rough-glass-inside-another-material) evaluates a rough dielectric boundary between two solids with different indices. [Stillwater](https://moterenderer.com/guide/#nested-rough) puts the same material in crystal and in air. Single and Multiple keep the isolated response on rough glass. The new mode requires validated containment, full visibility and no fog or maps on the rough surface. An unsupported enclosure fails preflight.
+
+### Transmitted and reflected light
+
+Run `make build/mote-render build/rough-reference build/facet-reference build/facet-stress`, then `MTL_DEBUG_LAYER=1 python3 bench/nested.py`. The [chart](../bench/nested.py) places the camera and detectors inside crystal (1.52) with a second closed cell of liquid (1.33). Reverse the arrangement of the inner faces to start rays inside the liquid. First-hit geometry, both indices, parent and camera medium are checked for every render. The two transmitted channels split at the smooth Snell direction where defined. Beyond the smooth critical angle the split slope is 1.5. A third detector measures reflection. The finite detectors can miss rays.
+
+Each result uses 24 × 24 pixels, 512 spp, seeds 42, 314, 2718 and 1729, Stable order, depth 1, roulette at 65. The independent double-precision projected disk walk takes 2,097,152 paths per case. Its first returns are checked against the correlated slope integral. At normal incidence the 1,024 to 2,048 grid drift was 0.00002672. Increasing the two grids to 2,048 and 4,096 reduced this to 0.00000570. Retained the 0.00002 drift requirement and the original detector test of six combined standard errors plus 0.0001.
+
+| Incident material | Angle | α | Disk transmission, left + right | Metal transmission, left + right | Disk / Metal reflection |
+| --- | ---: | ---: | --- | --- | --- |
+| Crystal | 0° | 0.35 | 0.49427 + 0.49465 | 0.49407 + 0.49486 | 0.01094 / 0.01093 |
+| Crystal | 45° | 0.35 | 0.61204 + 0.26325 | 0.61171 + 0.26324 | 0.12136 / 0.12179 |
+| Crystal | 59° | 0.25 | 0.57915 + 0.03409 | 0.57911 + 0.03449 | 0.37970 / 0.37945 |
+| Crystal | 65° | 0.25 | 0.00424 + 0.41069 | 0.00422 + 0.41018 | 0.57149 / 0.57207 |
+| Liquid | 25° | 0.20 | 0.45081 + 0.54443 | 0.45056 + 0.54476 | 0.00473 / 0.00466 |
+| Liquid | 70° | 0.70 | 0.31210 + 0.67497 | 0.31136 + 0.67572 | 0.01246 / 0.01239 |
+
+Maximum absolute difference from the reference was 0.000752. The largest paired CPU and Metal channel difference was 0.00000255. Both builds passed. In the reciprocal point-source check (20° and 60°, α 0.7) the corrected Metal transmission estimates were 0.0084762 and 0.0086478. Their standard errors were 0.0000160 and 0.0003688. The second direction is noisier. Crystal absorbs red at 3 per metre and liquid absorbs green at 2 per metre. Relative to clear blue, the recovered distances differed from the analytic path segments by at most 0.000000096 m across reflection, transmission and both backends.
+
+### Almost equal indices
+
+With both indices set to 1.52, a 45° beam at 32 spp and seed 42 gave byte-identical polished and rough films on each backend, including geometry. The worst absolute channel error versus the two Beer factors and unit blue was 0.00000101. Changing the inner index by one FP32 step in either direction kept the mean error below 0.0002. An earlier implementation reconstructed the sampled half vector from two rounded directions. In the clear 45° control that gave 0.94298 instead of unity. [Keeping the actual facet](DESIGN.md#rough-nested-glass) restored 1.0000001 and 0.9999999 on the two sides.
+
+Run `MTL_DEBUG_LAYER=1 python3 bench/nested.py --stress`. Compare all exits, including those outside the detectors. The twelve tests cover 89.99° and 89.9999°, α 1, in both directions between 1.52 and each of 1.33, 1.51998 and the next higher FP32 index. Each test takes 32,768 Metal paths across four seeds and the same number of independent double-precision paths. All 393,216 Metal paths finished, the longest at 6,577 collisions. The first seed replayed directions and orders byte for byte. The isolated 256-step negative control still rejected 261,783 of 262,144 near-match paths.
+
+For the adjacent higher index at 89.99°, every Metal path exceeded 256 collisions. The reference mean was 3,294.46 collisions versus 3,294.23 on Metal. Truncating the branch draw to 24 bits had produced two rare reflections and shifted the signed mean exit cosine from the reference −0.000433007 to −0.000388918. Comparing the full scrambled integer to the rounded threshold gave −0.000432865. All twelve comparisons of mean order, reflected fraction and signed cosine passed six combined standard errors plus 0.00000001. These are statistical checks. The 16,384-step limit is a guard against a runaway path. Hitting it fails the render. Highly grazing, nearly matched layers can slow a whole group of GPU lanes.
+
+### Shared diagonals after refraction
+
+The open-vessel investigation exposed a problem that also affected sealed cells. A narrow beam can leave a polished surface and miss the shared edge of the next pair of triangles on Metal. The old primary check stopped at the first hit. In a normal-incidence beam through four centred diagonals the CPU measured 0.9080064 first transmission. Metal measured 0.9060950 and 40.0311 mm through 40 mm of glass. The original offset control still passed.
+
+[The extended liquid test](../bench/liquid.py) uses 24 × 24, 256 spp, the same four seeds, a 20 mm wall on either side of 160 mm of water and a detector 20 mm beyond the last wall. With the [secondary check](DESIGN.md#rough-glass-and-camera-visibility), both Fast and Stable Metal gave the CPU mean 0.9080064 at both camera half widths, 0.000002 and 0.0003. The Fresnel target is 0.9085231. The recovered distances were 40.000015 and 160.000060 mm. A secondary-only black panel inside the liquid blocked the beam. A camera-only panel and a 0.002 mm slit between two opaque panels passed the original beam. The recovery uses candidate triangles from nearby directions. It does not guarantee coverage for arbitrary precision, subpixel topology or every oblique secondary path.
+
+### Air gaps and wet walls
+
+Run `MTL_DEBUG_LAYER=1 python3 bench/vessel.py` for the [open vessel study](SHOTS.md#5-participating-media-glass-and-caustics). A camera in glass (1.52) looks towards a water block (1.33) across a real air gap. The detector follows the predicted transmitted beam. Measure the first path only at depth 2, 24 × 24, 256 spp, Stable order, seeds 42, 314, 2718 and 1729. The table removes the radiance factor and uses the clear blue channel. Both coloured channels check the separate absorbing distances. The first column of results is an analytic target for a single interface.
+
+| Angle in glass | Wet wall target | Air gap target | Gap CPU | Gap Metal |
+| --- | ---: | ---: | ---: | ---: |
+| 0° | 0.995556 | 0.938215 | 0.938330 | 0.938330 |
+| 35° | 0.993934 | 0.848014 | 0.847751 | 0.847751 |
+| 50° | 0.975834 | 0 | 0 | 0 |
+
+Each row held at 1, 0.1 and 0.01 mm. At 50° the beam is above the 41.1395° glass to air critical angle and below the 61.0450° glass to liquid critical angle. Making the gap thinner cannot correct this in geometric optics. Exact contact between two closed boxes failed validation as intended. This comparison excludes interference, tunnelling and later internal returns. It establishes a test for an open vessel. The released renderer still requires separated or strictly nested solids.
+
+### Open vessel research
+
+A separate experimental worker tested an open rectangular tank. There is one surface where the wall touches the liquid. A ray crosses directly from glass into water. Air above the liquid has its own region, so a camera in the open well sees the dry walls from the correct side. These measurements guide the [next milestone](../ROADMAP.md). The worker is a local experiment with fixed geometry and a single rectangular light. Preview 65 cannot load that tank.
+
+* At 50° the measured first transmission from glass to water was 0.975777 on CPU and Metal. Across 28 probes of the three boundaries the worst absolute probability error was 0.000517. Each used 24 × 24, 256 spp, Stable, seeds 42, 314, 2718 and 1729. The tests cover the critical angles and both sides of the waterline.
+* A geometry check identified the correct region for 48 camera positions across four liquid levels. It rejected seven malformed inputs. A further 32 views with nonuniform scale, rotation, reflection and near clipping used seed 42. Maximum absolute probability error was 0.000147. The largest errors in glass and water distance were 0.515 and 1.332 micrometres.
+* For a close view along the surface, a row centred on the waterline should average the two sides equally. At 24 × 25, camera half height 0.0002, four seeds and 256 spp, translating the tank eight metres produced an absolute channel error of 0.347. Expressing the geometry, light and camera relative to the waterline before conversion to FP32 reduced the worst centre row error to 0.00252. Rotated and reflected cases with up to 64 m of translation on one axis stayed below 0.004. This approach assumes a single flat surface.
+* With a 15 mm pupil radius, move the lens from one radius below the surface to one radius above. For signed height t in radii the submerged fraction is (acos(t) − t √(1 − t²)) / π. Use this to mix the independent air and water signals, once with a detector inside the well and once through the far wall. Across 14 nearly parallel views, 24 × 24, 256 spp and four seeds, the largest absolute channel error was 0.000519. This checks the starting medium of individual rays.
+
+### Nested glass integration and timing
+
+The [Stillwater window check](MAC.md#rough-nested-glass-check) used Stable Metal, 640 × 400, 256 spp, seed 42. Changing Lagoon from polished to Nested with α 0.2 changed the image and kept the geometry buffer identical. Undo and redo restored the setting. Matching the indices of Lagoon and Crystal gave identical rough and polished films when the separate drop in air kept its own material. The app, CLI and MCP produced identical raw colour for the frosted scene and the 1024 × 576 Alpenglow control. The [MCP revision test](../tests/interiors.py) at 96 × 60, 32 spp, seed 42 measured CPU to Metal relative linear RGB L2 of 0.00001123 for the frosted scene. CLI and MCP colour and picking matched exactly within each backend.
+
+Ran the desktop suite with `python3 tests/mac_app.py --foreground`. After the final beam change, rebuilt with `make -j6 WITH_FINDER=1 WITH_ALEMBIC=1 WITH_VDB=1 app-usd check-release-guide`, checked the app and Finder shader headers against the source and repeated `--nested` and `--facets` in the app. Checked the PDF, contents links, screenshots, 78 guide topics and both MCP bundles with the [guide workflow](MAC.md#guide-maintenance). These are local development builds.
+
+The full `make -j4 test` suite passed with the optional material SDK and OpenEXR. A separate baseline passed `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test`. The two preview PNGs were byte-identical across builds. The layered build read back 64,000 and 19,200 half RGB pixels with maximum quantisation errors 0.000975132 and 0.00389194. Both EXRs matched the earlier run byte for byte. The baseline targets macOS 15.0. Both ran on 27.4.
+
+Ran `build/traversal`, `build/boundaries`, `python3 bench/liquid.py`, `python3 bench/vessel.py` and `python3 bench/rough_slab.py` with Metal validation. The shared diagonals, rays through the slit and the air-gap results held on both build configurations. `python3 tests/interfaces.py --hits --stress` passed on both. The layered `--minify --stress` repeated each filtered glass comparison 32 times. `PXR_PLUGINPATH_NAME="$PWD/build/hdMote" build/mote-usd --check-primvars` gave relative linear RGB L2 0.00000000 at printed precision for the Hydra beauty and geometry check. Normal, transform and material edits changed the rendered result.
+
+After the test suites finished, ran `python3 bench/nested.py --stillwater` on its own. At 320 × 200, 128 spp, seed 42, Stable, the median Metal beauty time was **242.60 ms polished** and **344.65 ms Nested** at α 0.2. The extra scattering cost 42% on this scene. One warm pair was excluded. Six further pairs alternated launch order, with exact raw colour and geometry replay for each mode. These are command times, excluding application startup, scene preparation and file output.
+
+The Alpenglow control used `python3 bench/facets.py --lake build/app/examples/Alpenglow.mote` at 512 × 288, 128 spp, seed 42, Stable, α 0.2. Median Metal beauty time was 614.82 ms Single and 689.66 ms Multiple. The geometry was unchanged and both modes replayed exactly. This open lake tests a boundary with air.
+
+Compared the earlier worker and shaders at `b58192d` with this build using `MTL_DEBUG_LAYER=1 python3 bench/rough.py --before OLD/build/mote-render`. All five controls gave identical raw films at 192 × 120, 128 spp, depth 8 and roulette from 3. The table shows median Metal beauty time over seeds 43 to 48 after warming with seed 42.
+
+| Control | Source 140 ms | Preview 65 ms |
+| --- | ---: | ---: |
+| Studio | 11.02 | 10.71 |
+| Stillwater, polished | 98.51 | 113.29 |
+| Solstice | 107.61 | 108.74 |
+| Slit | 7.97 | 7.33 |
+| Direct light | 3.65 | 3.36 |
+
+The 15% difference on polished Stillwater prompted another comparison without the validation layer. Rotated the launch order of three workers over seeds 43 to 58 at the same settings. All films matched within each seed. The medians were 84.56 ms for Source 140, 79.61 ms for an experimental build limited to primary coverage recovery and 81.21 ms for Preview 65. The median of the paired Preview 65 to Source 140 ratios was 1.023. Individual times ranged from 66 to 97 ms. The larger slowdown did not repeat consistently. Kept secondary beam recovery for correctness. Check sustained cost on other GPUs.
+
+`python3 bench/immersed.py --before OLD/build/mote-render` replayed both earlier controls exactly. Four fog cases had no ID mismatches and worst relative linear RGB L2 0.00002032. In `python3 bench/lights.py`, 64 rectangles at 512 spp gave RMS relative L2 0.22464 with uniform selection and 0.00546 with power selection. `python3 bench/geometry.py` recorded 0.101 ms for the optional Metal geometry command with six identical beauty pairs.

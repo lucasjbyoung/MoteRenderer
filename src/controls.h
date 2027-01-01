@@ -256,10 +256,10 @@ inline NSDictionary *controls() {
                 @"description":@"Relative pigment concentration per fibre radius. Zero gives unpigmented hair."},
             @"redness":@{@"type":@"number",@"minimum":@0,@"maximum":@1,@"default":@.1,
                 @"description":@"Pheomelanin fraction of hair pigment. Inactive when melanin is zero."},
-            @"glass_scattering":option(@[@"single",@"multiple"],@"Dielectric only. Multiple follows microscopic reflections and refractions on rough glass. Polished glass ignores this choice."),
+            @"glass_scattering":option(@[@"single",@"multiple",@"nested"],@"Dielectric only. Single and Multiple use air outside rough glass. Nested follows multiple facet interactions between closed solids, using the enclosing index. Turn fog off and use constant roughness. Polished glass ignores this choice."),
             @"alpha":@{@"type":@"number",@"anyOf":@[@{@"const":@0},@{@"minimum":@.02,@"maximum":@1}],
                        @"description":@"GGX alpha. Required and nonzero on conductor. Defaults to zero for ideal glass. Omit for diffuse."},
-            @"ior":@{@"type":@"number",@"minimum":@1.01,@"maximum":@3,@"description":@"Glass requires absolute IOR. Hair defaults to 1.55. The enclosing glass supplies the outside IOR for up to eight strictly nested or separated smooth objects with full visibility. Use axis-aligned uniformly scaled spheres or closed convex flat meshes (128 glass triangles total). Check interior_stats for air fallback."},
+            @"ior":@{@"type":@"number",@"minimum":@1.01,@"maximum":@3,@"description":@"Glass requires absolute IOR. Hair defaults to 1.55. The enclosing glass supplies the outside IOR for up to eight strictly nested or separated smooth or Nested glass objects with full visibility. Use axis-aligned uniformly scaled spheres or closed convex flat meshes (128 glass triangles total). Check interior_stats for air fallback."},
             @"absorption":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,@"items":@{@"type":@"number",@"minimum":@0},
                             @"default":@[@0,@0,@0],@"description":@"Additional absorption in inverse metres for hair or closed glass."}
         }) mutableCopy];

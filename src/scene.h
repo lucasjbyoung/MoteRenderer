@@ -362,7 +362,7 @@ struct Snapshot : DensityField {
             }
             check(finite3(m.color) && simd_reduce_min(m.color)>=0 && simd_reduce_max(m.color)<=1 &&
                   m.kind<=OpenPBR && m.ior>=1 && m.ior<=3 &&
-                  (m.kind!=Dielectric || (m.ior>=1.01f && m.pad<=1)) &&
+                  (m.kind!=Dielectric || (m.ior>=1.01f && m.pad<=2)) &&
                   ((m.kind!=Conductor && m.alpha==0) || (m.alpha>=0.02f && m.alpha<=1)),"Invalid material");
         }
         auto s=settings;
@@ -391,6 +391,16 @@ struct Snapshot : DensityField {
             }
         }
         auto glass=interiors::analyse(*this);
+        // An explicitly nested surface must never silently switch to an air boundary.
+        for (auto &a:geometry.instances) {
+            if (!a.mask || a.hidden==AllRayMask) continue;
+            auto &m=materials[a.material];
+            if (m.kind!=Dielectric || m.pad!=2) continue;
+            check(!surfaces.mappings.count(a.material),"Nested scattering requires glass without maps.");
+            if (m.alpha==0) continue;
+            if (glass.fallback) throw std::runtime_error(glass.fallback);
+            check(!activeFog,"Turn fog off before using rough nested glass.");
+        }
         if (activeFog && glass.fallback) throw std::runtime_error(glass.fallback);
         if (analysis) *analysis=glass;
     }

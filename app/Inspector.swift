@@ -410,7 +410,7 @@ struct Inspector: View {
                 Toggle("Rough surface",isOn:Binding(get:{ width > 0 },set:{ model.setGlass(i,alpha:$0 ? 0.2 : 0) }))
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
                     .disabled(width == 0 && model.fogMode != "Off")
-            }.help("Rough glass uses air outside. For nested glass or fog, keep this off.")
+            }.help("Select Nested scattering for closed glass inside another solid. Turn fog off first.")
             if model.fogMode != "Off" {
                 Text("Turn fog off to use rough glass.").font(Theme.label).foregroundStyle(Theme.muted)
             }
@@ -427,16 +427,20 @@ struct Inspector: View {
                                                        set:{ model.setGlass(i,scattering:$0) })) {
                     Text("Single").tag("single")
                     Text("Multiple").tag("multiple")
-                }.labelsHidden().pickerStyle(.segmented).frame(width:146)
-            }.help("Multiple follows light between microscopic facets. Single preserves earlier renders.")
-            Text("Rough glass treats each boundary as glass against air. Use smooth surfaces for nested materials.")
+                    Text("Nested").tag("nested").disabled(m["maps"] != nil)
+                }.labelsHidden().pickerStyle(.menu).frame(width:146)
+            }.help("Multiple follows light between facets. Nested also uses the surrounding glass or liquid.")
+            let nested = m["glass_scattering"] as? String == "nested"
+            Text(nested ? "Uses the surrounding material. All glass must be closed, with a gap between surfaces."
+                        : "Assumes air outside. Choose Nested for glass inside another solid.")
                 .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
         }
     }
     @ViewBuilder func surface(_ i:Int) -> some View {
         let m = shot.materials[i]
         let kind = model.materialKind(i)
-        InspectorGroup(title:model.materialName(i),icon:"circle.lefthalf.filled",topic:kind == "Dielectric" ? "rough-glass" : "selection") {
+        let nested = m["glass_scattering"] as? String == "nested"
+        InspectorGroup(title:model.materialName(i),icon:"circle.lefthalf.filled",topic:kind == "Dielectric" ? (nested ? "nested-rough" : "rough-glass") : "selection") {
             HStack {
                 Swatch(material:m)
                 Text(kind == "Hair" ? "Hair dye" : kind).foregroundStyle(Theme.subtle)

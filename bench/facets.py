@@ -21,7 +21,7 @@ def compare(a, b, context, allowance=1e-4):
     return gap
 
 
-def reference(params, count):
+def reference(params, count, grid=1024):
     angle, width, ratio, bound, split = params
     text = f"{angle} {width} {ratio} {count}\n"
     row = subprocess.check_output([ROOT/"build/facet-reference"],input=text,text=True)
@@ -29,7 +29,7 @@ def reference(params, count):
     assert len(bins)==8 and sum(bins[:4])==count and all(0<=b<=a for a,b in zip(bins,bins[4:]))
     # Compare the independent disk walk to the deterministic slope integral
     # after analytically integrating the first collision's height.
-    rows = [" ".join(map(str,(*params,n))) for n in (1024,2048)]
+    rows = [" ".join(map(str,(*params,n))) for n in (grid,2*grid)]
     coarse, fine = [list(map(float,line.split())) for line in subprocess.check_output(
         [ROOT/"build/rough-reference","--correlated"],input="\n".join(rows),text=True).splitlines()]
     drift = max(abs(a-b) for a,b in zip(coarse,fine))

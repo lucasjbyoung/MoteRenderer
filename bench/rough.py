@@ -19,9 +19,9 @@ CASES = [(0, .36, False), (60, .2, False), (75, .7, False), (35, .02, False),
          (0, .36, True), (39, .25, True), (45, .2, True), (52, .2, True)]
 
 
-def chart(angle, width, inside):
+def chart(angle, width, inside, index=1.5):
     c, s = cos(radians(angle)), sin(radians(angle))
-    eta = 1/1.5 if inside else 1.5
+    eta = 1/index if inside else index
     p = s/eta
     # Split transmitted power at the smooth Snell direction when it exists.
     split = p/sqrt(1-p*p) if p < 1 else 1.5
@@ -68,7 +68,8 @@ def render(folder, doc, backend, seed=42, spp=SPP, order="fast", worker=CLI, dep
     assert len(film) == SIZE*SIZE*4 and all(isfinite(x) and x >= 0 for x in film)
     assert len(geom) == SIZE*SIZE*32 and all(result[k] == v for k, v in opts.items())
     if doc["materials"][0]["kind"] == "dielectric":
-        assert result["interior_stats"]["model"] == "isolated"
+        nested=doc["materials"][0].get("glass_scattering")=="nested"
+        assert result["interior_stats"]["model"] == ("containment" if nested else "isolated")
     return film, geom, result, opts
 
 

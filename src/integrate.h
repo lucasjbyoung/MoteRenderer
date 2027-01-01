@@ -38,8 +38,11 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         float farT=depth?1.e20f:cameraMaximum(s.camera,d);
         Contact hit=closest(world,data,o,d,visibilityMask,nearT,farT,t,emitter,source);
 #ifdef __METAL_VERSION__
-        if (!depth) hit=cameraCoverage(world,data,s.camera,s.width,s.height,ray0,nearT,t,hit,
-                                       emitter<data.distribution->count,false);
+        // A polished boundary can carry a narrow camera beam onto
+        // another shared edge. Keep secondary visibility on every probe.
+        if (!depth || (lastPdf==0 && data.distribution->layers.count))
+            hit=beamCoverage(world,data,s.camera,s.width,s.height,CameraRay{o,d},nearT,t,hit,
+                             emitter<data.distribution->count,false,visibilityMask);
 #endif
 #ifdef MOTE_LAYERED
         hit=covered(world,data,leaving(Query{o,d,nearT,t,visibilityMask,0},source),hit,s,depth,key,0,spread);
@@ -183,7 +186,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         float3 ns=vec(0);
         bool perturbed=false;
         float margin=0;
-        float eta=1;
+        float eta=1,contrast=0;
         float3 transmitted=vec(0);
         bool transmittedGlass=false;
         Material m={vec(0),0,1,Diffuse,0};
@@ -230,6 +233,11 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
                 transmitted=entering?m.absorption:(parent?data.materials[parent-1].absorption:vec(0));
             }
             eta=entering?m.ior/outside:outside/m.ior;
+            if (nestedGlass(m)) {
+                // Equal indices transmit straight but still exchange absorption.
+                if (outside==m.ior) m.alpha=0;
+                else contrast=entering?(m.ior-outside)/outside:(outside-m.ior)/m.ior;
+            }
         }
         bool hair=hasFibre(m);
         FibreState fibre;
@@ -273,8 +281,9 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         }
         FacetSample walk{};
         if (multi) {
-            walk=facetWalk(ns,v,m.alpha,eta,key,depth,FacetLight{direction,pdf,discrete},
-                           FacetLight{skyDirection,sky.pdf,false});
+            FacetLight finiteLight{direction,pdf,discrete},infiniteLight{skyDirection,sky.pdf,false};
+            if (nestedGlass(m)) walk=facetWalk<true>(ns,v,m.alpha,eta,key,depth,finiteLight,infiniteLight,contrast);
+            else walk=facetWalk(ns,v,m.alpha,eta,key,depth,finiteLight,infiniteLight);
             if (!walk.order) return vec(NAN);
         }
         if (pdf>0) {

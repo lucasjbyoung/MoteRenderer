@@ -145,13 +145,13 @@ struct GeometrySample {
 };
 static_assert(sizeof(GeometrySample)==32);
 #ifdef __METAL_VERSION__
-// On a camera miss, use nearby rays only to locate candidate triangles.
-// Test the original camera ray against their actual vertices. Accepting a
+// On a beam miss, use nearby rays only to locate candidate triangles.
+// Test the original ray against their actual vertices. Accepting a
 // neighbour's hit directly would fill narrow gaps and expand silhouettes.
 // When a light is visible, a very narrow probe can also miss both
 // triangles on an oblique seam. Widen only the candidate search.
 constant float lightProbe=0x1p-14f;
-__attribute__((noinline)) Contact retryGeometry(WORLD world,Tables data,CameraRay r,float nearT,float farT,float offset) {
+__attribute__((noinline)) Contact retryGeometry(WORLD world,Tables data,CameraRay r,float nearT,float farT,float offset,uint mask) {
     uint k=fabs(r.d.y)>fabs(r.d.x)?1:0;
     if (fabs(r.d.z)>fabs(r.d[k])) k=2;
     uint i=(k+1)%3,j=(k+2)%3;
@@ -161,7 +161,7 @@ __attribute__((noinline)) Contact retryGeometry(WORLD world,Tables data,CameraRa
     for (uint n=0;n<4;++n) {
         float3 direction=r.d;
         direction[n<2?i:j]+=(n&1)?offset:-offset;
-        Contact h=traceScene(world,data,Query{r.o,direction,nearT,farT,CameraRayMask,0});
+        Contact h=traceScene(world,data,Query{r.o,direction,nearT,farT,mask,0});
         if (h.t<0) continue;
         Instance a=data.objects[h.object];
         MeshRange m=data.meshes[a.mesh];
@@ -191,17 +191,23 @@ __attribute__((noinline)) Contact retryGeometry(WORLD world,Tables data,CameraRa
 // When pixel pitch approaches FP32 angular resolution, a beam can slip
 // through a shared edge and hit the back wall. Keep the original owner
 // for ties and nearly coplanar faces. Neighbours never supply coverage.
-inline Contact cameraCoverage(WORLD world,Tables data,Camera c,uint width,uint height,
-                              CameraRay ray,float nearT,float farT,Contact hit,bool light,bool picking) {
+inline Contact beamCoverage(WORLD world,Tables data,Camera c,uint width,uint height,
+                            CameraRay ray,float nearT,float farT,Contact hit,bool light,bool picking,uint mask) {
     float dx=float(width)*0x1p-21f,dy=float(height)*0x1p-21f;
     bool narrow=dot(c.right,c.right)<=dx*dx && dot(c.up,c.up)<=dy*dy;
+    // Even a wider view can include rays whose dominant component
+    // rounds to within a float epsilon of a coordinate axis.
+    float3 a=abs(ray.d);
+    bool axial=max(max(a.x,a.y),a.z)>=1-0x1p-23f;
+    narrow=narrow || (data.distribution->layers.count && axial);
+    if (mask==SecondaryRayMask && !narrow) return hit;
     if (hit.t<0) {
         if (light || narrow || picking)
-            return retryGeometry(world,data,ray,nearT,farT,(light || narrow)?lightProbe:0x1p-20f);
+            return retryGeometry(world,data,ray,nearT,farT,(light || narrow)?lightProbe:0x1p-20f,mask);
     } else if (narrow) {
         float limit=hit.t*(1-0x1p-18f);
         if (limit>nearT) {
-            auto front=retryGeometry(world,data,ray,nearT,limit,lightProbe);
+            auto front=retryGeometry(world,data,ray,nearT,limit,lightProbe,mask);
             if (front.t>=0) return front;
         }
     }
@@ -218,7 +224,7 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
     float nearT=cameraMinimum(c,ray0.d);
     Contact hit=closest(world,data,ray0.o,ray0.d,CameraRayMask,nearT,cameraMaximum(c,ray0.d),t,emitter,FibreOrigin{});
 #ifdef __METAL_VERSION__
-    hit=cameraCoverage(world,data,c,width,height,ray0,nearT,t,hit,emitter<data.distribution->count,true);
+    hit=beamCoverage(world,data,c,width,height,ray0,nearT,t,hit,emitter<data.distribution->count,true,CameraRayMask);
 #endif
     float axial=dot(ray0.d,c.forward);
     if (hit.t>=0) {

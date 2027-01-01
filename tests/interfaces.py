@@ -1316,7 +1316,7 @@ def glass_controls():
             c.send("notifications/initialized",notify=True)
             spec = c.call("describe",section="snapshot")["snapshot"]["properties"]["materials"]["items"]
             control = spec["properties"]["glass_scattering"]
-            assert control["enum"] == ["single","multiple"] and control["default"] == "single"
+            assert control["enum"] == ["single","multiple","nested"] and control["default"] == "single"
             def edit(key, value, fail=False, revision=0, op="add"):
                 return c.call("edit",scene="crystal",revision=revision,error=fail,
                               changes=[dict(op=op,path=key,value=value)])

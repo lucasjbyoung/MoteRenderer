@@ -1,6 +1,6 @@
 # Mote User Guide
 
-1 January 2027 | Preview 64 | Rough glass
+1 January 2027 | Preview 65 | Nested glass
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -77,7 +77,7 @@ On rough glass or water, light can bounce between tiny facets before leaving the
 2. Switch **Scattering** from **Single** to **Multiple**. Press **Command-R**. Compare the red sail and the streaks of light on the water. Multiple can take longer.
 3. Try widths from 0.02 to 1. A roughness texture overrides the field. Turn **Rough surface** off for a polished finish. **File > Save Scene As** keeps the material settings.
 
-> Use one glass surface against air. Keep nested glass smooth and turn fog off before roughening glass. With MCP, set **/materials/0/alpha** to 0.2 and **/materials/0/glass_scattering** to **multiple**.
+> Single and Multiple assume air outside rough glass. Turn fog off. With MCP, set **/materials/0/alpha** to 0.2 and **/materials/0/glass_scattering** to **multiple**.
 
 ## Render glass inside glass
 <!-- nested-glass | Materials | Stillwater | Stillwater with Lagoon selected. The inspector shows the refractive index on each side of the boundary. -->
@@ -88,7 +88,18 @@ The index of refraction (IOR) controls how much light bends. Absorption colours 
 2. Set **Index of refraction** to 1.52 and press **Command-R**. That boundary stops bending light. The tint remains. Press **Command-Z** to undo.
 3. Select **Render camera** to check **Eye medium**. For a sphere study, open **Tidepool** and change Amber from 1.24 to 1.52.
 
-> Leave gaps between surfaces. Use up to eight smooth spheres or closed convex solids with flat faces (128 glass triangles total). Check for an air warning. Both fog modes require supported interiors.
+> Leave gaps between surfaces. Use up to eight spheres or closed convex solids with flat faces (128 glass triangles total). Keep glass smooth when using fog.
+
+## Frost a surface inside glass
+<!-- nested-rough | Materials | FrostedLagoon | Stillwater with Lagoon at Roughness α 0.2 and Scattering set to Nested. -->
+
+In **Stillwater**, the liquid inside the crystal and the drop on the right share one material. The same finish looks different where liquid meets crystal and where it meets air.
+
+1. Open **Stillwater**. Under **Materials**, select **Lagoon**. Turn on **Rough surface** and leave **Roughness α** at 0.2.
+2. Choose **Nested** under **Scattering**. Press **Command-R**. Compare the edges of the bubbles inside the crystal with the one in the drop.
+3. Set **Index of refraction** to 1.52 and render again. The liquid now matches the crystal. Their boundary stops bending and scattering light. The tint remains and the drop still looks frosted.
+
+> Turn fog off. Use closed, separated solids. Choose Nested for each rough glass material and leave textures off those surfaces. In MCP, set **/materials/1/alpha** to 0.2 and **/materials/1/glass_scattering** to **nested** together.
 
 ## Shape light with local fog
 <!-- local-fog | Lighting | ForestFog | Sunbreak uses local mist to separate the distant trees from the ferns along the path. -->

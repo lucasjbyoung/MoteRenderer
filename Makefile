@@ -24,6 +24,7 @@ test: build/mote build/fibre build/analytic build/traversal build/transport buil
 	python3 bench/liquid.py --check
 	python3 bench/rough.py --check
 	python3 bench/facets.py --check
+	python3 bench/nested.py --check
 	python3 tests/deliver_preview.py
 	python3 tests/material_graph.py
 	python3 bench/visibility.py
