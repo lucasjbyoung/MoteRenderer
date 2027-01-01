@@ -38,10 +38,8 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         float farT=depth?1.e20f:cameraMaximum(s.camera,d);
         Contact hit=closest(world,data,o,d,visibilityMask,nearT,farT,t,emitter,source);
 #ifdef __METAL_VERSION__
-        // Match the geometry pass before admitting a direct camera
-        // view of a finite light through a potential triangle seam.
-        if (!depth && hit.t<0 && emitter<data.distribution->count)
-            hit=retryGeometry(world,data,ray0,nearT,t,lightProbe);
+        if (!depth) hit=cameraCoverage(world,data,s.camera,s.width,s.height,ray0,nearT,t,hit,
+                                       emitter<data.distribution->count,false);
 #endif
 #ifdef MOTE_LAYERED
         hit=covered(world,data,leaving(Query{o,d,nearT,t,visibilityMask,0},source),hit,s,depth,key,0,spread);
@@ -241,67 +239,85 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             source=leavingFibre(data,hit);
         }
         uint dim=2+6*depth;
+        bool multi=multipleGlass(m);
+        uint selected=0;
+        LightSample sample{};
+        float pdf=0,distance=0;
+        bool distant=false,discrete=false;
+        float3 delta=vec(0),direction=vec(0);
         if (data.distribution->count) {
             float u=depth || s.independent?dimension(key,dim):stratified(blockKey,sampleId,2,key);
             float w=depth || s.independent?dimension(key,dim+1):stratified(blockKey,sampleId,3,key);
             // 388..452 are reserved for free flights, including the terminal event.
-            uint selected=0;
             if (data.distribution->count>1) {
                 float pick=depth || s.independent?dimension(key,453+depth):stratified(blockKey,sampleId,453,key);
                 selected=selectLight(data,pick);
             }
             AreaLight light=data.lights[selected];
-            LightSample sample=sampleEmitter(light,p,u,w);
-            float3 delta=sample.delta;
-            float pdf=sample.pdf*data.distribution->probability[selected];
-            bool distant=light.kind==SunEmitter;
-            bool discrete=light.kind!=RectangleEmitter && light.size==0;
-            if (pdf>0 && (!distant || distantVisible)) {
-                float distance=distant?1.e20f:sqrt(dot(delta,delta));
-                float3 l=distant?delta:delta/distance;
-                Evaluation e;
-                if (volume) {
-                    e=phaseValue(phases,fog.g,dot(d,l));
-                } else {
+            sample=sampleEmitter(light,p,u,w);
+            delta=sample.delta;
+            distant=light.kind==SunEmitter;
+            discrete=light.kind!=RectangleEmitter && light.size==0;
+            if (!distant || distantVisible) pdf=sample.pdf*data.distribution->probability[selected];
+            if (pdf>0) {
+                distance=distant?1.e20f:sqrt(dot(delta,delta));
+                direction=distant?delta:delta/distance;
+            }
+        }
+        bool illuminateSky=Mapped && data.distribution->sampleSky && distantVisible;
+        SkyCell sky{};
+        float3 skyDirection=vec(0);
+        if (illuminateSky) {
+            uint begin=517+3*depth;
+            sky=skySample(data,dimension(key,begin),dimension(key,begin+1),dimension(key,begin+2),skyDirection);
+        }
+        FacetSample walk{};
+        if (multi) {
+            walk=facetWalk(ns,v,m.alpha,eta,key,depth,FacetLight{direction,pdf,discrete},
+                           FacetLight{skyDirection,sky.pdf,false});
+            if (!walk.order) return vec(NAN);
+        }
+        if (pdf>0) {
+            float3 l=direction;
+            Evaluation e;
+            if (volume) {
+                e=phaseValue(phases,fog.g,dot(d,l));
+            } else {
 #ifdef MOTE_LAYERED
-                    if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
-                    else
+                if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
+                else
 #endif
-                    e=hair?evaluateFibre(fibre,l):evaluate(m,ns,v,l,eta);
-                    if (perturbed) e.value*=shadingWeight(n,ns,v,l);
-                }
-                if (e.pdf>0) {
-                    // Aim the displaced segment at the original sample. Keep BSDF,
-                    // solid angle and transmittance at the undisplaced surface.
-                    float3 start=hair?p:spawn(p,n,margin,l);
-                    float3 segment=distant?l:delta-(start-p);
-                    float reach=distant?distance:sqrt(dot(segment,segment));
-                    if (reach>0 && (volume || hair || dot(n,segment)*dot(n,l)>0)) {
-                        Query shadow=leaving(Query{start,distant?l:segment/reach,0x1p-126f,reach*(1-0x1p-24f),ShadowRayMask,0},source);
-                        if (!blockedByLight(data,selected,start,shadow.d,shadow.nearT,shadow.farT) &&
+                e=multi?Evaluation{vec(walk.light),0}:hair?evaluateFibre(fibre,l):evaluate(m,ns,v,l,eta);
+                if (perturbed) e.value*=shadingWeight(n,ns,v,l);
+            }
+            if (multi?e.value.x>0:e.pdf>0) {
+                // Aim the displaced segment at the original sample. Keep BSDF,
+                // solid angle and transmittance at the undisplaced surface.
+                float3 start=hair?p:spawn(p,n,margin,l);
+                float3 segment=distant?l:delta-(start-p);
+                float reach=distant?distance:sqrt(dot(segment,segment));
+                if (reach>0 && (volume || hair || dot(n,segment)*dot(n,l)>0)) {
+                    Query shadow=leaving(Query{start,distant?l:segment/reach,0x1p-126f,reach*(1-0x1p-24f),ShadowRayMask,0},source);
+                    if (!blockedByLight(data,selected,start,shadow.d,shadow.nearT,shadow.farT) &&
 #ifdef MOTE_LAYERED
-                            covered(world,data,shadow,traceScene(world,data,shadow),s,depth,key,1,RaySpread{}).t<0) {
+                        covered(world,data,shadow,traceScene(world,data,shadow),s,depth,key,1,RaySpread{}).t<0) {
 #else
-                            traceScene(world,data,shadow).t<0) {
+                        traceScene(world,data,shadow).t<0) {
 #endif
-                            float3 sigma=outgoingAbsorption(m,absorption,transmitted,n,l);
+                        float3 sigma=outgoingAbsorption(m,absorption,transmitted,n,l);
 #ifdef MOTE_LAYERED
-                            sigma+=solid?(dot(exterior,l)<0?materialVolume.sigma:vec(0)):inside.sigma;
+                        sigma+=solid?(dot(exterior,l)<0?materialVolume.sigma:vec(0)):inside.sigma;
 #endif
-                            float3 visibility=shadowBeer(fog,s.second,data,sigma,p,l,distance);
-                            float mis=discrete?1.f:powerWeight(pdf,e.pdf);
-                            result+=weight*sample.radiance*e.value*(mis/pdf)*visibility;
-                        }
+                        float3 visibility=shadowBeer(fog,s.second,data,sigma,p,l,distance);
+                        float mis=(multi || discrete)?1.f:powerWeight(pdf,e.pdf);
+                        result+=weight*sample.radiance*e.value*(mis/pdf)*visibility;
                     }
                 }
             }
         }
-        // Infinite light and rectangles are independent NEE techniques with
-        // disjoint endpoints. In global fog no infinite connection survives.
-        if (Mapped && data.distribution->sampleSky && distantVisible) {
-            uint begin=517+3*depth;
-            float3 l;
-            auto sky=skySample(data,dimension(key,begin),dimension(key,begin+1),dimension(key,begin+2),l);
+        // Infinite lights compete separately from finite emitters.
+        if (illuminateSky) {
+            float3 l=skyDirection;
             Evaluation e;
             if (volume) {
                 e=phaseValue(phases,fog.g,dot(d,l));
@@ -310,9 +326,9 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             if (m.kind==OpenPBR) e=pbrEvaluate(prepared,l);
             else
 #endif
-            e=hair?evaluateFibre(fibre,l):evaluate(m,ns,v,l,eta);
+            e=multi?Evaluation{vec(walk.sky),0}:hair?evaluateFibre(fibre,l):evaluate(m,ns,v,l,eta);
             if (perturbed) e.value*=shadingWeight(n,ns,v,l);
-            if (e.pdf>0) {
+            if (multi?e.value.x>0:e.pdf>0) {
                 float3 start=hair?p:spawn(p,n,margin,l);
                 Query shadow=leaving(Query{start,l,0x1p-126f,1.e20f,ShadowRayMask,0},source);
                 if (!blockedByLight(data,data.distribution->count,start,l,shadow.nearT,shadow.farT) &&
@@ -331,7 +347,8 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
         if (m.kind==OpenPBR) next=pbrScatter(prepared,a,b,dimension(key,dim+4));
         else
 #endif
-        if (hair) next=sampleFibre(fibre,a,b,dimension(key,dim+4),dimension(key,775+depth));
+        if (multi) next=walk.next;
+        else if (hair) next=sampleFibre(fibre,a,b,dimension(key,dim+4),dimension(key,775+depth));
         else next=volume?phaseSample(d,fog.g,a,b):scatter(m,ns,v,eta,a,b,dimension(key,dim+4));
         if (volume && phases.p>0) {
             auto mixture=phaseValue(phases,fog.g,dot(d,next.direction));

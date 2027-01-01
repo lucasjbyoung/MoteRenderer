@@ -57,7 +57,7 @@ struct MetalCache::Impl {
     void loadBase(ShaderSetup &setup) {
         if (!device.library)
             device.library=library(setup,@[@"trace.h",@"geometry.h",@"transport.h",@"surface_types.h",@"tables.h",
-                @"shading.h",@"path.h",@"fibre.h",@"integrate.h",@"moments.h",@"path.metal"]);
+                @"shading.h",@"path.h",@"fibre.h",@"facets.h",@"integrate.h",@"moments.h",@"path.metal"]);
     }
 #ifdef MOTE_PBR
     id<MTLLibrary> layeredLibrary=nil;
@@ -68,7 +68,7 @@ struct MetalCache::Impl {
             NSString *model=[[NSFileManager defaultManager] fileExistsAtPath:[base stringByAppendingPathComponent:@"pbr.metal"]]
                               ?@"pbr.metal":@"../build/pbr/pbr.metal";
             layeredLibrary=library(setup,@[@"trace.h",@"geometry.h",@"transport.h",@"surface_types.h",@"program.h",
-                        @"tables.h",@"shading.h",@"path.h",@"fibre.h",@"integrate.h",model,@"moments.h",@"path.metal"],true);
+                        @"tables.h",@"shading.h",@"path.h",@"fibre.h",@"facets.h",@"integrate.h",model,@"moments.h",@"path.metal"],true);
         }
     }
     double displace(ShaderSetup &setup,const Displacement &d,const TextureAtlas &atlas,const std::vector<DetailPoint> &points,
@@ -200,6 +200,10 @@ class MetalRenderer final:public Renderer {
         }
         dispatch(enc,pipe,size);
         double gpu=finish(cmd);
+        if (usesFacets) {
+            auto sums=static_cast<const float3 *>(next.contents);
+            for (size_t i=0;i<size;++i) check(finite3(sums[i]),"Invalid or unfinished rough glass walk");
+        }
         if (scene.policy.ceiling) {
             const auto *records=static_cast<const Moment *>(updated.contents);
             for (size_t i=0;i<size;i++) {
@@ -235,6 +239,7 @@ public:
             // Keep the sweep solver out of sphere and disc pipelines.
             if (mesh.shape==LinearStrands) { variant|=32; break; }
         }
+        if (usesFacets) variant|=65536;
         if (variant&16) puts("Mote Metal analytic shapes");
         if (variant&32) puts("Mote Metal tapered strands");
         for (const auto &mat:scene.materials) if (mat.kind==Hair) {

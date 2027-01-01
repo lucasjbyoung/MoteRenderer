@@ -38,6 +38,8 @@ inline void measuredPath(WORLD world,Tables data,LOCAL const Settings &s,Samplin
             probe.independent=1;
             Moment pilot{};
             for (uint j=0;j<policy.pilot;++j) observe(pilot,measuredSample(world,data,probe,i,65536+j));
+            // An invalid facet path in the disjoint pilot must also fail the pass.
+            if (!isfinite(pilot.m2)) { sum=vec(NAN); return; }
             record.target=sampleLimit(policy,pilot);
         }
     }

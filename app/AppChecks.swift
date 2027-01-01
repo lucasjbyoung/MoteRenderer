@@ -1966,8 +1966,9 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                 NSApp.terminate(nil)
                 return
             }
-            if CommandLine.arguments.contains("--fire") {
-                try await checkFireColours()
+            if CommandLine.arguments.contains("--fire") || CommandLine.arguments.contains("--facets") {
+                if CommandLine.arguments.contains("--facets") { try await checkLakeGlass() }
+                else { try await checkFireColours() }
                 print("Mote app PASS")
                 fflush(stdout)
                 NSApp.terminate(nil)

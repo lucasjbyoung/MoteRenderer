@@ -400,10 +400,43 @@ struct Inspector: View {
             ValueField(title:title,value:value,digits:3,range:range) { material(i,key,$0) }.frame(width:84)
         }.help(spec["description"] as! String)
     }
+    @ViewBuilder func glassFinish(_ i:Int,_ m:Record) -> some View {
+        let width = m["alpha"] as? Double ?? 0
+        let mapped = (m["maps"] as? Record)?["roughness"] != nil
+        if mapped {
+            Text("Roughness from texture").font(Theme.label).foregroundStyle(Theme.muted)
+        } else {
+            SettingRow(title:"Rough surface") {
+                Toggle("Rough surface",isOn:Binding(get:{ width > 0 },set:{ model.setGlass(i,alpha:$0 ? 0.2 : 0) }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    .disabled(width == 0 && model.fogMode != "Off")
+            }.help("Rough glass uses air outside. For nested glass or fog, keep this off.")
+            if model.fogMode != "Off" {
+                Text("Turn fog off to use rough glass.").font(Theme.label).foregroundStyle(Theme.muted)
+            }
+            if width > 0 {
+                SettingRow(title:"Roughness α") {
+                    ValueField(title:"Alpha",value:width,digits:3,range:0.02...1) { model.setGlass(i,alpha:$0) }
+                        .frame(width:90)
+                }
+            }
+        }
+        if mapped || width > 0 {
+            SettingRow(title:"Scattering") {
+                Picker("Scattering",selection:Binding(get:{ m["glass_scattering"] as? String ?? "single" },
+                                                       set:{ model.setGlass(i,scattering:$0) })) {
+                    Text("Single").tag("single")
+                    Text("Multiple").tag("multiple")
+                }.labelsHidden().pickerStyle(.segmented).frame(width:146)
+            }.help("Multiple follows light between microscopic facets. Single preserves earlier renders.")
+            Text("Rough glass treats each boundary as glass against air. Use smooth surfaces for nested materials.")
+                .font(Theme.label).foregroundStyle(Theme.muted).fixedSize(horizontal:false,vertical:true)
+        }
+    }
     @ViewBuilder func surface(_ i:Int) -> some View {
         let m = shot.materials[i]
         let kind = model.materialKind(i)
-        InspectorGroup(title:model.materialName(i),icon:"circle.lefthalf.filled",topic:"selection") {
+        InspectorGroup(title:model.materialName(i),icon:"circle.lefthalf.filled",topic:kind == "Dielectric" ? "rough-glass" : "selection") {
             HStack {
                 Swatch(material:m)
                 Text(kind == "Hair" ? "Hair dye" : kind).foregroundStyle(Theme.subtle)
@@ -441,6 +474,7 @@ struct Inspector: View {
                     ValueField(title:"IOR",value:ior,digits:3,range:1.01...3) { material(i,"ior",$0) }.frame(width:90)
                 }
             }
+            if kind == "Dielectric" { glassFinish(i,m) }
             if kind == "Dielectric" || kind == "Hair" {
                 let absorption = m["absorption"] as? [Double] ?? [0,0,0]
                 axis("Absorption  ·  R, G, B per metre",absorption) { next in

@@ -641,7 +641,38 @@ extension AppChecks {
         try await wait("lake sampling") { model.rendering && model.preview != nil && model.samples >= 64 }
         try await mark("LakeProgress")
         _ = try await finished("Lake final")
+        try await checkLakeGlass()
         print("Gallery guide controls PASS")
+    }
+
+    func checkLakeGlass() async throws {
+        model.live = false
+        if model.exampleName != "Alpenglow" {
+            trackPresentation()
+            model.open(Workspace.example("Alpenglow"))
+            _ = try await finished("Alpenglow")
+        }
+        model.edit(scene:false) { $0.options["spp"] = 256; $0.options["hit_order"] = "stable" }
+        model.select(.material(0))
+        try require(model.materialKind(0) == "Dielectric","Lake material")
+        model.setGlass(0,alpha:0.2)
+        model.render()
+        let single = try await finished("Lake single scattering")
+        model.setGlass(0,scattering:"multiple")
+        model.render()
+        let multi = try await finished("Lake multiple scattering")
+        try require(single.rgba != multi.rgba && single.geometry == multi.geometry,"Rough glass film")
+        try await mark("LakeGlass")
+        try await save("LakeGlass",.rgba)
+        try await save("LakeGlass",.mote)
+        model.undoScene()
+        try require(model.shot.materials[0]["glass_scattering"] == nil,"Undo multiple scattering")
+        model.undoScene()
+        try require(model.shot.materials[0]["alpha"] == nil,"Undo rough surface")
+        model.undoScene(true)
+        model.undoScene(true)
+        try require(model.shot.materials[0]["glass_scattering"] as? String == "multiple","Redo scattering")
+        print("Lake scattering, unchanged geometry and history PASS")
     }
 }
 

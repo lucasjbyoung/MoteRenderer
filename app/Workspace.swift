@@ -450,6 +450,19 @@ final class Workspace: ObservableObject {
         if demo == "Studio", i < 2 { return ["Floor","Pyramid"][i] }
         return item["id"] as? String ?? "Object \(i+1)"
     }
+    func setGlass(_ index:Int,alpha:Double? = nil,scattering:String? = nil) {
+        guard shot.materials.indices.contains(index), materialKind(index) == "Dielectric" else { return }
+        if let alpha {
+            guard (alpha == 0 || (0.02...1).contains(alpha)) && (alpha == 0 || fogMode == "Off") else { return }
+        }
+        if let scattering, !["single","multiple"].contains(scattering) { return }
+        edit { shot in
+            var items = shot.materials
+            if let alpha { items[index]["alpha"] = alpha }
+            if let scattering { items[index]["glass_scattering"] = scattering }
+            shot.scene["materials"] = items
+        }
+    }
     func materialName(_ i:Int) -> String { materialTitle(i,shot.materials[i],exampleName,materialKind(i)) }
     private func materialTitle(_ i:Int,_ item:Record,_ demo:String?,_ kind:String) -> String {
         if let label = item["label"] as? String { return label }

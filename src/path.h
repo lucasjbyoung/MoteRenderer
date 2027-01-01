@@ -188,6 +188,25 @@ __attribute__((noinline)) Contact retryGeometry(WORLD world,Tables data,CameraRa
     }
     return best;
 }
+// When pixel pitch approaches FP32 angular resolution, a beam can slip
+// through a shared edge and hit the back wall. Keep the original owner
+// for ties and nearly coplanar faces. Neighbours never supply coverage.
+inline Contact cameraCoverage(WORLD world,Tables data,Camera c,uint width,uint height,
+                              CameraRay ray,float nearT,float farT,Contact hit,bool light,bool picking) {
+    float dx=float(width)*0x1p-21f,dy=float(height)*0x1p-21f;
+    bool narrow=dot(c.right,c.right)<=dx*dx && dot(c.up,c.up)<=dy*dy;
+    if (hit.t<0) {
+        if (light || narrow || picking)
+            return retryGeometry(world,data,ray,nearT,farT,(light || narrow)?lightProbe:0x1p-20f);
+    } else if (narrow) {
+        float limit=hit.t*(1-0x1p-18f);
+        if (limit>nearT) {
+            auto front=retryGeometry(world,data,ray,nearT,limit,lightProbe);
+            if (front.t>=0) return front;
+        }
+    }
+    return hit;
+}
 #endif
 inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width,uint height,uint i) {
     c.radius=0;
@@ -199,7 +218,7 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
     float nearT=cameraMinimum(c,ray0.d);
     Contact hit=closest(world,data,ray0.o,ray0.d,CameraRayMask,nearT,cameraMaximum(c,ray0.d),t,emitter,FibreOrigin{});
 #ifdef __METAL_VERSION__
-    if (hit.t<0) hit=retryGeometry(world,data,ray0,nearT,t,emitter<data.distribution->count?lightProbe:0x1p-20f);
+    hit=cameraCoverage(world,data,c,width,height,ray0,nearT,t,hit,emitter<data.distribution->count,true);
 #endif
     float axial=dot(ray0.d,c.forward);
     if (hit.t>=0) {

@@ -111,6 +111,8 @@ def window(work):
         args.append("--gallery")
         if "--launch-model" in sys.argv:
             args.append(work / "Galleria.glb")
+    elif "--facets" in sys.argv:
+        args.append("--facets")
     elif "--fire" in sys.argv:
         args.append("--fire")
     elif "--region" in sys.argv:
@@ -165,6 +167,14 @@ def window(work):
                 if proc.poll() is None:
                     proc.kill()
     text = "".join(log)
+    if "--facets" in sys.argv or ("--gallery" in sys.argv and env.get("MOTE_GUIDE_GALLERY")=="1"):
+        assert "Mote app PASS" in text
+        assert "Lake scattering, unchanged geometry and history PASS" in text
+        glass = dict(backend="metal",spp=256,seed=42,aovs="geometry",hit_order="stable")
+        direct(work,"LakeGlass",work/"LakeGlass.mote",**glass)
+        replay(work,[("LakeGlass",bundle/"Contents/Resources/Examples/Alpenglow.mote",glass)])
+        if "--facets" in sys.argv:
+            return
     if "--fire" in sys.argv:
         assert "Fire colour, stop insertion, undo, redo, removal, blackbody and reopen PASS" in text
         assert "Mote app PASS" in text
@@ -475,6 +485,11 @@ def replay(work, cases):
                     edits = [dict(op="replace",path="/medium/extinction",value=0)]
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"clear.mote").read_bytes())
+                if name == "LakeGlass":
+                    edits = [dict(op="add",path="/materials/0/"+key,value=value)
+                             for key,value in (("alpha",.2),("glass_scattering","multiple"))]
+                    revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"LakeGlass.mote").read_bytes())
                 if name == "matched":
                     edits = [dict(op="replace",path="/materials/1/ior",value=1.52)]
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
@@ -505,7 +520,7 @@ def replay(work, cases):
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/(name+".mote")).read_bytes())
                 job = client.call("render", scene=scene.stem, revision=revision, format="raw", **settings)["job"]
-                result = client.wait(job)
+                result = client.wait(job,timeout=45 if name=="LakeGlass" else 10)
                 assert result["state"] == "complete", result
                 for ext in (["rgba", "geom"] if name in ("baseline","plume","Sunbreak","Alpenglow","Drift","aurora") else ["rgba"]):
                     assert client.read(job, ext) == (work/(name+"."+ext)).read_bytes(), (name, ext)
@@ -522,7 +537,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--gallery","--region","--fire","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--vdb","--inspect")):
+        if any(opt in sys.argv for opt in ("--gallery","--region","--fire","--facets","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--vdb","--inspect")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

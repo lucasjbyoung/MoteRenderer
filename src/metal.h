@@ -88,6 +88,8 @@ struct Device {
             [options setConstantValue:&dual type:MTLDataTypeBool atIndex:15];
             bool thermal=(specialization&4096)!=0;
             [options setConstantValue:&thermal type:MTLDataTypeBool atIndex:12];
+            bool facets=(specialization&65536)!=0;
+            [options setConstantValue:&facets type:MTLDataTypeBool atIndex:16];
             fn=[(source ?: library) newFunctionWithName:name constantValues:options error:&err];
         } else fn=[(source ?: library) newFunctionWithName:name];
         if (!fn) throw std::runtime_error(err?err.localizedDescription.UTF8String:"Missing compute kernel");

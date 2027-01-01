@@ -795,7 +795,7 @@ def controls_test(c, tools):
     assert fields["lights"]["items"] == fields["light"]
     groups = dict(camera="eye forward right up shift radius focus near_clip far_clip", light="label group kind center u v emission intensity radius direction irradiance angle",
                   environment="width height pixels rotation intensity sampling",
-                  medium="extinction albedo g center size rotation absorption scattering emission density temperature boundary second overlap", materials="label group kind color alpha ior absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
+                  medium="extinction albedo g center size rotation absorption scattering emission density temperature boundary second overlap", materials="label group kind color alpha ior glass_scattering absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
                   textures="width height tiles space wrap filter bias missing",
                   meshes="vertices indices uv_sets normals refinement primitive strands", instances="label group id mesh material transform mask visibility")
     if "openpbr" in native:
@@ -935,7 +935,7 @@ def controls_test(c, tools):
                    changes=[remove("/materials/1/alpha"), remove("/materials/1/absorption"),
                             remove("/camera/radius")])["revision"]
     assert c.call("inspect", scene="studio", revision=clear, path="/materials/1", view="resolved")["value"] == (
-        dict(glass, alpha=0, absorption=[0]*3))
+        dict(glass, alpha=0, absorption=[0]*3, glass_scattering="single"))
     assert set(c.call("validate", scene="studio", revision=clear)["inactive"]) == {
         "/camera/focus", "/materials/*/color","min_spp","pilot_spp"}
     image = c.wait(c.call("render", scene="studio", revision=rev3, format="images", spp=2)["job"])
@@ -964,7 +964,7 @@ def controls_test(c, tools):
                 light=dict(center=[1,4,-.5], u=[.9,0,0], v=[0,0,1], emission=[20,16,12]))
     full["environment"] = dict(width=2,height=1,pixels=[[.1,.25,.4],[3,.2,.1]],
                                rotation=25,intensity=.3,sampling="uniform")
-    full["materials"] = [dict(kind="conductor", color=[.9,.8,.6], alpha=.25), glass]
+    full["materials"] = [dict(kind="conductor", color=[.9,.8,.6], alpha=.25), dict(glass,glass_scattering="multiple")]
     full["meshes"][0].update(vertices=[[-5,0,4],[5,0,4],[5,0,-3],[-5,0,-3]], indices=[0,1,3,1,2,3])
     full["instances"].reverse()
     full["instances"][0]["id"] = "moving"
@@ -1300,6 +1300,52 @@ def hit_order_test():
     print("Metal and CPU stable order for 64 coincident triangles PASS")
 
 
+def glass_controls():
+    path = "/materials/1/glass_scattering"
+    material = dict(kind="dielectric", color=[1]*3, ior=1.5, alpha=.7)
+    source = work/"crystal.mote"
+    scene = json.loads(STUDIO.read_bytes())
+    scene["materials"][1] = material
+    source.write_text(json.dumps(scene))
+    with subprocess.Popen([sys.executable,ROOT/"tools/mote_mcp.py","--scene",source],
+                          cwd=work,text=True,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
+        try:
+            c = Client(proc)
+            c.send("initialize",dict(protocolVersion="2025-11-25",capabilities={},
+                                     clientInfo=dict(name="glass",version="1")))
+            c.send("notifications/initialized",notify=True)
+            spec = c.call("describe",section="snapshot")["snapshot"]["properties"]["materials"]["items"]
+            control = spec["properties"]["glass_scattering"]
+            assert control["enum"] == ["single","multiple"] and control["default"] == "single"
+            def edit(key, value, fail=False, revision=0, op="add"):
+                return c.call("edit",scene="crystal",revision=revision,error=fail,
+                              changes=[dict(op=op,path=key,value=value)])
+            for bad_mode in ("many",1,None):
+                edit(path,bad_mode,True)
+            edit("/materials/0/glass_scattering","multiple",True)
+            assert c.call("inspect",scene="crystal",revision=0,path=path,view="resolved")["value"] == "single"
+            assert edit(path,"multiple")["revision"] == 1
+            assert c.call("inspect",scene="crystal",revision=1,path=path)["value"] == "multiple"
+            assert edit(path,"single")["revision"] == 2
+            for rev in (0,1):
+                assert edit("/materials/1/alpha",0,revision=rev,op="replace")["revision"] == rev+3
+            assert path in c.call("validate",scene="crystal",revision=4)["inactive"]
+            source.unlink()
+            for backend in ("cpu","metal"):
+                def film(revision):
+                    opts=dict(width=48,height=36,spp=32,hit_order="stable",format="raw",aovs="geometry")
+                    job=c.call("render",scene="crystal",revision=revision,backend=backend,**opts)["job"]
+                    assert c.wait(job,timeout=30)["state"]=="complete"
+                    return c.read(job,"rgba"),c.read(job,"geom")
+                first,second=film(0),film(1)
+                assert first[0]!=second[0] and first[1]==second[1] and second==film(1)
+                assert first==film(2) and film(3)==film(4)
+        finally:
+            proc.stdin.close()
+            assert proc.wait(timeout=10)==0
+    print("MCP glass scattering, invalid edits, polished limit and stable replay PASS")
+
+
 def mcp():
     with subprocess.Popen([sys.executable, ROOT / "tools/mote_mcp.py", "--scene", STUDIO, "--scene", bad],
                           cwd=work, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
@@ -1394,6 +1440,10 @@ def mcp():
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
+    if "--facets" in sys.argv or len(sys.argv)==1:
+        glass_controls()
+        if "--facets" in sys.argv:
+            sys.exit(0)
     if "--movie" in sys.argv or len(sys.argv)==1:
         import movie
         movie.test(work,command)

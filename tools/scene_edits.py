@@ -108,6 +108,7 @@ def resolve(doc, schema):
                         row.setdefault(key,spec["properties"][key]["default"])
                     continue
                 row.setdefault("alpha", branch["alpha"]["default"])
+                row.setdefault("glass_scattering",spec["properties"]["glass_scattering"]["default"])
                 row.setdefault("absorption",spec["properties"]["absorption"]["default"])
                 continue
             for name, prop in spec["properties"].items():
@@ -215,6 +216,8 @@ def inactive(doc, settings):
                              "subsurface_radius","subsurface_radius_scale"):
                     if name in sockets:
                         notes[f"/materials/{i}/inputs/{name}"]="A sheet has no interior."
+        if "glass_scattering" in mat and not mat.get("alpha") and "roughness" not in mat.get("maps", {}):
+            notes[f"/materials/{i}/glass_scattering"] = "Polished glass has no microscopic scattering."
         if "roughness" in mat.get("maps", {}) and "alpha" in mat:
             notes[f"/materials/{i}/alpha"] = "Texture replaces constant alpha."
     return notes

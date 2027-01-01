@@ -176,9 +176,11 @@ using std::asin;
 using std::tanh;
 using std::pow;
 using std::ceil;
+using std::isfinite;
 #include "shading.h"
 #include "path.h"
 #include "fibre.h"
+#include "facets.h"
 #include "integrate.h"
 #include "moments.h"
 using GeometryFilm=std::vector<GeometrySample>;
@@ -272,6 +274,7 @@ protected:
     std::vector<SkyCell> sky;
     GpuProfile gpuProfile{};
     uint spp=0;
+    bool usesFacets=false;
     virtual bool run(Settings config)=0;
     virtual void geometryPass(GeometryFilm &out)=0;
     virtual void publish()=0;
@@ -284,6 +287,7 @@ public:
         scene(renderVisibility(std::move(s),order)),frame(scene.settings),size(size_t(filmWidth(frame))*filmHeight(frame)) {
         GlassAnalysis analysis{};
         scene.validate(&analysis);
+        for (auto m:scene.materials) if (m.kind==Dielectric && m.pad==1) usesFacets=true;
         distribution=lightDistribution(scene);
         distribution.layers=analysis.layers;
         setGlassOrigin();
@@ -393,6 +397,7 @@ class CpuRenderer final:public Renderer {
                 measuredPath(world,data,s,scene.policy,pixel,record,sum);
                 updated[i]=record;
             } else for (uint j=0;j<s.count;++j) sum+=path<true>(world,data,s,pixel,s.first+j);
+            if (usesFacets) check(finite3(sum),"Invalid or unfinished rough glass walk");
             next[i]=sum;
         }
         return true;

@@ -4738,3 +4738,56 @@ Built `make -j4 WITH_FINDER=1 WITH_ALEMBIC=1 WITH_VDB=1 app-usd check-release-gu
 Visible lights can require four extra candidate queries per camera miss. In the opening stress case the neighbouring rays also hit triangles, requiring edge arithmetic. The direction of timing changes on Studio and Stillwater varied between runs. The direct-light cost was present in both runs. Do not infer a general speedup. Compare a conservative early rejection of candidates far outside geometry before expanding this method to other ray classes.
 
 The isolated four-seed repeats retained the worst errors above. The 24 × 24, 512 spp single-interface sweep had median CPU and Metal render times of 84.69 and 100.71 ms, with 24.17 ms of Metal beauty work. Repeated `python3 bench/rough_slab.py` under the same conditions. Median CPU and Metal render times were 149.61 and 113.63 ms, with 36.19 ms of Metal beauty work. Each small film starts its own CLI process.
+
+## Multiple scattering on rough glass
+
+1 January 2027, Apple M5 Max, macOS 27.4, Xcode 27.3, Apple Clang 21, Python 3.13.12. Built `make build/facet-reference build/rough-reference build/facet-stress build/mote-render`. Ran `MTL_DEBUG_LAYER=1 python3 bench/facets.py` and `MTL_DEBUG_LAYER=1 build/facet-stress`. [Multiple](INTERFACES.md#rough-glass) follows a [Smith walk](DESIGN.md#multiple-scattering-on-rough-glass) at a native dielectric boundary against air. Single is still the default. Neither model supports rough boundaries between nested media.
+
+### Direction and energy
+
+Used the same finite split detectors as the single-interface study. Eight 24 × 24 views at 512 spp and seeds 42, 314, 2718 and 1729. Each transmitted detector emits the squared ratio of the outgoing to incoming refractive indices to cancel the radiance factor. Compare raw linear channel means with 2,097,152 independent double-precision paths per case. The reference samples the visible projected disk, tracks ordinary height probabilities and counts exits directly. The renderer uses spherical caps, log heights and direct light sampling.
+
+| Incidence and GGX width | Left transmission, reference / Metal | Right transmission, reference / Metal | Reflection, reference / Metal |
+| --- | ---: | ---: | ---: |
+| Air, 0°, 0.36 | 0.482521 / 0.482900 | 0.482829 / 0.482200 | 0.034522 / 0.034791 |
+| Air, 75°, 0.70 | 0.312032 / 0.311867 | 0.629434 / 0.629369 | 0.057553 / 0.057861 |
+| Inside, 39°, 0.25 | 0.478887 / 0.478746 | 0.046885 / 0.046832 | 0.471564 / 0.471825 |
+| Inside, 52°, 0.20 | 0.028626 / 0.028646 | 0.124742 / 0.124352 | 0.840567 / 0.841174 |
+
+The largest difference from the independent means was 0.001075 and the largest paired CPU/Metal difference was 0.00004494. Finite detectors miss some exiting paths. Check first collisions separately against the independently integrated correlated slope response. With the narrowest lobe, 512 to 1,024 intervals moved a result by 0.0000656. Increasing both resolutions to 1,024 and 2,048 brought every change below 0.00002. For the 75° case, dividing first-order power by its total puts just 0.029870 in the left detector. The full walk sends more than ten times as much light there.
+
+For the lossless energy check, a two-hemisphere sky supplies unit radiance on the camera side and the squared index ratio on the other. With BSDF sampling alone, every pixel returned one within 0.000002 on CPU and Metal. With sky sampling and MIS the largest deviation of a film mean was 0.000815. The six cases include 89° incidence in both directions at index 1.01 and width 1, and index 3 at width 0.02. Exchanging a point source and the camera at 25°/40° and 70°/15° checked reflection and transmission separately. Divide out the light cosine and the squared index factor on reverse transmission. At 70°/15° the Metal transmission estimates were 0.071927 ± 0.000142 and 0.072419 ± 0.000342 (one standard error). These checks sample a limited set of directions.
+
+### Visibility and long paths
+
+The 70° point source exposed a second Metal shared-edge problem. On the unshifted opaque box, 23 of 576 centre rays previously returned the rear wall at 3.2162 m instead of the front at 0.2924 m. Shifting the beam and light 0.137 m along Y removed the discrepancy. A separate 89° sky control lost light through the seam. The [narrow camera check](DESIGN.md#rough-glass-and-camera-visibility) now recovers the front at every centre sample in both Metal orders. The opaque response agrees with cos(15°) / π within 0.000005. This test does not establish general watertight traversal.
+
+The Metal stress kernel checks direction, exit side, weight, density, light estimates and order. Six indices from 1.01 through 3 in both directions, three widths and five angles from 0° through 89.99° give 180 cases. Four seeds of 262,144 paths each gave 188,743,680 exits with no invalid or unfinished path. Repeating seed 42 reproduced every direction and order byte for byte. Highest mean order 15.45651, maximum 79. Median command time 0.2397 ms per 262,144 paths, excluding scene traversal and host work. This sample cannot prove a worst-case bound.
+
+A deliberate out-of-domain ratio of 1.00001, width 1 and 89.99° incidence produced 261,783 rejected lanes out of 262,144 with the 256-collision guard. An unfinished path must fail the render. The next investigation needs to preserve direct contributions, sample identity and transmission through very long walks. Exactly equal indices require straight transmission and a change of absorption.
+
+### Integration and replay
+
+Ran `make -j4 WITH_FINDER=1 WITH_ALEMBIC=1 WITH_VDB=1 app-usd check-release-guide` and compared the shader header in both the app and the Finder extension against the source. The gallery capture and `python3 tests/mac_app.py --facets` used Alpenglow at 1,024 × 576, 256 spp in Stable mode. With α fixed at 0.2, Multiple changed the raw colour and preserved the geometry. Undo and redo restored the two edits. The saved scene matched an independent two-property MCP edit. Raw app, CLI and MCP colours matched byte for byte. The foreground window suite also passed, including the Reeds Edit menu and Solstice region checks. Two earlier attempts lost the key window. The successful run reactivated the isolated test window for keyboard checks. No assertions were removed.
+
+The MCP tests discover the enum, inspect the resolved default, reject invalid modes and wrong material types, delete the original scene, then replay earlier revisions on CPU and Metal. At zero width both modes produce identical films. The adaptive test uses a constant 0.5 raw roughness texture over zero scalar width. Both the image and sampling moments match constant α = 0.25 exactly, including when the floor uses OpenPBR. Width 0.7 changes the image.
+
+Ran Metal validation on `build/traversal`, `build/boundaries`, `python3 bench/liquid.py`, `python3 bench/rough.py --before OLD/build/mote-render` and `python3 bench/rough_slab.py`. The earlier single-interface and slab tests retained worst absolute channel errors of 0.000757 and 0.000776. Also ran `python3 tests/interfaces.py` separately with `--interiors`, `--hits --stress` and `--minify --stress`, then `PXR_PLUGINPATH_NAME="$PWD/build/hdMote" build/mote-usd --check-primvars`. Hydra edits, restart and EXR checks passed. These tests exercise existing Hydra materials. The new control is native to Mote scenes. Ran `python3 bench/immersed.py --before OLD/build/mote-render`, `python3 bench/lights.py` and `python3 bench/geometry.py`. The two older controls matched the previous worker. An additional direct comparison using the same benchmark draw helper on global and clipped Solstice matched the previous worker too. All four scenes had zero CPU/Metal ID differences. All six geometry pairs kept the same beauty film.
+
+The full `make -j4 test` suite passed with OpenPBR and OpenEXR. A separate tree without the layered SDK passed `MACOSX_DEPLOYMENT_TARGET=15.0 make -j4 HAVE_EXR=no test`. The baseline CLI reports a 15.0 deployment minimum, tested here on macOS 27.4. The two original control PNGs matched byte for byte across builds. The layered EXRs passed checks on 64,000 and 19,200 RGB pixels. Both suites include the shortened multiple scattering test. The illustrated guide has 77 topics and 79 PDF bookmarks. Checked both directories, every chapter return and the online destinations.
+
+### Cost on the lake
+
+After the suites finished, ran `python3 bench/facets.py --lake build/app/examples/Alpenglow.mote`. At 512 × 288, 128 spp, seed 42, Stable, α = 0.2, the median Metal beauty command took **643.40 ms Single** and **716.55 ms Multiple** (+11.4%). Alternated order, discarded one warm pair and measured five more. Within each mode all six raw colour and geometry buffers matched exactly. Geometry also matched across modes. These timings exclude file I/O, scene preparation, geometry and display. The separate 24 × 24 split-detector sweep had median render times of 127.32 ms CPU and 129.81 ms Metal with 30.17 ms of GPU shading. The isolated stress kernel repeated at 0.2810 ms per 262,144 paths.
+
+With Multiple disabled, compared the previous worker and its shaders against this build using `python3 bench/rough.py --before OLD/build/mote-render`. Repeated the cost section separately. Both sweeps gave identical raw colour within every before/after pair. Each column below contains median Metal beauty times over six seeds after one warm pair at 192 × 120, 128 spp, depth 8. The direct light fills the film and the aperture test uses a real slit.
+
+| Control | First sweep, previous / current ms | Repeat, previous / current ms |
+| --- | ---: | ---: |
+| Studio | 11.30 / 11.29 | 12.90 / 11.48 |
+| Stillwater | 96.33 / 100.93 | 96.71 / 105.41 |
+| Solstice | 106.77 / 105.24 | 109.43 / 115.86 |
+| Slit | 7.90 / 7.61 | 7.81 / 7.97 |
+| Direct light | 3.06 / 4.23 | 2.84 / 3.57 |
+
+Stillwater and direct light were slower in both sweeps. The benchmark does not isolate the cause. Profile the camera coverage check and the single-scattering pipeline separately before attempting to reduce the cost. Keep the translated opaque box and real slit as correctness controls.

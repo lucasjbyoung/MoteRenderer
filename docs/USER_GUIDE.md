@@ -1,6 +1,6 @@
 # Mote User Guide
 
-1 January 2027 | Preview 63 | Fog key selection
+1 January 2027 | Preview 64 | Rough glass
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -67,6 +67,17 @@ Press **Command-F** to filter the outline by name, group or type. Use the arrows
 3. The Action menu can hide objects, scale light power or adjust plain material colours. **Command-Z** undoes the whole batch. Use **File > Save Scene As** to keep the changes.
 
 > Right-click a single item to rename it. Animated channels can override base values. Use Preview 44 or newer for .mote files with custom names and groups.
+
+## Soften reflections on glass
+<!-- rough-glass | Materials | LakeGlass | The Alpenglow lake with Roughness α at 0.2 and Scattering set to Multiple. -->
+
+On rough glass or water, light can bounce between tiny facets before leaving the surface. This changes both the brightness and the shape of a reflection.
+
+1. Open **Alpenglow**. Under **Materials**, select **Dielectric 1**, the lake surface. Turn on **Rough surface**. Leave **Roughness α** at 0.2 and render.
+2. Switch **Scattering** from **Single** to **Multiple**. Press **Command-R**. Compare the red sail and the streaks of light on the water. Multiple can take longer.
+3. Try widths from 0.02 to 1. A roughness texture overrides the field. Turn **Rough surface** off for a polished finish. **File > Save Scene As** keeps the material settings.
+
+> Use one glass surface against air. Keep nested glass smooth and turn fog off before roughening glass. With MCP, set **/materials/0/alpha** to 0.2 and **/materials/0/glass_scattering** to **multiple**.
 
 ## Render glass inside glass
 <!-- nested-glass | Materials | Stillwater | Stillwater with Lagoon selected. The inspector shows the refractive index on each side of the boundary. -->

@@ -110,7 +110,8 @@ inline GlassAnalysis analyse(const Snapshot &s) {
         auto &m=s.materials[a.material];
         if (m.kind==OpenPBR && s.surfaces.program[m.pad].b) solid=true;
         if (m.kind!=Dielectric) continue;
-        if (m.alpha!=0 || a.hidden)
+        if (m.alpha!=0 || a.hidden || (m.pad && s.surfaces.mappings.count(a.material) &&
+            s.surfaces.mappings.at(a.material).slot.roughnessMap))
             return {{}, "Nesting requires smooth glass with all ray visibility enabled."};
         if (bodies.size()==GlassLimit) return {{}, "Nesting supports at most eight glass objects."};
         bodies.emplace_back();

@@ -362,7 +362,7 @@ struct Snapshot : DensityField {
             }
             check(finite3(m.color) && simd_reduce_min(m.color)>=0 && simd_reduce_max(m.color)<=1 &&
                   m.kind<=OpenPBR && m.ior>=1 && m.ior<=3 &&
-                  (m.kind!=Dielectric || m.ior>=1.01f) &&
+                  (m.kind!=Dielectric || (m.ior>=1.01f && m.pad<=1)) &&
                   ((m.kind!=Conductor && m.alpha==0) || (m.alpha>=0.02f && m.alpha<=1)),"Invalid material");
         }
         auto s=settings;

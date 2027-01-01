@@ -14,7 +14,7 @@ build/mote: src/output.h src/main.mm src/trace.h src/render.metal Makefile
 	$(CXX) $(FLAGS) src/main.mm -o $@ $(LIBS)
 
 .PHONY: test
-test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh build/pose-order build/focus build/rough-reference test-interfaces
+test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh build/pose-order build/focus build/rough-reference build/facet-reference test-interfaces
 	python3 tests/licensing.py
 	python3 tests/phase_review.py
 	./build/pose-order
@@ -23,6 +23,7 @@ test: build/mote build/fibre build/analytic build/traversal build/transport buil
 	python3 bench/focus.py
 	python3 bench/liquid.py --check
 	python3 bench/rough.py --check
+	python3 bench/facets.py --check
 	python3 tests/deliver_preview.py
 	python3 tests/material_graph.py
 	python3 bench/visibility.py
@@ -39,6 +40,14 @@ test: build/mote build/fibre build/analytic build/traversal build/transport buil
 .PHONY: test-focus-timing
 test-focus-timing:
 	python3 tests/focus_timing.py
+
+build/facet-stress: bench/facet_stress.mm bench/facet_stress.metal src/metal.h $(wildcard src/*.h) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@ -framework Metal -framework Foundation
+
+build/facet-reference: bench/facet_reference.cpp
+	mkdir -p build
+	$(CXX) -std=c++17 -O3 -ffp-contract=off -Wall -Wextra $< -o $@
 
 build/rough-reference: bench/rough_reference.cpp
 	mkdir -p build
@@ -65,7 +74,7 @@ PBR_SRC = src/pbr.cpp
 test: test-pbr-energy
 test-pbr-energy: build/pbr-energy
 	./build/pbr-energy
-build/pbr-energy: tests/pbr_energy.cpp $(PBR_ROOT)/noise.h src/pbr.cpp src/pbr_fields.h src/pbr_fields.def src/patterns.h src/renderer.h src/fibre.h src/integrate.h src/program.h Makefile
+build/pbr-energy: tests/pbr_energy.cpp $(PBR_ROOT)/noise.h src/pbr.cpp src/pbr_fields.h src/pbr_fields.def src/patterns.h src/renderer.h src/fibre.h src/facets.h src/integrate.h src/program.h Makefile
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -ffp-contract=off $(PBR_FLAGS) $< -o $@
 PBR_USD = build/pbr-bridge.o build/pbr-model.o
 PBR_SHADER = build/pbr/pbr.metal
@@ -81,7 +90,7 @@ $(PBR_ROOT)/pbr.metal: src/pbr.cpp $(PBR_ROOT)/noise.h src/patterns.h src/pbr_fi
 endif
 
 
-SHADING = src/fibre.h src/integrate.h src/moments.h src/program.h src/surface_types.h src/tables.h src/shading.h
+SHADING = src/fibre.h src/facets.h src/integrate.h src/moments.h src/program.h src/surface_types.h src/tables.h src/shading.h
 CORE = $(SHADING) src/temperature.h src/refine.h src/material_network.h src/environment.h src/sky_input.h src/image.h src/attributes.h src/renderer.h src/scene.h src/interiors.h src/geometry.h src/trace.h src/transport.h src/path.h
 METAL = src/renderer.mm src/metal.h src/path.metal
 

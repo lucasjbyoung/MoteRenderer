@@ -62,9 +62,15 @@ double visit(double angle, double width, double eta, int steps, F add) {
     return total;
 }
 
-Values integrate(double angle, double width, double eta, double bound, double split, int steps) {
+Values integrate(double angle, double width, double eta, double bound, double split, int steps, bool correlated) {
     Values sum{};
     sum[4] = visit(angle,width,eta,steps,[&](bool through,double x,double y,double z,double weight) {
+        if (correlated) {
+            // Average escape at the first collision. Its height CDF is H^A.
+            // Cancel the independent Smith exit factor already in weight.
+            double a=1/smith(std::cos(angle),width),b=1/smith(z,width);
+            weight*=b*(through?a*std::exp(std::lgamma(a)+std::lgamma(b)-std::lgamma(a+b)):a/(a+b-1));
+        }
         sum[3] += weight;
         if (std::abs(x)<bound*z && std::abs(y)<bound*z)
             sum[through ? (x<split*z ? 0 : 1) : 2] += weight;
@@ -130,7 +136,8 @@ int main(int argc,char **argv) {
             for (int n : {256,512}) slab(n,width);
         return 0;
     }
-    if (argc!=1) return 1;
+    bool correlated=argc==2 && !std::strcmp(argv[1],"--correlated");
+    if (argc!=1 && !correlated) return 1;
     int count;
     double degrees, width, eta, bound, split;
     int fields;
@@ -138,7 +145,7 @@ int main(int argc,char **argv) {
         if (fields!=6) return 1;
         if (!(degrees>=0 && degrees<90 && width>0 && width<=1 && eta>0 &&
               bound>0 && std::abs(split)<bound && count>=32 && count<=8192)) return 1;
-        auto result = integrate(degrees*pi/180.,width,eta,bound,split,count);
+        auto result = integrate(degrees*pi/180.,width,eta,bound,split,count,correlated);
         for (double x : result) std::printf(" %.15g",x);
         std::puts("");
     }

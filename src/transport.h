@@ -4,7 +4,7 @@ enum Surface : uint { Diffuse, Conductor, Dielectric, Hair, OpenPBR };
 struct Material {
     float3 color;
     float alpha,ior; // GGX alpha or longitudinal hair roughness
-    uint kind,pad;
+    uint kind,pad; // OpenPBR program offset or dielectric scattering mode (0 single, 1 multiple)
     float3 absorption={}; // RGB inverse metres in glass or a fibre
     float3 emission={};   // two-sided RGB radiance on diffuse meshes
     float azimuthal=0,tilt=0,melanin=0,redness=0; // Hair only. Tilt is in degrees.

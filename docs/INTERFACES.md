@@ -677,11 +677,32 @@ For a [sealed liquid test](RESULTS.md#glass-and-liquid-beams), run `python3 benc
 
 For a [single rough interface](RESULTS.md#rough-glass-and-camera-visibility), build `make build/rough-reference build/mote-render` and run `python3 bench/rough.py`. Native dielectric `alpha` is the GGX width. Omit it or set zero for polished glass. Use 0.02 through 1 for rough glass. In MCP, edit `/materials/0/alpha` on a scene whose first material is dielectric. Use `add` if the property is absent, otherwise `replace`. Read the new revision with `mote_inspect` and check `interior_stats` before rendering. Rough glass uses the isolated model. A rough surface can transmit some light beyond the smooth critical angle.
 
-Run `python3 bench/rough_slab.py` for [a two-sided slab](RESULTS.md#rough-slab). A setting of `depth=2` permits a path to enter and cross the slab once. Use 3 or more to see light that reflects inside before leaving. Increasing depth permits more encounters with geometry. It does not change the single-scattering model at each surface.
-
 **Scope.** Use up to eight fully visible smooth glass instances. Analytic spheres need diagonal transforms of equal absolute scale. Closed convex indexed meshes need shared vertices, outward winding and flat faces. The total budget is 128 glass triangles counted across instances. Keep faces free of authored normals, maps, refinement and displacement. Separate solids or enclose one completely inside another. The innermost parent supplies the surrounding IOR and absorption. Within this subset, preflight rejects touching, overlapping or numerically inseparable glass pairs. Keep the camera off the exact boundary. Avoid coplanar contact with opaque surfaces too. Stillwater leaves 0.1 mm above the floor.
 
 Other configurations, including rough glass, concave meshes, solid OpenPBR interiors or exceeding a limit, use the air-exterior approximation throughout the scene. `model=isolated` includes a `reason`. Avoid nesting when you see this result. Positive absorption still requires closed, consistently wound geometry. With active fog these unsupported cases fail validation. Both fog modes accept the containment model.
+
+### Rough glass
+
+In the [Alpenglow example](https://moterenderer.com/guide/#rough-glass), select **Materials → Dielectric 1 → Rough surface**. Leave **Roughness α** at 0.2 and set **Scattering** to **Multiple**. The default **Single** keeps the previous response. Multiple follows reflections and refractions between microscopic facets. It can take longer and change the distribution of highlights as well as the brightness. The entire [walk](DESIGN.md#multiple-scattering-on-rough-glass) counts as one surface event. The limit of 256 facet interactions is a safety check. An unfinished path fails the render.
+
+For the CLI, save this material in a scene and use `mote-render render scene.mote --backend metal --spp 128 --output lake`.
+
+```json
+{"kind":"dielectric","color":[1,1,1],"ior":1.333,"alpha":0.2,"glass_scattering":"multiple"}
+```
+
+In MCP, discover `glass_scattering` with `mote_describe` under snapshot materials. On an unedited Alpenglow use these changes in one `mote_edit` request with the current scene and revision.
+
+```json
+[
+  {"op":"add","path":"/materials/0/alpha","value":0.2},
+  {"op":"add","path":"/materials/0/glass_scattering","value":"multiple"}
+]
+```
+
+Inspect the returned revision with `mote_inspect`, path `/materials/0/glass_scattering`, view `resolved`. To compare the two responses, replace the value with `single` and render both revisions with the same seed. Polished glass ignores this choice. A roughness map overrides the field. A zero texel stays polished and a positive sampled value gives α = max(0.02, value²). Only native dielectric materials accept this setting. Keep nested media smooth. Active fog requires a supported interior model.
+
+Run `python3 bench/rough_slab.py` for [a two-sided slab](RESULTS.md#rough-slab). A setting of `depth=2` permits a path to enter and cross the slab once. Use 3 or more to see light that reflects inside before leaving. Increasing depth permits more encounters with geometry. It does not change the single-scattering model at each surface.
 
 ### Local fog
 

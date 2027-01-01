@@ -786,6 +786,13 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
 #endif
         check(((kind!=Diffuse && kind!=Hair) || !m[@"alpha"]) &&
               (kind==Dielectric || kind==Hair || (!m[@"ior"] && !m[@"absorption"])),"Unexpected material parameter");
+        uint mode=0;
+        if (m[@"glass_scattering"]) {
+            NSArray *choices=controls()[@"snapshot"][@"properties"][@"materials"][@"items"][@"properties"][@"glass_scattering"][@"enum"];
+            auto choice=[choices indexOfObject:m[@"glass_scattering"]];
+            check(kind==Dielectric && choice!=NSNotFound,"Expected single or multiple scattering on dielectric glass");
+            mode=uint(choice);
+        }
         bool hair=kind==Hair;
         if (!hair) check(!m[@"longitudinal_roughness"] && !m[@"azimuthal_roughness"] &&
                          !m[@"cuticle_tilt"] && !m[@"melanin"] && !m[@"redness"],"Hair control on a different material");
@@ -844,7 +851,7 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
             continue;
         }
         s.materials.push_back({vector3(m[@"color"]),float(scalar(m[@"alpha"] ?: @0)),
-                               float(scalar(m[@"ior"] ?: @1)),uint(kind),0,
+                               float(scalar(m[@"ior"] ?: @1)),uint(kind),mode,
                                m[@"absorption"]?vector3(m[@"absorption"]):vec(0),
                                m[@"emission"]?vector3(m[@"emission"]):vec(0)});
     }
