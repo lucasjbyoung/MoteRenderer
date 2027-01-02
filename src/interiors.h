@@ -99,8 +99,78 @@ inline bool convex(const Geometry &g,const Instance &a,Body &body) {
     return true;
 }
 
+// Build a single triangle table. The wetted patch is used once for
+// tracing, twice with opposite orientations for the closure proof.
+inline uint makeVessel(Geometry &g,const Vessel &v) {
+    std::vector<float3> points;
+    std::vector<uint> faces;
+    float x=v.width*.5f,z=v.depth*.5f;
+    auto ring=[&](float y,float w,float d) {
+        uint start=uint(points.size());
+        points.insert(points.end(),{vec(-w,y,d),vec(w,y,d),vec(w,y,-d),vec(-w,y,-d)});
+        return start;
+    };
+    auto bottom=ring(0,x,z),top=ring(v.height,x,z);
+    x-=v.wall; z-=v.wall;
+    auto lip=ring(v.height,x,z),surface=ring(v.level,x,z),floor=ring(v.base,x,z);
+    auto quad=[&](uint a,uint b,uint c,uint d) { faces.insert(faces.end(),{a,b,c,a,c,d}); };
+    auto side=[&](uint a,uint b) {
+        for (uint i=0;i<4;i++) {
+            uint j=(i+1)%4;
+            quad(a+i,a+j,b+j,b+i);
+        }
+    };
+    quad(bottom+3,bottom+2,bottom+1,bottom);
+    side(bottom,top); side(top,lip); side(lip,surface);
+    quad(surface,surface+1,surface+2,surface+3);
+    quad(floor,floor+1,floor+2,floor+3);
+    side(surface,floor);
+    check(faces.size()==3*VesselFaces,"Invalid vessel patch sizes");
+    for (bool liquid:{false,true}) {
+        std::vector<uint> shell(faces.begin()+(liquid?3*FreeSurface:0),
+                                faces.begin()+3*(liquid?WetWall:FreeSurface));
+        for (size_t i=3*WetWall;i<faces.size();i+=3)
+            shell.insert(shell.end(),{faces[i],faces[i+(liquid?2:1)],faces[i+(liquid?1:2)]});
+        Geometry proof;
+        proof.add(points,shell);
+        proof.checkBoundary(0);
+    }
+    return g.add(points,faces);
+}
+
+inline void placeVessel(Vessel &v,double3 x,double3 y,double3 z) {
+    v.x=normalize(x);
+    v.z=normalize(cross(v.x,y));
+    v.y=cross(v.z,v.x);
+    check(std::abs(dot(normalize(y),v.x))<1e-7 && std::abs(dot(normalize(z),v.x))<1e-7 &&
+          std::abs(dot(normalize(z),v.y))<1e-7,"Use orthogonal axes for the vessel");
+    float sx=length(x),sy=length(y),sz=length(z);
+    v.bounds={v.object+1,sx*v.width*.5f,sz*v.depth*.5f,
+              sx*(v.width*.5f-v.wall),sz*(v.depth*.5f-v.wall),
+              -sy*v.level,sy*(v.base-v.level),sy*(v.height-v.level)};
+    auto b=v.bounds;
+    double scale=std::max({simd_reduce_max(simd_abs(v.origin)),double(b.x),double(b.z),double(b.lip-b.bottom)});
+    double gap=scale*0x1p-17;
+    check(std::isfinite(scale) && std::min({b.innerX,b.innerZ,b.x-b.innerX,b.z-b.innerZ,
+                                           b.floor-b.bottom,-b.floor,b.lip})>gap,
+          "Vessel dimensions or fill are too thin for this placement");
+}
+
 inline GlassAnalysis analyse(const Snapshot &s) {
     const auto &g=s.geometry;
+    if (s.vessel.enabled()) {
+        GlassAnalysis result{};
+        auto &v=s.vessel;
+        auto &layers=result.layers;
+        layers.vessel=v.bounds;
+        layers.count=2;
+        // Both media occupy the same object. The shared wall is traced
+        // only once, with glass on its inside and liquid on its outside.
+        layers.shells[0].object=layers.shells[1].object=v.object;
+        layers.shells[0].material=g.instances[v.object].material;
+        layers.shells[1].material=v.liquid;
+        return result;
+    }
     std::vector<Body> bodies;
     uint total=0;
     bool solid=false;

@@ -195,7 +195,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             weight*=fog.albedo;
             p=flightOrigin+flight*d;
         } else {
-            m=data.materials[data.objects[hit.object].material];
+            m=data.materials[hitMaterial(data,hit)];
             if (depth==s.depth && m.kind!=OpenPBR &&
                 (m.kind!=Diffuse || (m.emission.x==0 && m.emission.y==0 && m.emission.z==0))) break;
             SurfacePoint surface=surfacePoint(data,hit);
@@ -227,7 +227,7 @@ inline float3 path(WORLD world,Tables data,LOCAL const Settings &s,uint pixelId,
             if (!entering) { n=-n; ns=-ns; }
             float outside=1;
             if (m.kind==Dielectric) {
-                uint parent=enclosingMaterial(data,hit.object);
+                uint parent=enclosingMaterial(data,hit);
                 transmittedGlass=entering || parent!=0;
                 if (parent) outside=data.materials[parent-1].ior;
                 transmitted=entering?m.absorption:(parent?data.materials[parent-1].absorption:vec(0));

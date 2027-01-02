@@ -130,7 +130,7 @@ struct BatchPlan {
         if let kind = action.kind, row.kind != kind { return false }
         switch action {
         case .replace:return find.isEmpty || row.name.range(of:find,options:options) != nil
-        case .hide:return row.visible
+        case .hide:return row.visible && row.detail != "Vessel"
         case .show:return !row.visible
         case .ungroup:return !row.group.isEmpty
         case .darken,.lighten:return ["Diffuse","Conductor"].contains(row.detail)

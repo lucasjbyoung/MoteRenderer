@@ -14,6 +14,22 @@ inline NSDictionary *interiorStats(const Snapshot &s,const GlassAnalysis &analys
         return @{@"model":@"isolated",@"reason":[NSString stringWithUTF8String:analysis.fallback]};
     auto &layers=analysis.layers;
     if (!layers.count) return nil;
+    if (s.vessel.enabled()) {
+        auto &v=s.vessel;
+        uint glass=layers.shells[0].material,liquid=v.liquid;
+        uint at=glassAt(layers,v.camera(s.settings.camera).eye);
+        auto patch=[&](NSString *name,uint first,uint last,uint inside,uint outside) {
+            return @{@"shape":name,@"instance":@(v.object+1),@"material":@(inside+1),
+                     @"first_primitive":@(first),@"last_primitive":@(last),@"outside_material":@(outside),
+                     @"inside_ior":@(s.materials[inside].ior),@"outside_ior":@(outside?s.materials[outside-1].ior:1)};
+        };
+        return @{@"model":@"vessel",@"camera_instance":@(at?v.object+1:0),
+                 @"camera_material":@(at?layers.shells[at-1].material+1:0),@"level":@(v.level),
+                 @"sampled_origin":@(bool(s.settings.camera.radius || s.settings.camera.nearClip)),
+                 @"boundaries":@[patch(@"dry_glass",1,FreeSurface,glass,0),
+                                 patch(@"liquid_surface",FreeSurface+1,WetWall,liquid,0),
+                                 patch(@"wet_glass",WetWall+1,VesselFaces,glass,liquid+1)]};
+    }
     auto object=[&](uint layer) { return layer?layers.shells[layer-1].object+1:0; };
     NSMutableArray *boundaries=[NSMutableArray array];
     for (uint i=0;i<layers.count;++i) {

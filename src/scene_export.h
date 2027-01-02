@@ -80,6 +80,7 @@ struct Request {
             check(!frame,"--time requires an animated scene");
             scene=decodeSnapshot(doc);
         }
+        check(!scene.vessel.enabled(),"Save the vessel as a Mote scene to preserve its shared liquid boundary");
         NSDictionary *defaults=controls()[@"render"];
         configureRender(scene,@{@"depth":defaults[@"depth"][@"default"],@"roulette":defaults[@"roulette"][@"default"]});
         return scene;

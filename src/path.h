@@ -214,6 +214,12 @@ inline Contact beamCoverage(WORLD world,Tables data,Camera c,uint width,uint hei
     return hit;
 }
 #endif
+inline uint hitMaterial(Tables data,Contact h) {
+    if (h.object+1==data.distribution->layers.vessel.object &&
+        h.primitive>=FreeSurface && h.primitive<WetWall)
+        return data.distribution->layers.shells[1].material;
+    return data.objects[h.object].material;
+}
 inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width,uint height,uint i) {
     c.radius=0;
     float x=2*(float(i%width)+.5f)/width-1;
@@ -229,7 +235,7 @@ inline GeometrySample geometrySample(WORLD world,Tables data,Camera c,uint width
     float axial=dot(ray0.d,c.forward);
     if (hit.t>=0) {
         auto n=surfacePoint(data,hit).n;
-        return {hit.t*axial,n.x,n.y,n.z,hit.object+1,data.objects[hit.object].material+1,hit.primitive+1,0};
+        return {hit.t*axial,n.x,n.y,n.z,hit.object+1,hitMaterial(data,hit)+1,hit.primitive+1,0};
     }
     if (emitter<data.distribution->count) {
         AreaLight light=data.lights[emitter];
@@ -246,7 +252,10 @@ inline float3 initialAbsorption(Tables data,float3 origin,LOCAL bool &inGlass) {
     inGlass=i!=0;
     return i?data.materials[data.distribution->layers.shells[i-1].material].absorption:vec(0);
 }
-inline uint enclosingMaterial(Tables data,uint object) {
+inline uint enclosingMaterial(Tables data,Contact hit) {
+    uint object=hit.object;
+    if (object+1==data.distribution->layers.vessel.object)
+        return hit.primitive>=WetWall ? data.distribution->layers.shells[1].material+1 : 0;
     for (uint i=0;i<data.distribution->layers.count;++i) {
         GlassShell shell=data.distribution->layers.shells[i];
         if (shell.object==object)

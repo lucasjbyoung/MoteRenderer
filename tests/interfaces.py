@@ -797,7 +797,7 @@ def controls_test(c, tools):
                   environment="width height pixels rotation intensity sampling",
                   medium="extinction albedo g center size rotation absorption scattering emission density temperature boundary second overlap", materials="label group kind color alpha ior glass_scattering absorption maps emission melanin redness cuticle_tilt longitudinal_roughness azimuthal_roughness",
                   textures="width height tiles space wrap filter bias missing",
-                  meshes="vertices indices uv_sets normals refinement primitive strands", instances="label group id mesh material transform mask visibility")
+                  meshes="vertices indices uv_sets normals refinement primitive strands vessel", instances="label group id mesh material transform mask visibility")
     if "openpbr" in native:
         assert native["openpbr"]==schema["openpbr"]==c.call("describe",section="openpbr")["openpbr"]
         groups["materials"]+=" inputs nodes uv_set displacement"
@@ -995,6 +995,8 @@ def controls_test(c, tools):
     from daylight import edited_lights, glowing_material
     daylight = dict(light=edited_lights(),materials=[glowing_material()])
     fibres = dict(meshes=PRIMITIVES+[dict(strands=GROUP)],materials=[edited_hair()])
+    # vessels.exercise edits every field, then checks the frozen revisions.
+    sounding = runpy.run_path(str(ROOT / "fixtures/sounding.py"))["scene"]()
     # fog.exercise and thermal.test edit and replay local fields. Keep the
     # global-medium test above to exercise omitted bounds as well.
     local = dict(medium=json.loads((ROOT/"fixtures/solstice.mote").read_bytes())["medium"])
@@ -1006,11 +1008,12 @@ def controls_test(c, tools):
     labelled = {k:dict(label="Copper", group="Set/West") for k in ("light", "materials", "instances")}
     for key, names in groups.items():
         covered = set()
-        for doc in (expected, full, weave, refined, layered, daylight, fibres, local, boundary, labelled):
+        for doc in (expected, full, weave, refined, layered, daylight, fibres, sounding, local, boundary, labelled):
             rows = doc.get(key, {})
             covered.update(set().union(*rows) if isinstance(rows, list) else set(rows))
         assert set(names.split()) == covered, (key, set(names.split()) ^ covered)
     for key, sub, row in (("medium","boundary",boundary["medium"]["boundary"]),
+                          ("meshes","vessel",sounding["meshes"][0]["vessel"]),
                           ("instances","visibility",full["instances"][0]["visibility"]),
                           ("materials","maps",weave["materials"][0]["maps"] | glowing_material()["maps"]),
                           ("meshes","uv_sets",weave["meshes"][0]["uv_sets"][0]),
@@ -1373,6 +1376,9 @@ def mcp():
             assert export == expected
             assert ("mote_materialx" in tools) == ("openpbr=1" in command("info") and (ROOT/"build/pbr/env/bin/python").is_file())
             images_only,small=controls_test(c, tools)
+            if "--controls" in sys.argv:
+                print("CLI and MCP control coverage PASS")
+                return
             assert "mote_finish" not in tools
             assert "finish" not in c.call("describe")
             assert "mote_import_scene" not in tools
@@ -1440,6 +1446,11 @@ def mcp():
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
     work = Path(folder)
+    if "--controls" in sys.argv:
+        bad = work / "bad.mote"
+        bad.write_text("{}")
+        mcp()
+        sys.exit(0)
     if "--facets" in sys.argv or len(sys.argv)==1:
         glass_controls()
         if "--facets" in sys.argv:
@@ -1551,6 +1562,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             from fog import exercise
             exercise(work,command)
             if "--fog" in sys.argv:
+                sys.exit(0)
+        if "--vessel" in sys.argv or len(sys.argv) == 1:
+            from vessels import exercise
+            exercise(work,command)
+            if "--vessel" in sys.argv:
                 sys.exit(0)
         if "--interiors" in sys.argv or len(sys.argv) == 1:
             from interiors import exercise

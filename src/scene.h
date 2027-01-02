@@ -223,7 +223,30 @@ struct DensityField {
         size_t vectors=0;
     } densityFlow;
 };
+// Generated vessel coordinates are measured from the bottom centre.
+// Retain an orthonormal waterline frame until the renderer owns a copy.
+struct Vessel {
+    uint mesh=UINT_MAX,object=UINT_MAX,liquid=0;
+    float width=0,height=0,depth=0,wall=0,base=0,level=0;
+    double3 x={},y={},z={},origin={},eye={};
+    float3 rawEye={};
+    VesselBounds bounds{};
+    bool enabled() const { return mesh!=UINT_MAX; }
+    float3 project(double3 v) const { return vec(dot(x,v),dot(y,v),dot(z,v)); }
+    float3 direction(float3 v) const { return project({v.x,v.y,v.z}); }
+    float3 pointAt(double3 p) const { return project(p-origin); }
+    Camera camera(Camera c) const {
+        auto p=c.eye;
+        c.eye=pointAt(simd_all(p==rawEye)?eye:double3{p.x,p.y,p.z});
+        c.forward=direction(c.forward);
+        c.right=direction(c.right);
+        c.up=direction(c.up);
+        return c;
+    }
+};
+
 struct Snapshot : DensityField {
+    Vessel vessel;
     RefinementStats detail;
     std::map<uint,Refinement> refinements; // mesh
     std::map<uint,Displacement> displacements; // material
@@ -282,7 +305,8 @@ struct Snapshot : DensityField {
             check(!a.mask || !(a.hidden&SecondaryRayMask) || (a.hidden&CameraRayMask) ||
                   (!interior && m.kind!=Dielectric),"A camera-visible solid dielectric needs secondary visibility for exit rays");
             if (!checked[a.mesh] && (interior || (m.kind==Dielectric && simd_reduce_max(m.absorption)>0))) {
-                geometry.checkBoundary(a.mesh);
+                // A generated vessel checks both oriented closures separately.
+                if (a.mesh!=vessel.mesh) geometry.checkBoundary(a.mesh);
                 checked[a.mesh]=true;
             }
         }
@@ -388,6 +412,24 @@ struct Snapshot : DensityField {
                 check(r.size==0 || (r.size>=1.e-6f && r.size<=(r.kind==SunEmitter?piM:1.e6f)),
                       "Light size must be zero or at least 1e-6, up to pi radians or 1e6 metres");
                 check(simd_reduce_max(r.emission)<=1.e20f,"Excessive light strength");
+            }
+        }
+        if (vessel.enabled()) {
+            check(!activeFog && !environment.width && refinements.empty() && displacements.empty(),
+                  "Use a static vessel without fog, an environment map, refinement or displacement");
+            check(vessel.object<geometry.instances.size() && vessel.liquid<materials.size(),"Invalid vessel references");
+            auto &tank=geometry.instances[vessel.object];
+            check(tank.mask && !tank.hidden && tank.material!=vessel.liquid,
+                  "Use a fully visible vessel with separate glass and liquid materials");
+            for (uint i:{tank.material,vessel.liquid}) {
+                auto &m=materials[i];
+                check(m.kind==Dielectric && !m.alpha && !surfaces.mappings.count(i),
+                      "The vessel and liquid need polished, unmapped dielectric materials");
+            }
+            for (auto &a:geometry.instances) {
+                auto kind=materials[a.material].kind;
+                if (&a!=&tank) check(a.mesh!=vessel.mesh && kind!=Dielectric && kind!=OpenPBR,
+                                     "A vessel requires one instance and no other glass or OpenPBR objects");
             }
         }
         auto glass=interiors::analyse(*this);

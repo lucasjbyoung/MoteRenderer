@@ -66,5 +66,6 @@ generate("Ember",ember)
 aurora=fixture("aurora")
 aurora.update(width=800,height=450)
 generate("Aurora",aurora,480)
+generate("Sounding",fixture("sounding"),320)
 for name in ("Tidepool","Stillwater","Solstice"):
     generate(name,json.loads(Path(f"fixtures/{name.lower()}.mote").read_text()))

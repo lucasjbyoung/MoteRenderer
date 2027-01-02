@@ -4875,3 +4875,57 @@ Compared the earlier worker and shaders at `b58192d` with this build using `MTL_
 The 15% difference on polished Stillwater prompted another comparison without the validation layer. Rotated the launch order of three workers over seeds 43 to 58 at the same settings. All films matched within each seed. The medians were 84.56 ms for Source 140, 79.61 ms for an experimental build limited to primary coverage recovery and 81.21 ms for Preview 65. The median of the paired Preview 65 to Source 140 ratios was 1.023. Individual times ranged from 66 to 97 ms. The larger slowdown did not repeat consistently. Kept secondary beam recovery for correctness. Check sustained cost on other GPUs.
 
 `python3 bench/immersed.py --before OLD/build/mote-render` replayed both earlier controls exactly. Four fog cases had no ID mismatches and worst relative linear RGB L2 0.00002032. In `python3 bench/lights.py`, 64 rectangles at 512 spp gave RMS relative L2 0.22464 with uniform selection and 0.00546 with power selection. `python3 bench/geometry.py` recorded 0.101 ms for the optional Metal geometry command with six identical beauty pairs.
+
+## Open glass vessels
+
+2 January 2027, Preview 66. Apple M5 Max, macOS 27.4, Xcode 27.3, Python 3.13.12. [Sounding](INTERFACES.md#open-glass-vessels) brings the [open tank experiment](#open-vessel-research) into the renderer. The liquid touches the walls and floor. Air occupies the opening. See the [closure and coordinate conventions](DESIGN.md#open-vessel-study).
+
+### Wet glass and the waterline
+
+Ran `MTL_DEBUG_LAYER=1 python3 bench/open_vessel.py --full` with and without the layered SDK. Stable, 24 × 24, 256 spp, seeds 42, 314, 2718 and 1729 unless noted. The [independent reference](../bench/liquid.py) conserves tangential optical momentum at parallel planes. Clear blue measures path probability. Red and green absorption recover distance in each medium from channel ratios. The narrow detector moves off the expected beam for the miss controls. Test unchanged air gaps separately with `python3 bench/vessel.py`.
+
+| Probe | Observed worst absolute error | CPU to Metal difference |
+| --- | --- | --- |
+| 29 beams through the well, rim, free surface, base and sides | 0.000517 probability, 0.553 µm in glass, 6.14 µm in water | 0.00000340 probability |
+| 32 fill and clipping cases, 0° and 29°, scaled, rotated and mirrored, seed 42 | 0.000147 probability, 0.464 µm in glass, 1.34 µm in water | Identical probabilities |
+| 12 waterline views, 24 × 24 or 24 × 25 | 0.00660 in fully wet or dry rows, 0.00324 in half-covered rows | 0.00218 |
+| 15 mm radius lens across the surface, seven offsets with and without a wet wall | 0.000519 RGB | 4.05 × 10⁻¹¹ |
+
+At 50° in glass of index 1.52, a wetted wall against index 1.33 transmitted **0.975777** on both backends. The Fresnel target was **0.975834**. All three [air gaps](#air-gaps-and-wet-walls) gave zero. The suite includes rays 20 µm above and below the waterline and 0.05° either side of each of three critical angles. The waterline tests rotate two axes, reverse handedness and translate by up to 64 m along X. Rows integrate 24 × 256 × 4 samples. The 0.02 coverage tolerance allows six Bernoulli standard errors at half coverage. A single ray exactly on the three-way edge has no unique physical normal.
+
+### Sounding workflow
+
+`python3 tests/interfaces.py --vessel` checks 48 eye positions, free surface IDs and world normals. It rejects hidden or reused tanks, invalid sizes, incompatible material edits, animation and lossy scene export. The MCP test removes the original file, changes all five fields and assigns a new liquid. At 88 × 55, Stable, 32 spp and seed 42, CPU to Metal relative linear RGB L2 was **0.00000365** on the original and **0.00000436** after editing. Both revisions matched CLI colour and geometry bytes on each backend. `python3 tests/interfaces.py --controls` checks the registry against scene fixtures separately.
+
+The [Mac check](MAC.md#open-vessel-check) lowered the fill from 62% to 44%, moving the surface from 1.13048 m to 0.84176 m above the outside bottom. At 704 × 440 and 256 spp, the geometry and raw colour changed, then replayed exactly after undo, redo, save and reopen. App, CLI, MCP and the bundled USD-capable worker agreed on the raw colour. This worker read a native scene. USD interchange of this geometry remains unsupported. At 1024 × 640, 1024 spp, depth 10, roulette 3, Stable and seed 42, both Metal images passed the 655360-pixel colour and geometry EXR checks. The 28.56 s and 31.92 s render times include competing tests.
+
+The model covers one polished rectangular vessel. It does not solve a meniscus, glass wall roughness, an arbitrary liquid mesh, motion, multiple tanks or focused-light sampling. Restoring world normals has a per-pixel cost when geometry passes are requested.
+
+### Open vessel timing and regression
+
+`python3 bench/sounding.py` runs 352 × 220, 128 spp, Stable, seed 42, depth 10, roulette 3 with the geometry pass. Drop the first pair, alternate the two fills and take the median of six Metal beauty times per fill. The single CPU render times cover a different interval and include the geometry pass. At 62% and 44% respectively the first measurements were **344.30 and 354.55 ms** of Metal beauty and **34.41 and 34.87 s** of CPU render time. Each repeated Metal film and geometry buffer matched its first draw exactly. Changing fill gave relative linear RGB L2 **0.302629**.
+
+A repeat including geometry diagnostics measured **106.11 and 108.46 ms** of Metal shading. The device varied substantially across runs. CPU to Metal relative linear RGB L2 stayed **0.000549 and 0.000566**, respectively. Zero object, material, primitive or light ID mismatches at either fill. The 99th percentile pixel RGB distances were 0.00000641 and 0.00000579. The ten largest differences accounted for more than 99.99% of squared error in each image.
+
+To isolate the largest difference, run the same settings on [Sounding](../fixtures/sounding.py) with `--region 81 209 1 1`. The primary hit is the floor on both backends. At 62% the linear RGB distance fell from 0.166853 to 0.020857 and 0.005214 at 128, 1024 and 4096 spp. The first large difference appeared at 88 spp and depth 6. With the tank mesh and its instance removed and the other mesh indices decremented, both Source 142 and the current worker measured a CPU to Metal distance of 2.27 × 10⁻⁸ at 128 spp. This isolates a rare secondary path. Exact cross-backend replay of that path remains unresolved. The small-scene tolerances are unchanged.
+
+`python3 bench/rough.py --before OLD/build/mote-render` used the Source 142 worker with its original shaders. At 192 × 120, 128 spp, depth 8 and roulette 3, every paired raw film matched. In order of Studio, Stillwater, Solstice, Slit and the direct light, six-seed Metal medians in ms were 12.99/11.90, 127.24/139.49, 154.55/145.17, 9.03/11.86 and 3.19/3.12 (old/current). To check the two apparent slowdowns, repeated the same alternating comparison over seeds 43 to 66 after seed 42 for warm-up. Stillwater measured 47.39/47.68 ms and Slit 8.05/8.03 ms. Median paired ratios were 1.007 and 1.013. Absolute timings varied considerably between runs. The large initial slowdowns did not persist.
+
+`python3 bench/immersed.py --before OLD/build/mote-render` passed exact earlier controls with zero CPU/Metal ID mismatches across four fog scenes and worst RGB relative L2 **0.00002032**. Ran `make -j5 test` with optional materials and in a separate baseline tree with `MACOSX_DEPLOYMENT_TARGET=15.0` and `HAVE_EXR=no`. The baseline excludes EXR. Both suites and the Metal hit-order stress passed on macOS 27.4. Also passed Metal validation for traversal, boundaries and facet stress, 32 minification repeats, Hydra `--check-primvars`, Mac desktop, workspace, Stillwater and Sounding checks. The development app included USD, Finder, Alembic and OpenVDB. The guide contains 79 topics, 82 PDF bookmarks and three linked contents pages. No external host or minimum-OS runtime test here.
+
+### Travelling wave reference
+
+`MTL_DEBUG_LAYER=1 python3 bench/water_motion.py` measures the existing mesh animation path separately from Sounding. The [wave](../bench/water_motion.py) has a 1 m wavelength, 45 mm amplitude, phase 1.47 radians and imposed speed 0.25 m per frame. It moves through a one-frame box shutter. A vertical pencil of rays hits a facet a quarter cell from its left edge. A red strip at 2 m above mean height sees reflected light. Two strips 1 m below measure total transmission in green and the portion beyond X = 28 mm in blue. Matching the transmitted detector radiance to the squared index compensates the radiance factor. A separate integral uses the exact wave slope, Snell and Fresnel equations at 65536 midpoints. Doubling the reference samples changed RGB distance by less than 0.00002.
+
+Stable, seed 42, depth 1, 16 × 16 at 1024 spp, index 1.333, 17 deformation keys. The blue reading at the middle instant is zero. The continuous shutter target is **0.308910**. Values below are measured Metal blue.
+
+| Surface samples per wavelength | 4 shutter slices | 16 slices | 64 slices |
+| --- | ---: | ---: | ---: |
+| 8, face normals | 0.244911 | 0.183681 | 0.183636 |
+| 8, interpolated vertex normals | 0.243472 | 0.304605 | 0.289325 |
+| 64, interpolated vertex normals | 0.244688 | 0.306006 | 0.305987 |
+| Exact slope at each shutter midpoint | 0.244904 | 0.306130 | 0.306130 |
+
+Maximum CPU to Metal RGB distance **1.70 × 10⁻⁷**. Centre geometry stayed byte identical across shutter counts per variant and backend. A second probe closes the volume, sets blue absorption to 1.25 per metre and recovers distance from the blue to green ratio at five frozen times. Maximum absolute error **52.63 µm**, paired difference **0.031 µm**. Both builds gave the same maxima.
+
+More time samples alone did little for the coarse faceted mesh. Interpolated normals helped but shifted detector coverage enough to make the 64-slice result worse than the 16-slice result on that coarse mesh. The next comparison needs independent control of geometric error, shading slope and shutter sampling. These are narrow-beam measurements on a prescribed wave. They do not establish ocean dynamics, water in a moving tank or accuracy on a full animated shot.

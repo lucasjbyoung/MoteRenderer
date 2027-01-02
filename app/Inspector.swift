@@ -329,7 +329,13 @@ struct Inspector: View {
         if let position = cam["eye"] as? [Double] {
             InspectorGroup(title:"Render camera",icon:"video",topic:"inspector") {
                 if let stats = model.interiors, let eye = stats["camera_instance"] as? Int {
-                    SettingRow(title:"Eye medium") { Text(model.mediumStats?["eye_in_fog"] as? Bool == true ? "Fog" : medium(eye)).lineLimit(1) }
+                    SettingRow(title:"Eye medium") {
+                        if let material = stats["camera_material"] as? Int, material > 0 {
+                            Text(model.materialName(material-1)).lineLimit(1)
+                        } else {
+                            Text(model.mediumStats?["eye_in_fog"] as? Bool == true ? "Fog" : medium(eye)).lineLimit(1)
+                        }
+                    }
                     if stats["sampled_origin"] as? Bool == true {
                         Text("Each ray checks its own starting point.").font(Theme.label).foregroundStyle(Theme.muted)
                     }
@@ -399,6 +405,46 @@ struct Inspector: View {
         return SettingRow(title:title) {
             ValueField(title:title,value:value,digits:3,range:range) { material(i,key,$0) }.frame(width:84)
         }.help(spec["description"] as! String)
+    }
+    @ViewBuilder private func vesselPanel(_ mesh:Int,_ tank:Record,_ glass:Int) -> some View {
+        if let size = tank["size"] as? [Double], let wall = tank["wall"] as? Double,
+           let base = tank["base"] as? Double, let fill = tank["fill"] as? Double,
+           let liquid = tank["liquid"] as? Int {
+            InspectorGroup(title:"Open vessel",icon:"water.waves",topic:"vessel") {
+                SettingRow(title:"Fill") {
+                    ValueField(title:"Fill in percent",value:fill*100,digits:2,range:1...99) {
+                        model.editVessel(mesh,"fill",$0/100)
+                    }.frame(width:76)
+                    Text("%").foregroundStyle(Theme.muted)
+                }.help("Percentage of the space above the inside floor. Leave 1% to 99% filled.")
+                let level = base + (size[1]-base)*fill
+                Text(String(format:"Surface %.4g m above base",level))
+                    .font(Theme.label.monospacedDigit()).foregroundStyle(Theme.muted)
+                SettingRow(title:"Liquid") {
+                    Picker("Liquid",selection:Binding(get:{ liquid },set:{ model.editVessel(mesh,"liquid",$0) })) {
+                        ForEach(shot.materials.indices.filter { $0 != glass && model.polishedDielectric($0) },id:\.self) { key in
+                            Text(model.materialName(key)).tag(key)
+                        }
+                    }.labelsHidden().frame(width:115)
+                    Button { model.select(.material(liquid)) } label: {
+                        Image(systemName:"arrow.up.right.circle")
+                    }.buttonStyle(.plain).help("Edit the liquid’s refractive index and absorption.")
+                }
+                axis("Outside  ·  X, Y, Z (m)",size,digits:4,range:0.001...10000) {
+                    model.editVessel(mesh,"size",$0)
+                }
+                SettingRow(title:"Wall (m)") {
+                    ValueField(title:"Wall thickness",value:wall,digits:4,range:0.0001...10000) {
+                        model.editVessel(mesh,"wall",$0)
+                    }
+                }
+                SettingRow(title:"Base (m)") {
+                    ValueField(title:"Base thickness",value:base,digits:4,range:0.0001...10000) {
+                        model.editVessel(mesh,"base",$0)
+                    }
+                }
+            }
+        }
     }
     @ViewBuilder func glassFinish(_ i:Int,_ m:Record) -> some View {
         let width = m["alpha"] as? Double ?? 0
@@ -478,7 +524,11 @@ struct Inspector: View {
                     ValueField(title:"IOR",value:ior,digits:3,range:1.01...3) { material(i,"ior",$0) }.frame(width:90)
                 }
             }
-            if kind == "Dielectric" { glassFinish(i,m) }
+            if kind == "Dielectric" {
+                if model.hasVessel {
+                    Text("Open vessels use polished glass and liquid.").font(Theme.label).foregroundStyle(Theme.muted)
+                } else { glassFinish(i,m) }
+            }
             if kind == "Dielectric" || kind == "Hair" {
                 let absorption = m["absorption"] as? [Double] ?? [0,0,0]
                 axis("Absorption  ·  R, G, B per metre",absorption) { next in
@@ -940,10 +990,16 @@ struct Inspector: View {
                     }
                 }
             }
+            let meshIndex = item["mesh"] as? Int ?? -1
+            let tank = model.vessel(meshIndex)
+            if let tank { vesselPanel(meshIndex,tank,index) }
             InspectorGroup(title:model.objectName(i),icon:"cube",topic:"selection") {
                 let groom = model.isGroom(i)
+                let hasTank = model.hasVessel
                 let choices = shot.materials.indices.filter {
-                    groom ? model.materialKind($0) != "Dielectric" : model.materialKind($0) != "Hair"
+                    if let tank { return model.polishedDielectric($0) && $0 != tank["liquid"] as? Int }
+                    if hasTank && ["Dielectric","OpenPBR"].contains(model.materialKind($0)) { return false }
+                    return groom ? model.materialKind($0) != "Dielectric" : model.materialKind($0) != "Hair"
                 }
                 SettingRow(title:"Material") {
                     Picker("Material",selection:Binding(get:{index},set:{ key in
@@ -956,7 +1012,7 @@ struct Inspector: View {
                 }
                 if model.materialKind(index) == "Dielectric" { boundary(i,material:index) }
                 let visibility = item["visibility"] as? Record ?? [:]
-                ForEach(["camera","shadow","secondary"],id:\.self) { ray in
+                ForEach(tank == nil ? ["camera","shadow","secondary"] : [],id:\.self) { ray in
                     SettingRow(title:ray.capitalized+" rays") {
                         Toggle(ray,isOn:Binding(get:{visibility[ray] as? Bool ?? true},set:{ value in
                             model.edit { s in

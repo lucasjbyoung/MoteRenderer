@@ -291,11 +291,15 @@ Metal specialises Nested separately. The walk keeps its state on the path and pe
 
 ### Open vessel study
 
-The [air-gap comparison](RESULTS.md#air-gaps-and-wet-walls) rules out building a filled glass from two closed solids with a small gap. For the [experimental tank](RESULTS.md#open-vessel-research), divide the surface into three patches. The outer walls, rim and dry inner walls face air from glass. The free surface faces air from liquid. The wetted walls and floor face liquid from glass. The first and third patches close the glass volume. The second and the reversed third close the liquid. Only one copy of each triangle belongs in the acceleration structure.
+The [air-gap comparison](RESULTS.md#air-gaps-and-wet-walls) rules out building a filled glass from two closed solids with a small gap. The [open vessel](INTERFACES.md#open-glass-vessels) divides the surface into three patches. The outer walls, rim and dry inner walls face air from glass. The free surface faces air from liquid. The wetted walls and floor face liquid from glass. The first and third patches close the glass volume. The second and the reversed third close the liquid. Only one copy of each triangle belongs in the acceleration structure.
 
 Keep the two materials on a patch separate from the region that contains the start of a ray. A point inside the outer box can be in the air above the liquid. Classify the well above the liquid first, the liquid next and the remaining glass last. Use the actual sampled pupil or near-plane position. A tilted tank requires world distances even if the solver uses a local frame.
 
-Before exposing this model, validate both closures, shared positions, minimum wall thickness, visibility, winding and a common transform. Test partial pixel coverage at the waterline after translation and reflection. Preserve world-space output and the precision of saved scenes. The existing containment classifier must continue to reject touching or intersecting independent solids.
+[The generator](../src/interiors.h) shares five four-vertex rings. It verifies the two closed shells before rendering 26 dry triangles, two free surface triangles and ten wet triangles. Both shells belong to one instance. The material at a hit comes from the primitive range. Only the wet patch has liquid outside the glass. The triangle table and offsets are shared by both backends. Keep the general classifier’s rejection of contacts between independent solids.
+
+Calculate the waterline frame from the authored pose and eye in double precision. Move the renderer’s copy of the scene into this orthonormal frame, with the liquid surface at y = 0. This keeps the sign test local after translation and preserves path lengths in metres even with unequal instance scales. The camera restart uses the same transform. Restore world normals for geometry output and keep saved transforms unchanged. Reject shear and separations at or below 2⁻¹⁷ times the larger of the absolute waterline coordinates, outer half extents in X and Z, and full height. The bound covers the wall, base, inner half extents, air gap above the liquid and liquid depth. It is a placement guard, not a guarantee for rays exactly on a three-way edge.
+
+The [optical controls](RESULTS.md#open-glass-vessels) measure individual paths, coverage, finite pupils and the original loose air-gap case separately. No additional tracing pass is needed. The shared vessel bounds add 32 bytes to the light distribution, now 3956 bytes.
 
 ### Bounded fog
 

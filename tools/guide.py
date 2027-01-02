@@ -16,7 +16,7 @@ LOCK = ROOT / 'docs/guide.lock.json'
 SITE = 'https://moterenderer.com/guide/'
 # Original large Metal renders and real application windows have distinct sources.
 RENDERS = {'SunbreakRender':'Sunbreak', 'AlpenglowRender':'Alpenglow', 'DriftRender':'Drift'}
-SHOTS = {'FrostedLagoon','LakeGlass','ForestTwoWinds','ForestTwoGrids','ForestLayerMotion','ForestLayer','ForestOverlap','ForestPair','ForestWedge','Corona','Aurora','FireColour','Atmosphere','Beacon','Cinder','Volume','ForestHeat','ForestWind','ForestMotion','ForestRotation','ForestWisps','Compact','Organise','Support','Jobs','Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
+SHOTS = {'Waterline','FrostedLagoon','LakeGlass','ForestTwoWinds','ForestTwoGrids','ForestLayerMotion','ForestLayer','ForestOverlap','ForestPair','ForestWedge','Corona','Aurora','FireColour','Atmosphere','Beacon','Cinder','Volume','ForestHeat','ForestWind','ForestMotion','ForestRotation','ForestWisps','Compact','Organise','Support','Jobs','Voice','BlenderOutput','Sunbreak','NativeFBX','LakeSelection','LakeExplore','FreeHair','LakeSavePreset','LakePresets',
          'Drift','RangeQueue','ContactSheet','ImageSequence','Movie','LakeProgress','ForestCompare','USDPackage','USDAnimation','GLTFExport','OBJExport','MeshExport','LakeExportTime','Flag','SailMotion','MeshPLY','Wavefront','Mosaic','Inspect','Timings','DriftRender','Tresses','Stillwater','ForestFog','LakeRegion','ForestTint','ForestDensity'}
 
 
@@ -63,16 +63,23 @@ def chapters():
         entries.append(dict(id=key,group=group,title=title,shot=shot,caption=caption,
                             intro=body[0],steps=[s[3:] for s in body[1:4]],tip=body[-1][2:]))
     assert {item['shot'] for item in entries if 'shot' in item}==SHOTS
-    # Keep pipeline handoff, import and host setup together on Connections.
-    split = min(40,next(i for i, item in enumerate(entries) if item['id']=='gltf-export'))
-    assert 0 < split <= 40 and 0 < len(entries)-split <= 40
-    assert all(i >= split for i,item in enumerate(entries)
+    # Keep the same chapter order online and in print. Each contents
+    # page owns the chapter links and return destinations in its section.
+    ids = [a["id"] for a in entries]
+    production, connections = ids.index("animation"), ids.index("automation")
+    assert 0 < production < connections < len(entries)
+    assert max(production, connections-production, len(entries)-connections) <= 40
+    assert all(i >= connections for i,item in enumerate(entries)
                if item['group'] in {'Automation','AI clients','AI agents','3D software'})
-    return dict(edition=header.strip().splitlines()[-1],chapters=entries,connections=split)
+    return dict(edition=header.strip().splitlines()[-1],chapters=entries,
+                production=production,connections=connections)
 
 
 def render(book,folder):
     from PIL import Image
+    from reportlab import rl_config
+    # Store the original JPEG streams directly, without ASCII85 expansion.
+    rl_config.useA85 = False
     from reportlab.lib.colors import HexColor
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.pdfgen.canvas import Canvas
@@ -116,27 +123,36 @@ def render(book,folder):
             c.drawImage(ImageReader(buf),(W-w*scale)/2,H-y-h*scale,w*scale,h*scale)
     # Split the directory into two illustrated spreads. The page numbers
     # in the footer include these pages. Topic numbers match the website.
-    pages=[('home','User Guide','RENDERING','SunbreakRender','Pipelines, AI and 3D software  >'),
-           ('connections','Connections','PIPELINES, AI AND 3D SOFTWARE','AlpenglowRender','<  Rendering')]
-    for side,(key,title,label,hero,switch) in enumerate(pages):
+    pages=[('home','User Guide','Rendering','SunbreakRender','Sunbreak   /   Forest light and local mist'),
+           ('production','Production','Motion and output','DriftRender','Drift   /   Particles in shallow focus'),
+           ('connections','Connections','Pipelines, AI and 3D software','AlpenglowRender','Alpenglow   /   A sail reflected in mountain water')]
+    limits = [0,book['production'],book['connections'],len(book['chapters'])]
+    contents = {}
+    for side,(key,title,label,hero,caption) in enumerate(pages):
         c.bookmarkPage(key)
-        c.addOutlineEntry(label.capitalize() if not side else 'Pipelines, AI and 3D software',key)
+        c.addOutlineEntry(label,key)
         box(0,0,W,H,'#111119')
         text(42,54,'M O T E     /     R E N D E R E R',12,lilac,'Helvetica-Bold')
         text(618,54,book['edition'],11,'#D6D4EE',right=True)
         text(40,135,title,63,'#FFFFFF','Helvetica-Bold')
         shot(hero,166,360)
-        label_text = ('Sunbreak   /   Forest light and local mist' if side==0
-                      else 'Alpenglow   /   A sail reflected in mountain water')
-        text(44,538,label_text,11,'#D6D4EE')
+        text(44,538,caption,11,'#D6D4EE')
         text(616,538,'Metal     2048 x 1152     '+('2048' if side==0 else '1024')+' spp',11,lilac,right=True)
-        text(44,581,label,12,lilac,'Helvetica-Bold')
-        text(616,581,switch,12,'#DAD3FF','Helvetica-Bold',True)
-        link(pages[1-side][0],385,555,234,36)
-        start,stop=(0,book['connections']) if side==0 else (book['connections'],len(book['chapters']))
+        text(44,581,label.upper(),12,lilac,'Helvetica-Bold')
+        right = 616
+        for target,heading,_,_,_ in reversed(pages):
+            if target==key:
+                continue
+            linkText = ('Rendering' if target=='home' else heading)+'  >'
+            text(right,581,linkText,12,'#DAD3FF','Helvetica-Bold',True)
+            width = c.stringWidth(linkText,'Helvetica-Bold',12)
+            link(target,right-width-5,560,width+10,30)
+            right -= width+26
+        start,stop=limits[side:side+2]
         rows=(stop-start+1)//2
         spacing = 13 if rows>19 else 14 if rows>17 else 15 if rows>16 else 16 if rows>15 else 17 if rows>14 else 18 if rows>13 else 19 if rows>12 else 21 if rows>11 else 23 if rows>10 else 25 if rows>9 else 29 if rows>8 else 33 if rows>7 else 37
         for j,a in enumerate(book['chapters'][start:stop]):
+            contents[a["id"]]=key
             x,top=44+295*(j//rows),607+spacing*(j%rows)
             baseline=top+spacing/2+4
             box(x,top,271,.6,'#444351')
@@ -194,10 +210,10 @@ def render(book,folder):
             box(44,790,4,67,accent,2)
             if para(61,801,539,a['tip'],12.5,16,ink)>854: raise ValueError(a['id'])
         text(44,893,'<  Contents',11,accent,'Helvetica-Bold')
-        link('home' if i<=book['connections'] else 'connections',42,877,110,23)
+        link(contents[a['id']],42,877,110,23)
         text(263,893,'Open this topic online',11,accent)
         c.linkURL(SITE+'#'+a['id'],(260,25,394,45))
-        text(616,893,f'{i+2}    /    {len(book["chapters"])+2}',11,grey,right=True)
+        text(616,893,f'{i+len(pages)}    /    {len(book["chapters"])+len(pages)}',11,grey,right=True)
         c.showPage()
     c.save()
 

@@ -219,6 +219,25 @@ inline Snapshot renderVisibility(Snapshot s,FogOrder order) {
         check(a.mask<=255,"Invalid instance mask");
         if (a.mask) a.mask=AllRayMask&~a.hidden;
     }
+    if (s.vessel.enabled()) {
+        const auto &v=s.vessel;
+        s.settings.camera=v.camera(s.settings.camera);
+        for (auto &light:s.lights) {
+            auto p=light.center;
+            light.center=light.kind==SunEmitter?v.direction(p):v.pointAt({p.x,p.y,p.z});
+            light.u=v.direction(light.u);
+            light.v=v.direction(light.v);
+        }
+        for (auto &a:s.geometry.instances) {
+            a.p=v.pointAt({a.p.x,a.p.y,a.p.z});
+            a.x=v.direction(a.x); a.y=v.direction(a.y); a.z=v.direction(a.z);
+        }
+        auto &a=s.geometry.instances.at(v.object);
+        a.p=vec(0);
+        a.x=vec(a.x.x,0,0); a.y=vec(0,a.y.y,0); a.z=vec(0,0,a.z.z);
+        auto mesh=s.geometry.meshes.at(v.mesh);
+        for (uint i=0;i<mesh.count;++i) s.geometry.vertices[mesh.firstVertex+i].y-=v.level;
+    }
     // Fix shader slot assignment before choosing specializations. Even
     // one rounded multiply-add on the shadow path can break exact replay.
     // The public snapshot and diagnostics retain the artist's order.
@@ -318,7 +337,7 @@ public:
         if (frame.second.nx && scene.secondField.densityStorage=="auto" &&
             DensityLayout::coherent(frame.second,camera)!=DensityLayout::coherent(frame.second,frame.camera))
             return false;
-        frame.camera=camera;
+        frame.camera=scene.vessel.enabled()?scene.vessel.camera(camera):camera;
         setGlassOrigin();
         spp=0;
         gpuProfile.shaders={};
@@ -351,6 +370,13 @@ public:
         GeometryFilm out(size);
         geometryPass(out);
         check(!cancelled(),"Cancelled geometry pass");
+        if (scene.vessel.enabled()) {
+            auto &v=scene.vessel;
+            for (auto &pixel:out) {
+                double3 n=v.x*double(pixel.nx)+v.y*double(pixel.ny)+v.z*double(pixel.nz);
+                pixel.nx=n.x; pixel.ny=n.y; pixel.nz=n.z;
+            }
+        }
         return out;
     }
     MomentFilm readMoments() {

@@ -323,6 +323,17 @@ inline NSDictionary *controls() {
         material[@"oneOf"]=variants;
 #endif
         NSMutableDictionary *mesh=[record(@"",@{
+            @"vessel":record(@"size wall base fill liquid",@{
+                @"size":@{@"type":@"array",@"minItems":@3,@"maxItems":@3,
+                          @"items":@{@"type":@"number",@"minimum":@0.001,@"maximum":@10000},
+                          @"description":@"Outside width, height and depth in metres. Bottom centre pivot, local Y up. One static tank with an orthogonal transform."},
+                @"wall":@{@"type":@"number",@"minimum":@0.0001,@"maximum":@10000,
+                          @"description":@"Side wall thickness in local metres. Leave a clear opening on both axes."},
+                @"base":@{@"type":@"number",@"minimum":@0.0001,@"maximum":@10000,
+                          @"description":@"Floor thickness in local metres, below the rim."},
+                @"fill":@{@"type":@"number",@"minimum":@0.01,@"maximum":@0.99,
+                          @"description":@"Fraction of the inside height filled with liquid."},
+                @"liquid":integer(0,UINT_MAX,nil,@"Liquid material index. The instance selects a separate glass material. Both must be polished dielectrics without maps.")}),
             @"primitive":@{@"type":@"string",@"enum":@[@"sphere",@"disc"],
                            @"description":@"Analytic unit sphere or local XY disc. Use instead of a vertex mesh."},
             @"strands":record(@"counts points widths",@{
@@ -359,7 +370,8 @@ inline NSDictionary *controls() {
             @"vertices":meshArray(@{@"type":@"array",@"items":vector(@"Local position in metres."),@"minItems":@3},@"Float32 triples."),
             @"indices":meshArray(@{@"type":@"array",@"items":index,@"minItems":@3,@"description":@"Flat triples of local vertex indices."},@"UInt32 indices.")
         }) mutableCopy];
-        mesh[@"oneOf"]=@[@{@"required":@[@"vertices",@"indices"],@"properties":@{@"primitive":@NO,@"strands":@NO}},
+        mesh[@"oneOf"]=@[@{@"required":@[@"vertices",@"indices"],@"properties":@{@"primitive":@NO,@"strands":@NO,@"vessel":@NO}},
+                           @{@"required":@[@"vessel"],@"maxProperties":@1},
                            @{@"required":@[@"primitive"],@"maxProperties":@1},
                            @{@"required":@[@"strands"],@"maxProperties":@1}];
         NSDictionary *instance=record(@"mesh material",@{
@@ -515,7 +527,7 @@ inline NSDictionary *controls() {
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
             @"medium_stats":@"For pairs, overlap and eye_region (0 clear, 1 first, 2 second, 3 both contributing). Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A convex_mesh adds boundary triangle and vertex counts and mirror. Both local shapes add rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Temperature reports mode, response (blackbody, ramp or baked), stop count, strength, active kelvin range, hottest source RGB and extra render bytes. Supported glass displaces the fog.",
-            @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Isolated mode gives a reason for assuming air.",
+            @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Vessel mode gives the three oriented patches, local liquid level and one-based camera_material. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",
             @"load_ms":@"Wall time to decode and validate the scene.",
             @"setup_ms":@"Wall time to construct the renderer and prepare geometry, resources and output staging.",

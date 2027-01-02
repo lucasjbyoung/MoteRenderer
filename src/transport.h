@@ -31,7 +31,15 @@ struct GlassShell {
     float x,y,z,radius;
 };
 struct GlassPlane { float x,y,z,w; };
+// One generated object. The local origin lies on the free surface.
+// Bounds in metres include instance scale. Zero object means no vessel.
+struct VesselBounds {
+    uint object;
+    float x,z,innerX,innerZ,bottom,floor,lip;
+};
+enum : uint { FreeSurface=26,WetWall=28,VesselFaces=38 };
 struct GlassLayers {
+    VesselBounds vessel;
     uint count,primary;
     GlassShell shells[GlassLimit];
     GlassPlane planes[GlassFaceLimit];
@@ -41,6 +49,13 @@ inline uint glassAt(
     constant
 #endif
     const GlassLayers &layers,float3 origin) {
+    if (layers.vessel.object) {
+        VesselBounds b=layers.vessel;
+        float x=fabs(origin.x),z=fabs(origin.z);
+        if (x>=b.x || z>=b.z || origin.y<=b.bottom || origin.y>=b.lip) return 0;
+        if (x<b.innerX && z<b.innerZ && origin.y>b.floor) return origin.y<0 ? 2u : 0u;
+        return 1;
+    }
     // Children precede their parents. Strictly separated shells cannot
     // both contain a point unless one is an ancestor of the other.
     for (uint i=0;i<layers.count;++i) {
@@ -76,7 +91,7 @@ struct LightDistribution {
     GlassLayers layers;
     FogHull hull;
 };
-static_assert(sizeof(GlassLayers)==2344 && sizeof(FogHull)==1040 && sizeof(LightDistribution)==3924 && sizeof(SkyCell)==32);
+static_assert(sizeof(GlassLayers)==2376 && sizeof(FogHull)==1040 && sizeof(LightDistribution)==3956 && sizeof(SkyCell)==32);
 struct Camera { float3 eye,forward,right,up; float radius,focus,shiftX,shiftY; float nearClip=0,farClip=0;
     uint reconstruction=0;
     float support=0; // pixel radius, zero selects the kernel default

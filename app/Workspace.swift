@@ -112,7 +112,7 @@ struct AppError: LocalizedError {
 final class Workspace: ObservableObject {
     static let opening = "Sunbreak"
     static let gallery = [opening,"Alpenglow","Drift"]
-    static let studies = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater","Solstice","Atmosphere","Ember","Aurora"]
+    static let studies = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater","Sounding","Solstice","Atmosphere","Ember","Aurora"]
     static let examples = gallery + studies
     static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
@@ -240,7 +240,7 @@ final class Workspace: ObservableObject {
         rows.reserveCapacity(instances.count + lights.count + materials.count)
         for (i,item) in instances.enumerated() {
             let mesh = meshes[item["mesh"] as! Int]
-            let shape = mesh["strands"] != nil ? "Strands" : (mesh["primitive"] as? String)?.capitalized ?? "Mesh"
+            let shape = mesh["vessel"] != nil ? "Vessel" : mesh["strands"] != nil ? "Strands" : (mesh["primitive"] as? String)?.capitalized ?? "Mesh"
             rows.append(SceneEntry(kind:.object,index:i,name:objectTitle(i,item,demo),
                 group:item["group"] as? String ?? "",detail:shape,visible:item["mask"] as? Int != 0))
         }
@@ -317,6 +317,33 @@ final class Workspace: ObservableObject {
         guard var meshes = shot.scene["meshes"] as? [Record], meshes.indices.contains(index),
               meshes[index]["primitive"] != nil, ["sphere","disc"].contains(shape) else { return }
         meshes[index]["primitive"] = shape
+        edit { $0.scene["meshes"] = meshes }
+    }
+    var hasVessel:Bool {
+        (shot.scene["meshes"] as? [Record])?.contains { $0["vessel"] != nil } == true
+    }
+    func polishedDielectric(_ i:Int) -> Bool {
+        let m = shot.materials[i]
+        return materialKind(i) == "Dielectric" && (m["alpha"] as? Double ?? 0) == 0 &&
+            (m["maps"] as? Record ?? [:]).isEmpty
+    }
+    func vessel(_ index:Int) -> Record? {
+        guard let meshes = shot.scene["meshes"] as? [Record], meshes.indices.contains(index) else { return nil }
+        return meshes[index]["vessel"] as? Record
+    }
+    func editVessel(_ index:Int,_ field:String,_ value:Any) {
+        guard var meshes = shot.scene["meshes"] as? [Record], var tank = vessel(index),
+              tank[field] != nil else { return }
+        tank[field] = value
+        guard let size = tank["size"] as? [Double], size.count == 3,
+              size.allSatisfy({ (0.001...10000).contains($0) }),
+              let wall = tank["wall"] as? Double, let base = tank["base"] as? Double,
+              wall >= 0.0001, wall*2 < min(size[0],size[2]), base >= 0.0001, base < size[1],
+              let fill = tank["fill"] as? Double, (0.01...0.99).contains(fill) else {
+            error = "Leave room for liquid between the walls and above the base."
+            return
+        }
+        meshes[index]["vessel"] = tank
         edit { $0.scene["meshes"] = meshes }
     }
     func editStrandWidth(_ index:Int,_ scale:Double) {
@@ -471,6 +498,7 @@ final class Workspace: ObservableObject {
         }
         if demo == "Atmosphere", i < 7 { return ["Crystal","Lagoon","Amber","Brass","Enamel","Screen","Glow"][i] }
         if demo == "Solstice", i < 6 { return ["Azure","Air","Brass","Slate","Backdrop","Stone"][i] }
+        if demo == "Sounding", i < 6 { return ["Crystal","Lagoon","Brass","Slate","Backdrop","Scale"][i] }
         if demo == "Stillwater", i < 5 { return ["Crystal","Lagoon","Bubble","Slate","Backdrop"][i] }
         if demo == "Tidepool", i < 5 { return ["Lagoon","Amber","Pearl","Slate","Backdrop"][i] }
         if demo == "Tresses", i < 4 { return ["Amber","Pearl","Ink","Backdrop"][i] }
@@ -585,7 +613,7 @@ final class Workspace: ObservableObject {
                     switch title {
                     case "Plume","Tresses": break
                     case "Studio","Motion","Particles","Aurora": next.options["spp"] = 128
-                    case "Sunbreak","Alpenglow","Drift","Tidepool","Stillwater","Solstice","Ember": next.options["spp"] = 256
+                    case "Sunbreak","Alpenglow","Drift","Tidepool","Stillwater","Sounding","Solstice","Ember": next.options["spp"] = 256
                     default: next.options["spp"] = 1024
                     }
                 }
@@ -1407,6 +1435,7 @@ final class Workspace: ObservableObject {
         }
     }
     func toggleVisibility(_ index:Int) {
+        guard vessel(shot.instances[index]["mesh"] as? Int ?? -1) == nil else { return }
         let mask = original?.instances[index]["mask"] as? Int ?? 255
         edit { shot in
             var list = shot.instances

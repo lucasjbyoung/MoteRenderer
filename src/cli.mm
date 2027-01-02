@@ -125,7 +125,10 @@ static fs::path resources() {
     _NSGetExecutablePath(nullptr,&size);
     std::vector<char> path(size);
     check(_NSGetExecutablePath(path.data(),&size)==0,"Executable path");
-    return fs::canonical(path.data()).parent_path().parent_path()/"src";
+    auto parent=fs::canonical(path.data()).parent_path();
+    if (parent.filename()=="MacOS" && parent.parent_path().filename()=="Contents")
+        return parent.parent_path()/"Resources"/"Shaders";
+    return parent.parent_path()/"src";
 }
 static volatile std::sig_atomic_t interrupted=0;
 static void stop(int) { interrupted=1; }

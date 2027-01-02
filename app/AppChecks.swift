@@ -1966,8 +1966,9 @@ private final class FileDrag: NSObject, NSDraggingInfo {
                 NSApp.terminate(nil)
                 return
             }
-            if CommandLine.arguments.contains("--fire") || CommandLine.arguments.contains("--facets") || CommandLine.arguments.contains("--nested") {
-                if CommandLine.arguments.contains("--nested") { try await checkNestedGlass() }
+            if CommandLine.arguments.contains("--fire") || CommandLine.arguments.contains("--facets") || CommandLine.arguments.contains("--nested") || CommandLine.arguments.contains("--vessel") {
+                if CommandLine.arguments.contains("--vessel") { try await checkVessel() }
+                else if CommandLine.arguments.contains("--nested") { try await checkNestedGlass() }
                 else if CommandLine.arguments.contains("--facets") { try await checkLakeGlass() }
                 else { try await checkFireColours() }
                 print("Mote app PASS")

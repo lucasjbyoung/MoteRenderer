@@ -857,6 +857,22 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
     }
     for (id item in array(d[@"meshes"])) {
         auto mesh=object(item,@"meshes");
+        if (mesh[@"vessel"]) {
+            check(mesh.count==1 && !s.vessel.enabled(),"Use one procedural vessel without other mesh fields");
+            auto tank=object(mesh[@"vessel"],@"meshes.vessel");
+            auto dims=array(tank[@"size"],3);
+            for (id dim:dims) check(scalar(dim)>=.001 && scalar(dim)<=10000,"Vessel dimensions must be 0.001 to 10000 m");
+            auto &v=s.vessel;
+            v.width=scalar(dims[0]); v.height=scalar(dims[1]); v.depth=scalar(dims[2]);
+            double wall=scalar(tank[@"wall"]),base=scalar(tank[@"base"]),fill=scalar(tank[@"fill"]);
+            check(wall>=.0001 && 2*wall<std::min(v.width,v.depth) && base>=.0001 && base<v.height,
+                  "Vessel walls and base need at least 0.0001 m and a clear opening");
+            check(fill>=.01 && fill<=.99,"Use a vessel fill from 0.01 to 0.99");
+            v.wall=wall; v.base=base; v.liquid=indexValue(tank[@"liquid"]);
+            v.level=base+(scalar(dims[1])-base)*fill;
+            v.mesh=interiors::makeVessel(s.geometry,v);
+            continue;
+        }
         if (mesh[@"strands"]) {
             check(mesh.count==1,"Use strands without triangle or other primitive fields");
             auto group=object(mesh[@"strands"],@"meshes.strands");
@@ -988,8 +1004,26 @@ Snapshot decodeSnapshot(id root) { @autoreleasepool {
         check(tr.mesh<s.geometry.meshes.size(),"Unknown mesh");
         faces+=Geometry::primitiveCount(s.geometry.meshes[tr.mesh]);
         check(faces<=faceLimit,"Too many instanced triangles or strand segments");
+        if (tr.mesh==s.vessel.mesh) {
+            auto &v=s.vessel;
+            check(v.object==UINT_MAX,"A vessel mesh needs exactly one instance");
+            v.object=uint(s.geometry.instances.size());
+            auto precise=[](id values) {
+                auto p=array(values,3);
+                return double3{scalar(p[0]),scalar(p[1]),scalar(p[2])};
+            };
+            auto t=a[@"transform"]?array(a[@"transform"],4):nil;
+            auto x=t?precise(t[0]):double3{1,0,0}, y=t?precise(t[1]):double3{0,1,0};
+            auto z=t?precise(t[2]):double3{0,0,1}, p=t?precise(t[3]):double3{};
+            auto tank=array(d[@"meshes"])[tr.mesh][@"vessel"];
+            double base=scalar(tank[@"base"]),height=scalar(array(tank[@"size"],3)[1]);
+            v.origin=p+y*(base+(height-base)*scalar(tank[@"fill"]));
+            v.eye=precise(c[@"eye"]); v.rawEye=r.camera.eye;
+            interiors::placeVessel(v,x,y,z);
+        }
         s.geometry.instances.push_back(tr);
     }
+    check(!s.vessel.enabled() || s.vessel.object!=UINT_MAX,"Missing vessel instance");
     return s;
 }}
 

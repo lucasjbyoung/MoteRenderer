@@ -645,6 +645,41 @@ extension AppChecks {
         print("Gallery guide controls PASS")
     }
 
+    func checkVessel() async throws {
+        model.live = false
+        trackPresentation()
+        model.open(Workspace.example("Sounding"))
+        _ = try await finished("Sounding")
+        model.edit(scene:false) { $0.options["spp"] = 256; $0.options["hit_order"] = "stable" }
+        model.render()
+        let original = try await finished("Sounding original")
+        model.select(.object(0))
+        try require(model.interiors?["model"] as? String == "vessel","Missing vessel diagnostic")
+        model.toggleVisibility(0)
+        try require(!BatchPlan(action:.hide).accepts(model.sceneEntries[0]) &&
+                    model.shot.instances[0]["mask"] as? Int != 0,"Vessel visibility guard")
+        model.editVessel(0,"fill",0.44)
+        try require(model.hasVessel && model.polishedDielectric(1) && !model.polishedDielectric(2),
+                    "Vessel material choices after edit")
+        model.render()
+        let changed = try await finished("Sounding 44 percent")
+        try require(changed.rgba != original.rgba && changed.geometry != original.geometry,"Missing fill change")
+        try await mark("Waterline")
+        try await save("Waterline",.rgba)
+        try await save("Waterline",.mote)
+        model.undoScene()
+        try require(model.vessel(0)?["fill"] as? Double == 0.62,"Undo liquid fill")
+        model.undoScene(true)
+        try require(model.vessel(0)?["fill"] as? Double == 0.44,"Redo liquid fill")
+        model.open(folder.appendingPathComponent("Waterline.mote"))
+        _ = try await finished("Sounding reopen")
+        try require(model.vessel(0)?["fill"] as? Double == 0.44,"Saved vessel")
+        model.edit(scene:false) { $0.options["spp"] = 256; $0.options["hit_order"] = "stable" }
+        model.render()
+        let reopened = try await finished("Sounding replay")
+        try require(changed.rgba == reopened.rgba && changed.geometry == reopened.geometry,"Reopened vessel changed")
+        print("Vessel fill, geometry, undo, redo and saved scene replay PASS")
+    }
     func checkNestedGlass() async throws {
         model.live = false
         trackPresentation()

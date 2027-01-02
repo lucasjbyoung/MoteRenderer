@@ -201,8 +201,8 @@ struct Outline: View {
                 Button { model.toggleVisibility(row.index) } label: {
                     Image(systemName:row.visible ? "eye" : "eye.slash").font(.system(size:12))
                         .foregroundStyle(Theme.muted).frame(width:21,height:25).contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(model.exploring)
-                    .help(row.visible ? "Hide from all rays" : "Show object")
+                }.buttonStyle(.plain).disabled(model.exploring || row.detail == "Vessel")
+                    .help(row.detail == "Vessel" ? "An open vessel must stay visible." : row.visible ? "Hide from all rays" : "Show object")
                     .accessibilityLabel("\(row.visible ? "Hide" : "Show") \(row.name)")
             }
         }.opacity(row.visible ? 1 : 0.52).help(row.path + " · " + row.detail)

@@ -311,6 +311,9 @@ struct Clip {
     std::vector<Track> tracks;
     explicit Clip(NSDictionary *doc) {
         check([doc isKindOfClass:NSDictionary.class],"Expected a scene with animation");
+        if ([doc[@"meshes"] isKindOfClass:NSArray.class])
+            for (id mesh in doc[@"meshes"]) if ([mesh isKindOfClass:NSDictionary.class])
+                check(!mesh[@"vessel"],"Open vessels currently support static scenes only");
         NSDictionary *a=doc[@"animation"];
         fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter",@"points",@"density",@"density_pair"]);
         if (NSDictionary *window=a[@"shutter"]) {

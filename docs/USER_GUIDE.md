@@ -1,6 +1,6 @@
 # Mote User Guide
 
-1 January 2027 | Preview 65 | Nested glass
+2 January 2027 | Preview 66 | Open vessels
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -100,6 +100,17 @@ In **Stillwater**, the liquid inside the crystal and the drop on the right share
 3. Set **Index of refraction** to 1.52 and render again. The liquid now matches the crystal. Their boundary stops bending and scattering light. The tint remains and the drop still looks frosted.
 
 > Turn fog off. Use closed, separated solids. Choose Nested for each rough glass material and leave textures off those surfaces. In MCP, set **/materials/1/alpha** to 0.2 and **/materials/1/glass_scattering** to **nested** together.
+
+## Fill an open glass vessel
+<!-- vessel | Materials | Waterline | Sounding at 44% fill. The measuring marks sit outside the tank. The brass rods behind it bend at the waterline. -->
+
+Change the liquid level without moving the glass. The liquid meets the walls directly, so light passes from glass into liquid in a single step.
+
+1. Open **Sounding** in Studies. Select **Tank** under Objects. In **Open vessel**, change **Fill** from 62% to 44% and press **Command-R**.
+2. Follow a brass rod across the waterline. Use the arrow beside **Liquid** to edit the liquid’s index of refraction or absorption. The wall has its own material.
+3. Select **Tank** again. Adjust the outside dimensions, **Wall** and **Base** in metres. Fill measures the available height above the inside floor. Press **Command-Z** to undo an edit.
+
+> Use one static vessel with polished materials and local lights. Save as a Mote scene to keep the shared wall. In MCP set **/meshes/0/vessel/fill** to **0.44** in Sounding. The supported range is 0.01 to 0.99.
 
 ## Shape light with local fog
 <!-- local-fog | Lighting | ForestFog | Sunbreak uses local mist to separate the distant trees from the ferns along the path. -->

@@ -681,6 +681,40 @@ For a [single rough interface](RESULTS.md#rough-glass-and-camera-visibility), bu
 
 Rough Single or Multiple, concave glass, solid OpenPBR interiors and over-budget glass normally select the air-exterior approximation throughout the scene. `model=isolated` includes a `reason`. Avoid nesting when you see this result. Positive absorption still requires closed, consistently wound geometry. With active fog or an explicitly rough Nested boundary, incompatible configurations fail validation. Fog requires supported polished glass.
 
+### Open glass vessels
+
+In **Studies → Sounding**, select **Tank** and set **Open vessel → Fill** to 44%. Select the arrow beside **Liquid** to change its absorption or refractive index. Use **Crystal** to change the glass separately. Undo and redo apply to the saved scene fields. See the [illustrated steps](https://moterenderer.com/guide/#vessel) and [optical measurements](RESULTS.md#open-glass-vessels).
+
+```sh
+python3 fixtures/sounding.py > build/Sounding.mote
+build/mote-render validate build/Sounding.mote
+build/mote-render render build/Sounding.mote --backend metal --hit-order stable --spp 256 --seed 42 --aovs geometry --format all --output build/sounding-render
+```
+
+Use this mesh in place of a vertex and index record. All five fields are required.
+
+```json
+{"vessel":{"size":[2.4,1.74,1.42],"wall":0.069,"base":0.136,"fill":0.62,"liquid":1}}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `size` | Outside width, height and depth in metres, each from 0.001 to 10000. Origin at bottom centre, local Y up. |
+| `wall` | Each side in metres, at least 0.0001 and below half the smaller of width and depth. |
+| `base` | Bottom thickness in metres, at least 0.0001 and below the height. |
+| `fill` | Fraction of the inside height, 0.01 through 0.99. The plane is at `base + (height - base) * fill` above the outside bottom. It tilts with the vessel. |
+| `liquid` | Zero-based material index, distinct from the glass assigned by the instance. Both are polished unmapped dielectrics. Use absolute IOR and absorption per metre. |
+
+Register the generated file with `--scene build/Sounding.mote`. Ask `mote_describe` for section `snapshot`, then call `mote_edit` with the registered scene name and this change on the original revision.
+
+```json
+{"scene":"Sounding","changes":[{"op":"replace","path":"/meshes/0/vessel/fill","value":0.44}]}
+```
+
+Read the new revision with `mote_inspect` at `/meshes/0/vessel`. Use `mote_validate` and `mote_render` to check `interior_stats`. Model `vessel` reports the local `level` in metres, the central eye’s `camera_instance` and `camera_material` (one-based, zero for air). A lens or near clip checks each sampled starting point. The three boundary records cover one-based primitive IDs 1 to 26 for dry glass, 27 and 28 for the liquid surface and 29 to 38 for wet glass. The last patch has liquid on its outside. Geometry IDs use the glass material on wet and dry walls and the liquid on the free surface.
+
+Use one visible instance in a static scene. Orthogonal transforms may rotate, reflect or scale the vessel. [Precision checks](DESIGN.md#open-vessel-study) reject features too thin for their world placement. Use local lights and opaque surroundings. Leave out other glass, OpenPBR objects, fog, environment maps, refinement and displacement. Save as a Mote scene. Interchange exports refuse the shared boundary. The surface is flat with no meniscus or fluid dynamics. Stable hit order makes exact edge ties repeatable. Avoid placing a camera directly on a boundary.
+
 ### Rough glass
 
 In the [Alpenglow example](https://moterenderer.com/guide/#rough-glass), select **Materials → Dielectric 1 → Rough surface**. Leave **Roughness α** at 0.2 and set **Scattering** to **Multiple**. The default **Single** keeps the previous response. Multiple follows reflections and refractions between microscopic facets. It can take longer and change the distribution of highlights as well as the brightness. The entire [walk](DESIGN.md#multiple-scattering-on-rough-glass) counts as one surface event. Multiple has a safety limit of 256 facet interactions per surface. Nested allows up to 16,384. An unfinished path fails the render.
