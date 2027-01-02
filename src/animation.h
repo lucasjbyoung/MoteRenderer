@@ -290,6 +290,25 @@ struct DensityTrack {
     void bake(NSMutableDictionary *scene,double frame,bool nested) const;
 };
 
+// A prescribed height field on a flat mesh. The rest level never comes from
+// a previous pose, including when retiming the shutter or the motion pass.
+struct WaveTrack {
+    struct Term { double kx,kz,amplitude,phase; int cycles; };
+    std::vector<Term> terms;
+    uint mesh=0;
+    int start=0,period=1;
+    double scale=1,level=0;
+    bool reverse=false;
+    void compile(NSDictionary *spec,NSDictionary *scene,int first);
+    double fraction(double frame) const {
+        double t=std::fmod((frame-start)*(reverse?-1:1),double(period));
+        return t==0 ? 0 : (t<0?t+period:t)/period;
+    }
+    void apply(Snapshot &s,double frame) const;
+    void bake(NSMutableDictionary *scene,double frame) const;
+    NSDictionary *stats(const Snapshot &s,double frame) const;
+};
+
 // Compile targets and validate all keys once. Only animated tables and rows
 // are copied at evaluation. Static mesh, texture and graph arrays stay shared.
 struct Clip {
@@ -299,8 +318,10 @@ struct Clip {
     double time;
     Shutter shutter;
     Points points;
+    WaveTrack waves;
     DensityTrack density,secondDensity;
     void applyFields(Snapshot &s,double frame) const {
+        if (!waves.terms.empty()) waves.apply(s,frame);
         density.apply(s,s.settings.medium,frame);
         secondDensity.apply(s.secondField,s.settings.second,frame);
         // Re-evaluate the tie-breaker after transport, as in a baked pose.
@@ -315,7 +336,7 @@ struct Clip {
             for (id mesh in doc[@"meshes"]) if ([mesh isKindOfClass:NSDictionary.class])
                 check(!mesh[@"vessel"],"Open vessels currently support static scenes only");
         NSDictionary *a=doc[@"animation"];
-        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter",@"points",@"density",@"density_pair"]);
+        fields(a,@[@"start",@"end",@"tracks"],@[@"frame",@"fps",@"step",@"shutter",@"points",@"density",@"density_pair",@"waves"]);
         if (NSDictionary *window=a[@"shutter"]) {
             fields(window,@[@"open",@"close"],@[@"slices",@"pattern"]);
             shutter.open=real(window[@"open"],-10,10);
@@ -369,8 +390,14 @@ struct Clip {
         NSArray *rows=a[@"tracks"];
         check([rows isKindOfClass:NSArray.class] && rows.count<=65536,"Invalid animation tracks");
         auto used=[NSMutableSet set];
+        if (a[@"waves"]) {
+            waves.compile(a[@"waves"],scene,start);
+            deforms=true;
+        }
         for (id row in rows) {
             tracks.emplace_back(row,base,ids,used);
+            check(waves.terms.empty() || !tracks.back().mesh || tracks.back().index!=waves.mesh,
+                  "Wave mesh already controls positions and normals");
             instancesOnly&=[tracks.back().table isEqual:@"instances"];
             deforms|=tracks.back().mesh && !tracks.back().normals;
         }
@@ -415,8 +442,9 @@ struct Clip {
     NSDictionary *at(double frame) const {
         check(frame>=start && frame<=end,"Frame outside authored range");
         NSDictionary *result=sample(frame);
-        if (!points.size() && density.keys.empty() && secondDensity.keys.empty()) return result;
+        if (!points.size() && density.keys.empty() && secondDensity.keys.empty() && waves.terms.empty()) return result;
         NSMutableDictionary *doc=[result mutableCopy];
+        if (!waves.terms.empty()) waves.bake(doc,frame);
         if (!density.keys.empty()) density.bake(doc,frame,false);
         if (!secondDensity.keys.empty()) secondDensity.bake(doc,frame,true);
         if (!points.size()) return doc;

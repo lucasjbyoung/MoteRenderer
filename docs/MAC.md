@@ -417,6 +417,10 @@ The Reeds test needs the isolated Mote window active when it validates the nativ
 
 Run `MOTE_CAPTURE=LakeGlass python3 tests/mac_app.py --facets`. The test opens Alpenglow, sets Roughness α to 0.2 on the lake and compares Single and Multiple at 1,024 × 576, 256 spp in Stable mode. Check the [inspector](https://moterenderer.com/guide/#rough-glass) and sail reflection. Keep the raw film change, identical geometry, saved scene, two undo and redo steps, CLI and MCP replay. The gallery suite includes this check. Use `python3 bench/facets.py --lake build/app/examples/Alpenglow.mote` for isolated timings at half the dimensions.
 
+## Moving water check
+
+Run `MOTE_CAPTURE=LakeWaves python3 tests/mac_app.py --waves` on a visible desktop. Open **Studies → Breeze**, select **Lake surface** and go to frame 47. Set **Height scale** to 1.5 and enable **Reverse**. Test undo and redo, save, reopen, scrub to 42 then back to 47. Compare the settled 768 × 432, 128 spp Stable linear film and geometry with the CLI and MCP. Check that all eight components remain editable and the guide opens at [Animate a lake](USER_GUIDE.md#animate-a-lake). Use frames 1 through 96 at 24 fps for the four-second loop. Keep the local movie out of Git. See [measurements](RESULTS.md#moving-water).
+
 ## Open vessel check
 
 Run `MOTE_CAPTURE=Waterline python3 tests/mac_app.py --vessel` on the development app with the optional USD worker. In **Studies → Sounding**, select **Tank**, change **Fill** from 62% to 44% and render. Check the surface readout of 0.8418 m, the change in the brass rods, the liquid material shortcut and the 256 spp capture. Keep the tank visible. Check undo, redo, save and reopen. The test compares linear colour and geometry before and after reopening, then checks raw colour against the CLI, MCP and the bundled helper when present. Use [the guide](https://moterenderer.com/guide/#vessel) for the illustrated steps.

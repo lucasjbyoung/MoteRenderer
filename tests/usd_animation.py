@@ -72,6 +72,26 @@ def test(folder, reader):
     assert "65,536" in export(bad,"--animated")["blocked"][0]
     points = export(ROOT/"fixtures/particles.mote","--animated")
     assert any("Particle" in s for s in points["blocked"])
+    from waves import sheet, vectors
+    ripples = sheet()
+    del ripples["lights"]
+    ripples["light"] = json.loads(STUDIO.read_text())["light"]
+    # A supported track must not conceal the absence of exported waves.
+    ripples["animation"]["tracks"].append(dict(path="/camera/eye",keys=[dict(time=0,value=[0,2,0])]))
+    bad.write_text(json.dumps(ripples))
+    blocked = export(bad,"--animated","--allow-lossy")
+    assert not blocked["ready"] and any("Procedural waves" in s for s in blocked["blocked"])
+    export(bad,"--animated","--allow-lossy","--output",out,fail=True)
+    assert not out.exists()
+    still = folder/"wave-pose"
+    report = export(bad,"--time","1.5","--format","usdc","--output",still)
+    assert report["ready"] and report["time"]==1.5 and not report["animated"]
+    baked = invoke("evaluate",bad,"--time","1.5",program=CLI)["meshes"][0]
+    actual = invoke("snapshot",still/"Scene.usdc",program=reader)["meshes"][0]
+    assert actual["indices"]==baked["indices"] and actual["normals"]["indices"]==baked["normals"]["indices"]
+    assert actual["vertices"]==list(map(list,vectors(baked["vertices"])))
+    assert actual["normals"]["values"]==list(map(list,vectors(baked["normals"]["values"])))
+    print("Single wave pose USDC vertices and normals exact, animated export blocked")
     for model in (MOTION,PENNANT,source):
         for ext in ("usda","usdc","usdz"):
             tag = model.stem+"-"+ext

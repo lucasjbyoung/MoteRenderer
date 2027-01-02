@@ -258,6 +258,7 @@ inline int drawFrame(Snapshot s,NSMutableDictionary *options,const fs::path &tar
             printf("%s %.*s\n",key.UTF8String,int(json.length),static_cast<const char *>(json.bytes));
         }
     };
+    if (clip && !clip->waves.terms.empty()) diagnostic(@"wave_stats",clip->waves.stats(s,[options[@"time"] doubleValue]));
     diagnostic(@"interior_stats",interiorStats(s,glass));
     diagnostic(@"medium_stats",mediumStats(s,glass));
     if (NSDictionary *window=exposureSettings(clip,options)) options[@"shutter"]=window;

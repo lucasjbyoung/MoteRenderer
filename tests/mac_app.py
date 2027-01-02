@@ -111,6 +111,8 @@ def window(work):
         args.append("--gallery")
         if "--launch-model" in sys.argv:
             args.append(work / "Galleria.glb")
+    elif "--waves" in sys.argv:
+        args.append("--waves")
     elif "--vessel" in sys.argv:
         args.append("--vessel")
     elif "--nested" in sys.argv:
@@ -171,6 +173,12 @@ def window(work):
                 if proc.poll() is None:
                     proc.kill()
     text = "".join(log)
+    if "--waves" in sys.argv:
+        assert "Wave edit, geometry, history, saved clip and scrub replay PASS" in text and "Mote app PASS" in text
+        opts=dict(backend="metal",spp=128,seed=42,aovs="geometry",hit_order="stable")
+        direct(work,"LakeWaves",work/"LakeWaves.mote",**opts)
+        replay(work,[("LakeWaves",bundle/"Contents/Resources/Examples/Breeze.mote",opts)])
+        return
     if "--vessel" in sys.argv:
         assert "Vessel fill, geometry, undo, redo and saved scene replay PASS" in text and "Mote app PASS" in text
         opts=dict(backend="metal",spp=256,seed=42,aovs="geometry",hit_order="stable")
@@ -446,7 +454,7 @@ def direct(work, name, scene, **settings):
         scene, program = frozen, cli
     subprocess.run([program, "render", scene, "--format", "all", "--output", dest, *opts],
                    stdout=subprocess.DEVNULL, timeout=30, check=True)
-    exts = ["rgba","geom"] if name in ("external","Sunbreak","Alpenglow","Drift","aurora") else ["rgba"]
+    exts = ["rgba","geom"] if name in ("external","Sunbreak","Alpenglow","Drift","aurora","LakeWaves") else ["rgba"]
     if name == "baseline":
         exts += ["png", "geom"]
         if (dest / "frame.exr").exists():
@@ -508,6 +516,11 @@ def replay(work, cases):
                     edits = [dict(op="replace",path="/medium/extinction",value=0)]
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/"clear.mote").read_bytes())
+                if name=="LakeWaves":
+                    edits=[dict(op="replace",path="/animation/"+key,value=v)
+                           for key,v in (("frame",47),("waves/scale",1.5),("waves/reverse",True))]
+                    revision=client.call("edit",scene=scene.stem,changes=edits)["revision"]
+                    assert json.loads(client.snapshot(scene.stem,revision))==json.loads((work/"LakeWaves.mote").read_bytes())
                 if name=="Waterline":
                     edits=[dict(op="replace",path="/meshes/0/vessel/fill",value=.44)]
                     revision=client.call("edit",scene=scene.stem,changes=edits)["revision"]
@@ -548,9 +561,9 @@ def replay(work, cases):
                     revision = client.call("edit",scene=scene.stem,changes=edits)["revision"]
                     assert json.loads(client.snapshot(scene.stem,revision)) == json.loads((work/(name+".mote")).read_bytes())
                 job = client.call("render", scene=scene.stem, revision=revision, format="raw", **settings)["job"]
-                result = client.wait(job,timeout=45 if name in ("LakeGlass","FrostedLagoon","Waterline") else 10)
+                result = client.wait(job,timeout=45 if name in ("LakeGlass","FrostedLagoon","Waterline","LakeWaves") else 10)
                 assert result["state"] == "complete", result
-                for ext in (["rgba", "geom"] if name in ("baseline","plume","Sunbreak","Alpenglow","Drift","aurora") else ["rgba"]):
+                for ext in (["rgba", "geom"] if name in ("baseline","plume","Sunbreak","Alpenglow","Drift","aurora","LakeWaves") else ["rgba"]):
                     assert client.read(job, ext) == (work/(name+"."+ext)).read_bytes(), (name, ext)
                 print(name, "app equals MCP PASS")
         finally:
@@ -565,7 +578,7 @@ def run():
             finder_print(work)
             return
         window(work)
-        if any(opt in sys.argv for opt in ("--gallery","--region","--fire","--facets","--nested","--vessel","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--vdb","--inspect")):
+        if any(opt in sys.argv for opt in ("--gallery","--region","--fire","--facets","--nested","--vessel","--waves","--gltf-export","--usd-export","--alembic","--polygon","--wavefront","--package","--flag","--vdb","--inspect")):
             return
         if "--exchange" in sys.argv:
             direct(work,"external",work/"external.mote",backend="metal",spp=32,seed=42,aovs="geometry",

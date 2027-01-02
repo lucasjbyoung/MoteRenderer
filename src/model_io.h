@@ -1,7 +1,7 @@
 #pragma once
 #include "studio_io.h"
 #include <charconv>
-#include <zlib.h>
+#include "packed_arrays.h"
 #include <sstream>
 #include <cerrno>
 #include <cstring>
@@ -62,24 +62,6 @@ inline fs::path localName(NSString *name) {
           "Invalid local asset name");
     return [[name stringByReplacingOccurrencesOfString:@"\\" withString:@"/"] fileSystemRepresentation];
 }
-
-struct PackedArrays {
-    size_t remaining=512*MiB,encoded=0;
-    template<class T> NSDictionary *pack(const std::vector<T> &v,uint width,bool delta=false) {
-        size_t bytes=v.size()*sizeof(T),count=v.size()/width;
-        check(bytes && bytes<=remaining,"Model exceeds the 512 MiB decoded array budget");
-        remaining-=bytes;
-        uLongf size=compressBound(bytes);
-        NSMutableData *data=[NSMutableData dataWithLength:size];
-        check(compress2((Bytef *)data.mutableBytes,&size,(const Bytef *)v.data(),bytes,1)==Z_OK,"Cannot pack mesh data");
-        data.length=size;
-        encoded+=4*((size+2)/3);
-        check(encoded<=snapshotBytes,"Model exceeds the snapshot budget");
-        NSString *z=[data base64EncodedStringWithOptions:0];
-        if (delta) return @{@"count":@(count),@"zlib":z,@"delta":@YES};
-        return @{@"count":@(count),@"zlib":z};
-    }
-};
 
 // The model folder is the only root used for automatic dependencies. Explicit
 // replacement paths are provided by a file panel or by the CLI operator.

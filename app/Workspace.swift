@@ -112,7 +112,7 @@ struct AppError: LocalizedError {
 final class Workspace: ObservableObject {
     static let opening = "Sunbreak"
     static let gallery = [opening,"Alpenglow","Drift"]
-    static let studies = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater","Sounding","Solstice","Atmosphere","Ember","Aurora"]
+    static let studies = ["Atelier","Inlay","Jade","Orbit","Studio","Motion","Particles","Plume","Tresses","Tidepool","Stillwater","Sounding","Breeze","Solstice","Atmosphere","Ember","Aurora"]
     static let examples = gallery + studies
     static let sceneExtensions = ["mote"] + ModelImport.extensions
     static let resources = Bundle.main.resourceURL!
@@ -612,13 +612,13 @@ final class Workspace: ObservableObject {
                 if demo {
                     switch title {
                     case "Plume","Tresses": break
-                    case "Studio","Motion","Particles","Aurora": next.options["spp"] = 128
+                    case "Studio","Motion","Particles","Aurora","Breeze": next.options["spp"] = 128
                     case "Sunbreak","Alpenglow","Drift","Tidepool","Stillwater","Sounding","Solstice","Ember": next.options["spp"] = 256
                     default: next.options["spp"] = 1024
                     }
                 }
                 // Bridge label arrays once, away from the outline and the main thread.
-                let objects = demo && (Self.gallery.contains(title) || title == "Aurora")
+                let objects = demo && (Self.gallery.contains(title) || title == "Aurora" || title == "Breeze")
                     ? next.instances.enumerated().map { i,item in item["id"] as? String ?? "Object \(i+1)" }
                     : converted?.report["objects"] as? [String] ?? []
                 let materials = converted?.report["materials"] as? [String] ?? []

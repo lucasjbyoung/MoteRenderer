@@ -1,6 +1,6 @@
 # Mote User Guide
 
-2 January 2027 | Preview 66 | Open vessels
+2 January 2027 | Preview 67 | Moving water
 
 ## Render your first image
 <!-- first-render | Start | Sunbreak | Sunbreak opens in the main view. Choose another scene below the image. -->
@@ -404,6 +404,17 @@ Check a few frames before committing a long sequence.
 3. Choose **File → Export → Render Range**. Start and end are inclusive. A step of 2 renders every other frame. Choose a destination for the new sequence folder.
 
 > Pause finishes the current frame. To resume, choose the sequence folder itself and keep the scene, endpoints and settings unchanged. Completed frames remain available after cancellation.
+
+## Animate a lake
+<!-- waves | Motion | LakeWaves | Breeze at frame 47. The Waves inspector shows a height scale of 1.5 and reversed travel. -->
+
+Watch the sail’s reflection change in **Breeze**. The boat stays still while eight waves move across the lake.
+
+1. Choose **Studies → Breeze** and select **Lake surface** under Objects. Drag the timeline to frame 47. Set **Height scale** to 1.5 and turn on **Reverse**. Press **Command-R**.
+2. Set **Loop · frames** to 48 for two loops in the 96-frame shot. Pick a **Component** and change its amplitude in metres. A negative cycle count reverses just that wave. Set height scale to zero for calm water.
+3. Under **Render**, try **Shutter** with fixed sampling for softer reflections. Export frames 1 to 96 at 24 fps for four seconds of motion. Save as a Mote scene to keep the wave settings.
+
+> These waves move mesh vertices. Very fine ripples need a dense grid. They do not simulate wakes. With MCP, inspect **/animation/waves**, then set **/animation/waves/scale** and check **wave_stats** with **mote_validate**.
 
 ## Manage the render queue
 <!-- frame-queue | Motion | RangeQueue | Drift after a pause and restart. Ready includes the frames Mote verified and reused. -->

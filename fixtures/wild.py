@@ -535,6 +535,18 @@ def forest():
     return s.doc
 
 
+WAVES = [
+    (1.6, 11, 0.0016, 7),
+    (-3.8, 8.9, 0.0016, 6),
+    (4.35, 14, 0.0011, 8),
+    (6.8, 16, 0.00087, 8),
+    (0.93, 5, 0.0027, 4),
+    (-5, 5.4, 0.0013, 5),
+    (-0.41, 2.1, 0.004, 3),
+    (1.1, -2, 0.0021, -3),
+]
+
+
 def waves():
     m = Mesh()
     # Perspective spacing keeps the small ripples near the camera resolved.
@@ -543,16 +555,7 @@ def waves():
         for i in range(253):
             x = (i - 126) * d * 0.0059
             y = dx = dz = 0
-            for a, b, k in [
-                (1.6, 11, 0.0016),
-                (-3.8, 8.9, 0.0016),
-                (4.35, 14, 0.0011),
-                (6.8, 16, 0.00087),
-                (0.93, 5, 0.0027),
-                (-5, 5.4, 0.0013),
-                (-0.41, 2.1, 0.004),
-                (1.1, -2, 0.0021),
-            ]:
+            for a, b, k, _ in WAVES:
                 angle = a * x + b * d
                 y += k * sin(angle)
                 dx += k * a * cos(angle)
@@ -653,7 +656,7 @@ def cutter(s):
         s.place(part, m, c, t)
 
 
-def lake():
+def lake(water=None):
     s = Scene([0, 1.15, 0], 0.053, 0.672, 491)
     u = s.u
     s.sun([-0.94, 0.17, 0.31], [16, 4.1, 1.0], 0.15)
@@ -664,7 +667,7 @@ def lake():
             [0.025 + 4.6 * exp(-h * 10.3), 0.16 + 1.43 * exp(-h * 9.8), 0.42 + 0.75 * exp(-h * 6.8)]
         )
     s.doc["environment"] = dict(width=1, height=len(sky), pixels=sky)
-    s.place("Lake surface", waves(), dict(kind="dielectric", color=[1, 1, 1], ior=1.333))
+    s.place("Lake surface", water if water is not None else waves(), dict(kind="dielectric", color=[1, 1, 1], ior=1.333))
     s.doc["instances"][-1]["visibility"] = dict(shadow=False)
     s.place(
         "Deep water",
@@ -815,7 +818,36 @@ def drift():
     return s.doc
 
 
-SCENES = {"Sunbreak": forest, "Alpenglow": lake, "Drift": drift}
+def breeze():
+    # Allocate more rows along the viewing axis than across the lake.
+    # Invert a blend of 15% logarithmic and 85% uniform depth spacing.
+    from math import log
+
+    m = Mesh()
+    rows = 1024
+    far = 1.5 * exp(291 * 0.015)
+    for j in range(rows + 1):
+        lo, hi = 1.5, far
+        for _ in range(40):
+            d = (lo + hi) * 0.5
+            t = 0.15 * log(d / 1.5) / (291 * 0.015) + 0.85 * (d - 1.5) / (far - 1.5)
+            if t < j / rows:
+                lo = d
+            else:
+                hi = d
+        m.v.extend(((i - 126) * d * 0.0059, 0, -d) for i in range(253))
+    m.grid(252, rows)
+    scene = lake(m)
+    scene.update(width=768, height=432)
+    terms = [dict(kx=a, kz=-b, amplitude=h, cycles=n, phase=0) for a, b, h, n in WAVES]
+    scene["animation"] = dict(
+        start=1, end=96, frame=1, fps=[24, 1], tracks=[],
+        waves=dict(mesh=0, period=96, reverse=False, scale=1, terms=terms),
+    )
+    return scene
+
+
+SCENES = {"Sunbreak": forest, "Alpenglow": lake, "Drift": drift, "Breeze": breeze}
 
 
 if __name__ == "__main__":

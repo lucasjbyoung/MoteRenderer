@@ -5,7 +5,7 @@
 #include "animation.h"
 #include <array>
 #include <filesystem>
-#include <zlib.h>
+#include "packed_arrays.h"
 
 namespace mote {
 namespace {
@@ -323,6 +323,117 @@ void readTextures(Snapshot &s,id textures,MeshReader &reader) {
     }
 }
 }
+void shot::WaveTrack::compile(NSDictionary *spec,NSDictionary *scene,int first) {
+    fields(spec,@[@"mesh",@"period",@"terms"],@[@"scale",@"reverse"]);
+    start=first;
+    mesh=integer(spec[@"mesh"],0,1000000);
+    period=integer(spec[@"period"],1,1000000);
+    scale=real(spec[@"scale"] ?: @1,0,10);
+    id flag=spec[@"reverse"] ?: @NO;
+    check(CFGetTypeID((__bridge CFTypeRef)flag)==CFBooleanGetTypeID(),"Expected a boolean wave direction");
+    reverse=[flag boolValue];
+    NSArray *bands=array(spec[@"terms"]);
+    check(bands.count>=1 && bands.count<=8,"Use one to eight wave terms");
+    for (NSDictionary *row in bands) {
+        fields(row,@[@"kx",@"kz",@"amplitude",@"cycles"],@[@"phase"]);
+        Term t={real(row[@"kx"],-1000,1000),real(row[@"kz"],-1000,1000),
+                real(row[@"amplitude"],0,10),real(row[@"phase"] ?: @0,-1000,1000),
+                integer(row[@"cycles"],-1024,1024)};
+        check(t.kx || t.kz,"A wave needs a nonzero spatial frequency");
+        terms.push_back(t);
+    }
+    NSArray *meshes=array(scene[@"meshes"]);
+    check(mesh<meshes.count,"Unknown wave mesh");
+    NSDictionary *m=object(meshes[mesh],@"meshes");
+    check(m[@"vertices"] && m[@"indices"] && !m[@"normals"] && !m[@"refinement"] &&
+          !m[@"primitive"] && !m[@"strands"] && !m[@"vessel"],
+          "Waves need a flat XZ triangle mesh without authored normals or refinement");
+    auto count=[](id values) -> size_t {
+        if ([values isKindOfClass:NSDictionary.class]) return indexValue(values[@"count"]);
+        return array(values).count;
+    };
+    check(count(m[@"vertices"])<=262144 && count(m[@"indices"])<=1572864,
+          "Wave mesh limit is 262144 vertices and 524288 triangles");
+    MeshReader reader;
+    auto v=reader.vectors(m[@"vertices"],3);
+    auto ix=reader.indices(m[@"indices"]);
+    check(!v.empty() && !ix.empty() && ix.size()%3==0,"Invalid wave mesh");
+    level=v.front().y;
+    for (auto p:v) check(finite3(p) && p.y==level && simd_reduce_max(simd_abs(p))<=10000,
+                         "Waves need a flat XZ grid within 10000 local metres");
+    for (size_t i=0;i<ix.size();i+=3) {
+        uint a=ix[i],b=ix[i+1],c=ix[i+2];
+        check(a<v.size() && b<v.size() && c<v.size(),"Wave index outside mesh");
+        check(cross(v[b]-v[a],v[c]-v[a]).y>0,"Wave triangles must face local +Y");
+    }
+}
+
+void shot::WaveTrack::apply(Snapshot &s,double frame) const {
+    const auto &m=s.geometry.meshes.at(mesh);
+    check(m.shape==Triangles && m.count && m.triangles,"Invalid wave topology");
+    auto &attr=s.surfaces.meshes[mesh].normals;
+    auto begin=s.geometry.indices.begin()+m.index;
+    attr.indices.assign(begin,begin+3ull*m.triangles);
+    attr.values.resize(m.count);
+    double time=fraction(frame);
+    double offsets[8];
+    for (size_t k=0;k<terms.size();k++)
+        offsets[k]=terms[k].phase+2*M_PI*std::remainder(terms[k].cycles*time,1.);
+    for (uint i=0;i<m.count;i++) {
+        auto &p=s.geometry.vertices[m.firstVertex+i];
+        double h=level,dx=0,dz=0;
+        for (size_t k=0;k<terms.size();k++) {
+            auto &a=terms[k];
+            double angle=a.kx*p.x+a.kz*p.z+offsets[k];
+            double w=a.amplitude*scale;
+            h+=w*std::sin(angle);
+            double slope=w*std::cos(angle);
+            dx+=slope*a.kx;
+            dz+=slope*a.kz;
+        }
+        p.y=float(h);
+        attr.values[i]=normalize(vec(-dx,1,-dz));
+    }
+}
+
+NSDictionary *shot::WaveTrack::stats(const Snapshot &s,double frame) const {
+    const auto &m=s.geometry.meshes.at(mesh);
+    auto rows=[NSMutableArray array];
+    for (auto &a:terms) [rows addObject:@{@"kx":@(a.kx),@"kz":@(a.kz),@"amplitude":@(a.amplitude),
+                                         @"cycles":@(a.cycles),@"phase":@(a.phase)}];
+    float lo=INFINITY,hi=-INFINITY;
+    for (uint i=0;i<m.count;i++) {
+        float y=s.geometry.vertices[m.firstVertex+i].y;
+        lo=std::min(lo,y); hi=std::max(hi,y);
+    }
+    return @{@"mesh":@(mesh),@"vertices":@(m.count),@"triangles":@(m.triangles),
+             @"period":@(period),@"scale":@(scale),@"reverse":@(reverse),@"terms":rows,
+             @"fraction":@(fraction(frame)),@"min_y":@(lo),@"max_y":@(hi)};
+}
+
+void shot::WaveTrack::bake(NSMutableDictionary *doc,double frame) const {
+    auto s=decodeSnapshot(doc);
+    apply(s,frame);
+    auto &m=s.geometry.meshes.at(mesh);
+    auto &normals=s.surfaces.meshes.at(mesh).normals;
+    exchange::PackedArrays storage;
+    auto pack=[&](const float3 *source) {
+        std::vector<float> data;
+        data.reserve(m.count*3);
+        for (uint i=0;i<m.count;i++) {
+            float3 v=source[i];
+            data.insert(data.end(),{v.x,v.y,v.z});
+        }
+        return storage.pack(data,3);
+    };
+    NSMutableArray *meshes=[doc[@"meshes"] mutableCopy];
+    NSMutableDictionary *item=[meshes[mesh] mutableCopy];
+    item[@"vertices"]=pack(s.geometry.vertices.data()+m.firstVertex);
+    item[@"normals"]=@{@"values":pack(normals.values.data()),@"indices":item[@"indices"]};
+    meshes[mesh]=item;
+    doc[@"meshes"]=meshes;
+}
+
 void shot::DensityTrack::compile(NSDictionary *curve,NSDictionary *medium,NSArray *fps,size_t &remaining) {
     fields(curve,@[@"keys"],@[@"interpolation",@"velocity",@"temperature_transport"]);
     id mapping=curve[@"temperature_transport"] ?: @"fixed";

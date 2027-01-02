@@ -71,6 +71,8 @@ Run `python3 bench/usdz.py` to compare the loose and packaged Print exports afte
 
 ## Animated scene export
 
+[Procedural waves](INTERFACES.md#moving-water) need sampled geometry for full-shot delivery. Export one evaluated time. Animated export refuses the clip even with other supported tracks and `--allow-lossy`.
+
 Preview 33 adds **Full shot** for native .mote animation. Pass `--animated` to the USD helper or `animated: true` to [mote_export_scene](INTERFACES.md#usd-scene-export). The default remains one evaluated frame. The layer contains a start pose for default-time consumers and sparse numeric samples for playback. The playhead and render sequence are independent. Both USDA and USDC carry start and end time codes, frames per second, time codes per second and camera shutter offsets. The root layer also records integer `moteRateNumerator`, `moteRateDenominator` and `moteStep` values in custom layer data. Step concerns Mote frame output only. Every animation key is retained, including fractional times and keys outside the play range.
 
 | Track | USD representation |

@@ -14,7 +14,7 @@ build/mote: src/output.h src/main.mm src/trace.h src/render.metal Makefile
 	$(CXX) $(FLAGS) src/main.mm -o $@ $(LIBS)
 
 .PHONY: test
-test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh build/pose-order build/focus build/rough-reference build/facet-reference test-interfaces
+test: build/mote build/fibre build/analytic build/traversal build/transport build/boundaries build/surface-test build/environment-test build/mesh build/pose-order build/focus build/rough-reference build/facet-reference build/wave-probe test-interfaces
 	python3 tests/licensing.py
 	python3 tests/phase_review.py
 	./build/pose-order
@@ -26,6 +26,7 @@ test: build/mote build/fibre build/analytic build/traversal build/transport buil
 	python3 bench/facets.py --check
 	python3 bench/nested.py --check
 	python3 bench/open_vessel.py
+	./build/wave-probe
 	python3 tests/deliver_preview.py
 	python3 tests/material_graph.py
 	python3 bench/visibility.py
@@ -42,6 +43,10 @@ test: build/mote build/fibre build/analytic build/traversal build/transport buil
 .PHONY: test-focus-timing
 test-focus-timing:
 	python3 tests/focus_timing.py
+
+build/wave-probe: bench/wave.mm bench/wave.h bench/wave.metal bench/wave_reference.h src/metal.h $(wildcard src/*.h) Makefile
+	mkdir -p build
+	$(CXX) $(FLAGS) $< -o $@ -framework Metal -framework Foundation
 
 build/facet-stress: bench/facet_stress.mm bench/facet_stress.metal src/metal.h $(wildcard src/*.h) Makefile
 	mkdir -p build
@@ -93,7 +98,7 @@ endif
 
 
 SHADING = src/fibre.h src/facets.h src/integrate.h src/moments.h src/program.h src/surface_types.h src/tables.h src/shading.h
-CORE = $(SHADING) src/temperature.h src/refine.h src/material_network.h src/environment.h src/sky_input.h src/image.h src/attributes.h src/renderer.h src/scene.h src/interiors.h src/geometry.h src/trace.h src/transport.h src/path.h
+CORE = src/packed_arrays.h $(SHADING) src/temperature.h src/refine.h src/material_network.h src/environment.h src/sky_input.h src/image.h src/attributes.h src/renderer.h src/scene.h src/interiors.h src/geometry.h src/trace.h src/transport.h src/path.h
 METAL = src/renderer.mm src/metal.h src/path.metal
 
 build/pose-order: tests/pose_order.mm src/animation.h src/particles.h src/exposure.h src/controls.h src/snapshot.mm $(CORE) Makefile

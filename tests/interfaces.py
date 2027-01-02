@@ -786,7 +786,7 @@ def controls_test(c, tools):
     assert {k:v for k,v in native["sequence"].items() if k!="time"} == {
         k:v for k,v in exposed.items() if k in native["sequence"]}
     clip=fields["animation"]["properties"]
-    assert set(clip)==set("start end step fps frame tracks shutter points density density_pair".split())
+    assert set(clip)==set("start end step fps frame tracks shutter points density density_pair waves".split())
     owners=clip["density_pair"]["properties"]
     assert set(owners)=={"first","second"} and clip["density_pair"]["minProperties"]==1
     for owner in owners.values():
@@ -1562,6 +1562,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as folder:
             from fog import exercise
             exercise(work,command)
             if "--fog" in sys.argv:
+                sys.exit(0)
+        if "--waves" in sys.argv or len(sys.argv) == 1:
+            from waves import exercise
+            exercise(work,command)
+            if "--waves" in sys.argv:
                 sys.exit(0)
         if "--vessel" in sys.argv or len(sys.argv) == 1:
             from vessels import exercise

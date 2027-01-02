@@ -991,6 +991,9 @@ struct Inspector: View {
                 }
             }
             let meshIndex = item["mesh"] as? Int ?? -1
+            if let waves = shot.animation?["waves"] as? Record, waves["mesh"] as? Int == meshIndex {
+                WaveControls(model:model,waves:waves)
+            }
             let tank = model.vessel(meshIndex)
             if let tank { vesselPanel(meshIndex,tank,index) }
             InspectorGroup(title:model.objectName(i),icon:"cube",topic:"selection") {

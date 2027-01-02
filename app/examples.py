@@ -37,6 +37,7 @@ def crop(doc,eye,scale,focus):
 for name in ("Sunbreak","Alpenglow","Drift"):
     generate(name,fixture("wild",name),512)
 
+generate("Breeze",fixture("wild","Breeze"),384)
 generate("Atelier",fixture("atelier"))
 generate("Inlay",crop(fixture("inlay"),[-.8,2.55,6.8],.86,7))
 jade=fixture("atelier","--tinted")

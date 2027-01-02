@@ -457,7 +457,27 @@ inline NSDictionary *controls() {
         pairedKeys[@"description"]=@"Two grids only. First targets medium.density and second targets medium.second.density. Omit a track to keep that grid fixed. Share one shutter and at most 4194304 key cells. Cannot combine with animation.density.";
         NSMutableDictionary *singleKeys=[fogKeys mutableCopy];
         singleKeys[@"description"]=@"Targets the only density grid, including one on medium.second. With two grids use density_pair.";
+        NSDictionary *waveTerm=record(@"kx kz amplitude cycles",@{
+            @"kx":@{@"type":@"number",@"minimum":@(-1000),@"maximum":@1000,
+                @"description":@"Spatial phase change in radians per local metre along X."},
+            @"kz":@{@"type":@"number",@"minimum":@(-1000),@"maximum":@1000,
+                @"description":@"Spatial phase change in radians per local metre along Z."},
+            @"amplitude":@{@"type":@"number",@"minimum":@0,@"maximum":@10,
+                @"description":@"Peak height in local metres before scale."},
+            @"cycles":@{@"type":@"integer",@"minimum":@(-1024),@"maximum":@1024,
+                @"description":@"Signed turns added per period. Zero holds this component."},
+            @"phase":@{@"type":@"number",@"minimum":@(-1000),@"maximum":@1000,@"default":@0,
+                @"description":@"Initial phase in radians at local X and Z zero, on the start frame."}});
+        NSDictionary *waves=record(@"mesh period terms",@{
+            @"mesh":integer(0,1000000,nil,@"Zero-based index of one flat, upward-facing XZ mesh with no normals or refinement. All instances share the deformation."),
+            @"period":integer(1,1000000,nil,@"Frames per loop, measured from animation.start. Continuous across shutter samples."),
+            @"scale":@{@"type":@"number",@"minimum":@0,@"maximum":@10,@"default":@1,
+                @"description":@"Multiply all amplitudes. Zero restores the flat sheet."},
+            @"reverse":@{@"type":@"boolean",@"default":@NO,@"description":@"Reverse every phase velocity around the start frame."},
+            @"terms":@{@"type":@"array",@"items":waveTerm,@"minItems":@1,@"maxItems":@8,
+                @"description":@"Sum of sines on local XZ. Use a fine grid. Positions and smooth normals are sampled at vertices. This is prescribed motion, without fluid simulation."}});
         NSDictionary *animation=record(@"start end tracks",@{
+            @"waves":waves,
             @"density":singleKeys,@"density_pair":pairedKeys,
             @"start":frame,@"end":frame,@"step":stride,@"frame":time,@"shutter":shutter,@"points":points,
             @"fps":@{@"type":@"array",@"minItems":@2,@"maxItems":@2,@"default":@[@24,@1],
@@ -526,6 +546,7 @@ inline NSDictionary *controls() {
             @"region_scale":@{@"type":@"integer",@"minimum":@1,@"maximum":@4,@"enum":@[@1,@2,@4],@"default":@1,
                               @"description":@"Detail multiplier for a region. Full projection limited to 16384 pixels per axis. Use spp and noise_permille to refine quality."}};
         result[@"performance"]=@{
+            @"wave_stats":@"Active animation.waves at the playhead. Zero-based mesh, vertex and triangle counts, period in frames, signed direction via reverse, amplitude scale, complete terms, wrapped loop fraction and sampled Y extent in local metres.",
             @"medium_stats":@"For pairs, overlap and eye_region (0 clear, 1 first, 2 second, 3 both contributing). Playhead fog shape, extinction, albedo, g and eye_in_fog at the camera centre. A convex_mesh adds boundary triangle and vertex counts and mirror. Both local shapes add rotation in XYZ degrees, enclosing world lower and upper bounds in metres, absorption, scattering, emission, total_extinction and total_scattering per unit density in RGB. Density reports profile, scale, resolution, active cells, dense bytes, requested storage, selected layout, render_bytes, active_tiles, tile_count and the value at the eye. Animated density adds motion with frame, lower, upper, mix, interpolation, keys and key_bytes. Optional motion.velocity reports vector, scale, vector_count, vector_bytes, lower_seconds, upper_seconds, lower_shift, upper_shift (uniform cells), source_sum and escaped_sum before global density scale. Temperature reports mode, response (blackbody, ramp or baked), stop count, strength, active kelvin range, hottest source RGB and extra render bytes. Supported glass displaces the fog.",
             @"interior_stats":@"At playhead for visible native glass, containment lists one-based instance and material IDs, shape, inside_ior, outside_ior, outside_instance and camera_instance at the eye (0 means air). sampled_origin flags per-ray tests. Vessel mode gives the three oriented patches, local liquid level and one-based camera_material. Isolated mode gives a reason for assuming air.",
             @"point_stats":@"At playhead, count includes inactive slots. active counts live points. first_instance is the first one-based pick ID. point_bytes covers native point records only.",

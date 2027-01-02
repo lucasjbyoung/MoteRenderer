@@ -301,6 +301,14 @@ Calculate the waterline frame from the authored pose and eye in double precision
 
 The [optical controls](RESULTS.md#open-glass-vessels) measure individual paths, coverage, finite pupils and the original loose air-gap case separately. No additional tracing pass is needed. The shared vessel bounds add 32 bytes to the light distribution, now 3956 bytes.
 
+### Moving water
+
+A clip can own one [wave mesh](INTERFACES.md#moving-water). Store the original level and immutable local XZ coordinates. For each pose wrap the signed time relative to the first frame into a loop fraction f. For component i, let a be its amplitude times the height scale and θ = kx x + kz z + phase + 2π cycles f. Evaluate height as the rest level plus Σ a sin θ, and the horizontal gradient as Σ a cos θ (kx,kz). Use double precision for phase and accumulation. Store FP32 positions and normalized vertex normals (−∂h/∂x, 1, −∂h/∂z). Always start at the rest level so repeated scrubs and shutter samples never accumulate offsets.
+
+The host evaluates positions and normals together for the central pose, other shutter times and motion endpoints. Retain triangle indexing and use the ordinary CPU and Metal mesh paths. Motion vectors reproject the same point on the deforming triangle. Reflected features can travel much farther. Frozen snapshots pack positions and normals with the same bounded array writer as imported meshes. Separate authoring data from computed values to preserve undo and immutable MCP revisions.
+
+Breeze gives more rows to the viewing direction. Its row distribution inverts a blend of 15% logarithmic and 85% uniform depth. Vertex slopes improve reflections but cannot restore a missing silhouette. The [research probe](RESULTS.md#continuous-wave-probe) tests the first continuous crossing separately. It has no effect on renderer traversal, lighting or random dimensions.
+
 ### Bounded fog
 
 The host prepares FP32 slab bounds once. Reject non-finite or collapsed bounds. The shared 192-byte Medium carries an explicit box flag, three aligned RGB vectors, grid dimensions, a rigid frame and the thermal layout flag. A slab test clips the camera or bounce segment to the medium without inserting a fake hit or consuming a bounce. Parallel rays use lower-inclusive, upper-exclusive faces. Primary fog starts at the near clip and ends at the nearer of the surface, emitter or far clip.

@@ -46,6 +46,13 @@ def resolve(doc, schema):
             for key in ("scale","storage"):
                 doc["medium"]["density"].setdefault(key,density[key]["default"])
     clip = doc.get("animation",{})
+    if "waves" in clip:
+        wave = clip["waves"]
+        props = fields["animation"]["properties"]["waves"]["properties"]
+        for key in ("scale","reverse"):
+            wave.setdefault(key,props[key]["default"])
+        for term in wave["terms"]:
+            term.setdefault("phase",props["terms"]["items"]["properties"]["phase"]["default"])
     pair = clip.get("density_pair",{})
     for track in (clip.get("density"),pair.get("first"),pair.get("second")):
         if not track:

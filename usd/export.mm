@@ -33,6 +33,7 @@ struct Writer {
         return it==tracks.end()?nullptr:it->second;
     }
     void planAnimation() {
+        if (!clip->waves.terms.empty()) blocked.insert("Procedural waves require sampled geometry. Export a single pose instead.");
         if (clip->points.size()) blocked.insert("Particle motion needs a cache. Export a single supported pose instead.");
         if (clip->tracks.empty()) blocked.insert("The shot has no animation tracks to export.");
         for (auto &t:clip->tracks) {

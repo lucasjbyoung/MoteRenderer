@@ -645,6 +645,39 @@ extension AppChecks {
         print("Gallery guide controls PASS")
     }
 
+    func checkWaves() async throws {
+        model.live = false
+        trackPresentation()
+        model.open(Workspace.example("Breeze"))
+        _ = try await finished("Breeze")
+        model.edit(scene:false) { $0.options["spp"] = 128; $0.options["hit_order"] = "stable" }
+        model.seek(47)
+        let original = try await finished("Breeze frame 47")
+        model.select(.object(0))
+        model.editWaves { $0["scale"] = 1.5; $0["reverse"] = true }
+        model.render()
+        let changed = try await finished("Breeze reversed")
+        try require(original.rgba != changed.rgba && original.geometry != changed.geometry,"Wave edit did not move the surface")
+        try await mark("LakeWaves")
+        try await save("LakeWaves",.rgba)
+        try await save("LakeWaves",.mote)
+        try changed.geometry!.write(to:folder.appendingPathComponent("LakeWaves.geom"))
+        model.undoScene()
+        try require((model.shot.animation?["waves"] as? Record)?["scale"] as? Double == 1,"Undo waves")
+        model.undoScene(true)
+        try require((model.shot.animation?["waves"] as? Record)?["reverse"] as? Bool == true,"Redo waves")
+        model.open(folder.appendingPathComponent("LakeWaves.mote"))
+        _ = try await finished("Breeze reopen")
+        try require(model.shot.time == 47,"Saved wave playhead")
+        model.edit(scene:false) { $0.options["spp"] = 128; $0.options["hit_order"] = "stable" }
+        model.seek(42,scrubbing:true)
+        model.seek(47,scrubbing:true)
+        model.endScrub()
+        let reopened = try await finished("Breeze scrub return")
+        try require(changed.rgba == reopened.rgba && changed.geometry == reopened.geometry,"Reopened waves changed")
+        print("Wave edit, geometry, history, saved clip and scrub replay PASS")
+    }
+
     func checkVessel() async throws {
         model.live = false
         trackPresentation()

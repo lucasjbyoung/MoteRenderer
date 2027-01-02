@@ -4929,3 +4929,54 @@ Stable, seed 42, depth 1, 16 × 16 at 1024 spp, index 1.333, 17 deformation keys
 Maximum CPU to Metal RGB distance **1.70 × 10⁻⁷**. Centre geometry stayed byte identical across shutter counts per variant and backend. A second probe closes the volume, sets blue absorption to 1.25 per metre and recovers distance from the blue to green ratio at five frozen times. Maximum absolute error **52.63 µm**, paired difference **0.031 µm**. Both builds gave the same maxima.
 
 More time samples alone did little for the coarse faceted mesh. Interpolated normals helped but shifted detector coverage enough to make the 64-slice result worse than the 16-slice result on that coarse mesh. The next comparison needs independent control of geometric error, shading slope and shutter sampling. These are narrow-beam measurements on a prescribed wave. They do not establish ocean dynamics, water in a moving tank or accuracy on a full animated shot.
+
+## Moving water
+
+Preview 67, 2027-01-02. Apple M5 Max, macOS 27.4 (26D5036l), Xcode 27.3 (27C47). [Breeze](INTERFACES.md#moving-water) puts eight travelling sine components on one indexed lake. Their signed turns over 96 frames are 7, 6, 8, 8, 4, 5, 3 and −3. The authored file is 5,058,630 bytes including the final newline. The lake has 259,325 vertices and 516,096 triangles. The sky, mountains, boat and lights stay fixed. Like Alpenglow, this is an isolated open dielectric interface at IOR 1.333 with direct shadow visibility disabled on the lake. It cannot simulate wakes, displacement by the hull, a volume of water in a tank or focused illumination.
+
+With `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --waves`, an independent 81-vertex chart checks heights to 0.1 µm and unit normals to 3 × 10⁻⁷ against central differences. Reproject the barycentric contact at both neighbouring times on 768 rays, checking visibility flags and visible coordinates to 0.0001 pixels. The four shutter midpoints and the centre pose give byte-identical films and geometry when replaced with checked ordinary mesh keys on each backend. Retain the redundant camera track to compare both pose evaluation paths. The regression also covers negative frames, subframes, the flat control, rejected edits, range resume and both frozen MCP revisions after deleting the input.
+
+### Lake timings
+
+Run `python3 bench/breeze.py`. Metal, Stable, 192 × 108, 64 spp, frame 47, seed 42, depth 8, linear RGBA and geometry. Alternate order, discard the first pair, then report the median of the next five runs per setting. Each render starts a new worker. Load is a separate counter. GPU work and wall time overlap.
+
+| Shutter | Render ms | Load ms | Acceleration ms | GPU beauty ms |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 545.823 | 140.280 | 33.695 | 156.360 |
+| −0.5 to 0.5 frames, four midpoints | 1356.265 | 143.240 | 207.764 | 138.230 |
+
+Each setting replayed exactly. Shutter changed linear RGB by relative L2 0.52358 while preserving centre geometry. Holding total samples fixed did little to reduce pose and build costs. A single CPU control took 52,316.82 ms and differed from the instantaneous Metal image by relative L2 0.0006743 with zero ID disagreements. This CPU control overlapped other work. Use it for correctness. Frame 1 versus 47 gave 0.38752. A frozen frame 47 and reversed frame 51 both reproduced forward frame 47 exactly. Extending the clip by one frame gave exact equality between frames 1 and 97.
+
+On the [Mac window check](MAC.md#moving-water-check), first render 1799.14 ms, frame 47 at 128 spp Stable 3161.12 ms, scale 1.5 and reverse 3145.91 ms. After undo, redo, save, reopen and a scrub back from 42, the settled frame took 3237.73 ms and matched the edit. The CLI took 3125.57 ms. App, CLI and MCP matched byte for byte in raw colour and geometry.
+
+```sh
+python3 fixtures/wild.py Breeze > build/Breeze.mote
+build/mote-render sequence build/Breeze.mote --start 1 --end 96 --width 768 --height 432 --backend metal --hit-order stable --spp 128 --seed 42 --depth 8 --roulette 3 --aovs geometry --format all --output build/breeze-frames
+build/mote-render export-movie build/breeze-frames --codec h264 --output build/Breeze.mp4
+```
+
+The OpenEXR build completed 96 out of 96 frames with no retry, 768 × 432 at 24 fps, fixed seed, shutter off. Median frame render 1138.95 ms, GPU beauty 1033.13 ms. All wrapped fractions matched (frame − 1) / 96. Reading the 96 RGB EXRs with OpenEXR 3.5.5 matched the linear buffers at half precision in every channel. Native H.264 export took 5011.80 ms for 2,500,144 bytes. Independent decoding verified 96 distinct sample times over four seconds. For each decoded frame, the closest of the 96 source images by mean absolute RGB difference on a subsampled lower lake crop was its own frame. Median full-frame error 3.08 on an 8-bit scale. An inspection of frames 1, 49 and 96 confirmed the changing sail reflection. This checks frame order and encoding. Short waves and highlights can still alias.
+
+### Continuous wave probe
+
+A mesh can hide the first crossing even with smooth shading. A separate refinement study on the lake camera found a thin crest at zero-based pixel (454, 266) at Breeze frame 47. The continuous double precision surface first crosses at axial depth 32.504302482 m, exits near 32.51171 m and crosses again near 32.71275 m. Even a 5,279,904-triangle comparison surface returned 32.711929 m. This is a geometric approximation error of about 208 mm. It does not imply incorrect triangle traversal.
+
+Run `make build/wave-probe` then `MTL_DEBUG_LAYER=1 build/wave-probe`. The [experimental solver](../bench/wave.h) clips to the amplitude slab and moves the evaluation origin near the surface. Along a ray let g be the gap, signed positive on the starting side. Bound the magnitude of its second derivative by B = Σ |amplitude| (kx dx + kz dz)². The first positive zero of g + g′ s − B s² / 2 limits the next step in exact arithmetic. The [independent double reference](../bench/wave_reference.h) bisects intervals left first and rejects intervals using the chord error bound B s² / 8. Both start with the same FP32 rays and wave coefficients.
+
+For the unoccluded water field at six phases, x = 400 to 591 and y = 252 to 335, CPU and Metal found the first crossing for all 96,768 rays. Mean 6.86 steps, maximum 41. The 95th percentile axial error was 1.653 µm, maximum 4.658 µm. At the saved crest the quantized double reference gave 32.504294106 m and both probes gave 32.504295349 m. One CPU run took 34.566 ms. Median GPU command time over nine identical replays was 0.1414 ms, excluding compilation, transfer and shading. A further 2,058 rays tested clipping, submerged exits, negative phases, loop closure and shutter times. Maximum error 1.308 µm.
+
+For every second pixel and row, start a reflected ray 20 µm above the independent hit along the normal, a refracted ray the same distance below it and a 5 m shadow segment from the air side toward the normalized direction (0.35, 0.003, −1). Reflections and transmissions run up to 40 m. Both backends matched the double reference on every decided ray. This chosen offset isolates the secondary test from the primary hit error.
+
+| Path | Rays | Hits | Misses | Unresolved | Maximum Metal hit error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reflection | 24,192 | 979 | 23,212 | 1 | 1.544 µm |
+| Refraction into water | 24,192 | 0 | 24,192 | 0 | No second crossing |
+| Finite shadow | 24,192 | 22,203 | 1,984 | 5 | 14.058 µm |
+
+The exact tangent and the long horizontal ray over cancelling components deliberately return unresolved. The latter consumes the 96-step budget. These two are outside the accuracy counts. This probe is separate from production rendering. Secondary-ray origin handling, near-tangent precision, finite surface edges, conservative fallback and full image costs remain open.
+
+### Moving water regression checks
+
+Ran `make -j5 test` with the local material SDK and OpenEXR, and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test` in a separate build without either SDK. Both passed. These are runs on macOS 27.4. Both also passed `MTL_DEBUG_LAYER=1 python3 bench/water_motion.py` with the [original detector and distance limits](#travelling-wave-reference). The maximum absolute path error remained 52.63 µm. The gallery benchmark and `python3 tests/mac_app.py --gallery` passed with exact app, CLI and MCP replays. `make test-cli-usd` exported the 81-vertex test surface at time 1.5 with a supported rectangular light. Reloading the USDC gave exact positions, normals and both index arrays. Animated export rejected the same clip even with an ordinary camera track and explicit permission for lossy conversion. This check uses upstream OpenUSD, without a DCC.
+
+For the development app use `make -j5 WITH_FINDER=1 WITH_ALEMBIC=1 WITH_VDB=1 check-release-guide` and the same flags with `app-usd`. The bundled PDF matched the repository. A background desktop run timed out waiting for the Edit menu’s key window. Through Launch Services, `python3 tests/mac_app.py --foreground` exercised native undo and redo in the unedited Reeds orbit and after hair edits.

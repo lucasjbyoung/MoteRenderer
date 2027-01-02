@@ -1229,6 +1229,51 @@ python3 tools/mote_mcp.py --scene build/Tresses.mote
 Use the returned revision in `mote_inspect`, `mote_validate` and `mote_render`. Use `add` for omitted fields and `replace` for authored values. Compare the returned raw film with the CLI rendering of the exported snapshot. [Tests](../tests/hair.py) vary each field independently. The hair material rejects GGX alpha, emission, normal maps, roughness maps and non-strand assignments. Host curve readers bring in geometry and supported attributes. They do not translate native host hair shaders. [Scattering assumptions](DESIGN.md#fibre-scattering) and [measured limits](RESULTS.md#fibre-scattering) apply to CPU and Metal.
 
 
+### Moving water
+
+In **Studies → Breeze**, select **Lake surface** to edit the eight components under **Waves**. Set **Height scale** to 0 for flat water. **Reverse** changes only wave travel. The shot runs from 1 to 96 at 24 fps. Frame 97 would repeat the opening pose. Leave it out of a loop.
+
+```sh
+python3 fixtures/wild.py Breeze > build/Breeze.mote
+build/mote-render validate build/Breeze.mote
+build/mote-render evaluate build/Breeze.mote --time 47 > build/Still.mote
+build/mote-render render build/Breeze.mote --time 47 --backend metal --hit-order stable --spp 64 --seed 42 --aovs motion --format raw --output build/breeze-47
+```
+
+For an existing flat mesh, add a `waves` object to `animation`. A one-component example using mesh zero follows.
+
+```json
+{
+  "start": 1, "end": 96, "fps": [24, 1], "tracks": [],
+  "waves": {
+    "mesh": 0, "period": 96, "scale": 1, "reverse": false,
+    "terms": [{"kx": 1.6, "kz": -11, "amplitude": 0.0016, "cycles": 7, "phase": 0}]
+  }
+}
+```
+
+| Field | Units and limits |
+| --- | --- |
+| `mesh` | Zero-based index of one flat, indexed XZ mesh facing local +Y. Up to 262,144 vertices and 524,288 triangles. Coordinates within ±10,000 local metres. No authored normals, refinement or competing mesh animation. All instances share the deformation. |
+| `period` | 1 to 1,000,000 whole frames from the shot start, independent of output step. |
+| `scale`, `reverse` | Height multiplier from 0 to 10, default 1. Boolean direction switch, default false. |
+| `terms` | One to eight components. `kx` and `kz` are signed angular frequencies from −1000 to 1000 rad/m. At least one must be nonzero. Wavelength is 2π divided by the length of this pair. |
+| Per component | `amplitude` from 0 to 10 m before scaling, `cycles` from −1024 to 1024 whole turns per loop, optional `phase` from −1000 to 1000 radians, default 0. Zero cycles freezes one term. |
+
+With Mote Scene, use `mote_describe` with section `snapshot` and `mote_inspect` with view `resolved` at `/animation/waves`. For Breeze pass the following changes to `mote_edit` with the current scene and revision. Use `add` for absent optional fields.
+
+```json
+[
+  {"op":"replace","path":"/animation/waves/reverse","value":true},
+  {"op":"replace","path":"/animation/waves/scale","value":1.5},
+  {"op":"replace","path":"/animation/waves/terms/0/cycles","value":-7}
+]
+```
+
+Read `wave_stats` in `mote_validate` and the completed still’s `mote_status`. Check the mesh, counts, settings, terms, wrapped fraction and sampled local vertex range `min_y` to `max_y`. These bounds describe the playhead. Inspect at a time or use `evaluate` to freeze positions and normals. Keep the original scene to edit the waves.
+
+The [wave equation](DESIGN.md#moving-water) drives triangle geometry. Short waves can disappear between vertices and a grazing ray can miss a narrow crest. Motion vectors track surface points. Reflections move independently. The boat and lighting are fixed. No wake, fluid simulation, moving fill in Sounding or animated USD export. See [measured limits](RESULTS.md#moving-water).
+
 ### Shutter and reconstruction
 
 ```sh

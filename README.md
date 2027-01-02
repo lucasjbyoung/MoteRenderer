@@ -45,6 +45,10 @@ What would make your next shot easier? [Suggest an idea or vote on the public ro
 
 All three full-size images are original Mote renders. [See the render settings, timings and known limitations](docs/RESULTS.md#window-and-large-frames).
 
+**[Animate the lake](https://moterenderer.com/guide/#waves)** · In **Studies → Breeze**, select **Lake surface** and scrub to frame 47. Watch the sail’s reflection break up as you change the wave height. Set the loop to 48 frames to play it twice in four seconds. The boat stays still. [See measurements and limits](docs/RESULTS.md#moving-water).
+
+[![Breeze at frame 47 with the wave controls and timeline visible](https://moterenderer.com/guide/LakeWaves.webp)](https://moterenderer.com/guide/#waves)
+
 **[Render the examples](docs/INTERFACES.md#gallery-scenes)** · Sunbreak opens on a forest trail in morning mist. Alpenglow puts a red sail on a rippled mountain lake. Drift follows 40,000 animated particles. [Build the app](#standalone-macos-app) or generate the same three editable scenes with Python. All run locally without a host app, an asset download or an account.
 
 The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift, RenderMan, V-Ray, Arnold and OctaneRender capabilities from Mote measurements. See the [animation and production shot specification](docs/SHOTS.md) for the proposed build order.
@@ -147,6 +151,8 @@ From a trusted checkout on Apple silicon with Xcode and Python 3, build the loca
 make build/mote-render
 python3 tools/mcp_config.py json
 ```
+
+To try [moving water with MCP](docs/INTERFACES.md#moving-water), run `python3 fixtures/wild.py Breeze > build/Breeze.mote` and share that file through Mote Scene. Ask your agent to “Render frame 47, reverse just the waves in a new revision and render frame 51. Compare the two linear frames with identical settings and the shutter off.”
 
 - **OpenVDB** with an empty density grid needs a starting light field. In Mote Scene, set the optional kelvin or flame grid name. For a manual server launch add `--vdb-temperature-grid temperature --vdb-weighting independent` to a single VDB scene. Ask `mote_import_vdb` for `temperature_grid` set to `temperature`, `weighting` set to `independent` and `dry_run` true. Check `report.light_only_cells` before importing.
 - **Claude Desktop** can install [Mote Examples](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Examples.mcpb) or [Mote Scene](https://raw.githubusercontent.com/lucasjbyoung/MoteRenderer/main/mcp/Mote-Scene.mcpb). Open Settings → Extensions, review the .mcpb file and choose this built source folder. Examples shares Studio and Tidepool. Scene shares one trusted .mote, .fbx, .glb, .gltf, .obj, .ply, .stl, .vdb, Ogawa .abc, .usd, .usda, .usdc or .usdz file. Build `make openvdb` for VDB, `make alembic` for ABC or the [OpenUSD reader](docs/USD.md#portable-stage-reader) for USD and USDZ. These unsigned [source launchers](mcp/launch.py) run your local checkout.
