@@ -2,7 +2,7 @@
 
 **An open-source, physically based renderer for Apple silicon Macs.**
 
-[Website](https://moterenderer.com/) · [Build the Mac app](#standalone-macos-app) · [Search the guide](https://moterenderer.com/guide/) · [PDF](output/pdf/Mote-User-Guide.pdf) · [CLI](#render-a-scene) · [MCP](#use-mote-with-an-ai-agent) · [Public roadmap](https://theroadmapai.com/r/moterenderer)
+[Website](https://moterenderer.com/) · [Build the Mac app](#standalone-macos-app) · [Search the guide](https://moterenderer.com/guide/) · [PDF](output/pdf/Mote-User-Guide.pdf) · [CLI](#render-a-scene) · [MCP](#use-mote-with-an-ai-agent) · [Public roadmap](https://theroadmapai.com/r/moterenderer) · [Discord](https://discord.gg/2DFGsdUHxH)
 
 [![Sunbreak. Low sunlight catches the mist between cedars and ferns beside a forest path.](https://moterenderer.com/guide/SunbreakRender.webp)](https://moterenderer.com/guide/SunbreakRender.webp)
 *Sunbreak · Rendered in Mote on Metal · 2048 × 1152 · 2,048 samples per pixel*
@@ -29,6 +29,8 @@ The standalone app, command line and [MCP server](#use-mote-with-an-ai-agent) sh
 | [Maya](docs/USER_GUIDE.md#bring-a-shot-from-maya) | Scene exchange is documented. Native integration needs a matching installation and devkit. |
 
 ## Feedback
+
+[Join the Mote Renderer Discord](https://discord.gg/2DFGsdUHxH) to share a render, ask a question or follow the latest previews.
 
 What would make your next shot easier? [Suggest an idea or vote on the public roadmap](https://theroadmapai.com/r/moterenderer). The [engineering roadmap](ROADMAP.md) covers implementation details, tests and known limits.
 
