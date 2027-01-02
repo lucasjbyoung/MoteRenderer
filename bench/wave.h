@@ -12,9 +12,9 @@ struct WaveRay {
 enum WaveStatus : uint { WaveMiss, WaveHit, WaveUnresolved };
 struct WaveResult {
     float t,nx,ny,nz;
-    uint status,steps;
+    uint status,steps,retries;
 };
-static_assert(sizeof(WaveField)==144 && sizeof(WaveRay)==48 && sizeof(WaveResult)==24);
+static_assert(sizeof(WaveField)==144 && sizeof(WaveRay)==48 && sizeof(WaveResult)==28);
 
 inline float waveFma(float a,float b,float c) {
 #ifdef __METAL_VERSION__
@@ -26,8 +26,8 @@ inline float waveFma(float a,float b,float c) {
 
 // Keep the time origin near the intersection. In particular, a vertical
 // error of one ulp at the camera can change which side of a crest is hit.
-inline WaveResult firstWave(WaveRay ray,LOCAL const WaveField &field) {
-    WaveResult answer={-1,0,0,0,WaveMiss,0};
+inline WaveResult marchWave(WaveRay ray,LOCAL const WaveField &field) {
+    WaveResult answer={-1,0,0,0,WaveMiss,0,0};
     if (!(ray.nearT<ray.farT)) return answer;
     float3 d=ray.direction;
     float amplitude=0,curvature=0;
@@ -86,7 +86,7 @@ inline WaveResult firstWave(WaveRay ray,LOCAL const WaveField &field) {
             float t=begin+(u-gap/slope);
             if (!(t>=ray.nearT && t<ray.farT)) return answer;
             float3 n=normalize(vec(-dx,1,-dz));
-            return {t,n.x,n.y,n.z,WaveHit,step};
+            return {t,n.x,n.y,n.z,WaveHit,step,0};
         }
         if (gap<0) return answer;
         // gap + slope*s - curvature*s*s/2 is a lower bound until
@@ -99,7 +99,15 @@ inline WaveResult firstWave(WaveRay ray,LOCAL const WaveField &field) {
             float root=sqrt(slope*slope+2*curvature*gap);
             delta=slope<0?2*gap/(root-slope):(root+slope)/curvature;
         }
-        if (u+delta>=end-begin) { answer.status=WaveMiss; return answer; }
+        if (u+delta>=end-begin) {
+            // A rounded gap can put the lower root just beyond a short
+            // shadow segment. Only accept a miss with room to spare.
+            float left=(end-begin)-u;
+            if (end==ray.farT && gap+left*(slope-.5f*curvature*left)<=4*tolerance)
+                return answer;
+            answer.status=WaveMiss;
+            return answer;
+        }
         if (!(u+delta>u)) return answer;
         u+=delta;
     }

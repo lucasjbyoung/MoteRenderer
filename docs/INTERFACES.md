@@ -1233,6 +1233,8 @@ Use the returned revision in `mote_inspect`, `mote_validate` and `mote_render`. 
 
 In **Studies → Breeze**, select **Lake surface** to edit the eight components under **Waves**. Set **Height scale** to 0 for flat water. **Reverse** changes only wave travel. The shot runs from 1 to 96 at 24 fps. Frame 97 would repeat the opening pose. Leave it out of a loop.
 
+To judge motion blur, compare frames 46 to 48 with the shutter off and with four midpoint slices from −0.5 to +0.5 frames. Motion vectors describe the moving mesh. A highlight or the image of the stationary boat can cross several triangles in one frame. The app, CLI and MCP all use the same mesh. The [continuous surface comparison](RESULTS.md#grazing-wave-contacts) is a separate benchmark.
+
 ```sh
 python3 fixtures/wild.py Breeze > build/Breeze.mote
 build/mote-render validate build/Breeze.mote

@@ -44,7 +44,7 @@ test: build/mote build/fibre build/analytic build/traversal build/transport buil
 test-focus-timing:
 	python3 tests/focus_timing.py
 
-build/wave-probe: bench/wave.mm bench/wave.h bench/wave.metal bench/wave_reference.h src/metal.h $(wildcard src/*.h) Makefile
+build/wave-probe: bench/wave.mm bench/wave.h bench/wave_retry.h bench/wave_film.h bench/wave.metal bench/wave_reference.h src/metal.h $(wildcard src/*.h) Makefile
 	mkdir -p build
 	$(CXX) $(FLAGS) $< -o $@ -framework Metal -framework Foundation
 

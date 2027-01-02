@@ -309,6 +309,14 @@ The host evaluates positions and normals together for the central pose, other sh
 
 Breeze gives more rows to the viewing direction. Its row distribution inverts a blend of 15% logarithmic and 85% uniform depth. Vertex slopes improve reflections but cannot restore a missing silhouette. The [research probe](RESULTS.md#continuous-wave-probe) tests the first continuous crossing separately. It has no effect on renderer traversal, lighting or random dimensions.
 
+#### Grazing contacts
+
+In the [continuous surface experiment](RESULTS.md#grazing-wave-contacts), each ray owns the interval from its inclusive start to its exclusive end. A finite shadow segment may cut through a crest. Deciding visibility after rounding a root to the nearest FP32 distance can put it on the wrong side of either end. The first pass checks the remaining quadratic bound before declaring a miss. A hit that rounds to the start, a shallow approach below 0.002 in absolute normal speed, or an inconclusive march triggers a second search from the original start.
+
+The [second search](../bench/wave_retry.h) sorts components by absolute phase speed along the ray. For each prefix, subtract the peak amplitudes of all unexamined waves from the signed gap. Use only that prefix’s slope and curvature for its lower quadratic. The largest of the resulting clear distances is safe in exact arithmetic. A reflected ray can skip many short waves while staying above a broad swell. Close to contact, recompute both height and slope with compensated FP32 products, sums and phase reduction. Round the advance down. Accept a transverse hit when the lower and upper quadratics bracket it within one micrometre in ray parameter. The floating-point margins are empirical.
+
+A horizontal ray through one sinusoid has two families of roots. Select the first admissible phase in the travel direction, including coincident roots at a peak or trough. A flat sheet uses a plane test. A ray coincident with the sheet, ambiguous signs or exhausted search budgets return an explicit unresolved state. Keep the 96 initial and 224 additional steps separate. These bounds limit work and do not prove that every possible multi-wave contact can be classified.
+
 ### Bounded fog
 
 The host prepares FP32 slab bounds once. Reject non-finite or collapsed bounds. The shared 192-byte Medium carries an explicit box flag, three aligned RGB vectors, grid dimensions, a rigid frame and the thermal layout flag. A slab test clips the camera or bounce segment to the medium without inserting a fake hit or consuming a bounce. Parallel rays use lower-inclusive, upper-exclusive faces. Primary fog starts at the near clip and ends at the nearer of the surface, emitter or far clip.

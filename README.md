@@ -49,6 +49,8 @@ All three full-size images are original Mote renders. [See the render settings, 
 
 [![Breeze at frame 47 with the wave controls and timeline visible](https://moterenderer.com/guide/LakeWaves.webp)](https://moterenderer.com/guide/#waves)
 
+At a shallow angle, a triangle mesh can miss the nearest ripple. A [CPU and Metal experiment](docs/RESULTS.md#grazing-wave-contacts) checks the first contact and the reflected direction across all 96 frames. Breeze still renders the mesh.
+
 **[Render the examples](docs/INTERFACES.md#gallery-scenes)** · Sunbreak opens on a forest trail in morning mist. Alpenglow puts a red sail on a rippled mountain lake. Drift follows 40,000 animated particles. [Build the app](#standalone-macos-app) or generate the same three editable scenes with Python. All run locally without a host app, an asset download or an account.
 
 The [production backlog](docs/PARITY.md) lists remaining artist controls, how to test each family and the MCP coverage required as it lands. The [vendor matrix](docs/FEATURES.md) separates documented Redshift, RenderMan, V-Ray, Arnold and OctaneRender capabilities from Mote measurements. See the [animation and production shot specification](docs/SHOTS.md) for the proposed build order.

@@ -4973,10 +4973,60 @@ For every second pixel and row, start a reflected ray 20 µm above the independe
 | Refraction into water | 24,192 | 0 | 24,192 | 0 | No second crossing |
 | Finite shadow | 24,192 | 22,203 | 1,984 | 5 | 14.058 µm |
 
-The exact tangent and the long horizontal ray over cancelling components deliberately return unresolved. The latter consumes the 96-step budget. These two are outside the accuracy counts. This probe is separate from production rendering. Secondary-ray origin handling, near-tangent precision, finite surface edges, conservative fallback and full image costs remain open.
+These are the original Source 144 measurements. The exact tangent and a horizontal ray over cancelling components both returned unresolved in that version. The latter consumed the 96-step budget. These two were outside the accuracy counts.
 
 ### Moving water regression checks
 
 Ran `make -j5 test` with the local material SDK and OpenEXR, and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test` in a separate build without either SDK. Both passed. These are runs on macOS 27.4. Both also passed `MTL_DEBUG_LAYER=1 python3 bench/water_motion.py` with the [original detector and distance limits](#travelling-wave-reference). The maximum absolute path error remained 52.63 µm. The gallery benchmark and `python3 tests/mac_app.py --gallery` passed with exact app, CLI and MCP replays. `make test-cli-usd` exported the 81-vertex test surface at time 1.5 with a supported rectangular light. Reloading the USDC gave exact positions, normals and both index arrays. Animated export rejected the same clip even with an ordinary camera track and explicit permission for lossy conversion. This check uses upstream OpenUSD, without a DCC.
 
 For the development app use `make -j5 WITH_FINDER=1 WITH_ALEMBIC=1 WITH_VDB=1 check-release-guide` and the same flags with `app-usd`. The bundled PDF matched the repository. A background desktop run timed out waiting for the Edit menu’s key window. Through Launch Services, `python3 tests/mac_app.py --foreground` exercised native undo and redo in the unedited Reeds orbit and after hair edits.
+
+## Grazing wave contacts
+
+2027-01-02. Apple M5 Max, macOS 27.4 (26D5036l), Xcode 27.3 (27C47). The [bounded search](DESIGN.md#grazing-contacts) runs in the benchmark only. The renderer still uses triangles. Run `make build/wave-probe`, then `MTL_DEBUG_LAYER=1 build/wave-probe` for the regression charts and `build/wave-probe --film` separately on an idle GPU for the loop and shutter comparisons.
+
+### First contact
+
+The [original charts](#continuous-wave-probe) exposed one undecided reflection and five undecided shadow segments. The 40 m reflection missed and all five shadows hit. Each CPU and Metal result now agrees with the independent double reference on hit or miss, with zero unresolved rays in the following charts. Each Metal replay gave identical bytes. The last column uses the larger maximum of the two backends.
+
+| Chart | Rays | Retried per backend | Longest retry | Maximum hit error |
+| --- | ---: | ---: | ---: | ---: |
+| Six primary crops | 96,768 | 15 | 40 | 4.658 µm |
+| Reflected | 24,192 | 1 | 94 | 1.543 µm |
+| Refracted | 24,192 | 0 | 0 | All missed |
+| Finite shadows | 24,192 | 257 | 40 | 5.427 µm |
+| Submerged, clipped, loop and shutter controls | 2,060 | 4 | 39 | 2.544 µm |
+| Near and far limits | 90 | 72 | 39 | 3.288 µm |
+| Horizontal single harmonics | 8,220 | 0 | 0 | 0.308 µm |
+
+Three contacts at pixel (454, 266) in frame 47 and one each at (555, 253) in frame 38 and (419, 258) in frame 80 are tested with both clip limits moved up to four representable floats either side. The latter two came from running the entire loop. A shallow slope amplified height error at 91.48 m. At 54.03 m, rounding up a distance known to be clear could pass the first crossing. Rechecking the signed gap and derivative and rounding advances down fixed these cases. A second check of the remaining interval caught a false miss at the far limit.
+
+The horizontal chart uses an independent double inverse sine at both peaks and troughs, testing both travel directions and nearby representable heights. Separate controls cover the tangent at π/2 and flat water with the far endpoint excluded and the near endpoint included. Two opposite waves cancel along a horizontal ray 1 cm above the surface. It clears 10 m but deliberately reports unresolved over 1,000 m after 96 initial and 224 additional steps. A coplanar ray also stays unresolved. Multi-component tangencies still need an independent solution.
+
+### Motion over 96 frames
+
+The [film benchmark](../bench/wave_film.h) traces 192 × 84 pixel centres at x = 400 to 591 and y = 252 to 335 of the 768 × 432 Breeze camera for frames 1 to 96. Compare 1,548,288 rays against the same FP32 inputs evaluated by double chord subdivision. The Metal triangle control rebuilds Breeze’s grid of 516,096 triangles with interpolated analytic vertex normals. All three methods see only the lake, even behind the boat and shore.
+
+| Method | RMS axial error | Worst axial error | RMS reflected direction error | RMS change in error |
+| --- | ---: | ---: | ---: | ---: |
+| Metal triangles | 36.834 mm | 1,715.14 mm | 0.0111975 | 0.00787717 |
+| Metal continuous | 0.742 µm | 11.915 µm | 7.03 × 10⁻⁸ | 8.23 × 10⁻⁸ |
+| CPU continuous | 0.742 µm | 11.915 µm | 7.05 × 10⁻⁸ | 8.25 × 10⁻⁸ |
+
+The direction error is the difference between unit reflected directions. Difference that error across consecutive frames, including 96 to 1, to separate surface error from intentional motion. The mesh exceeded 100 mm of depth error on 11,926 rays. Both continuous probes retried 176 rays each, with a maximum of 53 extra steps. Neither missed a contact. These figures measure a challenging crop and do not predict the error in an entire shaded image.
+
+Alternate the order of the two GPU paths each frame. After a warmup, take the median of nine repeated commands, then the median across frames. Metal triangle tracing took 0.02256 ms per crop and continuous tracing 0.17467 ms. The separate acceleration build took 5.73840 ms, including one instance. Neither tracing time includes compilation, upload, shading or readback. Building once can serve many samples. Avoid extrapolating a speedup from the build time alone.
+
+### Shutter sampling
+
+Across the same loop, sample a regular 12 × 4 subset each frame. For each reflected direction with vertical component y, measure exp(−0.5 ((y − 0.05) / 0.01)²). This smooth directional response isolates temporal sampling from lighting noise. Average uniform midpoints over ±0.5 frames. For the 4,608 measurements, RMS deviations from 128 independent double midpoints were 0.064162 with one Metal sample, 0.004142 with four and 0.000954 with sixteen. The 64 versus 128 midpoint double comparison gave 0.000303. The 128-point reference is itself a numerical approximation. The detector excludes visibility, Fresnel and secondary rays.
+
+For comparison, `python3 bench/breeze.py` measured the existing triangle renderer at frame 47, Stable, 192 × 108, 64 spp, depth 8 and seed 42. Five warm paired runs gave median elapsed times of 424.96 ms for a single pose and 1,079.04 ms with four shutter slices. GPU beauty took 68.57 and 64.51 ms respectively. The single CPU pose took 40,544.47 ms with linear RGB relative L2 of 0.0006743 against Metal and zero pixel ID disagreements. Frozen, reversed and loop replays passed. A full continuous beauty render, finite boundaries, secondary origins and speed under production sampling remain open.
+
+### Scheduling and regression checks
+
+A local scheduling trial dispatched the initial march alone and launched a second Metal kernel across the whole buffer to check status and retry difficult rays. Nine paired timings alternated the order with the single kernel. Both returned identical bytes. For batches of 1, 8 and 96 consecutive crops, median command times were 0.164, 0.296 and 1.806 ms in the single pass versus 0.178, 0.351 and 2.306 ms in two passes. Keep the single pass. The trial did not compact the retry list and the slower variant is outside the source release.
+
+Both `make -j5 test` with OpenEXR and the layered material SDK and `MACOSX_DEPLOYMENT_TARGET=15.0 make -j5 HAVE_EXR=no test` without either passed on macOS 27.4. Both passed `MTL_DEBUG_LAYER=1 python3 tests/interfaces.py --waves` and `MTL_DEBUG_LAYER=1 python3 bench/water_motion.py`. Maximum absolute path error was 52.63 µm. The layered run checked 19,200 RGB half pixels in the room EXR. With `make test-cli-usd`, the single USDC pose retained exact positions and normals and animated export was rejected.
+
+Built the development app with `make -j5 WITH_FINDER=1 WITH_ALEMBIC=1 WITH_VDB=1 app-usd check-release-guide`. The bundled PDF matched. In `MOTE_CAPTURE=LakeWaves python3 tests/mac_app.py --waves`, the wave edit, undo, redo, saved clip and scrub return passed. The 768 × 432 Stable Metal image and geometry at 128 spp and seed 42 matched CLI and MCP output byte for byte.
